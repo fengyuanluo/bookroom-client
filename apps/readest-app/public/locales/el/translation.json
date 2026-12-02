@@ -762,7 +762,6 @@
   "{{count}} book(s) synced_one": "{{count}} βιβλίο συγχρονίστηκε",
   "{{count}} book(s) synced_other": "{{count}} βιβλία συγχρονίστηκαν",
   "Unable to start RSVP": "Αδυναμία έναρξης RSVP",
-  "RSVP not supported for PDF": "Το RSVP δεν υποστηρίζεται για PDF",
   "Select Chapter": "Επιλογή Κεφαλαίου",
   "Context": "Πλαίσιο",
   "Ready": "Έτοιμο",
@@ -2878,5 +2877,8 @@
   "In Cloud": "Στο Cloud",
   "Current Remote": "Τρέχον τηλεχειριστήριο",
   "Upload blocked (HTTP 409 integrity conflict): {{detail}}": "Αποκλείστηκε η μεταφόρτωση (διένεξη ακεραιότητας HTTP 409): {{detail}}",
-  "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "Αποκλείστηκε η μεταφόρτωση (διένεξη ακεραιότητας HTTP 409): το περιεχόμενο του αρχείου έρχεται σε διένεξη με ένα υπάρχον βιβλίο στον διακομιστή"
+  "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "Αποκλείστηκε η μεταφόρτωση (διένεξη ακεραιότητας HTTP 409): το περιεχόμενο του αρχείου έρχεται σε διένεξη με ένα υπάρχον βιβλίο στον διακομιστή",
+  "Exit In-Page": "Έξοδος από τη λειτουργία στη σελίδα",
+  "In-Page": "Στη σελίδα",
+  "This PDF has no text to read": "Αυτό το PDF δεν έχει κείμενο για ανάγνωση"
 }

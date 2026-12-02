@@ -753,7 +753,6 @@
   "Embedding Model": "Model Benaman",
   "{{count}} book(s) synced_other": "{{count}} buku telah disegerakkan",
   "Unable to start RSVP": "Tidak dapat memulakan RSVP",
-  "RSVP not supported for PDF": "RSVP tidak disokong untuk PDF",
   "Select Chapter": "Pilih Bab",
   "Context": "Konteks",
   "Ready": "Sedia",
@@ -2800,5 +2799,8 @@
   "In Cloud": "Dalam Awan",
   "Current Remote": "Alat Jauh Semasa",
   "Upload blocked (HTTP 409 integrity conflict): {{detail}}": "Muat naik disekat (konflik integriti HTTP 409): {{detail}}",
-  "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "Muat naik disekat (konflik integriti HTTP 409): kandungan fail bercanggah dengan buku sedia ada pada pelayan"
+  "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "Muat naik disekat (konflik integriti HTTP 409): kandungan fail bercanggah dengan buku sedia ada pada pelayan",
+  "Exit In-Page": "Keluar Mod Dalam Halaman",
+  "In-Page": "Dalam Halaman",
+  "This PDF has no text to read": "PDF ini tiada teks untuk dibaca"
 }

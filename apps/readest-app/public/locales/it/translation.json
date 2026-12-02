@@ -771,7 +771,6 @@
   "{{count}} book(s) synced_many": "{{count}} libri sincronizzati",
   "{{count}} book(s) synced_other": "{{count}} libri sincronizzati",
   "Unable to start RSVP": "Impossibile avviare RSVP",
-  "RSVP not supported for PDF": "RSVP non supportato per PDF",
   "Select Chapter": "Seleziona capitolo",
   "Context": "Contesto",
   "Ready": "Pronto",
@@ -2956,5 +2955,8 @@
   "In Cloud": "Nella nuvola",
   "Current Remote": "Remoto attuale",
   "Upload blocked (HTTP 409 integrity conflict): {{detail}}": "Caricamento bloccato (conflitto di integrità HTTP 409): {{detail}}",
-  "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "Caricamento bloccato (conflitto di integrità HTTP 409): il contenuto del file è in conflitto con un libro esistente sul server"
+  "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "Caricamento bloccato (conflitto di integrità HTTP 409): il contenuto del file è in conflitto con un libro esistente sul server",
+  "Exit In-Page": "Esci dalla modalità nella pagina",
+  "In-Page": "Nella pagina",
+  "This PDF has no text to read": "Questo PDF non contiene testo da leggere"
 }

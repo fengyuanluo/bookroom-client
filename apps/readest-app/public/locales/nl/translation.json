@@ -762,7 +762,6 @@
   "{{count}} book(s) synced_one": "{{count}} boek gesynchroniseerd",
   "{{count}} book(s) synced_other": "{{count}} boeken gesynchroniseerd",
   "Unable to start RSVP": "Kan RSVP niet starten",
-  "RSVP not supported for PDF": "RSVP niet ondersteund voor PDF",
   "Select Chapter": "Hoofdstuk selecteren",
   "Context": "Context",
   "Ready": "Klaar",
@@ -2878,5 +2877,8 @@
   "In Cloud": "In Wolk",
   "Current Remote": "Huidige afstandsbediening",
   "Upload blocked (HTTP 409 integrity conflict): {{detail}}": "Upload geblokkeerd (HTTP 409-integriteitsconflict): {{detail}}",
-  "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "Upload geblokkeerd (HTTP 409-integriteitsconflict): bestandsinhoud conflicteert met een bestaand boek op de server"
+  "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "Upload geblokkeerd (HTTP 409-integriteitsconflict): bestandsinhoud conflicteert met een bestaand boek op de server",
+  "Exit In-Page": "Modus in de pagina verlaten",
+  "In-Page": "In de pagina",
+  "This PDF has no text to read": "Deze pdf bevat geen tekst om te lezen"
 }

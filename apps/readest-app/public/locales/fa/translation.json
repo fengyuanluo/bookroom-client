@@ -762,7 +762,6 @@
   "{{count}} book(s) synced_one": "{{count}} کتاب همگام شد",
   "{{count}} book(s) synced_other": "{{count}} کتاب همگام شدند",
   "Unable to start RSVP": "قادر به شروع RSVP نیست",
-  "RSVP not supported for PDF": "RSVP برای PDF پشتیبانی نمی‌شود",
   "Select Chapter": "انتخاب فصل",
   "Context": "زمینه",
   "Ready": "آماده",
@@ -2878,5 +2877,8 @@
   "In Cloud": "در ابر",
   "Current Remote": "کنترل از راه دور فعلی",
   "Upload blocked (HTTP 409 integrity conflict): {{detail}}": "آپلود مسدود شد (تداخل یکپارچگی HTTP 409): {{detail}}",
-  "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "آپلود مسدود شد (تداخل یکپارچگی HTTP 409): محتوای فایل با کتاب موجود در سرور در تضاد است"
+  "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "آپلود مسدود شد (تداخل یکپارچگی HTTP 409): محتوای فایل با کتاب موجود در سرور در تضاد است",
+  "Exit In-Page": "خروج از حالت در صفحه",
+  "In-Page": "در صفحه",
+  "This PDF has no text to read": "این PDF متنی برای خواندن ندارد"
 }

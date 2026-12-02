@@ -780,7 +780,6 @@
   "{{count}} book(s) synced_many": "{{count}} книг синхронізовано",
   "{{count}} book(s) synced_other": "{{count}} книг синхронізовано",
   "Unable to start RSVP": "Не вдалося запустити RSVP",
-  "RSVP not supported for PDF": "RSVP не підтримується для PDF",
   "Select Chapter": "Вибрати розділ",
   "Context": "Контекст",
   "Ready": "Готово",
@@ -3034,5 +3033,8 @@
   "In Cloud": "У хмарі",
   "Current Remote": "Поточний пульт",
   "Upload blocked (HTTP 409 integrity conflict): {{detail}}": "Завантаження заблоковано (конфлікт цілісності HTTP 409): {{detail}}",
-  "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "Завантаження заблоковано (конфлікт цілісності HTTP 409): вміст файлу конфліктує з наявною книгою на сервері"
+  "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "Завантаження заблоковано (конфлікт цілісності HTTP 409): вміст файлу конфліктує з наявною книгою на сервері",
+  "Exit In-Page": "Вийти з режиму на сторінці",
+  "In-Page": "На сторінці",
+  "This PDF has no text to read": "У цьому PDF немає тексту для читання"
 }

@@ -753,7 +753,6 @@
   "Embedding Model": "โมเดลการฝังตัว",
   "{{count}} book(s) synced_other": "ซิงค์หนังสือ {{count}} เล่มแล้ว",
   "Unable to start RSVP": "ไม่สามารถเริ่ม RSVP ได้",
-  "RSVP not supported for PDF": "ไม่รองรับ RSVP สำหรับ PDF",
   "Select Chapter": "เลือกบท",
   "Context": "บริบท",
   "Ready": "พร้อม",
@@ -2800,5 +2799,8 @@
   "In Cloud": "ในระบบคลาวด์",
   "Current Remote": "รีโมทปัจจุบัน",
   "Upload blocked (HTTP 409 integrity conflict): {{detail}}": "การอัปโหลดถูกบล็อก (ข้อขัดแย้งด้านความสมบูรณ์ของ HTTP 409): {{detail}}",
-  "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "การอัปโหลดถูกบล็อก (ข้อขัดแย้งด้านความสมบูรณ์ของ HTTP 409): เนื้อหาไฟล์ขัดแย้งกับหนังสือที่มีอยู่ในเซิร์ฟเวอร์"
+  "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "การอัปโหลดถูกบล็อก (ข้อขัดแย้งด้านความสมบูรณ์ของ HTTP 409): เนื้อหาไฟล์ขัดแย้งกับหนังสือที่มีอยู่ในเซิร์ฟเวอร์",
+  "Exit In-Page": "ออกจากโหมดในหน้า",
+  "In-Page": "ในหน้า",
+  "This PDF has no text to read": "PDF นี้ไม่มีข้อความให้อ่าน"
 }

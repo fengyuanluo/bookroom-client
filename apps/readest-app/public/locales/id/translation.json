@@ -753,7 +753,6 @@
   "Embedding Model": "Model Penyematan",
   "{{count}} book(s) synced_other": "{{count}} buku telah disinkronkan",
   "Unable to start RSVP": "Tidak dapat memulai RSVP",
-  "RSVP not supported for PDF": "RSVP tidak didukung untuk PDF",
   "Select Chapter": "Pilih Bab",
   "Context": "Konteks",
   "Ready": "Siap",
@@ -2800,5 +2799,8 @@
   "In Cloud": "Di Awan",
   "Current Remote": "Jarak Jauh Saat Ini",
   "Upload blocked (HTTP 409 integrity conflict): {{detail}}": "Unggahan diblokir (konflik integritas HTTP 409): {{detail}}",
-  "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "Unggahan diblokir (konflik integritas HTTP 409): konten file bertentangan dengan buku yang ada di server"
+  "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "Unggahan diblokir (konflik integritas HTTP 409): konten file bertentangan dengan buku yang ada di server",
+  "Exit In-Page": "Keluar dari Mode Di Halaman",
+  "In-Page": "Di Halaman",
+  "This PDF has no text to read": "PDF ini tidak memiliki teks untuk dibaca"
 }

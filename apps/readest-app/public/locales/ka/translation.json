@@ -683,7 +683,6 @@
   "No book-level replacement rules": "წიგნის დონის ჩანაცვლების წესები არ არის",
   "Unable to open book": "წიგნის გახსნა ვერ მოხერხდა",
   "Unable to start RSVP": "RSVP-ის დაწყება ვერ მოხერხდა",
-  "RSVP not supported for PDF": "RSVP არ არის მხარდაჭერილი PDF-ისთვის",
   "Select Chapter": "აირჩიეთ თავი",
   "Speed Reading": "სწრაფი კითხვა",
   "Close Speed Reading": "სწრაფი კითხვის დახურვა",
@@ -2878,5 +2877,8 @@
   "In Cloud": "ღრუბელში",
   "Current Remote": "მიმდინარე დისტანციური",
   "Upload blocked (HTTP 409 integrity conflict): {{detail}}": "ატვირთვა დაბლოკილია (HTTP 409 მთლიანობის კონფლიქტი): {{detail}}",
-  "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "ატვირთვა დაბლოკილია (HTTP 409 მთლიანობის კონფლიქტი): ფაილის კონტენტი ეწინააღმდეგება სერვერზე არსებულ წიგნს"
+  "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "ატვირთვა დაბლოკილია (HTTP 409 მთლიანობის კონფლიქტი): ფაილის კონტენტი ეწინააღმდეგება სერვერზე არსებულ წიგნს",
+  "Exit In-Page": "გვერდზე რეჟიმიდან გასვლა",
+  "In-Page": "გვერდზე",
+  "This PDF has no text to read": "ამ PDF-ში წასაკითხი ტექსტი არ არის"
 }

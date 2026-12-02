@@ -753,7 +753,6 @@
   "Embedding Model": "嵌入模型",
   "{{count}} book(s) synced_other": "{{count}} 本書已同步",
   "Unable to start RSVP": "無法啟動 RSVP",
-  "RSVP not supported for PDF": "PDF 不支援 RSVP",
   "Select Chapter": "選擇章節",
   "Context": "上下文",
   "Ready": "準備就緒",
@@ -2800,5 +2799,8 @@
   "This source is disabled": "該來源已停用",
   "Invalid content": "無效內容",
   "Upload blocked (HTTP 409 integrity conflict): {{detail}}": "上傳被封鎖（HTTP 409 完整性衝突）：{{detail}}",
-  "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "上傳被封鎖（HTTP 409 完整性衝突）：檔案內容與伺服器上現有的圖書衝突"
+  "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "上傳被封鎖（HTTP 409 完整性衝突）：檔案內容與伺服器上現有的圖書衝突",
+  "Exit In-Page": "退出頁內模式",
+  "In-Page": "頁內",
+  "This PDF has no text to read": "此 PDF 沒有可閱讀的文字"
 }

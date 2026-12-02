@@ -423,7 +423,6 @@
   "No book-level replacement rules": "אין כללי החלפה ברמת הספר",
   "Unable to open book": "לא ניתן לפתוח את הספר",
   "Unable to start RSVP": "לא ניתן להתחיל RSVP",
-  "RSVP not supported for PDF": "RSVP אינו נתמך עבור PDF",
   "Select Chapter": "בחר פרק",
   "Speed Reading": "קריאה מהירה",
   "Close Speed Reading": "סגור קריאה מהירה",
@@ -2956,5 +2955,8 @@
   "In Cloud": "בענן",
   "Current Remote": "שלט נוכחי",
   "Upload blocked (HTTP 409 integrity conflict): {{detail}}": "העלאה חסומה (קונפליקט שלמות HTTP 409): {{detail}}",
-  "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "העלאה חסומה (קונפליקט שלמות HTTP 409): תוכן הקובץ מתנגש עם ספר קיים בשרת"
+  "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "העלאה חסומה (קונפליקט שלמות HTTP 409): תוכן הקובץ מתנגש עם ספר קיים בשרת",
+  "Exit In-Page": "יציאה ממצב בתוך העמוד",
+  "In-Page": "בתוך העמוד",
+  "This PDF has no text to read": "אין בקובץ PDF זה טקסט לקריאה"
 }

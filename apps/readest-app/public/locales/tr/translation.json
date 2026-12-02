@@ -766,7 +766,6 @@
   "{{count}} book(s) synced_one": "{{count}} kitap senkronize edildi",
   "{{count}} book(s) synced_other": "{{count}} kitap senkronize edildi",
   "Unable to start RSVP": "RSVP başlatılamadı",
-  "RSVP not supported for PDF": "PDF için RSVP desteklenmiyor",
   "Select Chapter": "Bölüm Seç",
   "Context": "Bağlam",
   "Ready": "Hazır",
@@ -2878,5 +2877,8 @@
   "In Cloud": "Bulutta",
   "Current Remote": "Geçerli Uzaktan Kumanda",
   "Upload blocked (HTTP 409 integrity conflict): {{detail}}": "Yükleme engellendi (HTTP 409 bütünlük çakışması): {{detail}}",
-  "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "Yükleme engellendi (HTTP 409 bütünlük çakışması): dosya içeriği sunucudaki mevcut bir kitapla çakışıyor"
+  "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "Yükleme engellendi (HTTP 409 bütünlük çakışması): dosya içeriği sunucudaki mevcut bir kitapla çakışıyor",
+  "Exit In-Page": "Sayfa İçi Moddan Çık",
+  "In-Page": "Sayfa İçinde",
+  "This PDF has no text to read": "Bu PDF’de okunacak metin yok"
 }

@@ -798,7 +798,6 @@
   "{{count}} book(s) synced_many": "تمت مزامنة {{count}} كتاباً",
   "{{count}} book(s) synced_other": "تمت مزامنة {{count}} كتاب",
   "Unable to start RSVP": "تعذر بدء RSVP",
-  "RSVP not supported for PDF": "RSVP غير مدعوم لملفات PDF",
   "Select Chapter": "اختر الفصل",
   "Context": "السياق",
   "Ready": "جاهز",
@@ -3190,5 +3189,8 @@
   "In Cloud": "في السحابة",
   "Current Remote": "البعيد الحالي",
   "Upload blocked (HTTP 409 integrity conflict): {{detail}}": "تم حظر التحميل (تعارض سلامة HTTP 409): {{detail}}",
-  "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "تم حظر التحميل (تعارض سلامة HTTP 409): يتعارض محتوى الملف مع كتاب موجود على الخادم"
+  "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "تم حظر التحميل (تعارض سلامة HTTP 409): يتعارض محتوى الملف مع كتاب موجود على الخادم",
+  "Exit In-Page": "الخروج من وضع الصفحة",
+  "In-Page": "في الصفحة",
+  "This PDF has no text to read": "لا يحتوي ملف PDF هذا على نص للقراءة"
 }

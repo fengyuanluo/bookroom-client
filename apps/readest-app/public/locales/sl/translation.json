@@ -450,7 +450,6 @@
   "Access Token": "Žeton za dostop",
   "Paste your Readwise access token": "Prilepite svoj Readwise žeton za dostop",
   "Unable to start RSVP": "RSVP ni mogoče zagnati",
-  "RSVP not supported for PDF": "RSVP ni podprt za PDF",
   "Select Chapter": "Izberi poglavje",
   "Speed Reading": "Hitro branje",
   "Close Speed Reading": "Zapri hitro branje",
@@ -3034,5 +3033,8 @@
   "In Cloud": "V oblaku",
   "Current Remote": "Trenutni daljinski upravljalnik",
   "Upload blocked (HTTP 409 integrity conflict): {{detail}}": "Nalaganje blokirano (konflikt integritete HTTP 409): {{detail}}",
-  "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "Nalaganje blokirano (Konflikt celovitosti HTTP 409): vsebina datoteke je v konfliktu z obstoječo knjigo v strežniku"
+  "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "Nalaganje blokirano (Konflikt celovitosti HTTP 409): vsebina datoteke je v konfliktu z obstoječo knjigo v strežniku",
+  "Exit In-Page": "Izhod iz načina na strani",
+  "In-Page": "Na strani",
+  "This PDF has no text to read": "Ta PDF nima besedila za branje"
 }

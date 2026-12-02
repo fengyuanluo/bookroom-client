@@ -753,7 +753,6 @@
   "Embedding Model": "임베딩 모델",
   "{{count}} book(s) synced_other": "{{count}}권의 책이 동기화되었습니다",
   "Unable to start RSVP": "RSVP를 시작할 수 없습니다",
-  "RSVP not supported for PDF": "PDF는 RSVP를 지원하지 않습니다",
   "Select Chapter": "챕터 선택",
   "Context": "문맥",
   "Ready": "준비됨",
@@ -2800,5 +2799,8 @@
   "In Cloud": "클라우드에서",
   "Current Remote": "현재 리모컨",
   "Upload blocked (HTTP 409 integrity conflict): {{detail}}": "업로드 차단됨(HTTP 409 무결성 충돌): {{detail}}",
-  "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "업로드 차단됨(HTTP 409 무결성 충돌): 파일 콘텐츠가 서버에 있는 기존 도서와 충돌합니다."
+  "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "업로드 차단됨(HTTP 409 무결성 충돌): 파일 콘텐츠가 서버에 있는 기존 도서와 충돌합니다.",
+  "Exit In-Page": "페이지 내 모드 종료",
+  "In-Page": "페이지 내",
+  "This PDF has no text to read": "이 PDF에는 읽을 텍스트가 없습니다"
 }

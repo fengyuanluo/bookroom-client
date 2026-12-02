@@ -501,7 +501,6 @@
   "Access Token": "Kirish tokeni",
   "Paste your Readwise access token": "Readwise kirish tokeningizni joylashtiring",
   "Unable to start RSVP": "RSVP-ni boshlab boʻlmadi",
-  "RSVP not supported for PDF": "PDF uchun RSVP qoʻllab-quvvatlanmaydi",
   "Select Chapter": "Bobni tanlash",
   "Speed Reading": "Tezkor oʻqish",
   "Close Speed Reading": "Tezkor oʻqishni yopish",
@@ -2878,5 +2877,8 @@
   "In Cloud": "Bulutda",
   "Current Remote": "Joriy masofaviy",
   "Upload blocked (HTTP 409 integrity conflict): {{detail}}": "Yuklash bloklandi (HTTP 409 yaxlitlik ziddiyati): {{detail}}",
-  "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "Yuklash bloklandi (HTTP 409 yaxlitlik ziddiyati): fayl mazmuni serverdagi mavjud kitobga zid keladi"
+  "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "Yuklash bloklandi (HTTP 409 yaxlitlik ziddiyati): fayl mazmuni serverdagi mavjud kitobga zid keladi",
+  "Exit In-Page": "Sahifada rejimidan chiqish",
+  "In-Page": "Sahifada",
+  "This PDF has no text to read": "Bu PDF’da o‘qish uchun matn yo‘q"
 }

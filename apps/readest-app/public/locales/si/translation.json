@@ -762,7 +762,6 @@
   "{{count}} book(s) synced_one": "{{count}} පොතක් සමමුහුර්ත කරන ලදී",
   "{{count}} book(s) synced_other": "{{count}} පොත් සමමුහුර්ත කරන ලදී",
   "Unable to start RSVP": "RSVP ආරම්භ කිරීමට නොහැක",
-  "RSVP not supported for PDF": "PDF සඳහා RSVP සහාය නොදක්වයි",
   "Select Chapter": "පරිච්ඡේදය තෝරන්න",
   "Context": "සන්දර්භය",
   "Ready": "සූදානම්",
@@ -2878,5 +2877,8 @@
   "In Cloud": "Cloud හි",
   "Current Remote": "වත්මන් දුරස්ථ",
   "Upload blocked (HTTP 409 integrity conflict): {{detail}}": "උඩුගත කිරීම අවහිර කර ඇත (HTTP 409 අඛණ්ඩතා ගැටුම): {{detail}}",
-  "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "උඩුගත කිරීම අවහිර කර ඇත (HTTP 409 අඛණ්ඩතා ගැටුම): ගොනු අන්තර්ගතය සේවාදායකයේ පවතින පොතක් සමඟ ගැටෙයි"
+  "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "උඩුගත කිරීම අවහිර කර ඇත (HTTP 409 අඛණ්ඩතා ගැටුම): ගොනු අන්තර්ගතය සේවාදායකයේ පවතින පොතක් සමඟ ගැටෙයි",
+  "Exit In-Page": "පිටුව තුළ ප්‍රකාරයෙන් ඉවත් වන්න",
+  "In-Page": "පිටුව තුළ",
+  "This PDF has no text to read": "මෙම PDF හි කියවීමට පෙළක් නැත"
 }

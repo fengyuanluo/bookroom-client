@@ -465,7 +465,6 @@
   "Access Token": "Hozzáférési token",
   "Paste your Readwise access token": "Illessze be a Readwise hozzáférési tokent",
   "Unable to start RSVP": "Az RSVP nem indítható el",
-  "RSVP not supported for PDF": "RSVP nem támogatott PDF fájlokhoz",
   "Select Chapter": "Fejezet kiválasztása",
   "Speed Reading": "Gyorsolvasás",
   "Close Speed Reading": "Gyorsolvasás bezárása",
@@ -2878,5 +2877,8 @@
   "In Cloud": "Felhőben",
   "Current Remote": "Jelenlegi távirányító",
   "Upload blocked (HTTP 409 integrity conflict): {{detail}}": "Feltöltés blokkolva (HTTP 409 integritásütközés): {{detail}}",
-  "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "Feltöltés blokkolva (HTTP 409 integritási ütközés): a fájl tartalma ütközik a kiszolgálón már meglévő könyvvel"
+  "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "Feltöltés blokkolva (HTTP 409 integritási ütközés): a fájl tartalma ütközik a kiszolgálón már meglévő könyvvel",
+  "Exit In-Page": "Kilépés az oldalon módból",
+  "In-Page": "Az oldalon",
+  "This PDF has no text to read": "Ebben a PDF-ben nincs olvasható szöveg"
 }
