@@ -1010,6 +1010,17 @@ export const SYNC_NOTES_INTERVAL_SEC = 5;
 export const SYNC_BOOKS_INTERVAL_SEC = 5;
 export const CHECK_UPDATE_INTERVAL_SEC = 24 * 60 * 60;
 
+// BookRoom server-side library search (GET /api/v1/books?q=): page through the
+// server's max page size, cap total results, and debounce keystrokes.
+export const SERVER_BOOK_SEARCH_PAGE_SIZE = 200;
+export const SERVER_BOOK_SEARCH_MAX_RESULTS = 1000;
+export const SERVER_BOOK_SEARCH_DEBOUNCE_MS = 400;
+
+// Auto-refresh the BookRoom library (book rows carry shelf + metadata): one
+// throttle shared by focus/visibility/online, plus a periodic catch-up.
+export const BOOKS_PULL_FOREGROUND_THROTTLE_MS = 10_000;
+export const BOOKS_PULL_PERIODIC_INTERVAL_MS = 300_000;
+
 export const MAX_ZOOM_LEVEL = 500;
 export const MIN_ZOOM_LEVEL = 50;
 export const ZOOM_STEP = 10;

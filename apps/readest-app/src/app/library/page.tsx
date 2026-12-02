@@ -93,6 +93,7 @@ import { VocabularyDialog } from '@/components/vocabulary/VocabularyDialog';
 import { KeyboardShortcutsHelp } from '@/components/KeyboardShortcutsHelp';
 import LocalSendManager from '@/components/localsend/LocalSendManager';
 import { BookDetailModal } from '@/components/metadata';
+import GroupingModal from './components/GroupingModal';
 import { UpdaterWindow } from '@/components/UpdaterWindow';
 import { CatalogDialog } from './components/OPDSDialog';
 import { MigrateDataWindow } from './components/MigrateDataWindow';
@@ -280,6 +281,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
   const librarySearchTargetRef = useRef(librarySearchTarget);
   const librarySearchConfigRef = useRef(librarySearchConfig);
   const [showDetailsBook, setShowDetailsBook] = useState<Book | null>(null);
+  const [shelfBook, setShelfBook] = useState<Book | null>(null);
   const [failedImportsModal, setFailedImportsModal] = useState<FailedImport[] | null>(null);
   // "Import from folder" dialog state. Held as a small object rather
   // than a boolean because we need a default starting directory to seed
@@ -1833,6 +1835,19 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     setShowDetailsBook(book);
   };
 
+  // Add-to-shelf from the detail view (reachable from search results). A
+  // synthesized server-only result has no local row yet; insert it first so
+  // GroupingModal can set its group, which the next sync pushes to BookRoom.
+  const handleAddToShelf = (book: Book) => {
+    const store = useLibraryStore.getState();
+    if (!store.getBookByHash(book.hash)) {
+      store.setLibrary([...store.library, book]);
+      appService?.saveLibraryBooks(useLibraryStore.getState().library);
+    }
+    setShowDetailsBook(null);
+    setShelfBook(book);
+  };
+
   const handleNavigateToPath = (path: string | undefined) => {
     const group = path ? getGroupId(path) || '' : '';
     setIsSelectAll(false);
@@ -2033,8 +2048,20 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
           handleBookDeleteLocalCopy={handleBookDelete('local')}
           handleBookPurge={handleBookDelete('purge')}
           handleBookMetadataUpdate={handleUpdateMetadata}
+          onAddToShelf={handleAddToShelf}
           onMetadataValueClick={handleMetadataValueClick}
         />
+      )}
+      {shelfBook && (
+        <ModalPortal>
+          <GroupingModal
+            libraryBooks={libraryBooks}
+            selectedBooks={[shelfBook.hash]}
+            parentGroupName={''}
+            onCancel={() => setShelfBook(null)}
+            onConfirm={() => setShelfBook(null)}
+          />
+        </ModalPortal>
       )}
       {isTransferQueueOpen && (
         <ModalPortal>

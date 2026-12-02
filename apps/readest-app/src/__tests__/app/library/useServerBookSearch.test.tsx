@@ -1,0 +1,177 @@
+import { cleanup, renderHook, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Book } from '@/types/book';
+import { md5Fingerprint } from '@/utils/md5';
+
+const h = vi.hoisted(() => ({
+  base: 'https://x' as string | null,
+  token: 't' as string | null,
+  local: {} as Record<string, Book>,
+  fetch: vi.fn(),
+}));
+
+vi.mock('@/services/environment', () => ({ getBaseUrl: () => h.base }));
+vi.mock('@/services/bookroom/session', () => ({ getValidAccessToken: async () => h.token }));
+vi.mock('@/store/libraryStore', () => ({
+  useLibraryStore: { getState: () => ({ getBookByHash: (hash: string) => h.local[hash] }) },
+}));
+
+import { useServerBookSearch } from '@/app/library/hooks/useServerBookSearch';
+import { searchLibraryBooks, serverBookToBook } from '@/services/bookroom/api';
+
+const serverItem = (hash: string, over: Record<string, unknown> = {}) => ({
+  hash,
+  format: 'EPUB',
+  size: 1,
+  title: hash,
+  authors: ['Author'],
+  tags: [],
+  workType: 'book',
+  hasCover: false,
+  addedAt: '2026-01-01T00:00:00Z',
+  updatedAt: '2026-01-01T00:00:00Z',
+  ...over,
+});
+const page = (body: unknown) => ({ ok: true, json: async () => body });
+
+beforeEach(() => {
+  h.base = 'https://x';
+  h.token = 't';
+  h.local = {};
+  h.fetch.mockReset();
+  vi.stubGlobal('fetch', h.fetch);
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe('useServerBookSearch', () => {
+  it('pages through the server and maps each result to a local row or a synthesized cloud-only book', async () => {
+    h.local['local'] = {
+      hash: 'local',
+      format: 'EPUB',
+      title: 'LOCAL',
+      author: 'A',
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    h.fetch
+      .mockResolvedValueOnce(page({ items: [serverItem('local')], total: 2, nextCursor: 'c1' }))
+      .mockResolvedValueOnce(page({ items: [serverItem('remote')], total: 2 }));
+
+    const { result } = renderHook(() => useServerBookSearch('q', true));
+    await waitFor(() => expect(result.current.status).toBe('ready'), { timeout: 2000 });
+
+    expect(result.current.total).toBe(2);
+    expect(result.current.books.map((b) => b.hash)).toEqual(['local', 'remote']);
+    // The local hit is the real store row; the server-only hit is a cloud-only synth.
+    expect(result.current.books[0]).toBe(h.local['local']);
+    expect(result.current.books[1]!.uploadedAt).not.toBeNull();
+    expect(result.current.books[1]!.coverHash).toBeNull();
+    expect(h.fetch).toHaveBeenCalledTimes(2);
+    expect(String(h.fetch.mock.calls[1]![0])).toContain('cursor=c1');
+  });
+
+  it('filters out formats Readest cannot open (ADR 0012, e.g. CBR)', async () => {
+    h.fetch.mockResolvedValueOnce(
+      page({
+        items: [serverItem('epub1', { format: 'EPUB' }), serverItem('cbr1', { format: 'CBR' })],
+        total: 2,
+      }),
+    );
+
+    const { result } = renderHook(() => useServerBookSearch('q', true));
+    await waitFor(() => expect(result.current.status).toBe('ready'), { timeout: 2000 });
+
+    expect(result.current.books.map((b) => b.hash)).toEqual(['epub1']);
+  });
+
+  it('reacts to libraryBooks updates without refetching and omits locally deleted books', async () => {
+    h.fetch.mockResolvedValueOnce(page({ items: [serverItem('h1'), serverItem('h2')], total: 2 }));
+    const initialLibrary: Book[] = [];
+
+    const { result, rerender } = renderHook(({ books }) => useServerBookSearch('q', true, books), {
+      initialProps: { books: initialLibrary },
+    });
+    await waitFor(() => expect(result.current.status).toBe('ready'), { timeout: 2000 });
+    expect(result.current.books.map((b) => b.hash)).toEqual(['h1', 'h2']);
+    expect(result.current.books[0]!.coverHash).toBeNull();
+
+    // Local pull brings h1 with a cover and shelf; h2 is deleted locally.
+    const syncedH1: Book = {
+      hash: 'h1',
+      format: 'EPUB',
+      title: 'Synced H1',
+      author: 'Author',
+      coverHash: 'cov1',
+      groupName: 'SciFi',
+      groupId: md5Fingerprint('SciFi'),
+      createdAt: 1,
+      updatedAt: 2,
+    };
+    const deletedH2: Book = {
+      hash: 'h2',
+      format: 'EPUB',
+      title: 'Deleted H2',
+      author: 'Author',
+      deletedAt: 99,
+      createdAt: 1,
+      updatedAt: 2,
+    };
+    rerender({ books: [syncedH1, deletedH2] });
+
+    expect(result.current.books).toEqual([syncedH1]);
+    expect(h.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back when there is no server/token so the caller uses the local filter', async () => {
+    h.token = null;
+    const { result } = renderHook(() => useServerBookSearch('q', true));
+    await waitFor(() => expect(result.current.status).toBe('fallback'), { timeout: 2000 });
+    expect(result.current.books).toEqual([]);
+    expect(h.fetch).not.toHaveBeenCalled();
+  });
+
+  it('falls back on HTTP error responses', async () => {
+    h.fetch.mockResolvedValueOnce({
+      ok: false,
+      statusText: 'Internal Server Error',
+      json: async () => ({ detail: 'db busy' }),
+    });
+    const { result } = renderHook(() => useServerBookSearch('q', true));
+    await waitFor(() => expect(result.current.status).toBe('fallback'), { timeout: 2000 });
+    expect(result.current.books).toEqual([]);
+  });
+
+  it('is idle and never fetches when disabled', () => {
+    const { result } = renderHook(() => useServerBookSearch('q', false));
+    expect(result.current.status).toBe('idle');
+    expect(h.fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('searchLibraryBooks & serverBookToBook', () => {
+  it('caps the walk at maxResults and reports truncation', async () => {
+    h.fetch.mockResolvedValueOnce(
+      page({ items: [serverItem('a'), serverItem('b')], total: 5, nextCursor: 'c1' }),
+    );
+    const result = await searchLibraryBooks('q', { maxResults: 1 });
+    expect(result?.items.map((i) => i.hash)).toEqual(['a']);
+    expect(result?.truncated).toBe(true);
+    expect(result?.total).toBe(5);
+    expect(h.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns null without a token', async () => {
+    h.token = null;
+    expect(await searchLibraryBooks('q')).toBeNull();
+    expect(h.fetch).not.toHaveBeenCalled();
+  });
+
+  it('populates groupId matching libraryStore when server state carries a shelf', () => {
+    const book = serverBookToBook(serverItem('s1', { state: { shelf: 'Fiction/SciFi' } }));
+    expect(book.groupName).toBe('Fiction/SciFi');
+    expect(book.groupId).toBe(md5Fingerprint('Fiction/SciFi'));
+  });
+});

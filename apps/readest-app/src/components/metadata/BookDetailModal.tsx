@@ -29,6 +29,7 @@ interface BookDetailModalProps {
   handleBookDeleteLocalCopy?: (book: Book) => void;
   handleBookPurge?: (book: Book) => void;
   handleBookMetadataUpdate?: (book: Book, updatedMetadata: BookMetadata, tags: string[]) => void;
+  onAddToShelf?: (book: Book) => void;
   onMetadataValueClick?: (type: 'tag' | 'subject', value: string) => void;
 }
 
@@ -54,6 +55,7 @@ const BookDetailModal: React.FC<BookDetailModalProps> = ({
   handleBookDeleteLocalCopy,
   handleBookPurge,
   handleBookMetadataUpdate,
+  onAddToShelf,
   onMetadataValueClick,
 }) => {
   const _ = useTranslation();
@@ -267,6 +269,7 @@ const BookDetailModal: React.FC<BookDetailModalProps> = ({
                 onDownload={handleBookDownload ? handleRedownload : undefined}
                 onUpload={handleBookUpload ? handleReupload : undefined}
                 onExport={handleBookExport}
+                onAddToShelf={onAddToShelf ? () => onAddToShelf(displayBook) : undefined}
                 onMetadataValueClick={onMetadataValueClick}
               />
             )}

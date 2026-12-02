@@ -288,3 +288,19 @@ describe('BookDetailView untrusted description', () => {
     expect(description.querySelector('iframe')).toBeNull();
   });
 });
+
+describe('BookDetailView add to shelf', () => {
+  it('renders the Add to Shelf action and calls the handler when provided', () => {
+    const onAddToShelf = vi.fn();
+    const { container } = renderView({ onAddToShelf });
+    const button = container.querySelector('button[title="Add to Shelf"]');
+    expect(button).toBeTruthy();
+    fireEvent.click(button!);
+    expect(onAddToShelf).toHaveBeenCalledTimes(1);
+  });
+
+  it('omits the Add to Shelf action when no handler is given', () => {
+    const { container } = renderView();
+    expect(container.querySelector('button[title="Add to Shelf"]')).toBeNull();
+  });
+});

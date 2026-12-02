@@ -5,7 +5,11 @@ import { useEnv } from '@/context/EnvContext';
 import { useAuth } from '@/context/AuthContext';
 import { useLibraryStore } from '@/store/libraryStore';
 import { useTranslation } from '@/hooks/useTranslation';
-import { SYNC_BOOKS_INTERVAL_SEC } from '@/services/constants';
+import {
+  SYNC_BOOKS_INTERVAL_SEC,
+  BOOKS_PULL_FOREGROUND_THROTTLE_MS,
+  BOOKS_PULL_PERIODIC_INTERVAL_MS,
+} from '@/services/constants';
 import { throttle } from '@/utils/throttle';
 import { debounce } from '@/utils/debounce';
 import { eventDispatcher } from '@/utils/event';
@@ -191,6 +195,49 @@ export const useBooksSync = () => {
     if (!user || !useSyncInited || !libraryLoaded) return;
     pullLibrary();
   }, [user, useSyncInited, libraryLoaded, pullLibrary]);
+
+  // Keep the library fresh while it stays open: book rows carry shelf (group)
+  // and metadata, and the mount/import/manual triggers above are not enough to
+  // surface a change made on the server or another device. Pull incrementally
+  // on focus/visibility/online (one shared throttle) and on a periodic tick.
+  // `pullLibrary` is single-flight (isPullingRef), so overlaps are dropped.
+  const pullLibraryRef = useRef(pullLibrary);
+  useEffect(() => {
+    pullLibraryRef.current = pullLibrary;
+  }, [pullLibrary]);
+  useEffect(() => {
+    if (!user || !useSyncInited || !libraryLoaded) return;
+    let lastForegroundPullAt = 0;
+    const foreground = (source: 'focus' | 'visibilitychange' | 'online') => {
+      if (
+        source === 'visibilitychange' &&
+        typeof document !== 'undefined' &&
+        document.visibilityState !== 'visible'
+      )
+        return;
+      const now = Date.now();
+      if (now - lastForegroundPullAt < BOOKS_PULL_FOREGROUND_THROTTLE_MS) return;
+      lastForegroundPullAt = now;
+      pullLibraryRef.current();
+    };
+    const onFocus = () => foreground('focus');
+    const onVisibility = () => foreground('visibilitychange');
+    const onOnline = () => foreground('online');
+    const onTick = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      pullLibraryRef.current();
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('online', onOnline);
+    const timer = setInterval(onTick, BOOKS_PULL_PERIODIC_INTERVAL_MS);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('online', onOnline);
+      clearInterval(timer);
+    };
+  }, [user, useSyncInited, libraryLoaded]);
 
   const updateLibrary = useCallback(async () => {
     if (!syncedBooks?.length) return;

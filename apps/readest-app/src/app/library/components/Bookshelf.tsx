@@ -45,6 +45,7 @@ import { presentBookshelf } from '@/services/bookshelves/presentation';
 import type { BookshelfDefinition } from '@/types/bookshelf';
 import { resolveBookshelfLayout } from '@/services/bookshelves/definitions';
 import BookshelfStream, { type ShelfSection } from './BookshelfStream';
+import { useServerBookSearch } from '../hooks/useServerBookSearch';
 import { eventDispatcher } from '@/utils/event';
 import { getLocalBookFilename } from '@/utils/book';
 import { MIMETYPES, EXTS } from '@/libs/document';
@@ -252,10 +253,16 @@ const Bookshelf: React.FC<BookshelfProps> = ({
     [libraryBooks, currentRemote],
   );
 
+  // On the BookRoom remote, book-mode search queries the whole server library
+  // (GET /api/v1/books); it falls back to the local filter while loading, on
+  // error, offline, or on any other remote.
+  const serverSearchEnabled = currentRemote === 'bookroom';
+  const serverSearch = useServerBookSearch(queryTerm, serverSearchEnabled, libraryBooks);
   const filteredBooks = useMemo(() => {
-    const bookFilter = createBookFilter(queryTerm);
-    return queryTerm ? visibleBooks.filter((book) => bookFilter(book)) : visibleBooks;
-  }, [visibleBooks, queryTerm]);
+    if (!queryTerm) return visibleBooks;
+    if (serverSearchEnabled && serverSearch.status === 'ready') return serverSearch.books;
+    return visibleBooks.filter(createBookFilter(queryTerm));
+  }, [visibleBooks, queryTerm, serverSearchEnabled, serverSearch.status, serverSearch.books]);
 
   const manualGroupName = groupBy === LibraryGroupByType.Group ? getGroupName(groupId) : undefined;
   const pageDurations = useMedianPageDurationsSecs(libraryBooks, showTimeRemaining);
@@ -513,6 +520,18 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   };
 
   const groupSelectedBooks = () => {
+    // A synthesized server-search result may not exist in libraryStore yet;
+    // insert it first so GroupingModal can assign its shelf and sync it.
+    const store = useLibraryStore.getState();
+    const missing = getSelectedBooks()
+      .filter((id) => !store.getBookByHash(id))
+      .map((id) => filteredBooks.find((b) => b.hash === id))
+      .filter((b): b is Book => !!b);
+    if (missing.length > 0) {
+      const next = [...store.library, ...missing];
+      store.setLibrary(next);
+      appService?.saveLibraryBooks(next);
+    }
     setShowSelectModeActions(false);
     setShowGroupingModal(true);
   };

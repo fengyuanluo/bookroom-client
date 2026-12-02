@@ -5,6 +5,7 @@ import {
   MdOutlineCloudUpload,
   MdOutlineDelete,
   MdOutlineEdit,
+  MdOutlineCreateNewFolder,
   MdMenu,
   MdExpandMore,
   MdExpandLess,
@@ -48,6 +49,7 @@ interface BookDetailViewProps {
   onDownload?: () => void;
   onUpload?: () => void;
   onExport?: () => void;
+  onAddToShelf?: () => void;
   onMetadataValueClick?: (type: 'tag' | 'subject', value: string) => void;
 }
 
@@ -62,6 +64,7 @@ const BookDetailView: React.FC<BookDetailViewProps> = ({
   onDownload,
   onUpload,
   onExport,
+  onAddToShelf,
   onMetadataValueClick,
 }) => {
   const _ = useTranslation();
@@ -140,6 +143,11 @@ const BookDetailView: React.FC<BookDetailViewProps> = ({
                 title={_('Edit Metadata')}
               >
                 <MdOutlineEdit className='hover:fill-blue-500' />
+              </button>
+            )}
+            {onAddToShelf && (
+              <button onClick={onAddToShelf} title={_('Add to Shelf')}>
+                <MdOutlineCreateNewFolder className='fill-base-content' />
               </button>
             )}
             {book.uploadedAt && onDownload && (
