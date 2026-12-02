@@ -19,8 +19,10 @@ const syncState = vi.hoisted(() => ({
   lastSyncedAtBooks: 0,
 }));
 
+const mockUser = vi.hoisted(() => ({ id: 'user-1' }));
+
 vi.mock('@/context/AuthContext', () => ({
-  useAuth: () => ({ user: { id: 'user-1' } }),
+  useAuth: () => ({ user: mockUser }),
 }));
 vi.mock('@/context/EnvContext', () => ({
   useEnv: () => ({ envConfig: {}, appService }),

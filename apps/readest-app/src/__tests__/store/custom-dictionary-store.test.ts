@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 vi.mock('@/services/sync/replicaPublish', () => ({
@@ -438,6 +439,22 @@ describe('customDictionaryStore — web search CRUD', () => {
   });
 });
 
+describe('customDictionaryStore — saveCustomDictionaries write (#7728)', () => {
+  it('rejects when the settings write fails, so a caller can keep its form open', async () => {
+    type SettingsState = ReturnType<typeof useSettingsStore.getState>;
+    useSettingsStore.setState({
+      settings: { customDictionaries: [] } as unknown as SettingsState['settings'],
+      setSettings: (s: SettingsState['settings']) => useSettingsStore.setState({ settings: s }),
+      saveSettings: vi.fn().mockRejectedValue(new Error('disk full')),
+    } as unknown as SettingsState);
+    await expect(
+      useCustomDictionaryStore
+        .getState()
+        .saveCustomDictionaries({ name: 'env' } as unknown as EnvConfigType),
+    ).rejects.toThrow('disk full');
+  });
+});
+
 describe('customDictionaryStore — saveCustomDictionaries reference identity (PR 6)', () => {
   it('replaces useSettingsStore.settings with a NEW reference so subscribers fire', async () => {
     // Seed the settings store with a real reducer so setSettings actually
@@ -706,6 +723,7 @@ describe('customDictionaryStore — loadCustomDictionaries reconciliation', () =
       'imp-known',
       'builtin:system',
       'builtin:context',
+      'builtin:xray',
       'web:builtin:google',
       'web:builtin:urban',
       'web:builtin:merriam-webster',
@@ -922,6 +940,32 @@ describe('customDictionaryStore — saveLookupsToVocabulary (#789)', () => {
   });
 });
 
+describe('customDictionaryStore — Anki card dictionary (#7728)', () => {
+  it('keeps the chosen dictionary across a load, and clears it', async () => {
+    type SettingsState = ReturnType<typeof useSettingsStore.getState>;
+    useSettingsStore.setState({
+      settings: {
+        customDictionaries: [],
+        dictionarySettings: {
+          providerOrder: ['builtin:wiktionary'],
+          providerEnabled: { 'builtin:wiktionary': true },
+          webSearches: [],
+          ankiEntryProviderId: 'builtin:wiktionary',
+        },
+      } as unknown as SettingsState['settings'],
+    } as unknown as SettingsState);
+    const fakeEnv = {
+      getAppService: () => Promise.resolve({ exists: vi.fn().mockResolvedValue(false) }),
+    } as unknown as EnvConfigType;
+    await useCustomDictionaryStore.getState().loadCustomDictionaries(fakeEnv);
+    expect(useCustomDictionaryStore.getState().settings.ankiEntryProviderId).toBe(
+      'builtin:wiktionary',
+    );
+    useCustomDictionaryStore.getState().setAnkiEntryProviderId(undefined);
+    expect(useCustomDictionaryStore.getState().settings.ankiEntryProviderId).toBeUndefined();
+  });
+});
+
 describe('customDictionaryStore — system dictionary fullscreen (#7101)', () => {
   it.each([true, false])('keeps fullscreen=%s saved during a pending load', async (enabled) => {
     type SettingsState = ReturnType<typeof useSettingsStore.getState>;
@@ -1018,18 +1062,30 @@ describe('customDictionaryStore — context dictionary (#5544)', () => {
       contextPromptId: 'custom',
       contextSystemPrompt: 'Explain historical context.',
       contextMaxOutputTokens: 4096,
+      xrayMaxOutputTokens: 8192,
     };
     seedPersisted({ providerOrder: [], providerEnabled: {}, ...options });
     await useCustomDictionaryStore.getState().loadCustomDictionaries(fakeEnv);
     expect(useCustomDictionaryStore.getState().settings).toMatchObject(options);
-    useCustomDictionaryStore
-      .getState()
-      .setContextOptions({ contextPromptId: 'default', contextMaxOutputTokens: 0 });
+    useCustomDictionaryStore.getState().setContextOptions({
+      contextPromptId: 'default',
+      contextMaxOutputTokens: 0,
+      xrayMaxOutputTokens: 0,
+    });
     expect(useCustomDictionaryStore.getState().settings).toMatchObject({
       contextPromptId: 'default',
       contextMaxOutputTokens: 0,
+      xrayMaxOutputTokens: 0,
       contextSystemPrompt: options.contextSystemPrompt,
     });
+  });
+
+  it('keeps X-Ray names underlined in the text across loads (#8015)', async () => {
+    seedPersisted({ providerOrder: [], providerEnabled: {}, xrayInline: true });
+    await useCustomDictionaryStore.getState().loadCustomDictionaries(fakeEnv);
+    expect(useCustomDictionaryStore.getState().settings.xrayInline).toBe(true);
+    useCustomDictionaryStore.getState().setContextOptions({ xrayInline: false });
+    expect(useCustomDictionaryStore.getState().settings.xrayInline).toBe(false);
   });
 
   it('keeps the chosen translator across loads and updates it', async () => {

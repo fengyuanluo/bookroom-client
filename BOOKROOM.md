@@ -1,6 +1,6 @@
-# BookRoom Reader — Readest v0.12.20 硬分叉
+# BookRoom Reader — Readest 硬分叉
 
-BookRoom 的官方客户端。基线：`upstream` = github.com/readest/readest，tag `v0.12.20`（`28aab23e0`）。设计依据在 BookRoom 仓库 `docs/adr/0009`（硬分叉）、`0010`（多远程隔离）、`0011`（TXT 原样存储）、`0013`（书库投影）与 `docs/compatibility.md`（服务端契约）。
+BookRoom 的官方客户端。基线：`upstream` = github.com/readest/readest，`main`（`4a2a7b43b`，含 `v0.12.26` 及后续提交）。设计依据在 BookRoom 仓库 `docs/adr/0009`（硬分叉）、`0010`（多远程隔离）、`0011`（TXT 原样存储）、`0013`（书库投影）与 `docs/compatibility.md`（服务端契约）。
 
 ## 改动清单
 

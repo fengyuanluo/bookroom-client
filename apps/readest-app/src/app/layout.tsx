@@ -8,7 +8,7 @@ import '../styles/globals.css';
 
 const title = 'BookRoom';
 const description =
-  'BookRoom: your self-hosted library, read anywhere with progress, notes and shelves in sync.';
+  'BookRoom: your self-hosted library, read anywhere with progress, notes and reading lists in sync.';
 
 // Served by a self-hosted BookRoom server, so no fixed origin and no social
 // preview cards.

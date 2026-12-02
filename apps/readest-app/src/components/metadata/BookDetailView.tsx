@@ -35,6 +35,7 @@ import {
 import { saveSysSettings } from '@/helpers/settings';
 import BookCover from '@/components/BookCover';
 import BookCoverViewer, { useBookCoverViewer } from '@/components/BookCoverViewer';
+import BookStatsSection from '@/components/stats/BookStatsSection';
 import Dropdown from '../Dropdown';
 import MenuItem from '../MenuItem';
 
@@ -43,6 +44,7 @@ interface BookDetailViewProps {
   metadata: BookMetadata | null;
   fileSize: number | null;
   onEdit?: () => void;
+  onRefreshMetadata?: () => void;
   onDelete?: () => void;
   onDeleteCloudBackup?: () => void;
   onDeleteLocalCopy?: () => void;
@@ -58,6 +60,7 @@ const BookDetailView: React.FC<BookDetailViewProps> = ({
   metadata,
   fileSize,
   onEdit,
+  onRefreshMetadata,
   onDelete,
   onDeleteCloudBackup,
   onDeleteLocalCopy,
@@ -221,6 +224,15 @@ const BookDetailView: React.FC<BookDetailViewProps> = ({
                     openExternalUrl(getGoodreadsSearchUrl(getBookGoodreadsQuery(book)))
                   }
                 />
+                {onRefreshMetadata && (
+                  <MenuItem
+                    noIcon
+                    transient
+                    label={_('Refresh Metadata')}
+                    disabled={!hasLocalFile}
+                    onClick={onRefreshMetadata}
+                  />
+                )}
                 {onExport && (
                   <MenuItem
                     noIcon
@@ -309,7 +321,9 @@ const BookDetailView: React.FC<BookDetailViewProps> = ({
                 </div>
                 <div className='col-span-2 overflow-hidden sm:col-span-1'>
                   <span className='font-bold'>{_('Identifier')}</span>
-                  <p className='text-neutral-content line-clamp-1 text-sm'>
+                  {/* Left to right, so a long identifier is cut at its end in an
+                      RTL UI too; aligned under its label there. */}
+                  <p className='text-neutral-content line-clamp-1 text-sm rtl:text-right' dir='ltr'>
                     {metadata?.identifier || _('Unknown')}
                   </p>
                 </div>
@@ -419,6 +433,7 @@ const BookDetailView: React.FC<BookDetailViewProps> = ({
             </div>
           )}
         </div>
+        <BookStatsSection book={book} />
         <div className='metadata-description'>
           <button
             className={clsx(

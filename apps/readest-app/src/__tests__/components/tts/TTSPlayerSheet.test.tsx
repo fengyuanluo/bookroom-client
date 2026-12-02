@@ -1,3 +1,4 @@
+import { bookDataStoreHooks } from '@/__tests__/helpers/book-data-store-mock';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
@@ -58,7 +59,10 @@ vi.mock('@/store/readerStore', () => ({
   }),
 }));
 
-const settings = { globalViewSettings: { ttsRate: 1.0, ttsSentenceGap: 0.15 } };
+const settings = {
+  globalViewSettings: { ttsRate: 1.0, ttsSentenceGap: 0.15 },
+  ttsNarrationSkipSeconds: undefined as number | undefined,
+};
 const saveSettings = vi.fn();
 const settingsState = { settings, setSettings: vi.fn(), saveSettings };
 vi.mock('@/store/settingsStore', () => ({
@@ -67,12 +71,14 @@ vi.mock('@/store/settingsStore', () => ({
 
 const getBookData = vi.fn();
 vi.mock('@/store/bookDataStore', () => ({
-  useBookDataStore: () => ({ getBookData }),
+  ...bookDataStoreHooks(() => ({ getBookData })),
 }));
 
 const saveViewSettings = vi.fn();
+const saveSysSettings = vi.fn();
 vi.mock('@/helpers/settings', () => ({
   saveViewSettings: (...args: unknown[]) => saveViewSettings(...args),
+  saveSysSettings: (...args: unknown[]) => saveSysSettings(...args),
 }));
 
 vi.mock('@/store/readerProgressStore', () => ({
@@ -98,6 +104,7 @@ vi.mock('@/app/reader/components/tts/TTSChaptersView', () => ({
 }));
 
 import TTSPlayerSheet from '@/app/reader/components/tts/TTSPlayerSheet';
+import { TTSUtils } from '@/services/tts/TTSUtils';
 
 const waitFor = <T,>(callback: () => T | Promise<T>) =>
   waitForWithOptions(callback, { interval: 1 });
@@ -136,15 +143,18 @@ const makeProps = (overrides: Record<string, unknown> = {}) => ({
   onGetVoices: vi.fn().mockResolvedValue(voiceGroups),
   onSetVoice: vi.fn(),
   onGetVoiceId: vi.fn().mockReturnValue('ava'),
+  voiceId: 'ava',
   onSelectTimeout: vi.fn(),
   onSeek: vi.fn().mockResolvedValue(undefined),
   onSeekPreview: vi.fn(),
+  onSeekRelative: vi.fn().mockResolvedValue(undefined),
   onGetPlaybackInfo: vi
     .fn()
     .mockReturnValue({ position: 10, duration: 100, measuredFraction: 0.4 }),
   // Lyric view off by default here: these tests cover the cover player, and
   // the lyric layout has its own suite.
   supportsLyrics: false,
+  supportsNarrationTimeSkip: false,
   buffering: false,
   onGetLyrics: vi.fn().mockResolvedValue(null),
   onGetActiveIndex: vi.fn().mockReturnValue(-1),
@@ -172,6 +182,10 @@ const makeProps = (overrides: Record<string, unknown> = {}) => ({
 
 describe('TTSPlayerSheet', () => {
   beforeEach(() => {
+    settings.ttsNarrationSkipSeconds = undefined;
+    saveSysSettings.mockImplementation((_env, _key, value) => {
+      settings.ttsNarrationSkipSeconds = value;
+    });
     viewSettings['ttsRate'] = 1.0;
     viewSettings['ttsSentenceGap'] = 0.15;
     viewSettings['isEink'] = false;
@@ -197,6 +211,18 @@ describe('TTSPlayerSheet', () => {
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
+    localStorage.removeItem('ttsFavoriteVoices');
+  });
+
+  test('the highlight button highlights without toggling playback', () => {
+    const onHighlight = vi.fn();
+    const props = makeProps({ onHighlight });
+    render(<TTSPlayerSheet {...props} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Highlight' }));
+
+    expect(onHighlight).toHaveBeenCalledOnce();
+    expect(props.onTogglePlay).not.toHaveBeenCalled();
   });
 
   test('opened while the clients initialize, it loads the voices once they are ready', async () => {
@@ -210,10 +236,30 @@ describe('TTSPlayerSheet', () => {
     expect((screen.getByLabelText('Previous Paragraph') as HTMLButtonElement).disabled).toBe(true);
     props.onGetVoices.mockResolvedValue(voiceGroups);
     props.onGetVoiceId.mockReturnValue('ava');
-    rerender(<TTSPlayerSheet {...props} clientsReady />);
+    rerender(<TTSPlayerSheet {...props} clientsReady voiceId='ava' />);
     expect(await waitFor(() => screen.getByText('Ava'))).toBeTruthy();
     expect(props.onGetVoices).toHaveBeenCalledTimes(2);
     expect((screen.getByLabelText('Previous Paragraph') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  // #7787: the engine resolves its voice on the first utterance, after the
+  // clients report ready.
+  test('shows the voice the engine resolves while the sheet is open', async () => {
+    const props = makeProps({ onGetVoiceId: vi.fn().mockReturnValue(''), voiceId: '' });
+    const { rerender } = render(<TTSPlayerSheet {...props} />);
+    await waitFor(() => expect(props.onGetVoices).toHaveBeenCalled());
+    expect(screen.queryByText('Ava')).toBeNull();
+    rerender(<TTSPlayerSheet {...props} voiceId='ava' />);
+    expect(await waitFor(() => screen.getByText('Ava'))).toBeTruthy();
+  });
+
+  test('keeps the voice it shows when the engine reports another', async () => {
+    const props = makeProps();
+    const { rerender } = render(<TTSPlayerSheet {...props} />);
+    expect(await waitFor(() => screen.getByText('Ava'))).toBeTruthy();
+    rerender(<TTSPlayerSheet {...props} voiceId='guy' />);
+    expect(screen.getByText('Ava')).toBeTruthy();
+    expect(screen.queryByText('Guy')).toBeNull();
   });
 
   test('a voice list that arrives after a newer one is discarded', async () => {
@@ -376,6 +422,40 @@ describe('TTSPlayerSheet', () => {
     expect(props.onForward).toHaveBeenCalledWith(true);
     fireEvent.click(screen.getByLabelText('Next Paragraph'));
     expect(props.onForward).toHaveBeenCalledWith(false);
+  });
+
+  test('recorded narration can set a custom one-second interval or restore paragraph skips', () => {
+    const props = makeProps({ supportsNarrationTimeSkip: true });
+    render(<TTSPlayerSheet {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Speed' }));
+    const input = screen.getByRole('spinbutton', { name: 'Skip Interval (Seconds)' });
+
+    fireEvent.change(input, { target: { value: '1' } });
+    fireEvent.blur(input);
+    expect(saveSysSettings).toHaveBeenLastCalledWith(envConfig, 'ttsNarrationSkipSeconds', 1);
+    fireEvent.change(input, { target: { value: '0.5' } });
+    fireEvent.blur(input);
+    expect(saveSysSettings).toHaveBeenCalledTimes(1);
+    fireEvent.change(input, { target: { value: '' } });
+    fireEvent.blur(input);
+    expect(saveSysSettings).toHaveBeenLastCalledWith(
+      envConfig,
+      'ttsNarrationSkipSeconds',
+      undefined,
+    );
+  });
+
+  test('a custom recorded narration interval replaces only the paragraph steps', () => {
+    const props = makeProps({ supportsNarrationTimeSkip: true, skipInterval: 3 });
+    render(<TTSPlayerSheet {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Back 3 Seconds' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Forward 3 Seconds' }));
+    expect(props.onSeekRelative.mock.calls).toEqual([[-3], [3]]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Previous Sentence' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next Sentence' }));
+    expect(props.onBackward).toHaveBeenCalledExactlyOnceWith(true);
+    expect(props.onForward).toHaveBeenCalledExactlyOnceWith(true);
   });
 
   test('toggles sentence-by-sentence as a non-style view setting', () => {
@@ -609,6 +689,164 @@ describe('TTSPlayerSheet', () => {
     fireEvent.click(await waitFor(() => screen.getByText('Guy')));
     expect(props.onSetVoice).toHaveBeenCalledWith('guy', 'en-US', false);
     expect(viewSettings['ttsVoice']).toBe('guy');
+  });
+
+  test('voice view shows the engine picker and the voice filter', async () => {
+    render(<TTSPlayerSheet {...makeProps()} />);
+    fireEvent.click(screen.getByLabelText('Voice'));
+    expect(screen.getByLabelText('Voice Engine')).toBeTruthy();
+    // Groups load async; 'All' plus one engine once they arrive.
+    await waitFor(() => screen.getByText('Guy'));
+    const select = screen
+      .getByLabelText('Voice Engine')
+      .parentElement?.parentElement?.querySelector('select');
+    expect(select?.querySelectorAll('option').length).toBe(2);
+    expect(screen.getByLabelText('Filter voices')).toBeTruthy();
+  });
+
+  test('the voice filter narrows the list by name', async () => {
+    render(<TTSPlayerSheet {...makeProps()} />);
+    fireEvent.click(screen.getByLabelText('Voice'));
+    fireEvent.change(await waitFor(() => screen.getByLabelText('Filter voices')), {
+      target: { value: 'Guy' },
+    });
+    expect(screen.getByText('Guy')).toBeTruthy();
+    expect(screen.queryByText('Ava')).toBeNull();
+  });
+
+  test('picking an engine narrows the voice list to that group', async () => {
+    const twoEngines = [
+      ...voiceGroups,
+      {
+        id: 'xunfei',
+        name: 'Xunfei Speech',
+        engine: 'xunfei-tts',
+        voices: [{ id: 'aseng', name: 'Aseng', lang: 'zh-CN', disabled: false }],
+      },
+    ];
+    render(
+      <TTSPlayerSheet {...makeProps({ onGetVoices: vi.fn().mockResolvedValue(twoEngines) })} />,
+    );
+    fireEvent.click(screen.getByLabelText('Voice'));
+    await waitFor(() => screen.getByText('Aseng'));
+    const engineSelect = screen
+      .getByLabelText('Voice Engine')
+      .parentElement?.parentElement?.querySelector('select');
+    fireEvent.change(engineSelect!, { target: { value: 'edge-tts/edge' } });
+    expect(screen.getByText('Guy')).toBeTruthy();
+    expect(screen.queryByText('Aseng')).toBeNull();
+  });
+
+  test('with one engine picked, its starred voices are listed under Favorites first', async () => {
+    TTSUtils.toggleFavoriteVoice('edge-tts', 'guy');
+    const twoEngines = [
+      ...voiceGroups,
+      {
+        id: 'xunfei',
+        name: 'Xunfei Speech',
+        engine: 'xunfei-tts',
+        voices: [{ id: 'aseng', name: 'Aseng', lang: 'zh-CN', disabled: false }],
+      },
+    ];
+    render(
+      <TTSPlayerSheet {...makeProps({ onGetVoices: vi.fn().mockResolvedValue(twoEngines) })} />,
+    );
+    fireEvent.click(screen.getByLabelText('Voice'));
+    await waitFor(() => screen.getByText('Aseng'));
+    const engineSelect = screen
+      .getByLabelText('Voice Engine')
+      .parentElement?.parentElement?.querySelector('select');
+
+    fireEvent.change(engineSelect!, { target: { value: 'edge-tts/edge' } });
+    expect(screen.getByText('Favorites')).toBeTruthy();
+    expect(screen.getAllByText('Guy')).toHaveLength(2);
+
+    fireEvent.change(engineSelect!, { target: { value: 'xunfei-tts/xunfei' } });
+    expect(screen.queryByText('Favorites')).toBeNull();
+  });
+
+  test('the voice view opens on every engine, like the voice library', async () => {
+    const twoEngines = [
+      ...voiceGroups,
+      {
+        id: 'xunfei',
+        name: 'Xunfei Speech',
+        engine: 'xunfei-tts',
+        voices: [{ id: 'aseng', name: 'Aseng', lang: 'zh-CN', disabled: false }],
+      },
+    ];
+    render(
+      <TTSPlayerSheet {...makeProps({ onGetVoices: vi.fn().mockResolvedValue(twoEngines) })} />,
+    );
+    const engineSelect = () =>
+      screen
+        .getByLabelText('Voice Engine')
+        .parentElement?.parentElement?.querySelector('select') as HTMLSelectElement;
+    fireEvent.click(screen.getByLabelText('Voice'));
+    await waitFor(() => screen.getByText('Aseng'));
+    fireEvent.change(engineSelect(), { target: { value: 'xunfei-tts/xunfei' } });
+    fireEvent.change(screen.getByLabelText('Filter voices'), { target: { value: 'Ase' } });
+    expect(screen.queryByText('Guy')).toBeNull();
+
+    fireEvent.click(screen.getByLabelText('Go Back'));
+    fireEvent.click(screen.getByLabelText('Voice'));
+    expect(engineSelect().value).toBe('');
+    expect((screen.getByLabelText('Filter voices') as HTMLInputElement).value).toBe('');
+    expect(screen.getByText('Guy')).toBeTruthy();
+    expect(screen.getByText('Aseng')).toBeTruthy();
+  });
+
+  test('escape in the filter field does not dismiss the player sheet', async () => {
+    const props = makeProps();
+    render(<TTSPlayerSheet {...props} />);
+    fireEvent.click(screen.getByLabelText('Voice'));
+    await waitFor(() => screen.getByText('Ava'));
+    fireEvent.keyDown(screen.getByLabelText('Filter voices'), { key: 'Escape' });
+    expect(props.onClose).not.toHaveBeenCalled();
+  });
+
+  test('the gender tab survives an engine switch and genderless groups stay visible', async () => {
+    const engines = [
+      voiceGroups[0],
+      {
+        id: 'custom',
+        name: 'My Service',
+        engine: 'custom-tts',
+        voices: [{ id: 'aseng', name: 'Aseng', lang: 'zh-CN', disabled: false }],
+      },
+      {
+        id: 'maleonly',
+        name: 'Male Only',
+        engine: 'male-tts',
+        voices: [
+          { id: 'male1', name: 'MaleOne', lang: 'en-US', disabled: false, gender: 'male' as const },
+        ],
+      },
+    ];
+    const props = makeProps({ onGetVoices: vi.fn().mockResolvedValue(engines) });
+    render(<TTSPlayerSheet {...props} />);
+    fireEvent.click(screen.getByLabelText('Voice'));
+    await waitFor(() => screen.getByText('Guy'));
+    fireEvent.click(screen.getByRole('radio', { name: 'Female' }));
+    expect(screen.getByText('Ava')).toBeTruthy();
+    expect(screen.queryByText('Guy')).toBeNull();
+
+    const engineSelect = screen
+      .getByLabelText('Voice Engine')
+      .parentElement?.parentElement?.querySelector('select');
+    // The genderless engine has no gender metadata; its voices must still
+    // list although the retained tab is Female and the tabs are hidden.
+    fireEvent.change(engineSelect!, { target: { value: 'custom-tts/custom' } });
+    await waitFor(() => screen.getByText('Aseng'));
+    // An engine with only male voices must not hide behind the retained
+    // Female tab either: its voices stay listed, with "All" shown selected.
+    fireEvent.change(engineSelect!, { target: { value: 'male-tts/maleonly' } });
+    await waitFor(() => screen.getByText('MaleOne'));
+    expect(screen.getByRole('radio', { name: 'All' }).getAttribute('aria-checked')).toBe('true');
+    // Back to the gendered engine: the retained Female tab narrows it again.
+    fireEvent.change(engineSelect!, { target: { value: 'edge-tts/edge' } });
+    expect(screen.getByText('Ava')).toBeTruthy();
+    expect(screen.queryByText('Guy')).toBeNull();
   });
 
   test('timer button drills into the timer list and selects a timeout', async () => {

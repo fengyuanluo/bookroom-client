@@ -25,6 +25,7 @@ import {
   decideRemoteConflict,
   getRemoteFraction,
   getRemotePage,
+  getRemoteTotalPages,
   isCfiOnPage,
   isCfiProgress,
   isXPointerProgress,
@@ -123,6 +124,21 @@ export const useKOSync = (bookKey: string, provider: KosyncProgressProvider = ko
   // returns this exact unchanged report must not re-open the dialog — only a
   // report that changed since is a new conflict (#5527).
   const resolvedRemoteRef = useRef<KoSyncProgress | null>(null);
+  // Whether this device had a reading position for the book when it was
+  // opened, read before the view opens: the relocate that opens the book
+  // writes config.location, and only then can the first pull run. A book
+  // just added to this device has none, yet its record counts as newer than
+  // any server report: its updatedAt is stamped when the record is created
+  // on this open, after the other device's last sync. Under 'silent' that
+  // kept the empty local record, left the reader at the start of the book
+  // and pushed that start over the other device's position. Used only by the
+  // first pull that gets an answer: after it, the device has a position of
+  // its own (the server's, or the one read here) and the timestamps decide.
+  const noLocalProgressRef = useRef(false);
+  useEffect(() => {
+    const config = getConfig(bookKey);
+    if (config && !config.location) noLocalProgressRef.current = true;
+  }, [bookKey, getConfig]);
 
   // Reactive subscription: drives the auto-push effect and the initial
   // pull-on-open effect below. Reads from readerProgressStore.
@@ -131,6 +147,13 @@ export const useKOSync = (bookKey: string, provider: KosyncProgressProvider = ko
   const checksumMethod = selectConfig(settings)?.checksumMethod;
   const checksumGeneration = useRef(0);
   const pendingPut = useRef<Promise<unknown>>(Promise.resolve());
+  const pendingResumePush = useRef<Promise<unknown>>(Promise.resolve());
+  const lastSentPosition = useRef<{
+    client: ProgressSyncClient;
+    generation: number;
+    progress: string;
+    percentage: number;
+  } | null>(null);
   const documentDigest = kosyncClient && book ? kosyncClient.getDocumentDigest(book) : null;
   const previousDocumentDigest = useRef(documentDigest);
 
@@ -318,14 +341,26 @@ export const useKOSync = (bookKey: string, provider: KosyncProgressProvider = ko
     if (isFixedLayout) {
       const localPageInfo = local.section;
       const remotePage = getRemotePage(remote, localPageInfo?.total ?? 0);
-      if (remotePage !== undefined && remotePercentage > 0) {
-        const localTotalPages = localPageInfo?.total ?? 0;
-        const hasRemotePage = !isNaN(parseInt(remote.progress ?? '', 10));
+      const localTotalPages = localPageInfo?.total ?? 0;
+      const hasRemotePage = !isNaN(parseInt(remote.progress ?? '', 10));
+      // A numeric remote page with a zero percentage is a server that reports
+      // (page - 1) / total (#7503, Kavita on page 1): the total can only come
+      // from the local copy, and there is no division to do.
+      if (
+        remotePage !== undefined &&
+        (remotePercentage > 0 || (hasRemotePage && localTotalPages > 0))
+      ) {
         // A page derived from a percentage alone is a page of the local copy,
         // and only approximate.
-        const remoteTotalPages = hasRemotePage
-          ? Math.round(remotePage / remotePercentage)
-          : localTotalPages;
+        const remoteTotalPages =
+          remotePercentage > 0 && hasRemotePage
+            ? (getRemoteTotalPages(
+                remotePage,
+                remotePercentage,
+                localTotalPages,
+                remote.device === 'Kavita',
+              ) ?? localTotalPages)
+            : localTotalPages;
         const pagesMatch = hasRemotePage && Math.abs(localTotalPages - remoteTotalPages) <= 1;
 
         if (pagesMatch) {
@@ -341,11 +376,23 @@ export const useKOSync = (bookKey: string, provider: KosyncProgressProvider = ko
             percentage: formatProgressPercentage(remotePercentage),
           });
         }
-        // A rounded percentage won't equal the local one even on the same
-        // page, so compare the page it names.
-        showConflictDetails = hasRemotePage
-          ? Math.abs(localPercentage - remotePercentage) > conflictProgressDiffThreshold
-          : remotePage !== (localPageInfo?.current ?? 0) + 1;
+        // Where the page counts are equal, or the page was derived from the
+        // local count, compare the page it names: a rounded percentage won't
+        // equal the local one even on the same page, and Kavita's
+        // (page - 1) / total is a page behind (#7503). This device's own
+        // reports keep the 1% tolerance on top. A page of a copy with another
+        // page count, even one page more, names a different place, so there
+        // the percentages are compared.
+        const isOnRemotePage = remotePage === (localPageInfo?.current ?? 0) + 1;
+        const percentageDiffers =
+          Math.abs(localPercentage - remotePercentage) > conflictProgressDiffThreshold;
+        if (!hasRemotePage) {
+          showConflictDetails = !isOnRemotePage;
+        } else if (remoteTotalPages === localTotalPages) {
+          showConflictDetails = !isOnRemotePage && (!isSameDevice || percentageDiffers);
+        } else {
+          showConflictDetails = percentageDiffers;
+        }
       } else {
         remotePreview = _('Approximately {{percentage}}%', {
           percentage: formatProgressPercentage(remotePercentage),
@@ -427,36 +474,47 @@ export const useKOSync = (bookKey: string, provider: KosyncProgressProvider = ko
         const generation = checksumGeneration.current;
         const currentBook = getBookData(bookKey)?.book;
         if (!currentBook || kosyncClient.getDocumentDigest(currentBook) !== documentDigest) return;
-        const progress = await generateKOProgress();
-        if (generation !== checksumGeneration.current) return;
-        if (!progress || !progress.koProgress) return;
-
-        const put = pendingPut.current.then(async () => {
-          if (generation !== checksumGeneration.current) return;
-          console.log('[KOSync] Pushing progress');
-          const sent = await kosyncClient.updateProgress(
-            currentBook,
-            progress.koProgress,
-            progress.percentage,
-          );
-          recordFlow({
-            connector: provider.name,
-            direction: 'push',
-            kind: 'progress',
-            bookTitle: currentBook.title,
-            count: sent ? 1 : 0,
-            error: kosyncClient.lastError ?? undefined,
+        const push = async () => {
+          const progress = await generateKOProgress();
+          if (generation !== checksumGeneration.current || !progress?.koProgress) return;
+          const put = pendingPut.current.then(async () => {
+            if (generation !== checksumGeneration.current) return;
+            console.log('[KOSync] Pushing progress');
+            const sent = await kosyncClient.updateProgress(
+              currentBook,
+              progress.koProgress,
+              progress.percentage,
+            );
+            if (sent && generation === checksumGeneration.current) {
+              lastSentPosition.current = {
+                client: kosyncClient,
+                generation,
+                progress: progress.koProgress,
+                percentage: progress.percentage,
+              };
+            }
+            recordFlow({
+              connector: provider.name,
+              direction: 'push',
+              kind: 'progress',
+              bookTitle: currentBook.title,
+              count: sent ? 1 : 0,
+              error: kosyncClient.lastError ?? undefined,
+            });
           });
-        });
-        pendingPut.current = put.catch(() => undefined);
-        await put;
+          pendingPut.current = put.catch(() => undefined);
+          await put;
+        };
+        const task = push();
+        pendingResumePush.current = task.catch(() => undefined);
+        await task;
       }, 5000),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [bookKey, appService, kosyncClient, documentDigest],
   );
 
   const pullProgress = useCallback(
-    async () => {
+    async ({ onResume = false } = {}) => {
       if (!progress?.location || !appService || !kosyncClient) return;
 
       const bookData = getBookData(bookKey);
@@ -476,10 +534,18 @@ export const useKOSync = (bookKey: string, provider: KosyncProgressProvider = ko
       }
 
       setSyncState('checking');
+      const locationAtPull = getProgress(bookKey)?.location;
+      if (onResume) await pendingResumePush.current;
       await pendingPut.current;
       if (generation !== checksumGeneration.current) return;
       const remoteProgress = await kosyncClient.getProgress(book);
       if (generation !== checksumGeneration.current) return;
+      // Only the first answer after open can find the device without a
+      // position; from then on the timestamps decide, even if it was empty.
+      // Reading on while it was on its way gives the device a position too.
+      const noLocalProgress =
+        noLocalProgressRef.current && getProgress(bookKey)?.location === locationAtPull;
+      noLocalProgressRef.current = false;
       recordFlow({
         connector: provider.name,
         direction: 'pull',
@@ -503,7 +569,10 @@ export const useKOSync = (bookKey: string, provider: KosyncProgressProvider = ko
         ? remoteProgress.timestamp * 1000
         : Date.now();
       const remoteIsNewer = remoteTimestamp > localTimestamp;
-      if (strategy === 'receive' || (strategy === 'silent' && remoteIsNewer)) {
+      // A record created on this open holds no position for the timestamps
+      // to protect: take the server's.
+      const takeRemote = remoteIsNewer || noLocalProgress;
+      if (strategy === 'receive' || (strategy === 'silent' && takeRemote)) {
         const applied = await applyRemoteProgress(book, bookDoc, remoteProgress, generation);
         if (generation !== checksumGeneration.current) return;
         setSyncState(applied ? 'synced' : 'error');
@@ -515,7 +584,18 @@ export const useKOSync = (bookKey: string, provider: KosyncProgressProvider = ko
           resolved.percentage === remoteProgress.percentage &&
           resolved.timestamp === remoteProgress.timestamp &&
           resolved.device_id === remoteProgress.device_id;
-        if (isAlreadyResolved) {
+        // Parallel views share a device ID. Only ignore an echo of a position
+        // this view successfully sent to the current sync destination.
+        const lastSent = lastSentPosition.current;
+        const isOwnResumePosition =
+          onResume &&
+          !!remoteProgress.device_id &&
+          remoteProgress.device_id === config.deviceId &&
+          lastSent?.client === kosyncClient &&
+          lastSent.generation === generation &&
+          lastSent.progress === remoteProgress.progress &&
+          lastSent.percentage === remoteProgress.percentage;
+        if (isAlreadyResolved || isOwnResumePosition) {
           setSyncState('synced');
           return;
         }
@@ -523,13 +603,14 @@ export const useKOSync = (bookKey: string, provider: KosyncProgressProvider = ko
         // resolve; otherwise return to 'synced' so auto-push keeps working.
         const hasConflict = await promptedSync(book, bookDoc, progress, remoteProgress, generation);
         if (generation !== checksumGeneration.current) return;
+        if (hasConflict) pushProgress.cancel();
         setSyncState(hasConflict ? 'conflict' : 'synced');
       } else {
         setSyncState('synced');
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [bookKey, appService, kosyncClient, settings, progress],
+    [bookKey, appService, kosyncClient, settings, progress, pushProgress],
   );
 
   // use a ref to track the current push/pull functions so they can change without triggering effects
@@ -609,11 +690,12 @@ export const useKOSync = (bookKey: string, provider: KosyncProgressProvider = ko
   }, [progress, syncState, settings, bookKey]);
 
   useWindowActiveChanged((isActive) => {
+    if (syncState === 'conflict') return;
     const { pushProgress, pullProgress } = syncRefs.current;
 
     if (isActive) {
       hasPulledOnce.current = false;
-      pullProgress();
+      pullProgress({ onResume: true });
     } else {
       // Nothing is ever pending in manual mode, so this pair would be the one
       // automatic push that still got through — schedule then flush.

@@ -9,9 +9,9 @@ import { bookRemote, isOnBookRoom } from '@/services/remote';
  * protocol; the others are the third-party file-sync backends.
  *
  * Any subset of providers may be enabled, but each book syncs only to the
- * remote it belongs to (ADR 0010, `resolveBookSyncGate`). Account-level data
- * (settings replicas, reading stats, dictionaries/fonts, translations) always
- * syncs via BookRoom while signed in.
+ * remote it belongs to (ADR 0010, `resolveBookSyncGate`). Custom fonts follow
+ * the same selection (#7793). Account-level data (settings replicas, reading
+ * stats, dictionaries, translations) always syncs via BookRoom while signed in.
  */
 export type CloudSyncProviderKind = 'readest' | FileSyncBackendKind;
 
@@ -20,6 +20,35 @@ export const settingsKeyForBackend = (
   kind: FileSyncBackendKind,
 ): 'webdav' | 'googleDrive' | 's3' | 'onedrive' | 'icloud' =>
   kind === 'gdrive' ? 'googleDrive' : kind;
+
+/** Providers whose saved connection the Integrations page can Forget (#7799). */
+export type ForgettableConnection = 'webdav' | 's3';
+
+/**
+ * Reset a provider's server address and login to the defaults. Per-device
+ * state (`enabled`, `deviceId`, sync toggles, cursors) is kept: Forget only
+ * removes what the user typed into the connect form.
+ */
+export const withConnectionForgotten = (
+  settings: SystemSettings,
+  kind: ForgettableConnection,
+): SystemSettings =>
+  kind === 'webdav'
+    ? {
+        ...settings,
+        webdav: { ...settings.webdav, serverUrl: '', username: '', password: '', rootPath: '/' },
+      }
+    : {
+        ...settings,
+        s3: {
+          ...settings.s3,
+          endpoint: '',
+          region: 'auto',
+          bucket: '',
+          accessKeyId: '',
+          secretAccessKey: '',
+        },
+      };
 
 /** Human-readable provider name (product names — deliberately untranslated). */
 export const cloudProviderDisplayName = (kind: CloudSyncProviderKind): string =>

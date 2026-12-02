@@ -168,15 +168,6 @@ const IntegrationsPanel: React.FC = () => {
     void useCustomOPDSStore.getState().loadCustomOPDSCatalogs(envConfig);
   }, [envConfig]);
 
-  // Android Back / Esc: when any integrations sub-page (KOSync, WebDAV,
-  // Readwise, Hardcover, OPDS, Send-to-Readest) is open, intercept and
-  // step back to the integrations list instead of letting <Dialog>'s
-  // listener close the whole Settings dialog. The hook registers its
-  // sync `native-key-down` listener *after* <Dialog>'s, and
-  // `dispatchSync` walks listeners LIFO — so this one claims Back first
-  // when enabled and `return true` consumes the event. When subPage is
-  // null the hook is disabled and Back falls through to close the dialog
-  // as before.
   useKeyDownActions({
     enabled: subPage !== null,
     onCancel: () => setSubPage(null),

@@ -1,5 +1,5 @@
 import clsx from 'clsx';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 import { Book } from '@/types/book';
 import { getBookWithUpdatedMetadata } from '@/utils/book';
@@ -28,7 +28,11 @@ interface BookDetailModalProps {
   handleBookDeleteCloudBackup?: (book: Book) => void;
   handleBookDeleteLocalCopy?: (book: Book) => void;
   handleBookPurge?: (book: Book) => void;
-  handleBookMetadataUpdate?: (book: Book, updatedMetadata: BookMetadata, tags: string[]) => void;
+  handleBookMetadataUpdate?: (
+    book: Book,
+    updatedMetadata: BookMetadata,
+    tags: string[],
+  ) => void | Promise<void>;
   onAddToShelf?: (book: Book) => void;
   onMetadataValueClick?: (type: 'tag' | 'subject', value: string) => void;
 }
@@ -71,6 +75,7 @@ const BookDetailModal: React.FC<BookDetailModalProps> = ({
   // save, so the details view tracks the saved book locally to refresh its
   // cover/title/author immediately (otherwise it shows the stale prop).
   const [displayBook, setDisplayBook] = useState<Book>(book);
+  const bookHashRef = useRef(book.hash);
 
   // Initialize metadata edit hook
   const {
@@ -130,6 +135,7 @@ const BookDetailModal: React.FC<BookDetailModalProps> = ({
   }, [book]);
 
   useEffect(() => {
+    bookHashRef.current = book.hash;
     setDisplayBook(book);
     setBookTags(book.tags ?? []);
   }, [book]);
@@ -162,6 +168,31 @@ const BookDetailModal: React.FC<BookDetailModalProps> = ({
       setDisplayBook(getBookWithUpdatedMetadata(book, editedMeta, savedTags));
       handleBookMetadataUpdate(book, editedMeta, savedTags);
       setEditMode(false);
+    }
+  };
+
+  const handleRefreshMetadata = async () => {
+    if (!appService || !handleBookMetadataUpdate || fileSize === null || isLoading) return;
+    setIsLoading(true);
+    try {
+      const refreshed = { ...displayBook };
+      if (!(await appService.refreshBookMetadata(refreshed)) || !refreshed.metadata) {
+        throw new Error('No metadata found in the book file');
+      }
+      const metadata = refreshed.metadata;
+      await handleBookMetadataUpdate(book, { ...metadata }, bookTags);
+      // The modal may have moved to another book while the file was read.
+      if (bookHashRef.current !== book.hash) return;
+      setBookMeta(metadata);
+      setDisplayBook(getBookWithUpdatedMetadata(displayBook, metadata, bookTags));
+    } catch (error) {
+      console.error('Failed to refresh metadata:', error);
+      eventDispatcher.dispatch('toast', {
+        type: 'error',
+        message: _('Failed to refresh metadata'),
+      });
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -261,6 +292,11 @@ const BookDetailModal: React.FC<BookDetailModalProps> = ({
                 metadata={bookMeta}
                 fileSize={fileSize}
                 onEdit={handleBookMetadataUpdate ? handleEditMetadata : undefined}
+                onRefreshMetadata={
+                  handleBookMetadataUpdate && appService && !isLoading
+                    ? handleRefreshMetadata
+                    : undefined
+                }
                 onDelete={handleBookDelete ? handleDelete : undefined}
                 onDeleteCloudBackup={
                   handleBookDeleteCloudBackup ? handleDeleteCloudBackup : undefined

@@ -3,11 +3,13 @@ import { BookNote } from '@/types/book';
 import { Insets } from '@/types/misc';
 import { useEnv } from '@/context/EnvContext';
 import { useReaderStore } from '@/store/readerStore';
-import { useBookDataStore } from '@/store/bookDataStore';
+import { useBookData } from '@/store/bookDataStore';
 import { getOSPlatform } from '@/utils/misc';
 import { eventDispatcher } from '@/utils/event';
 import { LONG_HOLD_THRESHOLD } from '@/services/constants';
 import { setSelectionSuppressed } from '@/utils/bridge';
+import { suppressSystemSelectionMenu } from '@/hooks/useSystemSelectionMenu';
+import { initJieba } from '@/utils/jieba';
 import { LINK_TOUCH_HOLD_CLASS, TEXT_SELECTED_CLASS } from '@/utils/style';
 import {
   focusCaretWindowPos,
@@ -18,9 +20,11 @@ import {
   Point,
   rangeFromAnchorToPoint,
   repairJumpedSelectionRange,
+  splitsChineseByCharacter,
   TextSelection,
   trimNoteMarkersFromWordRange,
   trimRangeWhitespaceAroundPoint,
+  widenToChineseWord,
 } from '@/utils/sel';
 import { Corner, useAutoPageTurn } from './useAutoPageTurn';
 import { useInstantAnnotation } from './useInstantAnnotation';
@@ -38,6 +42,7 @@ import {
   SelectionBounds,
   setNativeDragFrozen,
   toDocPoint,
+  toWindowPoint,
 } from '../utils/crossDocSelection';
 import { toParentViewportPoint } from '../utils/annotatorUtil';
 import {
@@ -46,6 +51,7 @@ import {
   getImageViewerGesture,
   releaseImageHoldClick,
   setImageHoldClick,
+  markSelectionDismissClick,
 } from '../utils/iframeEventHandlers';
 
 // Instant-highlight quick action: on touch a plain tap and a swipe are both
@@ -66,6 +72,12 @@ const SELECTION_DRAG_SLOP_PX = 10;
 // when it only extends the selection into adjacent whitespace.
 const DOUBLE_CLICK_DRAG_MOVE_PX = 3;
 
+// Window coordinates of a pointer event in a section document. A fixed-layout
+// page can be shown at a CSS scale, so undo it as well as the frame's offset
+// (the inverse of toDocPoint).
+const windowPointOf = (doc: Document, ev: PointerEvent): Point =>
+  toWindowPoint(doc, { x: ev.clientX, y: ev.clientY }) ?? { x: ev.clientX, y: ev.clientY };
+
 export const useTextSelector = (
   bookKey: string,
   contentInsets: Insets,
@@ -76,11 +88,17 @@ export const useTextSelector = (
   handleDismissPopup: () => void,
 ) => {
   const { appService } = useEnv();
-  const { getBookData } = useBookDataStore();
   const { getView, getViewSettings, getProgress } = useReaderStore();
   const view = getView(bookKey);
-  const bookData = getBookData(bookKey);
+  const bookData = useBookData(bookKey);
+  const bookLang = bookData?.book?.primaryLanguage;
   const osPlatform = getOSPlatform();
+
+  // A word selection in a Chinese book widens through jieba where the platform
+  // splits Chinese by character (#8018); load it before the first one.
+  useEffect(() => {
+    if (bookLang?.startsWith('zh') && splitsChineseByCharacter()) initJieba().catch(() => {});
+  }, [bookLang]);
 
   // Corner-dwell auto page-turn (#1354), now driven by every selection gesture
   // through a shared engagement point — see useAutoPageTurn.
@@ -97,6 +115,12 @@ export const useTextSelector = (
   const isPopuped = useRef(false);
   const isUpToPopup = useRef(false);
   const isTextSelected = useRef(false);
+  // A touch or pen tap while the selection toolbar is up is there to dismiss
+  // it. The webview clears the selection only after the release (WebView2 with
+  // the tap's compatibility mousedown), so the toolbar is already closed when
+  // the tap's single click arrives, and that click must not also turn the page.
+  // A mouse release marks its click instead (markSelectionDismissClick).
+  const isTapDismissingPopup = useRef(false);
   const isTouchStarted = useRef(false);
   // A touch selectionchange deferred until the gesture ends: iOS streams
   // selectionchange while a finger drags the system selection handles, and
@@ -165,6 +189,8 @@ export const useTextSelector = (
   const wordGestureRef = useRef<{
     range: Range;
     trimPoint?: { node: Node; offset: number } | null;
+    // A Chinese word widened from one character (#8018), on the app's handles.
+    widened?: boolean;
   } | null>(null);
 
   // Android hyphen selection-bounds bug (#1553): the selection anchor captured
@@ -177,6 +203,8 @@ export const useTextSelector = (
   // handleSelectionchange must ignore them. Cleared on a delay because
   // selectionchange dispatches a task after the mutation.
   const programmaticSelectionRef = useRef(false);
+  // Text extraction may finish out of order; only the newest selection may publish.
+  const selectionPublicationId = useRef(0);
   const programmaticClearTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // `view.select()` (vim find, #7281) selects its target from the relocate it
   // fires, before that selection's selectionchange. A selection made by
@@ -277,6 +305,7 @@ export const useTextSelector = (
   // Publish the per-page parts as one selection: all their text joined, the
   // range/cfi/index anchored on the first part (#5809).
   const makeCrossDocSelection = async (segments: CrossDocSegment[], handlesSuppressed = false) => {
+    const publication = ++selectionPublicationId.current;
     const parts: { range: Range; index: number; text: string }[] = [];
     for (const segment of segments) {
       const range = rangeFromPositions(segment.doc, segment.start, segment.end);
@@ -286,7 +315,7 @@ export const useTextSelector = (
       parts.push({ range, index: segment.index, text });
     }
     const first = parts[0];
-    if (!first) return false;
+    if (!first || publication !== selectionPublicationId.current) return false;
     isTextSelected.current = true;
     const progress = getProgress(bookKey);
     setSelection({
@@ -347,14 +376,16 @@ export const useTextSelector = (
       // Single-document drag (reflowable books, paginated fixed layout): the
       // range runs from the anchor to the caret under the point in the anchor's
       // own document, exactly as the handles always worked.
-      const feRect = anchor.doc.defaultView?.frameElement?.getBoundingClientRect();
-      const range = rangeFromAnchorToPoint(
-        anchor.doc,
-        anchor.pos.node,
-        anchor.pos.offset,
-        point.x - (feRect?.left ?? 0),
-        point.y - (feRect?.top ?? 0),
-      );
+      const localPoint = toDocPoint(anchor.doc, point);
+      const range = localPoint
+        ? rangeFromAnchorToPoint(
+            anchor.doc,
+            anchor.pos.node,
+            anchor.pos.offset,
+            localPoint.x,
+            localPoint.y,
+          )
+        : null;
       if (!range) return commit ? commitLive() : null;
       await applyProgrammaticSelection(range, anchor.index, commit);
       return rangeBounds(anchor.doc, anchor.index, range);
@@ -425,12 +456,17 @@ export const useTextSelector = (
   // programmatically doesn't bring them back (the engine only draws them for a
   // user-initiated selection). `handlesSuppressed` then hands the job to the
   // app's own handles, which do stack below the popup.
-  const suppressNativeSelectionHandles = async () => {
+  const suppressNativeSelectionHandles = async (publishIndex?: number) => {
     // Desktop has no grabbers to take away, and the dance would only churn the
     // selection the popup is anchored to.
     if (!appService?.isMobile) return;
+    // A republish takes the page it is published for: the other page of a
+    // spread can still hold an older selection.
     const content = getContents().find(
-      (c) => c.doc && c.index != null && isValidSelection(c.doc.getSelection()!),
+      (c) =>
+        c.doc &&
+        (publishIndex === undefined ? c.index != null : c.index === publishIndex) &&
+        isValidSelection(c.doc.getSelection()!),
     );
     if (!content) return;
     const doc = content.doc;
@@ -451,7 +487,11 @@ export const useTextSelector = (
     }
     sel.addRange(range);
     releaseProgrammaticSelection();
-    setSelection((prev) => (prev ? { ...prev, handlesSuppressed: true } : prev));
+    if (publishIndex !== undefined) {
+      await makeSelection(sel, publishIndex, false, true);
+    } else {
+      setSelection((prev) => (prev ? { ...prev, handlesSuppressed: true } : prev));
+    }
   };
 
   // Put back a selection the app dropped itself (#6213). The instant dictionary
@@ -523,13 +563,33 @@ export const useTextSelector = (
     trimPoint?: { node: Node; offset: number } | null,
     wordGesture = false,
   ) => {
+    const publication = ++selectionPublicationId.current;
     isTextSelected.current = true;
     const navigated = navigatedSelectionRef.current;
-    const liveRange = sel.getRangeAt(0);
+    let liveRange = sel.getRangeAt(0);
     const lastGesture = wordGestureRef.current;
+    const sameAsLast = !!lastGesture && isSameRange(liveRange, lastGesture.range);
+    // A long-press on Chinese in Android's WebView selects one character
+    // (#8018): publish its word. The page selection takes the word only once
+    // the finger lifts: set from script, it stops the press from dragging the
+    // selection on, and it has no WebView handles, so the app's own take over.
+    let word =
+      wordGesture && appService?.isAndroidApp ? widenToChineseWord(liveRange, bookLang) : null;
+    let widened = sameAsLast && !!lastGesture?.widened;
+    if (word && !isTouchStarted.current) {
+      guardProgrammaticSelection();
+      sel.removeAllRanges();
+      sel.addRange(word);
+      releaseProgrammaticSelection();
+      liveRange = sel.getRangeAt(0);
+      if (touchWordGestureRef.current) touchWordGestureRef.current.range = liveRange.cloneRange();
+      word = null;
+      widened = true;
+    }
+    if (widened) handlesSuppressed = true;
     if (wordGesture) {
-      wordGestureRef.current = { range: liveRange.cloneRange(), trimPoint };
-    } else if (lastGesture && isSameRange(liveRange, lastGesture.range)) {
+      wordGestureRef.current = { range: liveRange.cloneRange(), trimPoint, widened };
+    } else if (lastGesture && sameAsLast) {
       trimPoint = lastGesture.trimPoint;
       wordGesture = true;
     } else {
@@ -558,24 +618,39 @@ export const useTextSelector = (
     // Selection.getRangeAt() returns the live, associated Range by reference.
     // Clone only for double-click normalization so native touch paths retain
     // their established Range behavior and browser handles stay untouched.
-    const range = trimPoint || wordGesture ? liveRange.cloneRange() : liveRange;
+    const range = word ?? (trimPoint || wordGesture ? liveRange.cloneRange() : liveRange);
     if (trimPoint) trimRangeWhitespaceAroundPoint(range, trimPoint.node, trimPoint.offset);
     if (wordGesture) trimNoteMarkersFromWordRange(range);
+    const text = await getAnnotationText(range);
+    if (publication !== selectionPublicationId.current) return;
     const progress = getProgress(bookKey);
+    // A touch selection on Windows and Linux takes the app's own handles. The
+    // webview draws touch handles only for a selection the user made, so they
+    // go when the release re-adds the range (`rebuildRange`), and nothing was
+    // left to extend the word a long press selects (#7820).
+    const desktopTouch =
+      lastPointerType.current === 'touch' && (osPlatform === 'windows' || osPlatform === 'linux');
     setSelection({
       key: bookKey,
-      text: await getAnnotationText(range),
+      text,
       cfi: view?.getCFI(index, range),
       page: bookData?.isFixedLayout ? index + 1 : progress?.page || 0,
       range,
       index,
-      handlesSuppressed,
+      handlesSuppressed: handlesSuppressed || desktopTouch,
       ...(navigated && { quickActionHandled: true }),
     });
   };
 
   const handleRendererRelocate = (event: Event) => {
-    if ((event as CustomEvent).detail?.reason === 'selection') navigatedSelectionRef.current = true;
+    const reason = (event as CustomEvent).detail?.reason;
+    if (reason === 'selection') navigatedSelectionRef.current = true;
+    // The paginator re-anchored after a re-layout, such as the Notebook pinning
+    // beside the page: keep the Android selection pin (handleScroll) on the
+    // page it chose, not on an offset from the old layout (#7789).
+    if (reason === 'anchor' && selectionPosition.current !== null) {
+      selectionPosition.current = getView(bookKey)?.renderer?.containerPosition ?? null;
+    }
   };
 
   const startInstantAnnotating = (
@@ -639,13 +714,9 @@ export const useTextSelector = (
   // JS-applied user-select at pointer-down proved too late for iOS WebKit's
   // long-press recognizer.
   const armInstantHold = (doc: Document, index: number, ev: PointerEvent) => {
-    const feRect = doc.defaultView?.frameElement?.getBoundingClientRect();
     instantHoldTarget.current = ev.target as HTMLElement;
     instantHoldStartClient.current = { x: ev.clientX, y: ev.clientY };
-    instantHoldStartWindow.current = {
-      x: ev.clientX + (feRect?.left ?? 0),
-      y: ev.clientY + (feRect?.top ?? 0),
-    };
+    instantHoldStartWindow.current = windowPointOf(doc, ev);
     if (instantHoldTimer.current) clearTimeout(instantHoldTimer.current);
     instantHoldTimer.current = setTimeout(() => {
       instantHoldTimer.current = null;
@@ -763,6 +834,8 @@ export const useTextSelector = (
     beginSelectionDrag();
     setImageHoldClick(bookKey, null);
     lastPointerType.current = ev.pointerType;
+    isTapDismissingPopup.current =
+      ev.pointerType !== 'mouse' && (isTextSelected.current || isPopuped.current);
     const selection = ev.pointerType === 'mouse' ? doc.getSelection() : null;
     mouseSelectionAtPointerDown.current = selection
       ? {
@@ -845,12 +918,8 @@ export const useTextSelector = (
     }
     // The listener lives on the book iframe's document, so ev.clientX/Y are in
     // the (very wide, multi-column) iframe viewport. Map to window coordinates
-    // via the iframe element's on-screen rect, like the selection caret.
-    const feRect = doc.defaultView?.frameElement?.getBoundingClientRect();
-    pointerPos.current = {
-      x: ev.clientX + (feRect?.left ?? 0),
-      y: ev.clientY + (feRect?.top ?? 0),
-    };
+    // via the iframe element's on-screen rect and scale, like the selection caret.
+    pointerPos.current = windowPointOf(doc, ev);
     maybeCancelInstantHoldOnMove();
     if (isInstantAnnotating.current) {
       // In scroll mode, detect gesture direction before committing to annotation.
@@ -945,6 +1014,8 @@ export const useTextSelector = (
 
   const handlePointerCancel = (doc: Document, _index: number, _ev: PointerEvent) => {
     isPointerDown.current = false;
+    // A cancelled press never clicks, so it has no single click to consume.
+    isTapDismissingPopup.current = false;
     mouseSelectionAtPointerDown.current = null;
     cancelImageHold();
     doc.documentElement.classList.remove(LINK_TOUCH_HOLD_CLASS);
@@ -1001,15 +1072,9 @@ export const useTextSelector = (
       // touchstart and fed by native touchmove): rebuild between those when
       // the gesture moved; otherwise fall back to the anchor-jump repair.
       const p = pointerPos.current;
-      const feRect = win.frameElement?.getBoundingClientRect();
-      const clamped = p
-        ? rangeFromAnchorToPoint(
-            doc,
-            initial.node,
-            initial.offset,
-            p.x - (feRect?.left ?? 0),
-            p.y - (feRect?.top ?? 0),
-          )
+      const localPoint = p ? toDocPoint(doc, p) : null;
+      const clamped = localPoint
+        ? rangeFromAnchorToPoint(doc, initial.node, initial.offset, localPoint.x, localPoint.y)
         : null;
       const repaired = clamped ?? repairJumpedSelectionRange(sel, initial.node, initial.offset);
       if (repaired) finalRange = repaired;
@@ -1057,7 +1122,7 @@ export const useTextSelector = (
     if (isInstantAnnotating.current) return;
     const sel = doc.getSelection();
     if (!sel || isValidSelection(sel)) return;
-    const range = getWordRangeFromPoint(doc, x, y);
+    const range = getWordRangeFromPoint(doc, x, y, bookLang);
     if (!range) return;
     guardProgrammaticSelection();
     sel.removeAllRanges();
@@ -1091,11 +1156,7 @@ export const useTextSelector = (
     if (crossDocRef.current) {
       const { anchor } = crossDocRef.current;
       if (ev) {
-        const feRect = doc.defaultView?.frameElement?.getBoundingClientRect();
-        extendCrossDocTo(anchor, {
-          x: ev.clientX + (feRect?.left ?? 0),
-          y: ev.clientY + (feRect?.top ?? 0),
-        });
+        extendCrossDocTo(anchor, windowPointOf(doc, ev));
       }
       const segments = crossDocRef.current?.segments ?? [];
       if (segments.length > 0) {
@@ -1171,18 +1232,52 @@ export const useTextSelector = (
       } else if (appService?.isAndroidApp) {
         isUpToPopup.current = false;
       }
-    } else if (ev?.pointerType === 'mouse' && isTextSelected.current) {
+    } else if (ev?.pointerType === 'mouse' && (isTextSelected.current || isPopuped.current)) {
       // The press cleared the selection and its selectionchange was deferred
-      // to this release. The click would dismiss the toolbar, but on a blank
-      // part of a PDF page pdf.js moves `.endOfContent` under the pointer as
-      // the selection collapses, and Chromium then sends no click (#6958).
+      // to this release. On a blank PDF page, pdf.js can move `.endOfContent`
+      // under the pointer and Chromium sends no click (#6958). When a click
+      // does follow, it must not also turn the page.
+      // Text extraction from the last release may still be pending; drop it.
+      selectionPublicationId.current++;
       handleDismissPopup();
       isTextSelected.current = false;
+      isUpToPopup.current = false;
+      if (ev.button === 0) markSelectionDismissClick(doc);
     }
 
     if (osPlatform === 'android' && appService?.isAndroidApp) {
+      // The WebView keeps a long-press's release to itself (the page got a
+      // pointercancel), so a Chinese word published mid-press takes the
+      // selection here, at the native release (#8018).
+      if (
+        isValidSelection(sel) &&
+        isTouchWordSelection(sel) &&
+        widenToChineseWord(sel.getRangeAt(0), bookLang)
+      ) {
+        await makeSelection(sel, index, false, false, null, true);
+      }
       await sanitizeAndroidHyphenSelection(doc, index);
       await suppressNativeHandlesForPages();
+
+      // PDF.js text runs are absolutely positioned. On some Android WebViews
+      // native selection handles jump between runs while the finger drags.
+      // After the initial selection, use Readest's own SelectionRangeEditor
+      // handles for subsequent endpoint adjustments. Cross-page mode already
+      // replaces them; do not interfere with it or with a plain tap. An armed
+      // quick action has already run on this selection, and republishing it
+      // would run the action again, so those keep the native handles.
+      const viewSettings = getViewSettings(bookKey);
+      const quickActionArmed =
+        !!viewSettings?.enableAnnotationQuickActions && !!viewSettings.annotationQuickAction;
+      if (
+        bookData?.book?.format === 'PDF' &&
+        !crossPageEnabled() &&
+        !quickActionArmed &&
+        gestureInitialRef.current &&
+        !sanitizedGestureRef.current
+      ) {
+        await suppressNativeSelectionHandles(index);
+      }
     }
   };
   const handleTouchStart = () => {
@@ -1220,6 +1315,8 @@ export const useTextSelector = (
       }
       makeSelection(sel, index, false, false, null, isTouchWordSelection(sel));
     } else if (isTextSelected.current) {
+      // Text extraction from the last touch may still be pending; drop it.
+      selectionPublicationId.current++;
       handleDismissPopup();
       isTextSelected.current = false;
     }
@@ -1227,6 +1324,7 @@ export const useTextSelector = (
 
   const handleTouchCancel = () => {
     isTouchStarted.current = false;
+    isTapDismissingPopup.current = false;
     isPointerDown.current = false;
     pendingTouchSelection.current = false;
     endSelectionDrag();
@@ -1273,6 +1371,10 @@ export const useTextSelector = (
     if (isValidSelection(sel) && pointerDragActive.current) selectionDragging.current = true;
 
     if (isAndroid) syncSelectionMenuSuppression(isValidSelection(sel));
+    // iOS (#8045): app text selected before may have let the system menu
+    // through; book text shows Readest's toolbar instead. Echoes of our own
+    // writes returned above: they never bring the menu up, so leave it be.
+    if (appService?.isIOSApp && isValidSelection(sel)) suppressSystemSelectionMenu(true);
 
     // First selection of an Android touch gesture: remember the anchor and
     // whether it is prone to the hyphen bounds bug (#1553), before any
@@ -1322,7 +1424,8 @@ export const useTextSelector = (
       makeSelection(sel, index, false, false, null, touchWordGesture);
     } else {
       // Selection cleared (e.g. clicking outside the selection).
-      // Dismiss immediately on all platforms.
+      // Dismiss immediately on all platforms; invalidate pending text extraction.
+      selectionPublicationId.current++;
       navigatedSelectionRef.current = false;
       if (isTextSelected.current) {
         handleDismissPopup();
@@ -1350,12 +1453,12 @@ export const useTextSelector = (
   };
 
   const handleShowPopup = (showPopup: boolean) => {
-    setTimeout(() => {
-      if (showPopup && !isPopuped.current) {
+    if (showPopup && !isPopuped.current) {
+      setTimeout(() => {
         isUpToPopup.current = false;
-      }
-      isPopuped.current = showPopup;
-    }, 500);
+      }, 500);
+    }
+    isPopuped.current = showPopup;
   };
 
   const handleUpToPopup = () => {
@@ -1382,6 +1485,8 @@ export const useTextSelector = (
 
   useEffect(() => {
     const handleSingleClick = (): boolean => {
+      const tapDismissedPopup = isTapDismissingPopup.current;
+      isTapDismissingPopup.current = false;
       if (isUpToPopup.current) {
         isUpToPopup.current = false;
         return true;
@@ -1397,10 +1502,18 @@ export const useTextSelector = (
         handleDismissPopup();
         return true;
       }
-      return false;
+      return tapDismissedPopup;
     };
 
     eventDispatcher.onSync('iframe-single-click', handleSingleClick);
+    // Another iframe-single-click listener (auto-scroll, handwriting) can take a
+    // dismissing tap before handleSingleClick sees it. Presses on the page never
+    // reach this window, so a press here starts a click outside the page (the
+    // header, beside the page): the tap's mark must not swallow it.
+    const clearTapDismiss = () => {
+      isTapDismissingPopup.current = false;
+    };
+    window.addEventListener('pointerdown', clearTapDismiss, true);
     // After any auto page-turn, re-anchor the Android selection scroll-pin to the
     // page we landed on (the #873 pin in handleScroll). Harmless when nothing is
     // pinned (instant highlight / range editors carry no DOM selection).
@@ -1410,6 +1523,7 @@ export const useTextSelector = (
     });
     return () => {
       eventDispatcher.offSync('iframe-single-click', handleSingleClick);
+      window.removeEventListener('pointerdown', clearTapDismiss, true);
       unsubAfterTurn();
       instantGestureCleanup.current?.();
       if (instantHoldTimer.current) clearTimeout(instantHoldTimer.current);

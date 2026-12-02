@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, cleanup, screen, fireEvent } from '@testing-library/react';
 
@@ -63,6 +64,7 @@ vi.mock('@/helpers/settings', () => ({
 
 vi.mock('@/services/environment', () => ({
   isTauriAppPlatform: () => false,
+  getInitializedAppService: () => null,
 }));
 
 vi.mock('@/utils/share', () => ({

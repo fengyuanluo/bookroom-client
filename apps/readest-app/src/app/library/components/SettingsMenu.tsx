@@ -45,7 +45,7 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ onPullLibrary, setIsDropdow
   const _ = useTranslation();
   const router = useAppRouter();
   const { envConfig, appService } = useEnv();
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
   const { themeMode, setThemeMode } = useThemeStore();
   const { settings, setSettingsDialogOpen } = useSettingsStore();
   const [isAlwaysOnTop, setIsAlwaysOnTop] = useState(settings.alwaysOnTop);
@@ -109,9 +109,14 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ onPullLibrary, setIsDropdow
     setIsDropdownOpen?.(false);
   };
 
-  const handleManageSync = () => {
-    router.push('/user?section=sync');
+  const handleSyncSettings = () => {
+    navigateToProfile(router, 'sync');
     setIsDropdownOpen?.(false);
+  };
+
+  const onLogout = () => {
+    setIsDropdownOpen?.(false);
+    void logout();
   };
 
   const cycleThemeMode = () => {
@@ -310,6 +315,8 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ onPullLibrary, setIsDropdow
               }
             />
             <MenuItem label={_('Account')} onClick={handleUserProfile} />
+            <MenuItem label={_('Sign Out')} onClick={onLogout} />
+            <MenuItem label={_('Sync Settings')} onClick={handleSyncSettings} />
           </ul>
         </MenuItem>
       ) : (
@@ -382,7 +389,6 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ onPullLibrary, setIsDropdow
           {appService?.canCustomizeRootDir && (
             <MenuItem label={_('Change Data Location')} onClick={handleSetRootDir} />
           )}
-          {user && <MenuItem label={_('Data Sync')} onClick={handleManageSync} />}
           <MenuItem
             label={_('Refresh Metadata')}
             description={refreshMetadataProgress}

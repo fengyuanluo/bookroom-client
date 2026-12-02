@@ -18,6 +18,7 @@ import { TURN_GESTURE_LEFT_INSET_ATTRIBUTE } from '../utils/brightnessGesture';
 import { isLayeredTurnTouchActive, setLayeredTurnTouchClaimed } from '../utils/iframeEventHandlers';
 import { CapturedPageTurn, CapturedTurnStyle, type CapturedTurnHost } from '../utils/capturedTurn';
 import { NativePageTurn, type NativePaperResult } from '../utils/nativePageTurn';
+import { RetainedPageTurn } from '../utils/retainedPageTurn';
 import { PageTurnBuffer } from '../utils/pageTurnBuffer';
 import {
   createTurnGestureIntent as createArenaIntent,
@@ -36,6 +37,8 @@ import {
 } from './useTouchInterceptor';
 import { setFixedLayoutZoom } from './usePagination';
 import { hasReaderOverlay, subscribeReaderOverlays } from '../utils/readerOverlay';
+import { eventDispatcher } from '@/utils/event';
+import type { NativeTouchEventType } from '@/types/system';
 
 // Once the native snapshot fails (older webview, capture bug), stop trying
 // for the rest of the session: the renderer's own `turn-style` animations
@@ -50,6 +53,13 @@ let captureBroken = false;
  */
 const isPanningFixedLayout = (viewSettings: ViewSettings) =>
   viewSettings.zoomLevel > 100 || viewSettings.zoomMode !== 'fit-page';
+
+// An Auto Scroll session turns the pages itself, without animation (#7575):
+// a curl, flip or slide would play over its wipe.
+const isAutoScrolling = (view: FoliateView) =>
+  Object.values(useReaderStore.getState().viewStates).some(
+    (state) => state?.view === view && state.autoScrollEnabled,
+  );
 
 const canCaptureTurn = (viewSettings: ViewSettings) =>
   isTauriAppPlatform() &&
@@ -67,12 +77,9 @@ const canCaptureTurn = (viewSettings: ViewSettings) =>
  * surface can be prepared while the page is idle. Desktop and web builds
  * retain the browser View Transition implementation when it is available.
  *
- * Fixed-layout books (PDF, CBZ/CBR, fixed-layout EPUB/MOBI) ride the same
- * pipeline for every style, push included: `fixed-layout.js` animates nothing
- * itself, and its next()/prev() are already the instant jump the overlay
- * hides. They only drop out while the view is panning — the web/desktop View
- * Transition turns live in `paginator.js` alone, so off Tauri they stay on an
- * instant push.
+ * Fixed-layout books also use this gesture pipeline for push. Their retained
+ * backend moves the actual page views; curl/flip use captured textures. They
+ * drop out while the view is panning.
  */
 export const getCapturedTurnStyle = (
   viewSettings: ViewSettings,
@@ -82,9 +89,8 @@ export const getCapturedTurnStyle = (
   if (!canCaptureTurn(viewSettings)) return null;
   if (isFixedLayout && isPanningFixedLayout(viewSettings)) return null;
   if (viewSettings.pageTurnStyle === 'curl' || viewSettings.pageTurnStyle === 'flip') return 'curl';
-  // `fixed-layout.js` has no strip to scroll, so its push is an instant swap;
-  // the captured pipeline pushes the live view in beside the outgoing
-  // capture instead. Reflowable books keep the paginator's native push.
+  // Fixed-layout push uses retained page views. Reflowable books keep the
+  // paginator's own push.
   if (viewSettings.pageTurnStyle === 'push') return isFixedLayout ? 'push' : null;
   if (
     viewSettings.pageTurnStyle === 'slide' &&
@@ -102,7 +108,8 @@ export const getCapturedTurnStyle = (
  * (the touch interceptor scrubs the turn instead of the paginator's
  * finger-tracked View Transition). Outside the captured mobile path, layered
  * `turn-style` values are withheld from engines without full View Transitions
- * support — iOS 18 WebKit crashes on them — leaving those on push.
+ * support — iOS 18 WebKit crashes on them — leaving those on push. An Auto
+ * Scroll session has no turn style, and a swipe turns no page in its wipe.
  */
 export const applyPageTurnAttributes = (
   view: FoliateView,
@@ -110,14 +117,23 @@ export const applyPageTurnAttributes = (
   isFixedLayout: boolean,
   prepareNativeSlide = getInitializedAppService()?.isMobileApp === true,
 ) => {
-  const captured = getCapturedTurnStyle(viewSettings, isFixedLayout, prepareNativeSlide);
-  const style = viewSettings.pageTurnStyle === 'flip' ? 'curl' : viewSettings.pageTurnStyle;
+  const animated = !isAutoScrolling(view);
+  const captured = animated
+    ? getCapturedTurnStyle(viewSettings, isFixedLayout, prepareNativeSlide)
+    : null;
+  const style = !animated
+    ? null
+    : viewSettings.pageTurnStyle === 'flip'
+      ? 'curl'
+      : viewSettings.pageTurnStyle;
   if (style && style !== 'push' && !captured && detectViewTransitionGroup()) {
     view.renderer.setAttribute('turn-style', style);
   } else {
     view.renderer.removeAttribute('turn-style');
   }
-  if (viewSettings.disableSwipe || captured) {
+  // A page wipe's swipes don't turn pages: its page copy takes most of them.
+  const wiping = !animated && !viewSettings.scrolled;
+  if (viewSettings.disableSwipe || captured || wiping) {
     view.renderer.setAttribute('no-swipe', '');
   } else {
     view.renderer.removeAttribute('no-swipe');
@@ -152,6 +168,8 @@ interface DragState {
   grabY: number;
   releaseSamples: { distance: number; time: number }[];
   lastMovementTime: number;
+  lastDomSampleAt: number;
+  nativeStart: NativeTouchEventType | null;
 }
 
 const RELEASE_VELOCITY_WINDOW_MS = 90;
@@ -159,6 +177,8 @@ const RELEASE_PAUSE_THRESHOLD_MS = 80;
 const SLIDE_RELEASE_PROJECTION_MS = 240;
 const PREPARED_CAPTURE_DELAY_MS = 160;
 const PREPARED_CAPTURE_CHROME_DELAY_MS = 360;
+const NATIVE_LIFT_GRACE_MS = 250;
+const DOM_MOVE_GRACE_MS = 50;
 
 const CAPTURE_INVALIDATING_OVERLAY_SELECTOR = '[data-capture-invalidating-overlay="true"]';
 const PIXEL_CAPTURE_FILTER_CLASS = 'captured-turn-filter-transient-overlays';
@@ -196,6 +216,18 @@ const acquirePixelCaptureFilter = () => {
   };
 };
 
+/** Wait for a rezoomed PDF's overlayer, capped at one second if no event arrives. */
+const waitForPdfRedraw = (renderer: EventTarget) =>
+  new Promise<void>((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      renderer.removeEventListener('create-overlayer', done);
+      resolve();
+    };
+    const timer = setTimeout(done, 1000);
+    renderer.addEventListener('create-overlayer', done);
+  });
+
 // Whether the visible section's document holds a non-collapsed selection —
 // the same condition the paginator's native swipe bows out on (#onTouchMove
 // selection gate), mirrored for the captured-turn interceptor.
@@ -215,9 +247,10 @@ const hasActiveSelection = (view: FoliateView) => {
  */
 export const useCapturedTurn = (bookKey: string, viewRef: React.RefObject<FoliateView | null>) => {
   const { getViewSettings, setHoveredBookKey } = useReaderStore();
-  const { getBookData } = useBookDataStore();
+  const getBookData = useBookDataStore((s) => s.getBookData);
   const controllerRef = useRef<CapturedPageTurn | null>(null);
   const dragRef = useRef<DragState | null>(null);
+  const nativeTouchStartRef = useRef<NativeTouchEventType | null>(null);
   const gestureIntentRef = useRef<TurnGestureIntent | null>(null);
   // Horizontal pan fraction of a panning fixed-layout page when the touch
   // began (null: no sideways overflow); undefined when the page fits.
@@ -241,17 +274,18 @@ export const useCapturedTurn = (bookKey: string, viewRef: React.RefObject<Foliat
   // - a layered turn already recognized it (including at a book boundary),
   //   or a programmatic turn took ownership while the finger was still down.
   const gestureClaimed = useRef(false);
+  const turnOwnsTouch = useRef(false);
   const restoreToolbarOnCancelRef = useRef(false);
   const view = viewRef.current;
 
   const isFixedLayout = () => !!getBookData(bookKey)?.isFixedLayout;
 
-  const markCaptureBroken = (error: unknown) => {
+  const markCaptureBroken = (error: unknown, style: CapturedTurnStyle) => {
     const viewSettings = getViewSettings(bookKey);
-    const style = viewSettings ? getCapturedTurnStyle(viewSettings, isFixedLayout()) : null;
     if (
       controllerRef.current instanceof NativePageTurn &&
-      controllerRef.current.canQueueNativeTurn(style)
+      ((controllerRef.current instanceof RetainedPageTurn && style === 'push') ||
+        controllerRef.current.canQueueNativeTurn(style))
     ) {
       // The native controller releases the failed scene and recreates its
       // texture bank. A transient interruption must not disable future turns.
@@ -394,8 +428,9 @@ export const useCapturedTurn = (bookKey: string, viewRef: React.RefObject<Foliat
       // Apple Books), so the capture spans the full cell, not just the
       // text content box.
       getContentRect: () =>
-        // Buffered EPUB sheets exclude app chrome: page counters and controls
-        // stay live, rather than caching the current page's counter on a neighbour.
+        // Buffered EPUB sheets take the renderer box. The running header and
+        // footer paint inside it, so while a neighbour is captured they show
+        // that page (the page preview in FoliateViewer, #8068).
         bufferedPagesEnabled()
           ? view.renderer.getBoundingClientRect()
           : (document.getElementById(`gridcell-${bookKey}`)?.getBoundingClientRect() ?? null),
@@ -445,6 +480,10 @@ export const useCapturedTurn = (bookKey: string, viewRef: React.RefObject<Foliat
       // controller rechecks this gate before mounting or navigating so those
       // pixels can never be replayed by a later turn.
       isCaptureAllowed: () => !isCapturedSurfaceBlockedByOverlay(),
+      isPreviewAllowed: () => {
+        const state = useReaderStore.getState().viewStates[bookKey];
+        return !state?.ttsEnabled && !state?.autoScrollEnabled;
+      },
       onCovered: async (_style, surfaceAlreadyPainted) => {
         // A warm low-alpha surface has already survived a compositor paint.
         // Cold surfaces retain the conservative wait before touching live UI.
@@ -520,20 +559,43 @@ export const useCapturedTurn = (bookKey: string, viewRef: React.RefObject<Foliat
         if (leftPage && leftPage.forward !== forward) {
           leftZoomedPageRef.current = null;
           await navigation;
+          // Hold the overlay until the page is drawn at its zoom again, or
+          // the page flashes at the old scale before it zooms back in.
+          const redrawn =
+            getBookData(bookKey)?.book?.format === 'PDF' &&
+            getViewSettings(bookKey)?.zoomLevel !== leftPage.zoomLevel
+              ? waitForPdfRedraw(view.renderer)
+              : undefined;
           setFixedLayoutZoom(bookKey, view, leftPage.zoomLevel);
           view.renderer.scrollLeft = leftPage.scrollLeft;
           view.renderer.scrollTop = leftPage.scrollTop;
+          await redrawn;
         }
       },
     };
-    const controller = nativePaper
-      ? new NativePageTurn(turnHost, {
-          renderer: view.renderer,
-          enabled: () =>
-            !getViewSettings(bookKey)?.vertical && (view.renderer.columnCount ?? 1) <= 2,
-          call: (command) => paperCurl<NativePaperResult>(command),
-        })
-      : new CapturedPageTurn(turnHost);
+    const nativeOptions = {
+      renderer: view.renderer,
+      enabled: () =>
+        !!nativePaper &&
+        !getViewSettings(bookKey)?.vertical &&
+        (view.renderer.columnCount ?? 1) <= 2,
+      call: (command: Parameters<typeof paperCurl<NativePaperResult>>[0]) =>
+        paperCurl<NativePaperResult>(command),
+    };
+    /** Persist the fit-page reset after a panning edge turn; retain ordinary selected zoom. */
+    const onRetainedCommit = () => {
+      const settings = getViewSettings(bookKey);
+      if (settings && settings.zoomLevel !== 100 && isPanningFixedLayout(settings)) {
+        settings.zoomLevel = 100;
+        useReaderStore.getState().setViewSettings(bookKey, settings);
+      }
+    };
+    const controller =
+      isFixedLayout() && view.renderer.beginPageTurn
+        ? new RetainedPageTurn(turnHost, nativeOptions, onRetainedCommit)
+        : nativePaper
+          ? new NativePageTurn(turnHost, nativeOptions)
+          : new CapturedPageTurn(turnHost);
     const invalidatePagePixels = () => {
       pageBuffer.clear();
       if (controller instanceof NativePageTurn) controller.invalidateNativePages();
@@ -545,6 +607,7 @@ export const useCapturedTurn = (bookKey: string, viewRef: React.RefObject<Foliat
     let preparePaintRaf = 0;
     let prepareNotBefore = 0;
     let cleanedUp = false;
+    let fontsSettledUnderTouch = false;
     const cancelPreparedCaptureSchedule = () => {
       if (prepareTimer !== null) clearTimeout(prepareTimer);
       if (prepareRaf) cancelAnimationFrame(prepareRaf);
@@ -569,6 +632,10 @@ export const useCapturedTurn = (bookKey: string, viewRef: React.RefObject<Foliat
           if (cleanedUp || document.hidden) return;
           const currentViewState = useReaderStore.getState().viewStates[bookKey];
           if (!currentViewState?.inited || currentViewState.ttsEnabled) return;
+          // An Auto Scroll page wipe turns the pages itself (#7575). A warm-up
+          // parks the live view on a neighbouring page under a native cover,
+          // which flashed a stale page in the middle of the wipe.
+          if (currentViewState.autoScrollEnabled) return;
           // The observer below schedules a fresh post-paint surface after the
           // last covering dialog or popup has left the composited page.
           if (isPreparedSurfaceBlockedByOverlay()) return;
@@ -581,6 +648,11 @@ export const useCapturedTurn = (bookKey: string, viewRef: React.RefObject<Foliat
           if (isLayeredTurnTouchActive(bookKey)) {
             schedulePreparedCapture(PREPARED_CAPTURE_DELAY_MS);
             return;
+          }
+          if (fontsSettledUnderTouch) {
+            fontsSettledUnderTouch = false;
+            invalidatePagePixels();
+            controller.invalidatePreparedCapture();
           }
           const appService = getInitializedAppService();
           if (!appService?.isMobileApp && !appService?.isMacOSApp) return;
@@ -643,14 +715,65 @@ export const useCapturedTurn = (bookKey: string, viewRef: React.RefObject<Foliat
     // An overlay is attached after foliate's create-overlay event, so pick up
     // new ones on the surface changes below instead. Reports whether a new
     // overlay already had highlights drawn before it was observed.
-    const observeOverlays = () => {
+    // A PDF page draws its sharp layer only once on screen, after its native
+    // sheet was taken under the cover of the turn that brought it there.
+    const canvasDocs = new WeakSet<Document>();
+    const canvasObserver = new MutationObserver((records) => {
+      if (!(controller instanceof NativePageTurn)) return;
+      const shown = records.some((record) =>
+        Array.from(record.addedNodes).some((node) => {
+          const frame = node.ownerDocument?.defaultView?.frameElement;
+          return (
+            node.nodeName === 'CANVAS' && !!frame && getComputedStyle(frame).visibility !== 'hidden'
+          );
+        }),
+      );
+      if (!shown) return;
+      controller.refreshCurrentPage();
+      schedulePreparedCapture();
+    });
+    // An embedded font can change the page's pixels without changing its key,
+    // capture rectangle, or current location. Drop the old sheet on settlement.
+    // Under a finger that would take the surface its turn is about to use and
+    // swallow the swipe, so the first capture after the touch drops it instead.
+    // `loadingdone` also fires when a font fails to load.
+    const fontObservers = new Map<FontFaceSet, AbortController>();
+    const handleBookFontsSettled = () => {
+      if (isLayeredTurnTouchActive(bookKey)) {
+        fontsSettledUnderTouch = true;
+        return;
+      }
+      invalidatePagePixels();
+      invalidateAndSchedulePreparedCapture();
+    };
+    const observeRenderedSurfaces = () => {
       let drawn = false;
-      for (const { overlayer } of view.renderer.getContents()) {
+      const renderedFonts = new Set<FontFaceSet>();
+      for (const { doc, overlayer } of view.renderer.getContents()) {
+        if (doc?.fonts) {
+          const fonts = doc.fonts;
+          renderedFonts.add(fonts);
+          if (!fontObservers.has(fonts)) {
+            const observer = new AbortController();
+            const { signal } = observer;
+            fonts.addEventListener('loadingdone', handleBookFontsSettled, { signal });
+            fontObservers.set(fonts, observer);
+          }
+        }
+        if (controller instanceof NativePageTurn && doc?.body && !canvasDocs.has(doc)) {
+          canvasDocs.add(doc);
+          canvasObserver.observe(doc.body, { childList: true, subtree: true });
+        }
         const overlay = (overlayer as { element?: Element } | undefined)?.element;
         if (!overlay || overlayMarkup.has(overlay)) continue;
         overlayMarkup.set(overlay, markupOf(overlay));
         overlayObserver.observe(overlay, { childList: true });
         drawn ||= overlay.querySelector(':scope > :not(defs)') !== null;
+      }
+      for (const [fonts, observer] of fontObservers) {
+        if (renderedFonts.has(fonts)) continue;
+        observer.abort();
+        fontObservers.delete(fonts);
       }
       return drawn;
     };
@@ -659,10 +782,10 @@ export const useCapturedTurn = (bookKey: string, viewRef: React.RefObject<Foliat
     // Coalesce the renderer's noisy lifecycle into one post-paint capture and
     // discard any result whose generation changed while native work ran.
     const handleCapturedSurfaceChange = (event: Event) => {
-      if (observeOverlays() || event.type !== 'relocate') invalidatePagePixels();
+      if (observeRenderedSurfaces() || event.type !== 'relocate') invalidatePagePixels();
       invalidateAndSchedulePreparedCapture();
     };
-    observeOverlays();
+    observeRenderedSurfaces();
     view.addEventListener('relocate', handleCapturedSurfaceChange);
     view.addEventListener('show-annotation', handleCapturedSurfaceChange);
     view.renderer.addEventListener('stabilized', handleCapturedSurfaceChange);
@@ -778,8 +901,9 @@ export const useCapturedTurn = (bookKey: string, viewRef: React.RefObject<Foliat
     const capturedTurn = async (forward: boolean, distance?: number) => {
       const viewSettings = getViewSettings(bookKey);
       const boundary = forward ? view.renderer.atEnd : view.renderer.atStart;
+      const autoScrolling = useReaderStore.getState().viewStates[bookKey]?.autoScrollEnabled;
       const style =
-        viewSettings && distance === undefined && !boundary
+        viewSettings && distance === undefined && !boundary && !autoScrolling
           ? getCapturedTurnStyle(viewSettings, isFixedLayout())
           : null;
       if (!viewSettings || !style || isCapturedSurfaceBlockedByOverlay()) {
@@ -798,12 +922,13 @@ export const useCapturedTurn = (bookKey: string, viewRef: React.RefObject<Foliat
         dragRef.current = null;
         gestureIntentRef.current = null;
         gestureClaimed.current = true;
+        turnOwnsTouch.current = true;
         if (rawTouchActive) setLayeredTurnTouchClaimed(bookKey, true);
       }
       try {
         await controller.turn(forward, viewSettings.rtl, style);
       } catch (error) {
-        markCaptureBroken(error);
+        markCaptureBroken(error, style);
         return forward ? originals.next() : originals.prev();
       } finally {
         programmaticTurnsInFlightRef.current.delete(programmaticTurn);
@@ -813,6 +938,64 @@ export const useCapturedTurn = (bookKey: string, viewRef: React.RefObject<Foliat
         schedulePreparedCapture();
       }
     };
+
+    // Redrawing/hiding the outgoing PDF can cost WebKit the rest of its DOM
+    // touch sequence. Continue an already-claimed edge turn from UIKit, using
+    // displacement from its own touchstart (device pixels, not screen CSS px).
+    // Recent DOM samples remain authoritative; native lift waits briefly for
+    // the DOM release before using the same release rules at the native point.
+    let liftTimer: ReturnType<typeof setTimeout> | undefined;
+    const handleNativeTouch = (event: CustomEvent) => {
+      const touch = event.detail as NativeTouchEventType;
+      if (touch.type === 'touchstart') {
+        nativeTouchStartRef.current = touch;
+        if (dragRef.current?.edgeTurn) {
+          dragRef.current.nativeStart = touch;
+        }
+        return;
+      }
+      const state = dragRef.current;
+      const start = state?.nativeStart;
+      const canContinue =
+        getInitializedAppService()?.isIOSApp &&
+        state?.edgeTurn &&
+        start &&
+        start === nativeTouchStartRef.current &&
+        start.pointerId === touch.pointerId &&
+        touch.pointerCount === 1;
+      let detail: TouchDetail | null = null;
+      if (canContinue) {
+        const dpr = window.devicePixelRatio || 1;
+        detail = {
+          phase: touch.type === 'touchmove' ? 'move' : touch.type === 'touchend' ? 'end' : 'cancel',
+          touchStart: { screenX: start.x / dpr, screenY: start.y / dpr },
+          touch: { screenX: touch.x / dpr, screenY: touch.y / dpr },
+          deltaX: (touch.x - start.x) / dpr,
+          deltaY: (touch.y - start.y) / dpr,
+          deltaT: touch.timestamp - start.timestamp,
+        };
+      }
+      if (touch.type === 'touchmove') {
+        if (detail && state && performance.now() - state.lastDomSampleAt >= DOM_MOVE_GRACE_MS) {
+          continueDrag(state, detail);
+        }
+        return;
+      }
+      nativeTouchStartRef.current = null;
+      if (!state) return;
+      clearTimeout(liftTimer);
+      liftTimer = setTimeout(() => {
+        if (dragRef.current !== state) return;
+        if (detail) {
+          continueDrag(state, detail);
+        } else {
+          dragRef.current = null;
+          afterDrag(state, controller.endDrag(false));
+        }
+      }, NATIVE_LIFT_GRACE_MS);
+    };
+    eventDispatcher.on('native-touch', handleNativeTouch);
+
     // Return the turn's promise (the foliate originals do too, despite the
     // published void type): the corner auto-turn awaits it to hold its
     // isAutoTurning guard up until the turn settles — discarding it resolves
@@ -823,6 +1006,9 @@ export const useCapturedTurn = (bookKey: string, viewRef: React.RefObject<Foliat
 
     return () => {
       cleanedUp = true;
+      eventDispatcher.off('native-touch', handleNativeTouch);
+      clearTimeout(liftTimer);
+      nativeTouchStartRef.current = null;
       cancelPreparedCaptureSchedule();
       prepareNotBefore = 0;
       if (schedulePreparedCaptureRef.current === schedulePreparedCapture) {
@@ -838,7 +1024,9 @@ export const useCapturedTurn = (bookKey: string, viewRef: React.RefObject<Foliat
       resizeObserver?.disconnect();
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       view.removeEventListener('relocate', handleCapturedSurfaceChange);
+      for (const observer of fontObservers.values()) observer.abort();
       overlayObserver.disconnect();
+      canvasObserver.disconnect();
       view.removeEventListener('show-annotation', handleCapturedSurfaceChange);
       view.renderer.removeEventListener('stabilized', handleCapturedSurfaceChange);
       view.prev = originals.prev;
@@ -851,6 +1039,7 @@ export const useCapturedTurn = (bookKey: string, viewRef: React.RefObject<Foliat
       dragRef.current = null;
       gestureIntentRef.current = null;
       gestureClaimed.current = false;
+      turnOwnsTouch.current = false;
       controllerRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -871,6 +1060,42 @@ export const useCapturedTurn = (bookKey: string, viewRef: React.RefObject<Foliat
       .catch(() => {});
   };
 
+  const continueDrag = (state: DragState, detail: TouchDetail) => {
+    const controller = controllerRef.current;
+    if (!controller) return;
+    const viewSettings = getViewSettings(bookKey);
+    updateDragSample(state, detail, viewSettings?.rtl ?? false);
+    // Store the release position before endDrag joins the controller's
+    // serialized queue. This ordering also covers touchcancel.
+    controller.moveDrag(state.progress, state.grabY);
+    if (detail.phase === 'move') return;
+    dragRef.current = null;
+    if (detail.phase === 'cancel') {
+      afterDrag(state, controller.endDrag(false));
+      return;
+    }
+    const signed = dragDistance(state, detail.deltaX, viewSettings?.rtl ?? false);
+    const fullGestureVelocity = signed / (detail.deltaT || 1);
+    const releaseVelocity = getReleaseVelocity(state);
+    // Slide and push project the release velocity forward over a short
+    // horizon: distance and speed contribute continuously instead of
+    // crossing two independent hard thresholds. Curl preserves the existing
+    // whole-gesture 0.3px/ms-or-halfway rule.
+    const releaseProgress = Math.max(0, Math.min(1, signed / state.releaseWidth));
+    const projectedProgress =
+      releaseProgress + (releaseVelocity * SLIDE_RELEASE_PROJECTION_MS) / state.releaseWidth;
+    const commit =
+      state.style !== 'curl'
+        ? projectedProgress > 0.5
+        : fullGestureVelocity > 0.3
+          ? true
+          : releaseProgress > 0.5;
+    // CapturedPageTurn serializes endDrag behind an in-flight beginDrag, so
+    // queue release immediately. This also keeps a following gesture behind
+    // the complete begin/end pair instead of letting it supersede the turn.
+    afterDrag(state, controller.endDrag(commit, releaseVelocity));
+  };
+
   useTouchInterceptor(
     `captured-turn-${bookKey}`,
     (bk, detail) => {
@@ -878,6 +1103,9 @@ export const useCapturedTurn = (bookKey: string, viewRef: React.RefObject<Foliat
       const currentView = viewRef.current;
       const controller = controllerRef.current;
       if (!currentView || !controller) return false;
+      // A touch in an Auto Scroll session takes no capture: its native cover
+      // showed a stale page over the wipe.
+      if (useReaderStore.getState().viewStates[bookKey]?.autoScrollEnabled) return false;
 
       if (detail.phase === 'start') {
         cancelPreparedCaptureScheduleRef.current?.();
@@ -910,6 +1138,7 @@ export const useCapturedTurn = (bookKey: string, viewRef: React.RefObject<Foliat
           );
         gestureClaimed.current =
           programmaticInputBlocked || selectionActive || overlayBlocksCapture;
+        turnOwnsTouch.current = programmaticInputBlocked;
 
         // These interactions can change the live pixels while the finger is
         // down. Remove a low-alpha idle surface immediately rather than leave
@@ -920,11 +1149,13 @@ export const useCapturedTurn = (bookKey: string, viewRef: React.RefObject<Foliat
           currentView.renderer.scrollLocked ||
           intent.earlyClaimBlocked
         ) {
+          // A tap on the brightness strip leaves a programmatic turn's capture
+          // alone: it would discard the turn the tap before it started (#7831).
           if (
             overlayBlocksCapture ||
             selectionActive ||
             currentView.renderer.scrollLocked ||
-            intent.earlyClaimBlocked
+            (intent.earlyClaimBlocked && !programmaticInputBlocked)
           ) {
             controller.invalidatePreparedCapture();
           } else {
@@ -964,6 +1195,7 @@ export const useCapturedTurn = (bookKey: string, viewRef: React.RefObject<Foliat
       }
 
       const viewSettings = getViewSettings(bookKey);
+      if (dragRef.current) dragRef.current.lastDomSampleAt = performance.now();
       if (detail.phase === 'move') {
         const state = dragRef.current;
         if (!state) {
@@ -1035,6 +1267,7 @@ export const useCapturedTurn = (bookKey: string, viewRef: React.RefObject<Foliat
           // be replayed as a synthesized toolbar click on release.
           setLayeredTurnTouchClaimed(bookKey, true);
           gestureClaimed.current = true;
+          turnOwnsTouch.current = true;
           if (forward ? currentView.renderer.atEnd : currentView.renderer.atStart) {
             controller.releasePreparedCapture();
             return true;
@@ -1061,6 +1294,8 @@ export const useCapturedTurn = (bookKey: string, viewRef: React.RefObject<Foliat
             grabY: 0.5,
             releaseSamples: [{ distance: 0, time: 0 }],
             lastMovementTime: 0,
+            lastDomSampleAt: performance.now(),
+            nativeStart: nativeTouchStartRef.current,
           };
           if (style !== 'curl') {
             startedState.visualOriginDistance = Math.max(
@@ -1085,12 +1320,11 @@ export const useCapturedTurn = (bookKey: string, viewRef: React.RefObject<Foliat
             .catch((error) => {
               if (dragRef.current === startedState) dragRef.current = null;
               forgetEdgeTurn(startedState);
-              markCaptureBroken(error);
+              markCaptureBroken(error, style);
             });
           return true;
         }
-        updateDragSample(state, detail, viewSettings?.rtl ?? false);
-        controller.moveDrag(state.progress, state.grabY);
+        continueDrag(state, detail);
         return true;
       }
 
@@ -1100,37 +1334,11 @@ export const useCapturedTurn = (bookKey: string, viewRef: React.RefObject<Foliat
       if (!state) {
         controller.releasePreparedCapture();
         schedulePreparedCaptureRef.current?.();
-        return false;
+        // Native tracking may have already released this claimed gesture.
+        // Consume its late DOM release so the swipe fallback cannot turn again.
+        return turnOwnsTouch.current;
       }
-      dragRef.current = null;
-      updateDragSample(state, detail, viewSettings?.rtl ?? false);
-      // Store the release position before endDrag joins the controller's
-      // serialized queue. This ordering also covers touchcancel.
-      controller.moveDrag(state.progress, state.grabY);
-      if (detail.phase === 'cancel') {
-        afterDrag(state, controller.endDrag(false));
-        return true;
-      }
-      const signed = dragDistance(state, detail.deltaX, viewSettings?.rtl ?? false);
-      const fullGestureVelocity = signed / (detail.deltaT || 1);
-      const releaseVelocity = getReleaseVelocity(state);
-      // Slide and push project the release velocity forward over a short
-      // horizon: distance and speed contribute continuously instead of
-      // crossing two independent hard thresholds. Curl preserves the existing
-      // whole-gesture 0.3px/ms-or-halfway rule.
-      const releaseProgress = Math.max(0, Math.min(1, signed / state.releaseWidth));
-      const projectedProgress =
-        releaseProgress + (releaseVelocity * SLIDE_RELEASE_PROJECTION_MS) / state.releaseWidth;
-      const commit =
-        state.style !== 'curl'
-          ? projectedProgress > 0.5
-          : fullGestureVelocity > 0.3
-            ? true
-            : releaseProgress > 0.5;
-      // CapturedPageTurn serializes endDrag behind an in-flight beginDrag, so
-      // queue release immediately. This also keeps a following gesture behind
-      // the complete begin/end pair instead of letting it supersede the turn.
-      afterDrag(state, controller.endDrag(commit, releaseVelocity));
+      continueDrag(state, detail);
       return true;
     },
     // Above the fixed-layout swipe-flip (0), below the reading ruler (10).

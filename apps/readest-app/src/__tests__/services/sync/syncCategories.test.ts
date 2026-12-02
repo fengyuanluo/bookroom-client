@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 import {
@@ -71,6 +72,18 @@ describe('isSyncCategoryEnabled', () => {
   });
 
   describe('cloud sync provider gate', () => {
+    test('fonts follow the file provider while BookRoom cloud is off (#7793)', () => {
+      setSettings({
+        readestCloud: { enabled: false },
+        webdav: { enabled: true },
+      } as Partial<SystemSettings>);
+      expect(isSyncCategoryEnabled('font')).toBe(false);
+      setSettings({
+        readestCloud: { enabled: true },
+        webdav: { enabled: true },
+      } as Partial<SystemSettings>);
+      expect(isSyncCategoryEnabled('font')).toBe(true);
+    });
     test('legacy plural/singular aliases are gated too', () => {
       setSettings({
         readestCloud: { enabled: false },
@@ -87,7 +100,6 @@ describe('isSyncCategoryEnabled', () => {
       expect(isSyncCategoryEnabled('stats')).toBe(true);
       expect(isSyncCategoryEnabled('settings')).toBe(true);
       expect(isSyncCategoryEnabled('dictionary')).toBe(true);
-      expect(isSyncCategoryEnabled('font')).toBe(true);
       expect(isSyncCategoryEnabled('opds_catalog')).toBe(true);
     });
 

@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -20,7 +21,11 @@ vi.mock('@/store/themeStore', () => ({
 
 const mockView = {
   isConnected: true,
-  book: { primaryLanguage: 'en', sections: [{ id: 0 }] },
+  book: {
+    primaryLanguage: 'en',
+    sections: [{ id: 0 }],
+    rendition: undefined as { layout: string } | undefined,
+  },
   renderer: {
     getContents: () => [{ index: 0, doc: document as unknown as Document }],
     scrollToAnchor: vi.fn(),
@@ -29,7 +34,8 @@ const mockView = {
     nextSection: vi.fn(),
     start: 0,
     end: 0,
-    sideProp: 'height',
+    containerPosition: 0,
+    sideProp: 'height' as 'height' | 'width',
     next: vi.fn(),
     goTo: vi.fn(),
   },
@@ -65,6 +71,9 @@ const mockViewSettings = {
   ttsMediaMetadata: 'sentence',
   translationEnabled: false,
   ttsReadAloudText: 'source',
+  showHeader: false,
+  marginTopPx: 0,
+  scrollingOverlap: 0,
 };
 
 const mockBookData = {
@@ -173,6 +182,7 @@ vi.mock('@/services/tts', () => ({
       startFromRange: vi.fn().mockReturnValue('<speak>hello</speak>'),
       stop: vi.fn().mockResolvedValue(undefined),
       shutdown: vi.fn().mockResolvedValue(undefined),
+      unblockSilentAudio: vi.fn(),
       forward: vi.fn().mockResolvedValue(undefined),
       backward: vi.fn().mockResolvedValue(undefined),
       getVoices: vi.fn().mockResolvedValue([]),
@@ -191,6 +201,7 @@ vi.mock('@/services/tts', () => ({
       getSectionIndex: vi.fn().mockReturnValue(0),
       usesAudioTransport: vi.fn().mockReturnValue(false),
       supportsLyrics: vi.fn().mockReturnValue(false),
+      supportsNarrationTimeSkip: vi.fn().mockReturnValue(false),
       reapplyCurrentHighlight: vi.fn(),
       drawLoopRange: vi.fn(),
       kind: 'tts',
@@ -308,6 +319,9 @@ import { ttsMediaBridge } from '@/services/tts/ttsMediaBridge';
 import { eventDispatcher } from '@/utils/event';
 import { pageBreakFraction } from '@/utils/ttsPageFollow';
 import { useReaderStore } from '@/store/readerStore';
+import { useNotebookDocumentStore } from '@/store/notebookDocumentStore';
+import NotebookEditor from '@/app/reader/components/notebook/NotebookEditor';
+import AnnotationNoteEditor from '@/app/reader/components/annotator/AnnotationNoteEditor';
 
 const getSetTTSEnabledMock = () =>
   (
@@ -472,6 +486,38 @@ describe('useTTSControl changing the voice', () => {
     });
     expect(controller.setVoice).toHaveBeenCalledWith('edge:en-US-GuyNeural', 'en');
     await waitFor(() => expect(controller.start).toHaveBeenCalled());
+  });
+
+  it('plays the silent audio inside the tap, before stopping to switch voices', async () => {
+    render(<ApiHarness />);
+    await act(async () => {
+      const started = eventDispatcher.dispatch('tts-speak', { bookKey: 'book-1' });
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+      while (pendingInitResolvers.length > 0) pendingInitResolvers.shift()!();
+      await started;
+    });
+    const controller = ttsControllerInstances.at(-1) as {
+      state: string;
+      stop: ReturnType<typeof vi.fn>;
+      unblockSilentAudio: ReturnType<typeof vi.fn>;
+    };
+    controller.state = 'playing';
+    const calls: string[] = [];
+    controller.unblockSilentAudio.mockImplementation(() => calls.push('unblock'));
+    controller.stop.mockImplementation(async () => {
+      calls.push('stop');
+    });
+    // What runs before the first await is what runs inside the tap.
+    let beforeAwait: string[] = [];
+    await act(async () => {
+      const switching = hookApi!.handleSetVoice('edge:en-US-AvaNeural', 'en');
+      beforeAwait = [...calls];
+      await switching;
+    });
+    expect(beforeAwait, 'the silent audio plays before the switch leaves the tap').toEqual([
+      'unblock',
+      'stop',
+    ]);
   });
 });
 
@@ -1176,6 +1222,173 @@ describe('useTTSControl handleHighlightMark cross-section navigation', () => {
     expect(mockView.renderer.scrollToAnchor).toHaveBeenCalledWith(wordRange);
   });
 
+  // In scrolled mode the view follows the voice by scrolling the text being
+  // read to three lines below the top, so the lines just read stay on screen
+  // above it, instead of to the very top (#7895).
+  describe('in scrolled mode (#7895)', () => {
+    let before: HTMLParagraphElement;
+    let para: HTMLParagraphElement;
+
+    beforeEach(() => {
+      mockView.renderer.scrolled = true;
+      // The visible part of the section: 500px to 976px.
+      mockView.renderer.start = 500;
+      mockView.renderer.end = 976;
+      mockView.renderer.containerPosition = 1000;
+      before = document.createElement('p');
+      before.textContent = 'So she was considering, in her own mind.';
+      para = document.createElement('p');
+      para.style.lineHeight = '20px';
+      para.textContent = 'Alice was beginning to get very tired of sitting by her sister.';
+      document.body.append(before, para);
+    });
+
+    afterEach(() => {
+      before.remove();
+      para.remove();
+      mockView.book.rendition = undefined;
+      mockViewSettings.showHeader = false;
+      mockViewSettings.marginTopPx = 0;
+      mockView.renderer.sideProp = 'height';
+      mockView.renderer.start = 0;
+      mockView.renderer.end = 0;
+      mockView.renderer.containerPosition = 0;
+    });
+
+    const textAt = (top: number, height: number) => {
+      const range = document.createRange();
+      range.setStart(para.firstChild!, 0);
+      range.setEnd(para.firstChild!, 5);
+      range.getBoundingClientRect = () => ({ x: 40, y: top, width: 300, height }) as DOMRect;
+      return range;
+    };
+
+    it('scrolls a sentence that runs past the bottom to three lines below the top', async () => {
+      const handler = await setupAndCaptureHighlightHandler();
+      mockView.resolveCFI.mockReturnValue({ index: 0, anchor: () => textAt(950, 40) });
+
+      await act(async () => {
+        handler(new CustomEvent('tts-highlight-mark', { detail: { cfi: 'epubcfi(/6/4!/4/2)' } }));
+      });
+
+      // The sentence's top (950) lands 3 lines (3 x 20px) below the top (500).
+      expect(mockView.renderer.containerPosition).toBe(1000 + 950 - 500 - 60);
+      expect(mockView.renderer.scrollToAnchor).not.toHaveBeenCalled();
+    });
+
+    it('scrolls a spoken word that reaches the bottom to three lines below the top', async () => {
+      const handler = await setupAndCaptureHighlightHandler('tts-highlight-word');
+      mockProgress.range = null;
+      mockView.resolveCFI.mockReturnValue({ index: 0, anchor: () => textAt(966, 20) });
+
+      handler(new CustomEvent('tts-highlight-word', { detail: { cfi: 'epubcfi(/6/4!/4/2)' } }));
+
+      expect(mockView.renderer.containerPosition).toBe(1000 + 966 - 500 - 60);
+      expect(mockView.renderer.scrollToAnchor).not.toHaveBeenCalled();
+    });
+
+    it('holds still while the spoken word is on screen, whatever the last relocate saw', async () => {
+      const handler = await setupAndCaptureHighlightHandler('tts-highlight-word');
+      // A relocate lags a scroll, so the visible range can still end before
+      // a word the view already shows.
+      const stale = document.createRange();
+      stale.selectNodeContents(before);
+      mockProgress.range = stale;
+      mockView.resolveCFI.mockReturnValue({ index: 0, anchor: () => textAt(600, 20) });
+
+      handler(new CustomEvent('tts-highlight-word', { detail: { cfi: 'epubcfi(/6/4!/4/2)' } }));
+
+      expect(mockView.renderer.containerPosition).toBe(1000);
+      expect(mockView.renderer.scrollToAnchor).not.toHaveBeenCalled();
+    });
+
+    it('leaves vertical text to foliate, which scrolls it sideways', async () => {
+      const handler = await setupAndCaptureHighlightHandler();
+      mockView.renderer.sideProp = 'width';
+      const range = textAt(0, 0);
+      range.getBoundingClientRect = () => ({ x: 950, y: 40, width: 40, height: 300 }) as DOMRect;
+      mockView.resolveCFI.mockReturnValue({ index: 0, anchor: () => range });
+
+      await act(async () => {
+        handler(new CustomEvent('tts-highlight-mark', { detail: { cfi: 'epubcfi(/6/4!/4/2)' } }));
+      });
+
+      expect(mockView.renderer.scrollToAnchor).toHaveBeenCalledWith(range);
+      expect(mockView.renderer.containerPosition).toBe(1000);
+    });
+
+    // The out-of-view check counts a header-sized band at the top as hidden.
+    // Text landing inside it would be followed again on every line.
+    it('lands below the header band when that is taller than three lines', async () => {
+      const handler = await setupAndCaptureHighlightHandler();
+      mockViewSettings.showHeader = true;
+      mockViewSettings.marginTopPx = 144;
+      mockView.resolveCFI.mockReturnValue({ index: 0, anchor: () => textAt(950, 40) });
+
+      await act(async () => {
+        handler(new CustomEvent('tts-highlight-mark', { detail: { cfi: 'epubcfi(/6/4!/4/2)' } }));
+      });
+
+      expect(mockView.renderer.containerPosition).toBe(1000 + 950 - 500 - 144);
+    });
+
+    it('keeps the word on screen in a view shorter than six lines', async () => {
+      const handler = await setupAndCaptureHighlightHandler('tts-highlight-word');
+      mockView.renderer.end = 700;
+      para.style.lineHeight = '80px';
+      mockView.resolveCFI.mockReturnValue({ index: 0, anchor: () => textAt(700, 80) });
+
+      handler(new CustomEvent('tts-highlight-word', { detail: { cfi: 'epubcfi(/6/4!/4/2)' } }));
+
+      // Three 80px lines don't fit in 200px: the word lands halfway down.
+      expect(mockView.renderer.containerPosition).toBe(1000 + 700 - 500 - 100);
+    });
+
+    it('keeps a short view clear of the header band when the word fits below it', async () => {
+      const handler = await setupAndCaptureHighlightHandler('tts-highlight-word');
+      mockView.renderer.end = 700;
+      mockViewSettings.showHeader = true;
+      mockViewSettings.marginTopPx = 120;
+      para.style.lineHeight = '80px';
+      mockView.resolveCFI.mockReturnValue({ index: 0, anchor: () => textAt(700, 20) });
+
+      handler(new CustomEvent('tts-highlight-word', { detail: { cfi: 'epubcfi(/6/4!/4/2)' } }));
+
+      expect(mockView.renderer.containerPosition).toBe(1000 + 700 - 500 - 120);
+    });
+
+    // A fixed-layout page measures its text from the page, while the renderer
+    // counts from the book's start.
+    it('leaves fixed-layout pages to foliate', async () => {
+      mockView.book.rendition = { layout: 'pre-paginated' };
+      const markHandler = await setupAndCaptureHighlightHandler();
+      const sentence = textAt(950, 40);
+      mockView.resolveCFI.mockReturnValue({ index: 0, anchor: () => sentence });
+      await act(async () => {
+        markHandler(
+          new CustomEvent('tts-highlight-mark', { detail: { cfi: 'epubcfi(/6/4!/4/2)' } }),
+        );
+      });
+      expect(mockView.renderer.scrollToAnchor).toHaveBeenCalledWith(sentence);
+
+      const controller = ttsControllerInstances[0] as {
+        addEventListener: { mock: { calls: [string, (e: Event) => void][] } };
+      };
+      const wordHandler = controller.addEventListener.mock.calls.find(
+        ([name]) => name === 'tts-highlight-word',
+      )![1];
+      const stale = document.createRange();
+      stale.selectNodeContents(before);
+      mockProgress.range = stale;
+      const word = textAt(966, 20);
+      mockView.resolveCFI.mockReturnValue({ index: 0, anchor: () => word });
+      wordHandler(new CustomEvent('tts-highlight-word', { detail: { cfi: 'epubcfi(/6/4!/4/2)' } }));
+
+      expect(mockView.renderer.scrollToAnchor).toHaveBeenCalledWith(word);
+      expect(mockView.renderer.containerPosition).toBe(1000);
+    });
+  });
+
   // Following the voice focuses the spoken text inside the book's iframe and
   // turns the page, which takes the caret (and an IME composition) out of a
   // note being typed and closes its popup (#6837). While a host text area has
@@ -1310,6 +1523,48 @@ describe('useTTSControl handleHighlightMark cross-section navigation', () => {
       });
 
       expect(mockView.renderer.scrollToAnchor).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  // The hold is for editors a page turn takes away: the note popup closes on
+  // relocation. The Notebook stays open beside the page, and the book no
+  // longer takes the caret from a text field, so the page keeps up with the
+  // voice while it is typed in (#7663).
+  describe('which note editors hold the view (#7663)', () => {
+    const followMark = async () => {
+      const handler = await setupAndCaptureHighlightHandler();
+      mockView.resolveCFI.mockReturnValue({ index: 0, anchor: () => new Range() });
+      await act(async () => {
+        handler(new CustomEvent('tts-highlight-mark', { detail: { cfi: 'epubcfi(/6/4!/4/2)' } }));
+      });
+    };
+
+    it('turns the page with the voice while the Notebook is typed in', async () => {
+      useNotebookDocumentStore.getState().hydrate('book', '', null);
+      render(
+        <NotebookEditor
+          bookKey='book-1'
+          handleOpenAnnotations={vi.fn()}
+          excerpts={[]}
+          onDeleteExcerpt={vi.fn()}
+        />,
+      );
+      const notebook = screen.getByRole('textbox', { name: 'Notebook' });
+      notebook.focus();
+      expect(document.activeElement).toBe(notebook);
+
+      await followMark();
+
+      expect(mockView.renderer.scrollToAnchor).toHaveBeenCalledTimes(1);
+    });
+
+    it('holds the view while the note popup is typed in', async () => {
+      render(<AnnotationNoteEditor value='' onSave={vi.fn()} onCancel={vi.fn()} />);
+      expect(document.activeElement?.localName).toBe('textarea');
+
+      await followMark();
+
+      expect(mockView.renderer.scrollToAnchor).not.toHaveBeenCalled();
     });
   });
 });
@@ -1475,6 +1730,7 @@ describe('useTTSControl background session lifecycle', () => {
     redispatchPosition: vi.fn(),
     usesAudioTransport: vi.fn().mockReturnValue(false),
     supportsLyrics: vi.fn().mockReturnValue(true),
+    supportsNarrationTimeSkip: vi.fn().mockReturnValue(false),
     isBuffering: vi.fn().mockReturnValue(false),
   });
 
@@ -1499,6 +1755,61 @@ describe('useTTSControl background session lifecycle', () => {
       expect.objectContaining({ bookKey: 'book-1' }),
     );
     expect(liveController.setSkipInlineAnnotations).toHaveBeenCalledWith(false);
+  });
+
+  // #7787: the engine resolves its voice on the first utterance, after the
+  // clients report ready, and nothing announces it.
+  it('picks up the voice the engine resolves once reading starts', async () => {
+    vi.useFakeTimers();
+    try {
+      const liveController = makeLiveController();
+      mockSessionManager.getSessionByHash.mockReturnValue({
+        bookHash: 'book',
+        bookKey: 'book-old',
+        controller: liveController,
+      });
+      render(<ApiHarness />);
+      await act(async () => {
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+      });
+      expect(hookApi!.voiceId).toBe('');
+      liveController.getVoiceId.mockReturnValue('en-US-AvaNeural');
+      await act(async () => {
+        vi.advanceTimersByTime(400);
+      });
+      expect(hookApi!.voiceId).toBe('en-US-AvaNeural');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // A sheet opened as a new session starts must not take the last session's
+  // voice before the next poll (#7787).
+  it('clears the voice when a new session starts', async () => {
+    const liveController = makeLiveController();
+    liveController.getVoiceId.mockReturnValue('en-US-AvaNeural');
+    mockSessionManager.getSessionByHash.mockReturnValue({
+      bookHash: 'book',
+      bookKey: 'book-old',
+      controller: liveController,
+    });
+    render(<ApiHarness />);
+    await act(async () => {
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    });
+    expect(hookApi!.voiceId).toBe('en-US-AvaNeural');
+    let speaking: Promise<unknown> | undefined;
+    await act(async () => {
+      speaking = eventDispatcher.dispatch('tts-speak', { bookKey: 'book-1' });
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    });
+    // The new clients are still initializing.
+    expect(pendingInitResolvers.length).toBeGreaterThan(0);
+    expect(hookApi!.voiceId).toBe('');
+    await act(async () => {
+      while (pendingInitResolvers.length > 0) pendingInitResolvers.shift()!();
+      await speaking;
+    });
   });
 
   // Back from another route the reader remounts under the same book key; the

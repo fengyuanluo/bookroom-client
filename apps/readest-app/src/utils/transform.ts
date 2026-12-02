@@ -12,7 +12,7 @@ import { DBBookConfig, DBBook, DBBookNote } from '@/types/records';
 
 // Postgres text columns reject NUL. Kept here rather than in sanitize.ts, which
 // loads DOMPurify: the sync API route imports this module on every cold start.
-const sanitizeString = (str?: string) => {
+export const sanitizeString = (str?: string) => {
   if (!str) return str;
   return str.replace(/\u0000/g, '');
 };

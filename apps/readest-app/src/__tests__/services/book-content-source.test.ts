@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, test, vi } from 'vitest';
 import { exportBook, getBookFileSize, isBookAvailable } from '@/services/bookService';
 import { getLocalBookFilename } from '@/utils/book';

@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { TTSVoicesGroup } from '@/services/tts/types';
@@ -69,6 +70,34 @@ const library: VoiceLibrary = {
   getVoices: async (lang) => VOICES[lang] ?? [],
 };
 
+// Each custom service is a group of its own under the one custom engine.
+const customLibrary: VoiceLibrary = {
+  languages: ['en'],
+  getVoices: async () => [
+    {
+      id: 'custom-tts:kokoro',
+      name: 'Kokoro',
+      literalName: true,
+      engine: 'custom-tts',
+      voices: [{ id: 'kokoro:bella', name: 'Bella', lang: 'en-US', literalName: true }],
+    },
+    {
+      id: 'custom-tts:openai',
+      name: 'OpenAI',
+      literalName: true,
+      engine: 'custom-tts',
+      voices: [{ id: 'openai:alloy', name: 'Alloy', lang: 'en-US', literalName: true }],
+    },
+    ...VOICES['en']!.filter((group) => group.engine === 'edge-tts'),
+  ],
+};
+
+const engineSelect = () => screen.getByLabelText('Voice Engine') as HTMLSelectElement;
+const pickEngine = (label: string) => {
+  const option = [...engineSelect().options].find((o) => o.text === label)!;
+  fireEvent.change(engineSelect(), { target: { value: option.value } });
+};
+
 const renderPage = (props: Partial<React.ComponentProps<typeof TTSVoicesPage>> = {}) => {
   const onDefaultChange = vi.fn();
   render(
@@ -78,6 +107,8 @@ const renderPage = (props: Partial<React.ComponentProps<typeof TTSVoicesPage>> =
       bookKey={null}
       onBack={vi.fn()}
       onDefaultChange={onDefaultChange}
+      initialSection=''
+      onLeave={vi.fn()}
       {...props}
     />,
   );
@@ -129,7 +160,7 @@ describe('TTSVoicesPage', () => {
     state.range = doc.createRange();
     state.range.selectNodeContents(doc.getElementById('p')!);
     renderPage({ bookKey: 'book-1' });
-    expect(screen.queryByRole('combobox')).toBeNull();
+    expect(screen.queryByLabelText('Language')).toBeNull();
     expect(screen.getByText('English')).toBeTruthy();
     fireEvent.click(await screen.findByLabelText('Preview Heart'));
     await waitFor(() => expect(state.play).toHaveBeenCalled());
@@ -137,5 +168,19 @@ describe('TTSVoicesPage', () => {
       lang: 'en',
       text: 'Call me Ishmael. Some years ago, never mind how long precisely, I went to sea.',
     });
+  });
+
+  it('offers each custom service on its own, by its name', async () => {
+    renderPage({ library: customLibrary });
+    await screen.findByText('Alloy');
+    expect([...engineSelect().options].map((o) => o.text)).toEqual([
+      'All',
+      'Kokoro',
+      'OpenAI',
+      'Edge TTS',
+    ]);
+    pickEngine('OpenAI');
+    expect(screen.getByText('Alloy')).toBeTruthy();
+    expect(screen.queryByText('Bella')).toBeNull();
   });
 });

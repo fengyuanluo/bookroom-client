@@ -16,8 +16,12 @@ const previewKey = (group: TTSVoicesGroup, voice: TTSVoice) => `${group.engine}\
 // One preview at a time: starting another, or tapping the playing one, stops
 // it, and so does leaving the list. A reading session playing at the time is
 // stopped first; `pausedReading` says whether a preview did that since reading
-// last played (the caller clears it with `clearPausedReading`).
-export const useVoicePreview = (getText: (voice: TTSVoice) => { text: string; lang: string }) => {
+// last played (the caller clears it with `clearPausedReading`). `onLeave` runs
+// just before a preview leaves for sign-in instead of playing.
+export const useVoicePreview = (
+  getText: (voice: TTSVoice) => { text: string; lang: string },
+  _onLeave?: () => void,
+) => {
   const _ = useTranslation();
   const [active, setActive] = useState<{ key: string; status: VoicePreviewStatus } | null>(null);
   const [pausedReading, setPausedReading] = useState(false);

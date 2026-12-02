@@ -1,3 +1,4 @@
+// @vitest-environment node
 // The library entry keeps the format it was imported as, so the reader store
 // records the format the document actually parsed as next to bookDoc.
 import { beforeEach, describe, expect, test, vi } from 'vitest';

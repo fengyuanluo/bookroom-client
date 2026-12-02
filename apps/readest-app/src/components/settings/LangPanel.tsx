@@ -16,7 +16,6 @@ import { DEFAULT_PROMPT_ID, isCustomTranslatorName } from '@/services/translator
 import { useCustomTranslatorStore } from '@/store/customTranslatorStore';
 import { getLocale } from '@/utils/misc';
 import { useResetViewSettings } from '@/hooks/useResetSettings';
-import { useKeyDownActions } from '@/hooks/useKeyDownActions';
 import { TRANSLATED_LANGS, TRANSLATOR_LANGS } from '@/services/constants';
 import { ConvertChineseVariant, TranslationFont, TranslationFontStyle } from '@/types/book';
 import { SettingsPanelPanelProp } from './SettingsDialog';
@@ -87,23 +86,6 @@ const LangPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset 
     getBookData(bookKey)?.book,
     translateTargetLang,
   );
-
-  // Android Back / Esc: when a sub-page is open, intercept and step back to the
-  // language list instead of letting <Dialog>'s listener close the whole
-  // Settings dialog. See the matching comment in FontPanel.tsx for the
-  // LIFO-dispatch reasoning.
-  useKeyDownActions({
-    enabled: showCustomDictionaries,
-    onCancel: () => setShowCustomDictionaries(false),
-  });
-  useKeyDownActions({
-    enabled: showCustomTranslators,
-    onCancel: () => setShowCustomTranslators(false),
-  });
-  useKeyDownActions({
-    enabled: showWordLens,
-    onCancel: () => setShowWordLens(false),
-  });
 
   // Deep-link: callers (e.g. the dictionary popup's manage icon) can set
   // activeSettingsItemId to `'settings.language.dictionaries.manage'` to
@@ -196,9 +178,7 @@ const LangPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset 
   // `customTranslators` makes the options re-render when the store hydrates.
   const isLLMProvider =
     isCustomTranslatorName(translationProvider) &&
-    customTranslators.some(
-      (t) => `custom:${t.id}` === translationProvider && t.type === 'openai-compatible',
-    );
+    customTranslators.some((t) => `custom:${t.id}` === translationProvider && t.type !== 'deepl');
 
   const getPromptOptions = () => [
     { value: DEFAULT_PROMPT_ID, label: _('Default') },

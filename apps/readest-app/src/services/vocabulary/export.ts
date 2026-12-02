@@ -1,9 +1,10 @@
+import { toDateKey } from '@/services/statistics/readingStats';
 import type { VocabularyEntry } from './types';
 
 // Vocabulary export (#789): an Anki text-import file (the header lines make it
 // import without field mapping) and a CSV for spreadsheets / other apps.
 
-const escapeHtml = (s: string) =>
+export const escapeHtml = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 const oneLine = (s: string) => s.replace(/[\t\r\n]+/g, ' ');
@@ -26,24 +27,44 @@ const latest = (e: VocabularyEntry) => e.occurrences[0];
 
 const bookTag = (title?: string) => (title ? title.trim().replace(/\s+/g, '_') : '');
 
-/** The card a word becomes in Anki, for the file export and the AnkiDroid link. */
-export const ankiCardOf = (e: VocabularyEntry): { front: string; back: string; tags: string[] } => {
+/**
+ * A word's pieces as card HTML, from its latest sentence: the sentence with the
+ * word in bold. Also what a card profile's fields are filled with (#7849).
+ */
+export const ankiPartsOf = (e: VocabularyEntry) => {
   const occ = latest(e);
-  const word = escapeHtml(oneLine(e.word));
-  const sentence = occ ? boldWord(escapeHtml(oneLine(occ.sentence)), oneLine(e.word)) : '';
+  return {
+    word: escapeHtml(oneLine(e.word)),
+    sentence: occ ? boldWord(escapeHtml(oneLine(occ.sentence)), oneLine(e.word)) : '',
+    hint: escapeHtml(oneLine(e.hint ?? '')),
+    book: escapeHtml(oneLine(occ?.bookTitle ?? '')),
+    author: escapeHtml(oneLine(occ?.bookAuthor ?? '')),
+  };
+};
+
+/** The card a word becomes in Anki, for the file export and the AnkiDroid link. */
+export const ankiCardOf = (
+  e: VocabularyEntry,
+): { word: string; front: string; back: string; tags: string[] } => {
+  const occ = latest(e);
+  const { word, sentence, hint } = ankiPartsOf(e);
   const front = `<div style="font-size:1.6em">${word}</div>${sentence ? `<div>${sentence}</div>` : ''}`;
   const source = [occ?.bookTitle, occ?.bookAuthor].filter(Boolean).map((s) => oneLine(s!));
-  const back = [
-    escapeHtml(oneLine(e.hint ?? '')),
-    source.length ? `<small>${escapeHtml(source.join(' — '))}</small>` : '',
-  ]
+  const back = [hint, source.length ? `<small>${escapeHtml(source.join(' — '))}</small>` : '']
     .filter(Boolean)
     .join('<br>');
   const tags = ['readest', bookTag(occ?.bookTitle)].filter(Boolean);
-  return { front, back, tags };
+  return { word, front, back, tags };
 };
 
-export const toAnkiText = (entries: VocabularyEntry[]): string => {
+/**
+ * The Anki import file. `entryOf` holds words' dictionary entries (#7728) by
+ * id; each goes under the back the way Sync's note type shows its Entry.
+ */
+export const toAnkiText = (
+  entries: VocabularyEntry[],
+  entryOf: Record<string, string> = {},
+): string => {
   const lines = [
     '#separator:tab',
     '#html:true',
@@ -53,7 +74,10 @@ export const toAnkiText = (entries: VocabularyEntry[]): string => {
   ];
   for (const e of entries) {
     const { front, back, tags } = ankiCardOf(e);
-    lines.push([front, back, tags.join(' ')].join('\t'));
+    const entry = entryOf[e.id]
+      ? `<hr><div style="text-align:start;font-size:0.85em">${oneLine(entryOf[e.id]!)}</div>`
+      : '';
+    lines.push([front, back + entry, tags.join(' ')].join('\t'));
   }
   return `${lines.join('\n')}\n`;
 };
@@ -65,7 +89,8 @@ const csvField = (v: string | number) => {
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
-const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+// The local day: in UTC an early-morning lookup was dated the day before.
+const day = (ms: number) => toDateKey(new Date(ms));
 
 export const toCsv = (entries: VocabularyEntry[]): string => {
   const rows = [
@@ -80,6 +105,7 @@ export const toCsv = (entries: VocabularyEntry[]): string => {
       'first looked up',
       'last looked up',
       'lookup count',
+      'language',
     ],
   ];
   for (const e of entries) {
@@ -96,6 +122,7 @@ export const toCsv = (entries: VocabularyEntry[]): string => {
       day(times.length ? Math.min(...times) : e.createdAt),
       day(times.length ? Math.max(...times) : e.createdAt),
       String(e.occurrences.length),
+      e.lang,
     ]);
   }
   return `﻿${rows.map((r) => r.map(csvField).join(',')).join('\r\n')}\r\n`;
