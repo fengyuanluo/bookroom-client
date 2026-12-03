@@ -2958,5 +2958,6 @@
   "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "העלאה חסומה (קונפליקט שלמות HTTP 409): תוכן הקובץ מתנגש עם ספר קיים בשרת",
   "Exit In-Page": "יציאה ממצב בתוך העמוד",
   "In-Page": "בתוך העמוד",
-  "This PDF has no text to read": "אין בקובץ PDF זה טקסט לקריאה"
+  "This PDF has no text to read": "אין בקובץ PDF זה טקסט לקריאה",
+  "Book Language": "שפת הספר"
 }

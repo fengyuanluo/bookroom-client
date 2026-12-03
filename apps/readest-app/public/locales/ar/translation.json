@@ -3192,5 +3192,6 @@
   "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "تم حظر التحميل (تعارض سلامة HTTP 409): يتعارض محتوى الملف مع كتاب موجود على الخادم",
   "Exit In-Page": "الخروج من وضع الصفحة",
   "In-Page": "في الصفحة",
-  "This PDF has no text to read": "لا يحتوي ملف PDF هذا على نص للقراءة"
+  "This PDF has no text to read": "لا يحتوي ملف PDF هذا على نص للقراءة",
+  "Book Language": "لغة الكتاب"
 }

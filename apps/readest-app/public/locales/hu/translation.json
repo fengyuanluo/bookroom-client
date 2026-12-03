@@ -2880,5 +2880,6 @@
   "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "Feltöltés blokkolva (HTTP 409 integritási ütközés): a fájl tartalma ütközik a kiszolgálón már meglévő könyvvel",
   "Exit In-Page": "Kilépés az oldalon módból",
   "In-Page": "Az oldalon",
-  "This PDF has no text to read": "Ebben a PDF-ben nincs olvasható szöveg"
+  "This PDF has no text to read": "Ebben a PDF-ben nincs olvasható szöveg",
+  "Book Language": "A könyv nyelve"
 }

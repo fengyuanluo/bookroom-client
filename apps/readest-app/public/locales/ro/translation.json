@@ -2958,5 +2958,6 @@
   "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "Încărcarea blocată (conflict de integritate HTTP 409): conținutul fișierului este în conflict cu o carte existentă pe server",
   "Exit In-Page": "Ieși din modul în pagină",
   "In-Page": "În pagină",
-  "This PDF has no text to read": "Acest PDF nu conține text de citit"
+  "This PDF has no text to read": "Acest PDF nu conține text de citit",
+  "Book Language": "Limba cărții"
 }

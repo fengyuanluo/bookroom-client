@@ -2802,5 +2802,6 @@
   "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "ཡར་བསྐུར་བཀག་འགོག་བྱས་འདུག (HTTP 409 ཆ་ཚང་རྩོད་རྙོག): ཡིག་ཆའི་ནང་དོན་དེ་སར་བར་ཐོག་ཡོད་པའི་དེབ་དང་རྩོད་རྙོག་བྱུང་ཡོད།",
   "Exit In-Page": "ཤོག་ངོས་ནང་ནས་ཕྱིར་ཐོན།",
   "In-Page": "ཤོག་ངོས་ནང་།",
-  "This PDF has no text to read": "PDF འདིའི་ནང་ཀློག་རྒྱུའི་ཡི་གེ་མེད།"
+  "This PDF has no text to read": "PDF འདིའི་ནང་ཀློག་རྒྱུའི་ཡི་གེ་མེད།",
+  "Book Language": "དཔེ་ཆའི་སྐད་ཡིག"
 }

@@ -2802,5 +2802,6 @@
   "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "업로드 차단됨(HTTP 409 무결성 충돌): 파일 콘텐츠가 서버에 있는 기존 도서와 충돌합니다.",
   "Exit In-Page": "페이지 내 모드 종료",
   "In-Page": "페이지 내",
-  "This PDF has no text to read": "이 PDF에는 읽을 텍스트가 없습니다"
+  "This PDF has no text to read": "이 PDF에는 읽을 텍스트가 없습니다",
+  "Book Language": "책 언어"
 }

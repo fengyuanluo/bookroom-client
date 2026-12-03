@@ -2880,5 +2880,6 @@
   "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "अपलोड अवरुद्ध (HTTP 409 अखंडता विरोध): फ़ाइल सामग्री सर्वर पर मौजूदा पुस्तक के साथ विरोध करती है",
   "Exit In-Page": "पेज मोड से बाहर निकलें",
   "In-Page": "पेज में",
-  "This PDF has no text to read": "इस PDF में पढ़ने के लिए कोई टेक्स्ट नहीं है"
+  "This PDF has no text to read": "इस PDF में पढ़ने के लिए कोई टेक्स्ट नहीं है",
+  "Book Language": "पुस्तक की भाषा"
 }

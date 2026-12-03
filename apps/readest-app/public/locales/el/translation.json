@@ -2880,5 +2880,6 @@
   "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "Αποκλείστηκε η μεταφόρτωση (διένεξη ακεραιότητας HTTP 409): το περιεχόμενο του αρχείου έρχεται σε διένεξη με ένα υπάρχον βιβλίο στον διακομιστή",
   "Exit In-Page": "Έξοδος από τη λειτουργία στη σελίδα",
   "In-Page": "Στη σελίδα",
-  "This PDF has no text to read": "Αυτό το PDF δεν έχει κείμενο για ανάγνωση"
+  "This PDF has no text to read": "Αυτό το PDF δεν έχει κείμενο για ανάγνωση",
+  "Book Language": "Γλώσσα βιβλίου"
 }

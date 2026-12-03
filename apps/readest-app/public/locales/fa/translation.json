@@ -2880,5 +2880,6 @@
   "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "آپلود مسدود شد (تداخل یکپارچگی HTTP 409): محتوای فایل با کتاب موجود در سرور در تضاد است",
   "Exit In-Page": "خروج از حالت در صفحه",
   "In-Page": "در صفحه",
-  "This PDF has no text to read": "این PDF متنی برای خواندن ندارد"
+  "This PDF has no text to read": "این PDF متنی برای خواندن ندارد",
+  "Book Language": "زبان کتاب"
 }

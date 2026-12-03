@@ -2802,5 +2802,6 @@
   "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "Muat naik disekat (konflik integriti HTTP 409): kandungan fail bercanggah dengan buku sedia ada pada pelayan",
   "Exit In-Page": "Keluar Mod Dalam Halaman",
   "In-Page": "Dalam Halaman",
-  "This PDF has no text to read": "PDF ini tiada teks untuk dibaca"
+  "This PDF has no text to read": "PDF ini tiada teks untuk dibaca",
+  "Book Language": "Bahasa buku"
 }

@@ -2880,5 +2880,6 @@
   "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "Yükleme engellendi (HTTP 409 bütünlük çakışması): dosya içeriği sunucudaki mevcut bir kitapla çakışıyor",
   "Exit In-Page": "Sayfa İçi Moddan Çık",
   "In-Page": "Sayfa İçinde",
-  "This PDF has no text to read": "Bu PDF’de okunacak metin yok"
+  "This PDF has no text to read": "Bu PDF’de okunacak metin yok",
+  "Book Language": "Kitap dili"
 }

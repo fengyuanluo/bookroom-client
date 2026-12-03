@@ -2880,5 +2880,6 @@
   "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "උඩුගත කිරීම අවහිර කර ඇත (HTTP 409 අඛණ්ඩතා ගැටුම): ගොනු අන්තර්ගතය සේවාදායකයේ පවතින පොතක් සමඟ ගැටෙයි",
   "Exit In-Page": "පිටුව තුළ ප්‍රකාරයෙන් ඉවත් වන්න",
   "In-Page": "පිටුව තුළ",
-  "This PDF has no text to read": "මෙම PDF හි කියවීමට පෙළක් නැත"
+  "This PDF has no text to read": "මෙම PDF හි කියවීමට පෙළක් නැත",
+  "Book Language": "පොතේ භාෂාව"
 }

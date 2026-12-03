@@ -2880,5 +2880,6 @@
   "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "Yuklash bloklandi (HTTP 409 yaxlitlik ziddiyati): fayl mazmuni serverdagi mavjud kitobga zid keladi",
   "Exit In-Page": "Sahifada rejimidan chiqish",
   "In-Page": "Sahifada",
-  "This PDF has no text to read": "Bu PDF’da o‘qish uchun matn yo‘q"
+  "This PDF has no text to read": "Bu PDF’da o‘qish uchun matn yo‘q",
+  "Book Language": "Kitob tili"
 }

@@ -2880,5 +2880,6 @@
   "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "ატვირთვა დაბლოკილია (HTTP 409 მთლიანობის კონფლიქტი): ფაილის კონტენტი ეწინააღმდეგება სერვერზე არსებულ წიგნს",
   "Exit In-Page": "გვერდზე რეჟიმიდან გასვლა",
   "In-Page": "გვერდზე",
-  "This PDF has no text to read": "ამ PDF-ში წასაკითხი ტექსტი არ არის"
+  "This PDF has no text to read": "ამ PDF-ში წასაკითხი ტექსტი არ არის",
+  "Book Language": "წიგნის ენა"
 }

@@ -3036,5 +3036,6 @@
   "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "Завантаження заблоковано (конфлікт цілісності HTTP 409): вміст файлу конфліктує з наявною книгою на сервері",
   "Exit In-Page": "Вийти з режиму на сторінці",
   "In-Page": "На сторінці",
-  "This PDF has no text to read": "У цьому PDF немає тексту для читання"
+  "This PDF has no text to read": "У цьому PDF немає тексту для читання",
+  "Book Language": "Мова книги"
 }

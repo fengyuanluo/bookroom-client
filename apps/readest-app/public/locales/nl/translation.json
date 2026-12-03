@@ -2880,5 +2880,6 @@
   "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "Upload geblokkeerd (HTTP 409-integriteitsconflict): bestandsinhoud conflicteert met een bestaand boek op de server",
   "Exit In-Page": "Modus in de pagina verlaten",
   "In-Page": "In de pagina",
-  "This PDF has no text to read": "Deze pdf bevat geen tekst om te lezen"
+  "This PDF has no text to read": "Deze pdf bevat geen tekst om te lezen",
+  "Book Language": "Taal van het boek"
 }

@@ -2880,5 +2880,6 @@
   "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "பதிவேற்றம் தடுக்கப்பட்டது (HTTP 409 ஒருமைப்பாடு முரண்பாடு): கோப்பு உள்ளடக்கம் சர்வரில் இருக்கும் புத்தகத்துடன் முரண்படுகிறது",
   "Exit In-Page": "பக்கப் பயன்முறையிலிருந்து வெளியேறு",
   "In-Page": "பக்கத்தில்",
-  "This PDF has no text to read": "இந்த PDF-இல் படிக்க உரை இல்லை"
+  "This PDF has no text to read": "இந்த PDF-இல் படிக்க உரை இல்லை",
+  "Book Language": "புத்தக மொழி"
 }

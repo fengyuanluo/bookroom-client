@@ -2802,5 +2802,6 @@
   "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "アップロードがブロックされました (HTTP 409 整合性の競合): ファイルのコンテンツがサーバー上の既存の書籍と競合します",
   "Exit In-Page": "ページ内表示を終了",
   "In-Page": "ページ内",
-  "This PDF has no text to read": "このPDFには読めるテキストがありません"
+  "This PDF has no text to read": "このPDFには読めるテキストがありません",
+  "Book Language": "本の言語"
 }

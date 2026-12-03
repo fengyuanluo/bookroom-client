@@ -2958,5 +2958,6 @@
   "Upload blocked (HTTP 409 integrity conflict): file content conflicts with an existing book on the server": "Carga bloqueada (conflicto de integridad HTTP 409): el contenido del archivo entra en conflicto con un libro existente en el servidor",
   "Exit In-Page": "Salir del modo en la página",
   "In-Page": "En la página",
-  "This PDF has no text to read": "Este PDF no tiene texto para leer"
+  "This PDF has no text to read": "Este PDF no tiene texto para leer",
+  "Book Language": "Idioma del libro"
 }
