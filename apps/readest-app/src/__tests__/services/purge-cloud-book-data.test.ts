@@ -34,7 +34,10 @@ describe('purgeCloudBookData', () => {
   });
 
   test('skips Readest server calls when only a third-party provider is enabled', async () => {
-    setSettings({ readestCloud: { enabled: false }, webdav: { enabled: true } } as Partial<SystemSettings>);
+    setSettings({
+      readestCloud: { enabled: false },
+      webdav: { enabled: true },
+    } as Partial<SystemSettings>);
     const syncClient = makeSyncClient();
 
     await purgeCloudBookData('book-1', syncClient);

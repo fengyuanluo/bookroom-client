@@ -583,9 +583,9 @@ describe('the Context Dictionary tool (#7497)', () => {
     expect(screen.getByTestId('dictionary-surface').dataset['contextOnly']).toBe('false');
   });
 
-  test.each([['an OpenAI-compatible translator', () => (h.contextTranslator = undefined)]])(
-    'is unavailable without %s',
-    async (_name, withhold) => {
+  test.each([
+    ['an OpenAI-compatible translator', () => (h.contextTranslator = undefined)],
+  ])('is unavailable without %s', async (_name, withhold) => {
     withhold();
     h.viewSettings.annotationToolbarItems = ['contextdictionary'];
     render(<Annotator bookKey='book-1' contentInsets={{ top: 0, right: 0, bottom: 0, left: 0 }} />);
@@ -631,9 +631,9 @@ describe('the X-Ray tool', () => {
     expect(useXRayStore.getState().lookup?.word).toBe('Boris');
   });
 
-  test.each([['an OpenAI-compatible translator', () => (h.contextTranslator = undefined)]])(
-    'is unavailable without %s',
-    async (_name, withhold) => {
+  test.each([
+    ['an OpenAI-compatible translator', () => (h.contextTranslator = undefined)],
+  ])('is unavailable without %s', async (_name, withhold) => {
     withhold();
     h.viewSettings.annotationToolbarItems = ['xray'];
     render(<Annotator bookKey='book-1' contentInsets={{ top: 0, right: 0, bottom: 0, left: 0 }} />);
