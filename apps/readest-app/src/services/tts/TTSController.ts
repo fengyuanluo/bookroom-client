@@ -1,5 +1,6 @@
 import { FoliateView, ViewTTS } from '@/types/view';
 import { AppService } from '@/types/system';
+import { isWebAppPlatform } from '@/services/environment';
 import type { PageInfo, PairedAudiobook } from '@/types/book';
 import { SectionItem } from '@/libs/document';
 import { convertFileSrc } from '@tauri-apps/api/core';
@@ -580,13 +581,16 @@ export class TTSController extends EventTarget {
     // Started together: each can take seconds (Edge synthesizes a probe
     // sentence, system TTS waits for its voices), and play waits on them all.
     // Results are still taken in priority order.
+    const edgeDisabled = isWebAppPlatform();
     const customReady = withinEngineTimeout(this.ttsCustomClient.init(), false);
-    const edgeReady = withinEngineTimeout(this.ttsEdgeClient.init(), false);
+    const edgeReady = edgeDisabled
+      ? Promise.resolve(false)
+      : withinEngineTimeout(this.ttsEdgeClient.init(), false);
     const nativeReady = this.ttsNativeClient
       ? withinEngineTimeout(this.ttsNativeClient.init(), false)
       : undefined;
     const webReady = withinEngineTimeout(this.ttsWebClient.init(), false);
-    if (await edgeReady) {
+    if (!edgeDisabled && (await edgeReady)) {
       availableClients.push(this.ttsEdgeClient);
     }
     if (this.ttsNativeClient && (await nativeReady)) {
@@ -614,7 +618,7 @@ export class TTSController extends EventTarget {
     // An engine whose init failed or timed out has no voices to list.
     [this.ttsWebVoices, this.ttsEdgeVoices, this.ttsCustomVoices] = await Promise.all([
       withinEngineTimeout(this.ttsWebClient.getAllVoices(), []),
-      withinEngineTimeout(this.ttsEdgeClient.getAllVoices(), []),
+      edgeDisabled ? [] : withinEngineTimeout(this.ttsEdgeClient.getAllVoices(), []),
       customOk ? this.ttsCustomClient.getAllVoices() : [],
     ]);
 
@@ -2434,7 +2438,7 @@ export class TTSController extends EventTarget {
 
   async getVoices(lang: string) {
     const ttsWebVoices = await this.ttsWebClient.getVoices(lang);
-    const ttsEdgeVoices = await this.ttsEdgeClient.getVoices(lang);
+    const ttsEdgeVoices = isWebAppPlatform() ? [] : await this.ttsEdgeClient.getVoices(lang);
     const ttsNativeVoices = (await this.ttsNativeClient?.getVoices(lang)) ?? [];
     // The book's own narrator leads the list when there is one: it is the best
     // voice available for that book by a wide margin.
@@ -2491,9 +2495,11 @@ export class TTSController extends EventTarget {
       voiceId !== '' &&
       this.ttsCustomClient.initialized &&
       this.ttsCustomVoices.some((voice) => voice.id === voiceId);
-    const useEdgeTTS = !!this.ttsEdgeVoices.find(
-      (voice) => (voiceId === '' || voice.id === voiceId) && !voice.disabled,
-    );
+    const useEdgeTTS =
+      !isWebAppPlatform() &&
+      !!this.ttsEdgeVoices.find(
+        (voice) => (voiceId === '' || voice.id === voiceId) && !voice.disabled,
+      );
     const useNativeTTS = !!this.ttsNativeVoices.find(
       (voice) => (voiceId === '' || voice.id === voiceId) && !voice.disabled,
     );

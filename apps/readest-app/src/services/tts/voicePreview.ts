@@ -1,4 +1,5 @@
 import { EdgeSpeechTTS } from '@/libs/edgeTTS';
+import { isWebAppPlatform } from '@/services/environment';
 import { useSettingsStore } from '@/store/settingsStore';
 import type { CustomTTSService } from '@/types/customTTS';
 import { NativeTTSClient } from './NativeTTSClient';
@@ -35,8 +36,12 @@ const PREVIEW_ENGINES = new Set([
 ]);
 
 // Recorded narration has no voice to preview: it is the book's own audio.
-export const canPreviewEngine = (engine: string | undefined): boolean =>
-  !!engine && PREVIEW_ENGINES.has(engine);
+// Edge TTS is unavailable on web builds (no /api/tts/edge proxy).
+export const canPreviewEngine = (engine: string | undefined): boolean => {
+  if (!engine) return false;
+  if (engine === EDGE_TTS_ENGINE && isWebAppPlatform()) return false;
+  return PREVIEW_ENGINES.has(engine);
+};
 
 let audio: HTMLAudioElement | null = null;
 let silenceUrl: string | null = null;
@@ -176,6 +181,9 @@ export const playVoicePreview = async (
   }: { onStart?: () => void; customServices?: () => CustomTTSService[] } = {},
 ): Promise<void> => {
   const { engine, voiceId, lang, text } = preview;
+  if (engine === EDGE_TTS_ENGINE && isWebAppPlatform()) {
+    throw new Error('Edge TTS is not available on the web platform');
+  }
   const rate = getPlayerRate();
   if (engine === WEB_SPEECH_ENGINE) {
     onStart();

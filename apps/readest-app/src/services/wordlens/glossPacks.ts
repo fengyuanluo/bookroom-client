@@ -6,7 +6,19 @@ import { webDownload } from '@/utils/transfer';
 import { GlossIndex } from './glossIndex';
 import type { GlossIndexData } from './types';
 
-export const WORDLENS_CDN_BASE = 'https://cdn.readest.com/wordlens';
+const DEFAULT_WORDLENS_CDN_BASE = 'https://cdn.readest.com/wordlens';
+
+/**
+ * Base URL for WordLens gloss packs and manifest. Self-hosted deployments can
+ * override this at build time via `NEXT_PUBLIC_WORDLENS_CDN_URL`.
+ */
+export const getWordLensCdnBase = (): string =>
+  (process.env['NEXT_PUBLIC_WORDLENS_CDN_URL']?.trim() || DEFAULT_WORDLENS_CDN_BASE).replace(
+    /\/+$/,
+    '',
+  );
+
+export const WORDLENS_CDN_BASE = getWordLensCdnBase();
 const STORE_DIR = 'wordlens'; // relative dir under BaseDir 'Data'
 const MANIFEST_FILE = 'manifest.json';
 
@@ -148,7 +160,7 @@ export const fetchManifest = async (
   const download = getDownloader(appService, opts?.download);
   manifestPromise = (async () => {
     try {
-      const bytes = await download(`${WORDLENS_CDN_BASE}/${MANIFEST_FILE}`);
+      const bytes = await download(`${getWordLensCdnBase()}/${MANIFEST_FILE}`);
       const text = new TextDecoder().decode(bytes);
       const manifest = JSON.parse(text) as WordLensManifest;
       await ensureStoreDir(appService);
@@ -184,7 +196,7 @@ const ensurePackUncached = async (
   if (opts?.allowDownload === false) return null;
 
   const download = getDownloader(appService, opts?.download);
-  const url = `${WORDLENS_CDN_BASE}/${pack.file}?v=${pack.sha256.slice(0, 8)}`;
+  const url = `${getWordLensCdnBase()}/${pack.file}?v=${pack.sha256.slice(0, 8)}`;
   let bytes: ArrayBuffer;
   try {
     bytes = await download(url, opts?.onProgress);

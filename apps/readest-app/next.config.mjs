@@ -81,16 +81,21 @@ const nextConfig = {
           'marked',
         ]),
   ],
-  // Dev server only (an export ignores rewrites): annotation deep links use the
-  // pretty path, which the /o page also parses from `location` in production.
-  async rewrites() {
-    return [
-      {
-        source: '/o/book/:hash/annotation/:id',
-        destination: '/o?book=:hash&note=:id',
-      },
-    ];
-  },
+  // Dev server only (static export ignores rewrites and warns if defined):
+  // annotation deep links use the pretty path, which the /o page also parses
+  // from `location` in production.
+  ...(isDev
+    ? {
+        async rewrites() {
+          return [
+            {
+              source: '/o/book/:hash/annotation/:id',
+              destination: '/o?book=:hash&note=:id',
+            },
+          ];
+        },
+      }
+    : {}),
 };
 
 const pwaDisabled = isDev || appPlatform !== 'web';

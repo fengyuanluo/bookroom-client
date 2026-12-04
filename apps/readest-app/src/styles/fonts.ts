@@ -46,11 +46,16 @@ const hostedCJKFonts = [
   'GuanKiapTsingKhai-T',
 ];
 
-// Readest's CDN answers CORS only for its own origins; a deployment on another
-// domain points NEXT_PUBLIC_FONT_BASE_URL at its own copy of the bundles.
-const getFontBaseUrl = () =>
+const DEFAULT_FONT_BASE_URL = 'https://storage.readest.com/public/font/dist';
+
+// Readest's CDN answers CORS only for its own origins; a self-hosted deployment
+// points NEXT_PUBLIC_FONTS_BASE_URL (or NEXT_PUBLIC_FONT_BASE_URL) at its own
+// copy of the font bundles.
+export const getFontBaseUrl = () =>
   (
-    process.env['NEXT_PUBLIC_FONT_BASE_URL'] || 'https://storage.readest.com/public/font/dist'
+    process.env['NEXT_PUBLIC_FONTS_BASE_URL']?.trim() ||
+    process.env['NEXT_PUBLIC_FONT_BASE_URL']?.trim() ||
+    DEFAULT_FONT_BASE_URL
   ).replace(/\/+$/, '');
 
 const getAdditionalCJKFontLinks = () => {

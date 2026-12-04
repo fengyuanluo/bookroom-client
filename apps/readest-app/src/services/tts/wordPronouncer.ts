@@ -1,4 +1,5 @@
 import { AppService } from '@/types/system';
+import { isWebAppPlatform } from '@/services/environment';
 import { EdgeSpeechTTS } from '@/libs/edgeTTS';
 import { isSameLang } from '@/utils/lang';
 import { genSSMLRaw } from '@/utils/ssml';
@@ -144,7 +145,7 @@ export const pronounceWord = async (
 
   const player = getPlayer();
   const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
-  if (player && !isOffline) {
+  if (player && !isOffline && !isWebAppPlatform()) {
     try {
       const voice = pickEdgeVoiceId(voiceLang);
       const { data } = await edge.createAudioData({

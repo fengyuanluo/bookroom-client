@@ -19,6 +19,7 @@ import {
   buildGoogleDriveProvider,
   getGoogleClientId,
   getGoogleWebClientId,
+  getGoogleWebOAuthHint,
 } from '@/services/sync/providers/gdrive/buildGoogleDriveProvider';
 
 const CLIENT_ID = 'cid.apps.googleusercontent.com';
@@ -85,5 +86,37 @@ describe('buildGoogleDriveProvider', () => {
     expect(provider).not.toBeNull();
     expect(provider?.rootPath).toBe('/');
     expect(isSyncKeychainAvailable).not.toHaveBeenCalled();
+  });
+
+  test('web: NEXT_PUBLIC_GOOGLE_DRIVE_CLIENT_ID override works cleanly', async () => {
+    vi.stubEnv('NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID', '');
+    vi.stubEnv('NEXT_PUBLIC_GOOGLE_DRIVE_CLIENT_ID', 'drive-alias.apps.googleusercontent.com');
+    vi.mocked(isWebAppPlatform).mockReturnValue(true);
+    expect(getGoogleWebClientId()).toBe('drive-alias.apps.googleusercontent.com');
+    expect(getGoogleClientId()).toBe('drive-alias.apps.googleusercontent.com');
+    expect(await buildGoogleDriveProvider()).not.toBeNull();
+  });
+
+  test('web: disables built-in client id with actionable hint on self-hosted origins without override', async () => {
+    vi.stubEnv('NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID', '');
+    vi.stubEnv('NEXT_PUBLIC_GOOGLE_DRIVE_CLIENT_ID', '');
+    vi.mocked(isWebAppPlatform).mockReturnValue(true);
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubGlobal('window', { location: { hostname: 'books.example.com' } });
+    try {
+      expect(getGoogleWebClientId()).toBeUndefined();
+      expect(getGoogleWebOAuthHint()).toContain('NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID');
+      expect(getGoogleWebOAuthHint()).toContain('NEXT_PUBLIC_GOOGLE_DRIVE_CLIENT_ID');
+      expect(await buildGoogleDriveProvider()).toBeNull();
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('books.example.com'));
+
+      vi.stubEnv('NEXT_PUBLIC_GOOGLE_DRIVE_CLIENT_ID', 'selfhosted.apps.googleusercontent.com');
+      expect(getGoogleWebClientId()).toBe('selfhosted.apps.googleusercontent.com');
+      expect(getGoogleWebOAuthHint()).toBeNull();
+      expect(await buildGoogleDriveProvider()).not.toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+      warnSpy.mockRestore();
+    }
   });
 });

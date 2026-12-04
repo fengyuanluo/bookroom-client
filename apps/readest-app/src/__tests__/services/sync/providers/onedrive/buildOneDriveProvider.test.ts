@@ -18,6 +18,7 @@ import { isSyncKeychainAvailable } from '@/utils/bridge';
 import {
   buildOneDriveProvider,
   getMicrosoftClientId,
+  getOneDriveWebOAuthHint,
 } from '@/services/sync/providers/onedrive/buildOneDriveProvider';
 
 const CLIENT_ID = 'ms-client-id';
@@ -89,5 +90,36 @@ describe('buildOneDriveProvider', () => {
     const provider = await buildOneDriveProvider();
     expect(provider).not.toBeNull();
     expect(provider?.rootPath).toBe('/');
+  });
+
+  test('web: NEXT_PUBLIC_ONEDRIVE_CLIENT_ID override works cleanly', async () => {
+    vi.stubEnv('NEXT_PUBLIC_MICROSOFT_CLIENT_ID', '');
+    vi.stubEnv('NEXT_PUBLIC_ONEDRIVE_CLIENT_ID', 'onedrive-alias-id');
+    vi.mocked(isWebAppPlatform).mockReturnValue(true);
+    expect(getMicrosoftClientId()).toBe('onedrive-alias-id');
+    expect(await buildOneDriveProvider()).not.toBeNull();
+  });
+
+  test('web: disables built-in client id with actionable hint on self-hosted origins without override', async () => {
+    vi.stubEnv('NEXT_PUBLIC_MICROSOFT_CLIENT_ID', '');
+    vi.stubEnv('NEXT_PUBLIC_ONEDRIVE_CLIENT_ID', '');
+    vi.mocked(isWebAppPlatform).mockReturnValue(true);
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubGlobal('window', { location: { hostname: 'books.example.com' } });
+    try {
+      expect(getMicrosoftClientId()).toBeUndefined();
+      expect(getOneDriveWebOAuthHint()).toContain('NEXT_PUBLIC_MICROSOFT_CLIENT_ID');
+      expect(getOneDriveWebOAuthHint()).toContain('NEXT_PUBLIC_ONEDRIVE_CLIENT_ID');
+      expect(await buildOneDriveProvider()).toBeNull();
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('books.example.com'));
+
+      vi.stubEnv('NEXT_PUBLIC_ONEDRIVE_CLIENT_ID', 'selfhosted-onedrive-id');
+      expect(getMicrosoftClientId()).toBe('selfhosted-onedrive-id');
+      expect(getOneDriveWebOAuthHint()).toBeNull();
+      expect(await buildOneDriveProvider()).not.toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+      warnSpy.mockRestore();
+    }
   });
 });

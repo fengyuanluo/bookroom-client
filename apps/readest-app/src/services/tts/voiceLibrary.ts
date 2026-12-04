@@ -1,3 +1,4 @@
+import { isWebAppPlatform } from '@/services/environment';
 import type { AppService } from '@/types/system';
 import type { CustomTTSService } from '@/types/customTTS';
 import { EdgeSpeechProvider } from './providers/edge';
@@ -28,7 +29,7 @@ export const loadVoiceLibrary = async ({
   appService: AppService | null;
   customServices: () => CustomTTSService[];
 }): Promise<VoiceLibrary> => {
-  const edge = new EdgeSpeechProvider();
+  const edge = isWebAppPlatform() ? null : new EdgeSpeechProvider();
   const custom = new OpenAICompatibleSpeechProvider(customServices);
   const web = new WebSpeechClient();
   const native =
@@ -36,7 +37,7 @@ export const loadVoiceLibrary = async ({
       ? getNativeClient()
       : null;
   const [edgeVoices, customVoices] = await Promise.all([
-    edge.getAllVoices(),
+    edge ? edge.getAllVoices() : Promise.resolve([] as TTSVoice[]),
     custom.getAllVoices().catch(() => [] as TTSVoice[]),
     web.init(),
     native && !native.initialized ? native.init().catch(() => false) : null,
@@ -55,7 +56,7 @@ export const loadVoiceLibrary = async ({
     getVoices: async (lang) =>
       [
         ...group(custom, CUSTOM_TTS_PROVIDER_ID, customVoices, lang, false),
-        ...group(edge, edge.id, edgeVoices, lang, false),
+        ...(edge ? group(edge, edge.id, edgeVoices, lang, false) : []),
         ...(native?.initialized ? await native.getVoices(lang) : []),
         ...(await web.getVoices(lang)),
       ].filter((voiceGroup) => voiceGroup.voices.length > 0),

@@ -41,6 +41,7 @@ import {
   createFontFamily,
   createFontCSS,
   createCustomFont,
+  getFontBaseUrl,
   mountAdditionalFonts,
   mountCustomFont,
   type FontFormat,
@@ -424,6 +425,32 @@ describe('mountAdditionalFonts', () => {
 
     const styles = document.head.querySelectorAll('style');
     expect(styles.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('supports NEXT_PUBLIC_FONTS_BASE_URL and NEXT_PUBLIC_FONT_BASE_URL env overrides', async () => {
+    try {
+      vi.stubEnv('NEXT_PUBLIC_FONTS_BASE_URL', '');
+      vi.stubEnv('NEXT_PUBLIC_FONT_BASE_URL', '');
+      expect(getFontBaseUrl()).toBe('https://storage.readest.com/public/font/dist');
+
+      vi.stubEnv('NEXT_PUBLIC_FONT_BASE_URL', 'https://legacy.example.org/fonts/');
+      expect(getFontBaseUrl()).toBe('https://legacy.example.org/fonts');
+
+      vi.stubEnv('NEXT_PUBLIC_FONTS_BASE_URL', 'https://fonts.example.org/dist///');
+      expect(getFontBaseUrl()).toBe('https://fonts.example.org/dist');
+
+      await mountAdditionalFonts(document, true);
+      const hrefs = Array.from(document.head.querySelectorAll('link')).map(
+        (l) => l.getAttribute('href') || '',
+      );
+      expect(
+        hrefs.some((h) =>
+          h.startsWith('https://fonts.example.org/dist/Huiwen-MinchoGBK/result.css'),
+        ),
+      ).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   // Offline, a Google Fonts stylesheet stops loading once the WebView's cached

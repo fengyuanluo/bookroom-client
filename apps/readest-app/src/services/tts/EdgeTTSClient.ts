@@ -1,3 +1,4 @@
+import { isWebAppPlatform } from '@/services/environment';
 import { AppService } from '@/types/system';
 import { BufferedTTSClient } from './BufferedTTSClient';
 import { createBookTTSCacheStore } from './providers/bookCacheStore';
@@ -43,6 +44,14 @@ export class EdgeTTSClient extends BufferedTTSClient {
   }
 
   override async init(): Promise<boolean> {
+    // Web builds cannot set custom WebSocket headers required by Edge TTS and
+    // BookRoom does not expose an /api/tts/edge proxy, so Edge TTS is disabled
+    // on web even when a persistent per-book cache store is attached.
+    if (isWebAppPlatform()) {
+      this.voices = [];
+      this.initialized = false;
+      return false;
+    }
     this.voices = await this.#edgeProvider.getAllVoices();
     if (await this.#edgeProvider.init()) {
       this.initialized = true;
@@ -57,5 +66,9 @@ export class EdgeTTSClient extends BufferedTTSClient {
     }
     this.initialized = false;
     return false;
+  }
+
+  override canDownload(): boolean {
+    return !isWebAppPlatform() && super.canDownload();
   }
 }

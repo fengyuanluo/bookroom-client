@@ -470,5 +470,35 @@ describe('glossPacks', () => {
       const result = await fetchManifest(appService, { download });
       expect(result).toBeNull();
     });
+
+    it('uses NEXT_PUBLIC_WORDLENS_CDN_URL override (trimming trailing slashes) for manifest and packs', async () => {
+      vi.stubEnv('NEXT_PUBLIC_WORDLENS_CDN_URL', 'https://cdn.example.org/wordlens///');
+      try {
+        const { getWordLensCdnBase, fetchManifest, ensurePack } = await importGlossPacks();
+        expect(getWordLensCdnBase()).toBe('https://cdn.example.org/wordlens');
+
+        const { appService } = createFakeAppService();
+        const bytes = packBytes();
+        const sha = await sha256Hex(bytes);
+        const pack = makePack({}, sha);
+        const manifest: WordLensManifest = { schemaVersion: 1, packs: [pack] };
+        const urls: string[] = [];
+        const download: BytesDownloader = vi.fn(async (url) => {
+          urls.push(url);
+          if (url.endsWith('/manifest.json')) {
+            return new TextEncoder().encode(JSON.stringify(manifest)).buffer as ArrayBuffer;
+          }
+          return bytes;
+        });
+
+        await fetchManifest(appService, { download, force: true });
+        await ensurePack(appService, pack, { download });
+
+        expect(urls[0]).toBe('https://cdn.example.org/wordlens/manifest.json');
+        expect(urls[1]).toBe(`https://cdn.example.org/wordlens/en-zh.json?v=${sha.slice(0, 8)}`);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
   });
 });
