@@ -1,6 +1,31 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type React from 'react';
+
+vi.mock('react-virtuoso', () => ({
+  Virtuoso: ({
+    totalCount,
+    itemContent,
+    components,
+    context,
+  }: {
+    totalCount: number;
+    itemContent: (index: number) => React.ReactNode;
+    components?: { Footer?: React.ComponentType<{ context?: unknown }> };
+    context?: unknown;
+  }) => {
+    const Footer = components?.Footer;
+    return (
+      <div>
+        {Array.from({ length: totalCount }, (_, index) => (
+          <div key={index}>{itemContent(index)}</div>
+        ))}
+        {Footer ? <Footer context={context} /> : null}
+      </div>
+    );
+  },
+}));
 
 import SearchResults from '@/app/reader/components/sidebar/SearchResults';
 import { BookSearchResult } from '@/types/book';

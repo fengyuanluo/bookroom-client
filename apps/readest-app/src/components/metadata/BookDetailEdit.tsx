@@ -1,5 +1,5 @@
 import clsx from 'clsx';
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { MdEdit, MdDelete, MdLock, MdLockOpen, MdOutlineSearch } from 'react-icons/md';
 
 import { Book } from '@/types/book';
@@ -62,7 +62,30 @@ const BookDetailEdit: React.FC<BookDetailEditProps> = ({
   const coverImageUrl = metadata.coverImageUrl || null;
   const [newCoverImageUrl, setNewCoverImageUrl] = useState<string | null>(coverImageUrl);
   const [coverSearchOpen, setCoverSearchOpen] = useState(false);
-  const searchBlobUrl = useRef<string | null>(null);
+  const coverBlobUrlRef = useRef<string | null>(null);
+  const savedRef = useRef(false);
+
+  const revokeCoverBlobUrl = useCallback(() => {
+    if (coverBlobUrlRef.current) {
+      URL.revokeObjectURL(coverBlobUrlRef.current);
+      coverBlobUrlRef.current = null;
+    }
+  }, []);
+
+  const trackCoverBlobUrl = useCallback((nextUrl: string) => {
+    if (coverBlobUrlRef.current && coverBlobUrlRef.current !== nextUrl) {
+      URL.revokeObjectURL(coverBlobUrlRef.current);
+    }
+    coverBlobUrlRef.current = nextUrl;
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (!savedRef.current) {
+        revokeCoverBlobUrl();
+      }
+    };
+  }, [revokeCoverBlobUrl]);
 
   const handleSearchImage = async (url: string, pageUrl?: string) => {
     if (isCoverLocked || !appService) return;
@@ -75,6 +98,7 @@ const BookDetailEdit: React.FC<BookDetailEditProps> = ({
     }
     const blob = await response.blob();
     if (appService.appPlatform === 'tauri') {
+      revokeCoverBlobUrl();
       const filename = `cover-search-${crypto.randomUUID()}`;
       await appService.writeFile(filename, 'Cache', await blob.arrayBuffer());
       const filePath = await appService.resolveFilePath(filename, 'Cache');
@@ -84,9 +108,8 @@ const BookDetailEdit: React.FC<BookDetailEditProps> = ({
       onFieldChange('coverImageUrl', imageUrl);
       setNewCoverImageUrl(imageUrl);
     } else {
-      if (searchBlobUrl.current) URL.revokeObjectURL(searchBlobUrl.current);
       const blobUrl = URL.createObjectURL(blob);
-      searchBlobUrl.current = blobUrl;
+      trackCoverBlobUrl(blobUrl);
       onFieldChange('coverImageFile', undefined);
       onFieldChange('coverImageUrl', blobUrl);
       onFieldChange('coverImageBlobUrl', blobUrl);
@@ -200,6 +223,7 @@ const BookDetailEdit: React.FC<BookDetailEditProps> = ({
       if (result.error || result.files.length === 0) return;
       const selectedFile = result.files[0]!;
       if (selectedFile.path && appService) {
+        revokeCoverBlobUrl();
         const filePath = selectedFile.path;
         const imageUrl = await appService.getCachedImageUrl(filePath);
         onFieldChange('coverImageBlobUrl', undefined);
@@ -208,6 +232,7 @@ const BookDetailEdit: React.FC<BookDetailEditProps> = ({
         setNewCoverImageUrl(imageUrl);
       } else if (selectedFile.file) {
         const coverImageBlobUrl = URL.createObjectURL(selectedFile.file);
+        trackCoverBlobUrl(coverImageBlobUrl);
         onFieldChange('coverImageFile', undefined);
         onFieldChange('coverImageUrl', coverImageBlobUrl);
         onFieldChange('coverImageBlobUrl', coverImageBlobUrl);
@@ -267,6 +292,7 @@ const BookDetailEdit: React.FC<BookDetailEditProps> = ({
 
             <button
               onClick={() => {
+                revokeCoverBlobUrl();
                 setNewCoverImageUrl(emptyCoverImageUrl);
                 onFieldChange('coverImageUrl', emptyCoverImageUrl);
                 onFieldChange('coverImageFile', undefined);
@@ -423,19 +449,28 @@ const BookDetailEdit: React.FC<BookDetailEditProps> = ({
 
         <div className='flex w-full justify-end gap-4'>
           <button
-            onClick={onCancel}
+            onClick={() => {
+              revokeCoverBlobUrl();
+              onCancel();
+            }}
             className='hover:bg-base-200 rounded-md border-neutral-300 px-4 py-2'
           >
             {_('Cancel')}
           </button>
           <button
-            onClick={onReset}
+            onClick={() => {
+              revokeCoverBlobUrl();
+              onReset();
+            }}
             className='hover:bg-base-200 rounded-md border-neutral-300 px-4 py-2'
           >
             {_('Reset')}
           </button>
           <button
-            onClick={onSave}
+            onClick={() => {
+              savedRef.current = true;
+              onSave();
+            }}
             disabled={fieldErrors && Object.keys(fieldErrors).length > 0}
             className='rounded-md bg-green-500 px-4 py-2 text-white hover:bg-green-600 disabled:opacity-50'
           >

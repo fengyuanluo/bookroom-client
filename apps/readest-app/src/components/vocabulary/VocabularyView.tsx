@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
+import { Virtuoso } from 'react-virtuoso';
 import clsx from 'clsx';
 import { MdArrowDropDown, MdSearch, MdSort } from 'react-icons/md';
 import { IoMdCloseCircle } from 'react-icons/io';
@@ -135,17 +136,21 @@ const VocabularyView: React.FC<VocabularyViewProps> = ({ onOpenBook }) => {
       bookGroups.find((group) => [...bookGroup.hashes].some((hash) => group.hashes.has(hash))))
     : undefined;
   if (bookGroup !== selectedBookGroup) setBookGroup(selectedBookGroup);
-  const languages = useMemo(
-    () =>
-      listLanguages(all)
-        .map((code) => ({
-          value: code,
-          label: code === 'und' ? _('Unknown') : languageLabel(code),
-          count: all.filter((e) => !e.deletedAt && e.lang === code).length,
-        }))
-        .sort((a, b) => a.label.localeCompare(b.label)),
-    [all, _],
-  );
+  const languages = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const entry of all) {
+      if (!entry.deletedAt) {
+        counts.set(entry.lang, (counts.get(entry.lang) ?? 0) + 1);
+      }
+    }
+    return listLanguages(all)
+      .map((code) => ({
+        value: code,
+        label: code === 'und' ? _('Unknown') : languageLabel(code),
+        count: counts.get(code) ?? 0,
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [all, _]);
   // Deleting a language's last word drops it from the list, and the filter with
   // it; the language coming back later doesn't turn the filter on again.
   if (lang && !languages.some((l) => l.value === lang)) setLang('');
@@ -192,10 +197,22 @@ const VocabularyView: React.FC<VocabularyViewProps> = ({ onOpenBook }) => {
     { value: 'za', label: _('Alphabetical Z-A') },
   ];
 
+  const stateCounts = useMemo(() => {
+    let none = 0;
+    let learning = 0;
+    let mastered = 0;
+    for (const entry of byProfile) {
+      if (entry.state === 'none') none++;
+      else if (entry.state === 'learning') learning++;
+      else if (entry.state === 'mastered') mastered++;
+    }
+    return { all: byProfile.length, none, learning, mastered };
+  }, [byProfile]);
+
   const exportAs = async (format: 'csv' | 'anki') => {
     const content =
       format === 'csv' ? toCsv(shown) : toAnkiText(shown, await anki.fileExportEntries(shown));
-    const filename = format === 'csv' ? 'readest-vocabulary.csv' : 'readest-vocabulary-anki.txt';
+    const filename = format === 'csv' ? 'bookroom-vocabulary.csv' : 'bookroom-vocabulary-anki.txt';
     const saved = await appService?.saveFile(filename, content, {
       mimeType: format === 'csv' ? 'text/csv' : 'text/plain',
     });
@@ -205,6 +222,52 @@ const VocabularyView: React.FC<VocabularyViewProps> = ({ onOpenBook }) => {
       timeout: 2000,
     });
   };
+
+  const renderWordRow = useCallback(
+    (index: number) => {
+      const e = shown[index];
+      if (!e) return null;
+      return (
+        <div role='listitem'>
+          <button
+            type='button'
+            aria-label={e.word}
+            data-word={e.key}
+            aria-current={e.id === detail?.id}
+            onClick={() => setSelectedId(e.id)}
+            className={clsx(
+              'border-base-content/5 flex w-full flex-col items-start border-b px-3 py-2 text-start',
+              e.id === detail?.id ? 'bg-base-200' : 'not-eink:hover:bg-base-200/60',
+            )}
+          >
+            <span className='flex w-full items-center gap-2'>
+              <span dir='auto' className='min-w-0 truncate font-semibold'>
+                {e.word}
+              </span>
+              {e.state !== 'none' && (
+                <span
+                  className={clsx(
+                    'rounded-full border px-1.5 text-[10px]',
+                    e.state === 'learning'
+                      ? 'btn-contrast'
+                      : 'eink-bordered border-base-content/30',
+                  )}
+                >
+                  {e.state === 'learning' ? _('Learning') : _('Mastered')}
+                </span>
+              )}
+            </span>
+            <span className='not-eink:opacity-60 w-full truncate text-xs'>
+              {[e.occurrences[0]?.bookTitle, new Date(lastSeen(e)).toLocaleDateString(getLocale())]
+                .filter(Boolean)
+                .join(' · ')}
+            </span>
+          </button>
+        </div>
+      );
+    },
+    [shown, detail?.id, _],
+  );
 
   const panel = anki.audioPrompt ? (
     <AnkiAudioPanel onAnswer={anki.answerAudioPrompt} />
@@ -425,9 +488,7 @@ const VocabularyView: React.FC<VocabularyViewProps> = ({ onOpenBook }) => {
       >
         {stateFilters.map((f) => {
           const active = state === f.state;
-          const count = f.state
-            ? byProfile.filter((e) => e.state === f.state).length
-            : byProfile.length;
+          const count = f.state ? stateCounts[f.state] : stateCounts.all;
           return (
             <button
               key={f.label}
@@ -472,60 +533,29 @@ const VocabularyView: React.FC<VocabularyViewProps> = ({ onOpenBook }) => {
       <div className='border-base-content/10 flex min-h-0 flex-1 border-t'>
         {panel || (
           <>
-            <ul
+            <div
+              role='list'
               aria-label={_('Words')}
               className={clsx(
-                'min-h-0 w-full overflow-y-auto sm:w-2/5 sm:border-e sm:border-base-content/10',
-                detail ? 'hidden sm:block' : 'block',
+                'min-h-0 w-full sm:w-2/5 sm:border-e sm:border-base-content/10',
+                detail ? 'hidden sm:flex sm:flex-col' : 'flex flex-col',
               )}
             >
-              {shown.map((e) => (
-                <li key={e.id}>
-                  <button
-                    type='button'
-                    aria-label={e.word}
-                    data-word={e.key}
-                    aria-current={e.id === detail?.id}
-                    onClick={() => setSelectedId(e.id)}
-                    className={clsx(
-                      'border-base-content/5 flex w-full flex-col items-start border-b px-3 py-2 text-start',
-                      e.id === detail?.id ? 'bg-base-200' : 'not-eink:hover:bg-base-200/60',
-                    )}
-                  >
-                    <span className='flex w-full items-center gap-2'>
-                      <span dir='auto' className='min-w-0 truncate font-semibold'>
-                        {e.word}
-                      </span>
-                      {e.state !== 'none' && (
-                        <span
-                          className={clsx(
-                            'rounded-full border px-1.5 text-[10px]',
-                            e.state === 'learning'
-                              ? 'btn-contrast'
-                              : 'eink-bordered border-base-content/30',
-                          )}
-                        >
-                          {e.state === 'learning' ? _('Learning') : _('Mastered')}
-                        </span>
-                      )}
-                    </span>
-                    <span className='not-eink:opacity-60 w-full truncate text-xs'>
-                      {[
-                        e.occurrences[0]?.bookTitle,
-                        new Date(lastSeen(e)).toLocaleDateString(getLocale()),
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </span>
-                  </button>
-                </li>
-              ))}
-              {!shown.length && (
-                <li className='not-eink:opacity-60 p-4 text-center text-sm'>
+              {shown.length > 0 ? (
+                <Virtuoso
+                  className='min-h-0 flex-1'
+                  style={{ height: '100%' }}
+                  totalCount={shown.length}
+                  increaseViewportBy={200}
+                  computeItemKey={(index) => shown[index]?.id ?? index}
+                  itemContent={renderWordRow}
+                />
+              ) : (
+                <div role='listitem' className='not-eink:opacity-60 p-4 text-center text-sm'>
                   {_('No words match')}
-                </li>
+                </div>
               )}
-            </ul>
+            </div>
             <div className={clsx('min-h-0 min-w-0 flex-1', detail ? 'flex' : 'hidden sm:flex')}>
               {detail ? (
                 <VocabularyDetail

@@ -1,6 +1,18 @@
 // @vitest-environment happy-dom
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import type React from 'react';
+
+vi.mock('react-virtuoso', () => ({
+  Virtuoso: ({
+    totalCount,
+    itemContent,
+  }: {
+    totalCount: number;
+    itemContent: (index: number) => React.ReactNode;
+  }) =>
+    Array.from({ length: totalCount }, (_, index) => <div key={index}>{itemContent(index)}</div>),
+}));
 
 import SearchResults from '@/app/reader/components/sidebar/SearchResults';
 import type { BookSearchMatch } from '@/types/book';

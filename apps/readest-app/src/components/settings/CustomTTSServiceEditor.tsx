@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { PiSpinner } from 'react-icons/pi';
 import { useEnv } from '@/context/EnvContext';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -55,6 +55,29 @@ const CustomTTSServiceEditor: React.FC<CustomTTSServiceEditorProps> = ({ service
   const [testing, setTesting] = useState(false);
   const [error, setError] = useState('');
   const [voiceCount, setVoiceCount] = useState<number | null>(null);
+  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
+  const previewBlobUrlRef = useRef<string | null>(null);
+  const previewAbortRef = useRef<AbortController | null>(null);
+
+  const cleanupPreview = useCallback(() => {
+    if (previewAbortRef.current) {
+      previewAbortRef.current.abort();
+      previewAbortRef.current = null;
+    }
+    const audio = previewAudioRef.current;
+    if (audio) {
+      audio.onended = null;
+      audio.onerror = null;
+      audio.pause();
+      previewAudioRef.current = null;
+    }
+    if (previewBlobUrlRef.current) {
+      URL.revokeObjectURL(previewBlobUrlRef.current);
+      previewBlobUrlRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => cleanupPreview, [cleanupPreview]);
 
   const canSave = !!draft.name.trim() && !!draft.baseUrl.trim() && !!draft.model.trim();
 
@@ -77,9 +100,12 @@ const CustomTTSServiceEditor: React.FC<CustomTTSServiceEditorProps> = ({ service
   // Lists the service's voices and speaks a short sample with the first one,
   // straight from this device.
   const handleTest = async () => {
+    cleanupPreview();
     setTesting(true);
     setError('');
     setVoiceCount(null);
+    const controller = new AbortController();
+    previewAbortRef.current = controller;
     const test: CustomTTSService = { ...cleaned(), id: 'test', addedAt: 0, updatedAt: 0 };
     try {
       const provider = new OpenAICompatibleSpeechProvider(() => [test]);
@@ -91,22 +117,48 @@ const CustomTTSServiceEditor: React.FC<CustomTTSServiceEditorProps> = ({ service
           voice: voices[0]!.id,
           pitch: 1,
         },
-        new AbortController().signal,
+        controller.signal,
       );
+      if (controller.signal.aborted) return;
       setVoiceCount(voices.length);
       const isWav = new TextDecoder().decode(audio.slice(0, 4)) === 'RIFF';
       const url = URL.createObjectURL(
         new Blob([audio], { type: isWav ? 'audio/wav' : 'audio/mpeg' }),
       );
       const player = new Audio(url);
-      player.onended = () => URL.revokeObjectURL(url);
-      await player.play();
+      previewBlobUrlRef.current = url;
+      previewAudioRef.current = player;
+      const release = () => {
+        if (previewAudioRef.current === player) {
+          player.onended = null;
+          player.onerror = null;
+          previewAudioRef.current = null;
+        }
+        if (previewBlobUrlRef.current === url) {
+          previewBlobUrlRef.current = null;
+        }
+        URL.revokeObjectURL(url);
+      };
+      player.onended = release;
+      player.onerror = release;
+      try {
+        await player.play();
+      } catch (playErr) {
+        release();
+        throw playErr;
+      }
     } catch (err) {
+      if (controller.signal.aborted) return;
       // The URL it tried, so a wrong base URL is easy to spot.
       const message = err instanceof Error ? err.message : String(err);
       setError(`${message}\n${speechEndpoint(test)}`);
     } finally {
-      setTesting(false);
+      if (previewAbortRef.current === controller) {
+        previewAbortRef.current = null;
+      }
+      if (!controller.signal.aborted) {
+        setTesting(false);
+      }
     }
   };
 

@@ -282,10 +282,8 @@ export const useNotesSync = (bookKey: string) => {
         ...(!merged.crosspoint && crosspoint ? { crosspoint } : {}),
       };
     };
-    const processNewNote = (note: BookNote) => {
-      const config = getConfig(bookKey);
-      const oldNotes = config?.booknotes ?? [];
-      const existingNote = oldNotes.find((oldNote) => oldNote.id === note.id);
+    const processNewNote = (note: BookNote, oldNotesById: Map<string, BookNote>) => {
+      const existingNote = oldNotesById.get(note.id);
       if (existingNote) {
         const pushedAt = pushedAtRef.current.get(note.id);
         if (
@@ -342,13 +340,20 @@ export const useNotesSync = (bookKey: string) => {
       if (!newNotes.length) return;
       // Convert xpointer-only notes (from KOReader) to CFI
       const convertedNotes = await convertXPointersOnPull(newNotes);
-      const oldNotes = config.booknotes ?? [];
+      const oldNotes = getConfig(bookKey)?.booknotes ?? config.booknotes ?? [];
+      // Pre-index oldNotes and convertedNotes for O(N + M) merge instead of O(N·M) scans.
+      const oldNotesById = new Map<string, BookNote>();
+      for (const oldNote of oldNotes) {
+        oldNotesById.set(oldNote.id, oldNote);
+      }
+      const convertedIds = new Set<string>();
       convertedNotes.forEach((note) => {
+        convertedIds.add(note.id);
         if (note.deletedAt) {
           // Deleted on another device: clear the overlay drawn from the
           // local copy, which is the one holding the cfi it was drawn with,
           // unless the local note was edited after that deletion.
-          const local = oldNotes.find((oldNote) => oldNote.id === note.id);
+          const local = oldNotesById.get(note.id);
           if (local?.type === 'annotation' && !local.deletedAt && incomingNoteWins(local, note)) {
             getViewsById(bookKey.split('-')[0]!).forEach((v) => removeBookNoteOverlays(v, local));
             // Stamp the deletion as this device's own change so the next push
@@ -363,8 +368,8 @@ export const useNotesSync = (bookKey: string) => {
         }
       });
       const mergedNotes = [
-        ...oldNotes.filter((oldNote) => !convertedNotes.some((n) => n.id === oldNote.id)),
-        ...convertedNotes.map(processNewNote),
+        ...oldNotes.filter((oldNote) => !convertedIds.has(oldNote.id)),
+        ...convertedNotes.map((note) => processNewNote(note, oldNotesById)),
       ];
       // Answered: later copies of these notes are ordinary changes.
       convertedNotes.forEach((note) => pushedAtRef.current.delete(note.id));

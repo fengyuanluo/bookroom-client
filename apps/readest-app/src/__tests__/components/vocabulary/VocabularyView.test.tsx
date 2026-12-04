@@ -2,6 +2,17 @@ import type React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
+vi.mock('react-virtuoso', () => ({
+  Virtuoso: ({
+    totalCount,
+    itemContent,
+  }: {
+    totalCount: number;
+    itemContent: (index: number) => React.ReactNode;
+  }) =>
+    Array.from({ length: totalCount }, (_, index) => <div key={index}>{itemContent(index)}</div>),
+}));
+
 import VocabularyView from '@/components/vocabulary/VocabularyView';
 import { DropdownProvider } from '@/context/DropdownContext';
 import { useVocabularyStore } from '@/store/vocabularyStore';
@@ -366,7 +377,7 @@ describe('VocabularyView', () => {
       'false',
     );
     const [filename, content] = saveFile.mock.calls[0] as unknown as [string, string];
-    expect(filename).toBe('readest-vocabulary.csv');
+    expect(filename).toBe('bookroom-vocabulary.csv');
     expect(content).toContain('ball');
     expect(content).not.toContain('sandworm');
   });
@@ -1515,7 +1526,7 @@ describe('VocabularyView Anki link', () => {
     expect(screen.getByRole('menuitem', { name: /Import Anki Deck/ })).toBeTruthy();
     fireEvent.click(screen.getByRole('menuitem', { name: /Export to Anki/ }));
     await waitFor(() => expect(saveFile).toHaveBeenCalled());
-    expect((saveFile.mock.calls[0] as unknown as [string])[0]).toBe('readest-vocabulary-anki.txt');
+    expect((saveFile.mock.calls[0] as unknown as [string])[0]).toBe('bookroom-vocabulary-anki.txt');
   });
 
   it('reads the Readest deck together with its subdecks', async () => {

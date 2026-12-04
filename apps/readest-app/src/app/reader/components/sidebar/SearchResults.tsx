@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Virtuoso, VirtuosoHandle } from 'react-virtuoso';
 import { BookSearchMatch, BookSearchResult, SearchExcerpt } from '@/types/book';
 import { FoliateView } from '@/types/view';
 import { useReaderStore } from '@/store/readerStore';
@@ -129,7 +130,7 @@ const SearchResultItem: React.FC<SearchResultItemProps> = ({
   isOnScreen,
   onSelectResult,
 }) => {
-  const { getProgress } = useReaderStore();
+  const getProgress = useReaderStore((s) => s.getProgress);
   const progress = getProgress(bookKey)!;
   const { isCurrent, viewRef } = useScrollToItem(cfi, progress, isNearest);
 
@@ -139,7 +140,7 @@ const SearchResultItem: React.FC<SearchResultItemProps> = ({
       role='button'
       ref={viewRef}
       className={clsx(
-        'my-2 cursor-pointer rounded-lg p-2 text-sm',
+        'my-2 list-none cursor-pointer rounded-lg p-2 text-sm',
         isCurrent || isOnScreen
           ? 'bg-base-300 hover:bg-gray-300/70'
           : 'hover:bg-base-300 bg-base-100',
@@ -164,118 +165,80 @@ const SearchResultItem: React.FC<SearchResultItemProps> = ({
   );
 };
 
-interface ChapterSectionProps {
-  bookKey: string;
+interface ChapterHeaderRowProps {
   label: string;
-  subitems: BookSearchMatch[];
-  nearestCfi: string | null;
-  visibleCfiSet: Set<string>;
+  matchCount: number;
   isExpanded: boolean;
   onToggle: () => void;
-  onSelectResult: (cfi: string) => void;
 }
 
-const ChapterSection: React.FC<ChapterSectionProps> = ({
-  bookKey,
+const ChapterHeaderRow: React.FC<ChapterHeaderRowProps> = ({
   label,
-  subitems,
-  nearestCfi,
-  visibleCfiSet,
+  matchCount,
   isExpanded,
   onToggle,
-  onSelectResult,
-}) => {
-  const matchCount = subitems.length;
-  const headerRef = useRef<HTMLHeadingElement>(null);
-  const wasStuckRef = useRef<boolean>(false);
-
-  const handleToggle = useCallback(() => {
-    if (isExpanded && headerRef.current) {
-      const header = headerRef.current;
-      const container = header.closest('.search-results') as HTMLElement | null;
-      if (container) {
-        // Detect if the header is currently stuck at the top of the scroll container.
-        // Compare visual positions (getBoundingClientRect) rather than offsetTop,
-        // because sticky stacking can offset the header from the container's top.
-        const headerRect = header.getBoundingClientRect();
-        const containerRect = container.getBoundingClientRect();
-        wasStuckRef.current = headerRect.top <= containerRect.top + 1;
-      }
-    }
-    onToggle();
-  }, [isExpanded, onToggle]);
-
-  // useLayoutEffect runs synchronously after DOM mutations but before paint,
-  // avoiding a visible flash when we adjust scroll position.
-  useLayoutEffect(() => {
-    if (isExpanded) return;
-    if (!wasStuckRef.current) return;
-    const header = headerRef.current;
-    if (!header) return;
-    const container = header.closest('.search-results') as HTMLElement | null;
-    if (!container) return;
-    // Recalculate the header's position after the collapse (DOM has already
-    // updated) and scroll so the collapsed header sits at the top of the viewport.
-    const headerRect = header.getBoundingClientRect();
-    const containerRect = container.getBoundingClientRect();
-    const headerOffset = headerRect.top - containerRect.top + container.scrollTop;
-    container.scrollTop = headerOffset;
-  }, [isExpanded]);
-
-  return (
-    <ul>
-      {/* The sticky band carries the surface color so results scrolling underneath
-          stay occluded; the button inside owns the hover and focus affordances. */}
-      <h3
-        ref={headerRef}
-        className='not-eink:bg-base-200 eink:bg-base-100 sticky top-0 z-10 font-normal'
-      >
-        <button
-          type='button'
-          className='not-eink:hover:bg-base-300 focus-visible:ring-base-content/15 flex w-full select-none items-center justify-between rounded-sm px-1 py-1 text-start focus-visible:outline-hidden focus-visible:ring-2'
-          onClick={handleToggle}
-          aria-expanded={isExpanded}
+}) => (
+  <h3 className='not-eink:bg-base-200 eink:bg-base-100 sticky top-0 z-10 font-normal'>
+    <button
+      type='button'
+      className='not-eink:hover:bg-base-300 focus-visible:ring-base-content/15 flex w-full select-none items-center justify-between rounded-sm px-1 py-1 text-start focus-visible:outline-hidden focus-visible:ring-2'
+      onClick={onToggle}
+      aria-expanded={isExpanded}
+    >
+      <span className='flex min-w-0 items-center gap-1.5'>
+        <svg
+          viewBox='0 0 8 10'
+          width='8'
+          height='10'
+          className={clsx(
+            'text-base-content not-eink:transition-transform shrink-0',
+            isExpanded ? 'rotate-90' : 'rotate-0',
+          )}
+          style={{ transformOrigin: 'center' }}
+          fill='currentColor'
+          aria-hidden='true'
+          focusable='false'
         >
-          <span className='flex min-w-0 items-center gap-1.5'>
-            <svg
-              viewBox='0 0 8 10'
-              width='8'
-              height='10'
-              className={clsx(
-                'text-base-content not-eink:transition-transform shrink-0',
-                isExpanded ? 'rotate-90' : 'rotate-0',
-              )}
-              style={{ transformOrigin: 'center' }}
-              fill='currentColor'
-              aria-hidden='true'
-              focusable='false'
-            >
-              <polygon points='0 0, 8 5, 0 10' />
-            </svg>
-            <span className='truncate'>{label}</span>
-          </span>
-          <span className='text-base-content/60 ms-2 shrink-0 whitespace-nowrap text-xs'>
-            {matchCount}
-          </span>
-        </button>
-      </h3>
-      {isExpanded && (
-        <ul>
-          {subitems.map((item, index) => (
-            <SearchResultItem
-              key={`${index}-${item.cfi}`}
-              bookKey={bookKey}
-              cfi={item.cfi}
-              excerpt={item.excerpt}
-              isNearest={item.cfi === nearestCfi}
-              isOnScreen={visibleCfiSet.has(item.cfi)}
-              onSelectResult={onSelectResult}
-            />
-          ))}
-        </ul>
-      )}
-    </ul>
+          <polygon points='0 0, 8 5, 0 10' />
+        </svg>
+        <span className='truncate'>{label}</span>
+      </span>
+      <span className='text-base-content/60 ms-2 shrink-0 whitespace-nowrap text-xs'>
+        {matchCount}
+      </span>
+    </button>
+  </h3>
+);
+
+type FlatSearchRow =
+  | {
+      kind: 'chapter-header';
+      key: string;
+      sectionKey: string;
+      label: string;
+      matchCount: number;
+      isExpanded: boolean;
+    }
+  | {
+      kind: 'match';
+      key: string;
+      cfi: string;
+      excerpt: SearchExcerpt;
+    };
+
+interface SearchResultsVirtuosoContext {
+  footerText: string | null;
+}
+
+const SearchResultsFooter: React.FC<{ context?: SearchResultsVirtuosoContext }> = ({ context }) => {
+  if (!context?.footerText) return null;
+  return (
+    <div className='text-base-content/60 px-2 py-2 text-center text-xs'>{context.footerText}</div>
   );
+};
+
+const VIRTUOSO_COMPONENTS = {
+  Footer: SearchResultsFooter,
 };
 
 interface SearchResultsProps {
@@ -295,6 +258,8 @@ const SearchResults: React.FC<SearchResultsProps> = ({ bookKey, results, onSelec
   const progress = useBookProgress(bookKey);
   const { searchProgress, searchError } = getSearchNavState(bookKey);
   const [collapsedSections, setCollapsedSections] = useState<Set<string>>(() => new Set());
+  const virtuosoRef = useRef<VirtuosoHandle>(null);
+  const prevNearestCfiRef = useRef<string | null>(null);
 
   // Starting a search resets progress to 0 while the previous results stay
   // mounted until the first new hit arrives. Sections are keyed by index+label,
@@ -350,6 +315,92 @@ const SearchResults: React.FC<SearchResultsProps> = ({ bookKey, results, onSelec
     [results],
   );
 
+  const flatRows = useMemo<FlatSearchRow[]>(() => {
+    const rows: FlatSearchRow[] = [];
+    for (let index = 0; index < results.length; index++) {
+      const result = results[index]!;
+      if ('subitems' in result) {
+        const sectionKey = `${index}-${result.label}`;
+        const isExpanded = !collapsedSections.has(sectionKey);
+        rows.push({
+          kind: 'chapter-header',
+          key: `chapter-${sectionKey}`,
+          sectionKey,
+          label: result.label,
+          matchCount: result.subitems.length,
+          isExpanded,
+        });
+        if (isExpanded) {
+          for (let subIndex = 0; subIndex < result.subitems.length; subIndex++) {
+            const item = result.subitems[subIndex]!;
+            rows.push({
+              kind: 'match',
+              key: `${sectionKey}-${subIndex}-${item.cfi}`,
+              cfi: item.cfi,
+              excerpt: item.excerpt,
+            });
+          }
+        }
+      } else {
+        rows.push({
+          kind: 'match',
+          key: `${index}-${result.cfi}`,
+          cfi: result.cfi,
+          excerpt: result.excerpt,
+        });
+      }
+    }
+    return rows;
+  }, [results, collapsedSections]);
+
+  useEffect(() => {
+    if (!nearestCfi || nearestCfi === prevNearestCfiRef.current) return;
+    prevNearestCfiRef.current = nearestCfi;
+    const idx = flatRows.findIndex((row) => row.kind === 'match' && row.cfi === nearestCfi);
+    if (idx >= 0) {
+      virtuosoRef.current?.scrollToIndex?.({ index: idx, align: 'center' });
+    }
+  }, [nearestCfi, flatRows]);
+
+  const virtuosoContext = useMemo<SearchResultsVirtuosoContext>(
+    () => ({
+      footerText: searchProgress >= 1 ? _('{{count}} results', { count: totalMatches }) : null,
+    }),
+    [searchProgress, totalMatches, _],
+  );
+
+  const renderRow = useCallback(
+    (index: number) => {
+      const row = flatRows[index];
+      if (!row) return null;
+      if (row.kind === 'chapter-header') {
+        return (
+          <div className='px-2'>
+            <ChapterHeaderRow
+              label={row.label}
+              matchCount={row.matchCount}
+              isExpanded={row.isExpanded}
+              onToggle={() => toggleSection(row.sectionKey)}
+            />
+          </div>
+        );
+      }
+      return (
+        <ul className='px-2'>
+          <SearchResultItem
+            bookKey={bookKey}
+            cfi={row.cfi}
+            excerpt={row.excerpt}
+            isNearest={row.cfi === nearestCfi}
+            isOnScreen={visibleCfiSet.has(row.cfi)}
+            onSelectResult={onSelectResult}
+          />
+        </ul>
+      );
+    },
+    [flatRows, bookKey, nearestCfi, visibleCfiSet, onSelectResult, toggleSection],
+  );
+
   // The error itself is surfaced in the search bar; once the search has finished
   // with no hits, say so instead of leaving a blank panel.
   if (results.length === 0) {
@@ -362,44 +413,18 @@ const SearchResults: React.FC<SearchResultsProps> = ({ bookKey, results, onSelec
   }
 
   return (
-    <div className='search-results overflow-y-auto px-2 font-sans text-sm font-light'>
-      <ul className='px-2'>
-        {results.map((result, index) => {
-          if ('subitems' in result) {
-            const sectionKey = `${index}-${result.label}`;
-            return (
-              <ChapterSection
-                key={sectionKey}
-                bookKey={bookKey}
-                label={result.label}
-                subitems={result.subitems}
-                nearestCfi={nearestCfi}
-                visibleCfiSet={visibleCfiSet}
-                isExpanded={!collapsedSections.has(sectionKey)}
-                onToggle={() => toggleSection(sectionKey)}
-                onSelectResult={onSelectResult}
-              />
-            );
-          } else {
-            return (
-              <SearchResultItem
-                key={`${index}-${result.cfi}`}
-                bookKey={bookKey}
-                cfi={result.cfi}
-                excerpt={result.excerpt}
-                isNearest={result.cfi === nearestCfi}
-                isOnScreen={visibleCfiSet.has(result.cfi)}
-                onSelectResult={onSelectResult}
-              />
-            );
-          }
-        })}
-      </ul>
-      {searchProgress >= 1 && (
-        <div className='text-base-content/60 px-2 py-2 text-center text-xs'>
-          {_('{{count}} results', { count: totalMatches })}
-        </div>
-      )}
+    <div className='search-results min-h-0 flex-1 px-2 font-sans text-sm font-light'>
+      <Virtuoso
+        ref={virtuosoRef}
+        className='h-full'
+        style={{ height: '100%' }}
+        totalCount={flatRows.length}
+        increaseViewportBy={400}
+        context={virtuosoContext}
+        components={VIRTUOSO_COMPONENTS}
+        computeItemKey={(index) => flatRows[index]?.key ?? index}
+        itemContent={renderRow}
+      />
     </div>
   );
 };

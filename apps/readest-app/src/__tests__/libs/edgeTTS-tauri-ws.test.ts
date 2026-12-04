@@ -23,7 +23,7 @@ vi.mock('@/utils/fetch', () => ({
   fetchWithAuth: vi.fn(),
 }));
 
-import { EdgeSpeechTTS, type EdgeTTSPayload } from '@/libs/edgeTTS';
+import { concatUint8Arrays, EdgeSpeechTTS, type EdgeTTSPayload } from '@/libs/edgeTTS';
 
 type FakeMessage = unknown;
 
@@ -173,5 +173,39 @@ describe('EdgeSpeechTTS Tauri WebSocket transport (#5230)', () => {
     ws.emit({ type: 'Text', data: 'Path: turn.end\r\n\r\n' });
     // turn.end with zero audio bytes stays the permanent no-audio error.
     await expect(promise).rejects.toThrow('No audio data received.');
+  });
+
+  test('concatenates multiple binary chunks (including sliced Uint8Arrays) in order on turn.end', async () => {
+    const { promise } = await startRequest('multi chunk sentence');
+    // Frame 1: number[] with 2-byte header ("ab") + payload [1, 2, 3].
+    ws.emit({ type: 'Binary', data: [0, 2, 97, 98, 1, 2, 3] });
+    // Frame 2: Uint8Array view with non-zero byteOffset into a larger backing buffer.
+    const backing = new Uint8Array([0xff, 0xff, 0, 1, 99, 4, 5, 6, 7, 0xff]);
+    const slicedView = backing.subarray(2, 9);
+    ws.emit({ type: 'Binary', data: slicedView });
+    // Frame 3: header-only frame (no audio payload) — ignored cleanly.
+    ws.emit({ type: 'Binary', data: [0, 2, 65, 66] });
+    // Frame 4: final audio payload [8, 9].
+    ws.emit({ type: 'Binary', data: new Uint8Array([0, 0, 8, 9]) });
+    ws.emit({ type: 'Text', data: 'Path: turn.end\r\n\r\n' });
+
+    const { data } = await promise;
+    expect(new Uint8Array(data)).toEqual(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9]));
+  });
+});
+
+describe('concatUint8Arrays (PERF-P3-1)', () => {
+  test('merges many chunks in a single allocation without data loss', () => {
+    const chunks = Array.from(
+      { length: 500 },
+      (_, i) => new Uint8Array([i & 0xff, (i + 1) & 0xff]),
+    );
+    const buf = concatUint8Arrays(chunks, 1000);
+    const out = new Uint8Array(buf);
+    expect(out.byteLength).toBe(1000);
+    expect(out[0]).toBe(0);
+    expect(out[1]).toBe(1);
+    expect(out[998]).toBe(499 & 0xff);
+    expect(out[999]).toBe(500 & 0xff);
   });
 });

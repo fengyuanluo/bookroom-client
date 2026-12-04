@@ -365,6 +365,19 @@ export const hashTTSPayload = (payload: EdgeTTSPayload): string => {
   return md5(base);
 };
 
+export const concatUint8Arrays = (
+  chunks: readonly Uint8Array[],
+  totalBytes: number,
+): ArrayBuffer => {
+  const merged = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return merged.buffer;
+};
+
 // Inactivity budget for the WebSocket transports. Synthesis frames stream
 // continuously once the request is sent; a socket silent this long is dead
 // and would otherwise hang playback forever (#5230). A connect that stalls
@@ -511,7 +524,8 @@ export class EdgeSpeechTTS {
         try {
           const TauriWebSocket = (await import('@tauri-apps/plugin-websocket')).default;
           ws = await TauriWebSocket.connect(url, { headers: baseHeaders });
-          let audioData = new ArrayBuffer(0);
+          const audioChunks: Uint8Array[] = [];
+          let audioByteLength = 0;
           const boundaries: TTSWordBoundary[] = [];
           unlisten = ws.addListener((msg) => {
             if (settled) return;
@@ -525,27 +539,23 @@ export class EdgeSpeechTTS {
                 boundaries.push(...parseAudioMetadataBody(body.trim()));
               } else if (headers['Path'] === 'turn.end') {
                 settle(() => {
-                  if (!audioData.byteLength) {
+                  if (!audioByteLength) {
                     return reject(new Error('No audio data received.'));
                   }
+                  const audioData = concatUint8Arrays(audioChunks, audioByteLength);
                   resolve({ response: new Response(audioData), boundaries });
                 });
               }
             } else if (msg.type === 'Binary') {
-              let buffer: ArrayBufferLike;
-              if (msg.data instanceof Uint8Array) {
-                buffer = msg.data.buffer;
-              } else {
-                buffer = new Uint8Array(msg.data).buffer;
-              }
-              const dataView = new DataView(buffer);
-              const headerLength = dataView.getInt16(0);
-              if (buffer.byteLength > headerLength + 2) {
-                const newBody = buffer.slice(2 + headerLength);
-                const merged = new Uint8Array(audioData.byteLength + newBody.byteLength);
-                merged.set(new Uint8Array(audioData), 0);
-                merged.set(new Uint8Array(newBody), audioData.byteLength);
-                audioData = merged.buffer;
+              const bytes = msg.data instanceof Uint8Array ? msg.data : new Uint8Array(msg.data);
+              if (bytes.byteLength >= 2) {
+                const dataView = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+                const headerLength = dataView.getInt16(0);
+                if (headerLength >= 0 && bytes.byteLength > headerLength + 2) {
+                  const body = bytes.subarray(2 + headerLength);
+                  audioChunks.push(body);
+                  audioByteLength += body.byteLength;
+                }
               }
             } else if (msg.type === 'Close') {
               settle(() => reject(new Error('WebSocket closed before audio completed.')));
@@ -583,7 +593,8 @@ export class EdgeSpeechTTS {
             : new WebSocket(url);
         ws.binaryType = 'arraybuffer';
 
-        let audioData = new ArrayBuffer(0);
+        const audioChunks: Uint8Array[] = [];
+        let audioByteLength = 0;
         const boundaries: TTSWordBoundary[] = [];
 
         ws.addEventListener('open', () => {
@@ -600,26 +611,27 @@ export class EdgeSpeechTTS {
               boundaries.push(...parseAudioMetadataBody(body.trim()));
             } else if (headers['Path'] === 'turn.end') {
               ws.close();
-              if (!audioData.byteLength) {
+              if (!audioByteLength) {
                 return reject(new Error('No audio data received.'));
               }
+              const audioData = concatUint8Arrays(audioChunks, audioByteLength);
               resolve({ response: new Response(audioData), boundaries });
             }
           } else if (event.data instanceof ArrayBuffer) {
-            const dataView = new DataView(event.data);
-            const headerLength = dataView.getInt16(0);
-            if (event.data.byteLength > headerLength + 2) {
-              const newBody = event.data.slice(2 + headerLength);
-              const merged = new Uint8Array(audioData.byteLength + newBody.byteLength);
-              merged.set(new Uint8Array(audioData), 0);
-              merged.set(new Uint8Array(newBody), audioData.byteLength);
-              audioData = merged.buffer;
+            if (event.data.byteLength >= 2) {
+              const dataView = new DataView(event.data);
+              const headerLength = dataView.getInt16(0);
+              if (headerLength >= 0 && event.data.byteLength > headerLength + 2) {
+                const body = new Uint8Array(event.data, 2 + headerLength);
+                audioChunks.push(body);
+                audioByteLength += body.byteLength;
+              }
             }
           }
         });
 
         ws.addEventListener('close', () => {
-          if (!audioData.byteLength) {
+          if (!audioByteLength) {
             reject(new Error('No audio data received.'));
           }
         });

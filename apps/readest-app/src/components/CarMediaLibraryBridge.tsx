@@ -44,46 +44,86 @@ interface AndroidAutoPlaybackSourceState {
 
 type CoverThumbnail = { coverHash: string | null; url: string };
 
+const isPlayableCarMediaBook = (book: Book): boolean =>
+  !book.deletedAt &&
+  // `downloadedAt` never syncs (types/book.ts), so a row that arrived from the
+  // cloud carries `undefined`, not `null`. Testing `!== null` admits every one
+  // of them and the car offers books with no bytes on this device; match the
+  // truthiness test used everywhere else.
+  (!!book.downloadedAt || !!book.filePath || !!book.url);
+
+// O(N · K) top-K selection (K = MAX_CAR_MEDIA_BOOKS = 10) instead of sorting
+// all 20,000 books on every library update.
+const selectRecentCarMediaBooks = (library: Book[]): Book[] => {
+  const top: Book[] = [];
+  for (let i = 0; i < library.length; i++) {
+    const book = library[i]!;
+    if (!isPlayableCarMediaBook(book)) continue;
+    if (top.length < MAX_CAR_MEDIA_BOOKS) {
+      top.push(book);
+      // Insertion step to keep `top` descending by updatedAt (stable on ties).
+      let j = top.length - 1;
+      while (j > 0 && top[j]!.updatedAt > top[j - 1]!.updatedAt) {
+        const tmp = top[j - 1]!;
+        top[j - 1] = top[j]!;
+        top[j] = tmp;
+        j--;
+      }
+    } else if (book.updatedAt > top[MAX_CAR_MEDIA_BOOKS - 1]!.updatedAt) {
+      top[MAX_CAR_MEDIA_BOOKS - 1] = book;
+      let j = MAX_CAR_MEDIA_BOOKS - 1;
+      while (j > 0 && top[j]!.updatedAt > top[j - 1]!.updatedAt) {
+        const tmp = top[j - 1]!;
+        top[j - 1] = top[j]!;
+        top[j] = tmp;
+        j--;
+      }
+    }
+  }
+  return top;
+};
+
+const toCarMediaBook = (book: Book, coverThumbnails: Map<string, CoverThumbnail>): CarMediaBook => {
+  const { hash, title, author, coverHash } = book;
+  const normalizedCoverHash = coverHash ?? null;
+  const thumbnail = coverThumbnails.get(hash);
+  return {
+    hash,
+    title,
+    author,
+    // The native browse tree still reads this flag; every book plays
+    // through TTS now that streaming audiobooks are gone.
+    isAudiobook: false,
+    format: book.format,
+    coverHash: normalizedCoverHash,
+    artworkReady: !!thumbnail && thumbnail.coverHash === normalizedCoverHash,
+  };
+};
+
 export const getCarMediaLibraryBooks = (
   library: Book[],
   coverThumbnails: Map<string, CoverThumbnail> = new Map(),
 ): CarMediaBook[] =>
-  library
-    .filter(
-      (book) =>
-        !book.deletedAt &&
-        // `downloadedAt` never syncs (types/book.ts), so a row that arrived
-        // from the cloud carries `undefined`, not `null`. Testing `!== null`
-        // admits every one of them and the car offers books with no bytes on
-        // this device; match the truthiness test used everywhere else.
-        (!!book.downloadedAt || !!book.filePath || !!book.url),
-    )
-    .sort((a, b) => b.updatedAt - a.updatedAt)
-    .slice(0, MAX_CAR_MEDIA_BOOKS)
-    .map((book) => {
-      const { hash, title, author, coverHash } = book;
-      const normalizedCoverHash = coverHash ?? null;
-      const thumbnail = coverThumbnails.get(hash);
-      return {
-        hash,
-        title,
-        author,
-        // The native browse tree still reads this flag; every book plays
-        // through TTS now that streaming audiobooks are gone.
-        isAudiobook: false,
-        format: book.format,
-        coverHash: normalizedCoverHash,
-        artworkReady: !!thumbnail && thumbnail.coverHash === normalizedCoverHash,
-      };
-    });
+  selectRecentCarMediaBooks(library).map((book) => toCarMediaBook(book, coverThumbnails));
 
 export const getCarMediaPlaybackSourceKey = (
   library: Book[],
   publishedBooks: CarMediaBook[],
 ): string => {
-  const booksByHash = new Map(library.map((book) => [book.hash, book]));
+  if (publishedBooks.length === 0) return '[]';
+  const storeState = useLibraryStore.getState();
+  const useStoreIndex = library === storeState.library;
+  let booksByHash: Map<string, Book> | null = null;
+  if (!useStoreIndex) {
+    const wanted = new Set(publishedBooks.map((b) => b.hash));
+    booksByHash = new Map<string, Book>();
+    for (let i = 0; i < library.length && booksByHash.size < wanted.size; i++) {
+      const book = library[i]!;
+      if (wanted.has(book.hash)) booksByHash.set(book.hash, book);
+    }
+  }
   const sourceKeys = publishedBooks.map(({ hash, format }) => {
-    const book = booksByHash.get(hash);
+    const book = useStoreIndex ? storeState.getBookByHash(hash) : booksByHash!.get(hash);
     return [
       hash,
       format,
@@ -116,9 +156,18 @@ const CarMediaLibraryPublisher = () => {
   const lockedRef = useRef(locked);
   lockedRef.current = locked;
 
+  const isAndroid = getOSPlatform() === 'android';
+
+  // Select top-K recent playable books only when `library` or `locked` changes;
+  // cover thumbnail updates then map only those <= 10 books instead of scanning
+  // the whole 20,000-book library again.
+  const recentPlayableBooks = useMemo(
+    () => (locked ? [] : selectRecentCarMediaBooks(library)),
+    [library, locked],
+  );
   const baseCarMediaBooks = useMemo(
-    () => (locked ? [] : getCarMediaLibraryBooks(library, coverThumbnails)),
-    [coverThumbnails, library, locked],
+    () => recentPlayableBooks.map((book) => toCarMediaBook(book, coverThumbnails)),
+    [recentPlayableBooks, coverThumbnails],
   );
   const carMediaBooks = useMemo(
     () =>
@@ -142,8 +191,8 @@ const CarMediaLibraryPublisher = () => {
     [carMediaBooks],
   );
   const playbackSourceKey = useMemo(
-    () => getCarMediaPlaybackSourceKey(library, baseCarMediaBooks),
-    [baseCarMediaBooks, library],
+    () => (isAndroid ? getCarMediaPlaybackSourceKey(library, baseCarMediaBooks) : ''),
+    [isAndroid, baseCarMediaBooks, library],
   );
 
   useEffect(() => {
@@ -155,9 +204,10 @@ const CarMediaLibraryPublisher = () => {
     // store above, which republishes the library and refreshes the car UI.
     const appService = getInitializedAppService();
     if (!appService?.supportsCoverThumbnailOptimization) return;
-    const selectedHashes = new Set(publishedBooksRef.current.map((book) => book.hash));
-    for (const book of useLibraryStore.getState().library) {
-      if (selectedHashes.has(book.hash)) appService.requestCoverThumbnail(book);
+    const storeState = useLibraryStore.getState();
+    for (const published of publishedBooksRef.current) {
+      const book = storeState.getBookByHash(published.hash);
+      if (book) appService.requestCoverThumbnail(book);
     }
   }, [artworkKey, libraryLoaded, locked]);
 
@@ -167,10 +217,10 @@ const CarMediaLibraryPublisher = () => {
     if (!appService) return;
 
     let cancelled = false;
-    const currentLibrary = useLibraryStore.getState().library;
+    const storeState = useLibraryStore.getState();
     void Promise.all(
       publishedBooksRef.current.map(async ({ hash }) => {
-        const book = currentLibrary.find((candidate) => candidate.hash === hash);
+        const book = storeState.getBookByHash(hash);
         if (!book) return [hash, { sourcePath: null, configPath: null }] as const;
         const [sourcePath, configPath] = await Promise.all([
           appService.resolveNativeBookFilePath(book).catch((error) => {
