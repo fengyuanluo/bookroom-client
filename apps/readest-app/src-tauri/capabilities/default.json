@@ -56,6 +56,12 @@
       "identifier": "fs:scope",
       "allow": [
         {
+          "path": "**/BookRoom"
+        },
+        {
+          "path": "**/BookRoom/**/*"
+        },
+        {
           "path": "**/Readest"
         },
         {
@@ -85,16 +91,10 @@
       "identifier": "http:default",
       "allow": [
         {
-          "url": "https://*.readest.com"
-        },
-        {
-          "url": "https://github.com/readest/*"
+          "url": "https://github.com/fengyuanluo/bookroom-client/*"
         },
         {
           "url": "https://*.deepl.com"
-        },
-        {
-          "url": "https://*.cloudflarestorage.com"
         },
         {
           "url": "https://edge.microsoft.com"
@@ -172,7 +172,7 @@
             "start",
             "",
             {
-              "validator": "^.*Readest(.*)\\.exe$"
+              "validator": "^.*(Readest|BookRoom)(.*)\\.exe$"
             }
           ]
         },
@@ -182,7 +182,7 @@
           "args": [
             "+x",
             {
-              "validator": "^.*Readest(.*)\\.AppImage$"
+              "validator": "^.*(Readest|BookRoom)(.*)\\.AppImage$"
             }
           ]
         },
@@ -191,7 +191,7 @@
           "cmd": "setsid",
           "args": [
             {
-              "validator": "^.*Readest(.*)\\.AppImage$"
+              "validator": "^.*(Readest|BookRoom)(.*)\\.AppImage$"
             }
           ]
         }

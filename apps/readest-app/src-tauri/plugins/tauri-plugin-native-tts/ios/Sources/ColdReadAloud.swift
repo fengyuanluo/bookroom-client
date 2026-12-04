@@ -2,7 +2,7 @@ import AVFoundation
 import Foundation
 import os
 
-private let coldLog = Logger(subsystem: "com.bilingify.readest", category: "ColdReadAloud")
+private let coldLog = Logger(subsystem: "com.bookroom.reader", category: "ColdReadAloud")
 
 /// Reads a book aloud natively when CarPlay starts it while the reader
 /// WebView is suspended, as it is with the phone locked (#7566). The text and
@@ -19,7 +19,7 @@ final class ColdReadAloud: NSObject, AVSpeechSynthesizerDelegate {
   private let settingsURL: URL
   private let synthesizer = AVSpeechSynthesizer()
   // Position writes, in order.
-  private let io = DispatchQueue(label: "com.bilingify.readest.cold-read-aloud")
+  private let io = DispatchQueue(label: "com.bookroom.reader.cold-read-aloud")
   private var segments: [ColdEpubSegment] = []
   private var index = 0
   private var rate = AVSpeechUtteranceDefaultSpeechRate

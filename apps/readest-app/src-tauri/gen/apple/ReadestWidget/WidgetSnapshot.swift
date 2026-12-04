@@ -16,7 +16,7 @@ struct WidgetSnapshot: Codable {
 }
 
 enum WidgetSnapshotStore {
-  static let suiteName = "group.com.bilingify.readest"
+  static let suiteName = "group.com.bookroom.reader"
   static let snapshotKey = "readingWidgetSnapshot"
 
   static func load() -> WidgetSnapshot {

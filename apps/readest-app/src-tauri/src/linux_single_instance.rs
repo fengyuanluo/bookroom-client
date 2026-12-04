@@ -1,4 +1,4 @@
-//! Hands a relaunch to the running Readest before CEF starts (#6394).
+//! Hands a relaunch to the running BookRoom before CEF starts (#6394).
 //!
 //! Chromium's process singleton sees a second launch on the same profile
 //! first: it passes the command line to the running browser process, where
@@ -46,10 +46,10 @@ mod tests {
     #[test]
     fn matches_the_single_instance_plugin_naming() {
         assert_eq!(
-            dbus_name_and_path("com.bilingify.readest"),
+            dbus_name_and_path("com.bookroom.reader"),
             (
-                "com.bilingify.readest.SingleInstance".to_string(),
-                "/com/bilingify/readest/SingleInstance".to_string()
+                "com.bookroom.reader.SingleInstance".to_string(),
+                "/com/bookroom/reader/SingleInstance".to_string()
             )
         );
     }

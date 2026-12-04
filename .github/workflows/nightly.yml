@@ -3,13 +3,10 @@
 # Linux CEF + portable-Windows steps in sync between the two.
 #
 # Differences from release.yml: this workflow (1) stamps a nightly version
-# `<base>-<YYYYMMDDHH>` (Asia/Shanghai), (2) publishes to Cloudflare R2 only (no
-# GitHub release), and (3) assembles `nightly/latest.json` race-free from
-# per-leg manifest fragments so a single failing leg never clobbers the manifest.
-#
-# BookRoom: manual-only. The R2 bucket and download.readest.com are upstream's;
-# the BookRoom nightly updater reads `releases/download/nightly/latest.json` on
-# GitHub, so the publish steps must be retargeted before this runs again.
+# `<base>-<YYYYMMDDHH>` (Asia/Shanghai), (2) publishes artifacts to the
+# rolling GitHub prerelease tagged `nightly`, and (3) assembles `latest.json`
+# race-free from per-leg manifest fragments so a single failing leg never
+# clobbers the manifest.
 name: Nightly BookRoom
 
 on:
@@ -18,14 +15,16 @@ on:
 permissions:
   contents: read
 
-# Serialize runs so an older run can't publish nightly/latest.json after a newer
+# Serialize runs so an older run can't publish latest.json after a newer
 # one (no cancel — let an in-flight build finish rather than drop artifacts).
 concurrency:
-  group: nightly-readest
+  group: nightly-bookroom
   cancel-in-progress: false
 
 jobs:
   compute-version:
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     outputs:
       nightly_version: ${{ steps.v.outputs.nightly_version }}
@@ -39,11 +38,24 @@ jobs:
           BASE=$(node -p "require('./apps/readest-app/package.json').version")
           STAMP=$(TZ=Asia/Shanghai date +%Y%m%d%H)
           echo "nightly_version=${BASE}-${STAMP}" >> "$GITHUB_OUTPUT"
+      - name: ensure nightly GitHub release exists
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if ! gh release view nightly >/dev/null 2>&1; then
+            gh release create nightly \
+              --prerelease \
+              --target main \
+              --title "BookRoom Nightly" \
+              --notes "Automated nightly builds of BookRoom."
+          fi
 
   build:
     needs: compute-version
     permissions:
-      contents: read
+      contents: write
       # Required by actions/attest-build-provenance: id-token mints the Sigstore
       # OIDC identity, attestations writes the provenance to the repo's store.
       id-token: write
@@ -214,30 +226,6 @@ jobs:
           echo "NEXT_PUBLIC_APP_PLATFORM=tauri" >> .env.local
           cp .env.local apps/readest-app/.env.local
 
-      - name: install rclone
-        shell: bash
-        run: |
-          if [ "$RUNNER_OS" = "Linux" ]; then
-            sudo apt-get update && sudo apt-get install -y rclone
-          elif [ "$RUNNER_OS" = "macOS" ]; then
-            brew install rclone
-          else
-            choco install rclone --version=1.75.0 --require-checksums -y
-          fi
-
-      - name: configure rclone
-        shell: bash
-        run: |
-          mkdir -p ~/.config/rclone
-          cat > ~/.config/rclone/rclone.conf <<EOF
-          [r2]
-          type = s3
-          provider = Cloudflare
-          access_key_id = ${{ secrets.RELEASE_R2_ACCESS_KEY_ID }}
-          secret_access_key = ${{ secrets.RELEASE_R2_SECRET_ACCESS_KEY }}
-          endpoint = https://${{ secrets.RELEASE_R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
-          EOF
-
       # ──────────────────────────── ANDROID ────────────────────────────
       # `pnpm tauri android init` + `git checkout .` reverts tracked files
       # (including package.json), so the nightly version MUST be patched AFTER
@@ -275,6 +263,25 @@ jobs:
 
           pnpm tauri signer sign $apk
 
+      # Apple signing is optional (mirrors release.yml): export only non-empty
+      # Apple variables so a repository without them builds an unsigned bundle.
+      - name: export Apple signing variables (macOS, when configured)
+        if: matrix.config.release == 'macos'
+        shell: bash
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            if [ -n "${!v}" ]; then
+              { echo "$v<<__APPLE_EOF__"; printf '%s\n' "${!v}"; echo "__APPLE_EOF__"; } >> "$GITHUB_ENV"
+            fi
+          done
+
       # ──────────────────────────── DESKTOP ────────────────────────────
       # Linux ships on the CEF runtime: `pnpm tauri` (mirrors release.yml; see
       # apps/readest-app/scripts/tauri.mjs) runs the feat/cef tauri CLI there.
@@ -294,12 +301,6 @@ jobs:
           STRACE_MODE: '0'
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           NODE_OPTIONS: '--max-old-space-size=8192'
         run: |
           version="${{ needs.compute-version.outputs.nightly_version }}"
@@ -384,8 +385,8 @@ jobs:
       # emits a per-leg manifest fragment keyed by the EXACT Tauri platform keys
       # the client expects (see src/helpers/updater.ts::getNightlyPlatformKey and
       # src/components/UpdaterWindow.tsx::TAURI_UPDATER_KEYS). The fragment
-      # `signature` is the .sig file CONTENTS; `url` is the download.readest.com
-      # URL of the uploaded artifact under nightly/<version>/.
+      # `signature` is the .sig file CONTENTS; `url` points at the GitHub
+      # `nightly` release asset URL.
       - name: collect artifacts + build manifest fragment
         shell: bash
         run: |
@@ -394,12 +395,12 @@ jobs:
           release="${{ matrix.config.release }}"
           arch="${{ matrix.config.arch }}"
           rust_target="${{ matrix.config.rust_target }}"
-          base_url="https://download.readest.com/nightly/${version}"
+          base_url="https://github.com/${{ github.repository }}/releases/download/nightly"
           out="$PWD/nightly-out"
           frag_dir="$out/frag"
           mkdir -p "$out" "$frag_dir"
           # Cargo WORKSPACE: bundles land in the REPO-ROOT target/ dir, not
-          # apps/readest-app/src-tauri/target/ (matches release.yml line 371).
+          # apps/readest-app/src-tauri/target/ (matches release.yml).
           bundle="target"
 
           # Stage one artifact + its .sig into $out, then append a
@@ -435,15 +436,17 @@ jobs:
               ;;
             macos)
               # Universal updater bundle: bundle/macos/BookRoom.app.tar.gz (no
-              # version/arch on disk). Upload under the stable convention name
-              # BookRoom_universal.app.tar.gz; both darwin keys point at it.
+              # version/arch on disk). Stamp with ${version} so uploading to
+              # the rolling `nightly` GitHub release never clobbers the active
+              # manifest's macOS bundle before latest.json is promoted.
               src="${bundle}/universal-apple-darwin/release/bundle/macos/BookRoom.app.tar.gz"
-              add_entry "$src" "BookRoom_universal.app.tar.gz" "darwin-aarch64"
+              mac_name="BookRoom_${version}_universal.app.tar.gz"
+              add_entry "$src" "$mac_name" "darwin-aarch64"
               # Reuse the already-staged copy for the x86_64 key (same artifact).
-              x86_sig=$(cat "$out/BookRoom_universal.app.tar.gz.sig")
-              jq --arg sig "$x86_sig" --arg url "${base_url}/BookRoom_universal.app.tar.gz" \
+              x86_sig=$(cat "$out/${mac_name}.sig")
+              jq --arg sig "$x86_sig" --arg url "${base_url}/${mac_name}" \
                 '.platforms["darwin-x86_64"] = {signature: $sig, url: $url}' "$frag" > "$frag.tmp" && mv "$frag.tmp" "$frag"
-              echo "fragment += darwin-x86_64 -> BookRoom_universal.app.tar.gz"
+              echo "fragment += darwin-x86_64 -> ${mac_name}"
               ;;
             windows)
               if [ "$arch" = "x86_64" ]; then
@@ -484,38 +487,47 @@ jobs:
           esac
 
       # Attest the distributable binaries staged in nightly-out (apks, AppImage,
-      # app.tar.gz, setup/portable exe). gh attestation verify is digest-based,
-      # so it verifies these against readest/readest even though they ship via
-      # download.readest.com rather than a GitHub release. The .sig updater
-      # signatures are excluded — they are not binaries users run.
+      # app.tar.gz, setup/portable exe). The .sig updater signatures are
+      # excluded — they are not binaries users run.
       - name: attest nightly binaries
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
-            nightly-out/Readest*
+            nightly-out/BookRoom*
             !nightly-out/*.sig
 
-      - name: upload artifacts + fragment to R2
+      - name: upload artifacts to GitHub nightly release
         shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          version="${{ needs.compute-version.outputs.nightly_version }}"
-          base="r2:readest-releases/nightly/${version}"
-          out="$PWD/nightly-out"
-          # Artifacts (exclude the local frag/ scratch dir).
-          rclone copy "$out" "$base/" --exclude "frag/**"
-          # Per-leg manifest fragment.
-          rclone copy "$out/frag" "$base/manifest-fragments/"
+          files=()
+          for f in "$PWD/nightly-out"/BookRoom*; do
+            [ -f "$f" ] && files+=("$f")
+          done
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::error::no nightly artifacts found in $PWD/nightly-out"
+            exit 1
+          fi
+          .github/scripts/retry.sh gh release upload nightly "${files[@]}" --clobber
+
+      - name: upload manifest fragment artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nightly-frag-${{ matrix.config.release }}-${{ matrix.config.arch }}
+          path: nightly-out/frag/*.json
+          retention-days: 1
 
   # Nightly KOReader plugin zip. Mirrors release.yml's build-koreader-plugin
-  # job (keep the helper-binary targets and zip exclusions in sync) but
-  # uploads to R2 under nightly/<version>/ next to the other nightly
-  # artifacts instead of a GitHub release. Deliberately NOT part of
+  # job (keep the helper-binary targets and zip exclusions in sync) and uploads
+  # to the rolling GitHub `nightly` release. Deliberately NOT part of
   # latest.json — the updater manifest carries Tauri app platforms only.
   build-koreader-plugin:
     needs: compute-version
     permissions:
-      contents: read
+      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -532,10 +544,14 @@ jobs:
           node apps/readest.koplugin/scripts/build-localsend-bins.mjs --only armv7
           node apps/readest.koplugin/scripts/build-localsend-bins.mjs --only arm64
 
-      - name: create KOReader plugin zip
+      - name: create and upload KOReader plugin zip
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
+          set -euo pipefail
           version="${{ needs.compute-version.outputs.nightly_version }}"
-          plugin_zip="Readest-${version}-1.koplugin.zip"
+          plugin_zip="BookRoom-${version}-1.koplugin.zip"
           meta_file="apps/readest.koplugin/_meta.lua"
           perl -i -pe "s/^}/    version = \"${version}\",\n}/" "${meta_file}"
 
@@ -547,60 +563,38 @@ jobs:
                'readest.koplugin/spec/*' \
                'readest.koplugin/.busted' \
                'readest.koplugin/native/*'
+          cd ..
 
-      - name: install rclone
-        run: sudo apt-get update && sudo apt-get install -y rclone
-
-      - name: configure rclone
-        run: |
-          mkdir -p ~/.config/rclone
-          cat > ~/.config/rclone/rclone.conf <<EOF
-          [r2]
-          type = s3
-          provider = Cloudflare
-          access_key_id = ${{ secrets.RELEASE_R2_ACCESS_KEY_ID }}
-          secret_access_key = ${{ secrets.RELEASE_R2_SECRET_ACCESS_KEY }}
-          endpoint = https://${{ secrets.RELEASE_R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
-          EOF
-
-      - name: upload plugin zip to R2
-        run: |
-          set -euo pipefail
-          version="${{ needs.compute-version.outputs.nightly_version }}"
-          mkdir -p koplugin-out
-          mv "Readest-${version}-1.koplugin.zip" koplugin-out/
-          rclone copy koplugin-out "r2:readest-releases/nightly/${version}/"
-          echo "uploaded https://download.readest.com/nightly/${version}/Readest-${version}-1.koplugin.zip"
+          .github/scripts/retry.sh gh release upload nightly "${plugin_zip}" --clobber
+          echo "uploaded https://github.com/${{ github.repository }}/releases/download/nightly/${plugin_zip}"
 
   assemble-manifest:
     needs: [compute-version, build]
     if: ${{ always() && needs.build.result != 'cancelled' }}
+    permissions:
+      contents: write
+      actions: read
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
-      - name: install rclone + jq
-        run: sudo apt-get update && sudo apt-get install -y rclone jq
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          sparse-checkout: .github/scripts
+          persist-credentials: false
 
-      - name: configure rclone
-        run: |
-          mkdir -p ~/.config/rclone
-          cat > ~/.config/rclone/rclone.conf <<EOF
-          [r2]
-          type = s3
-          provider = Cloudflare
-          access_key_id = ${{ secrets.RELEASE_R2_ACCESS_KEY_ID }}
-          secret_access_key = ${{ secrets.RELEASE_R2_SECRET_ACCESS_KEY }}
-          endpoint = https://${{ secrets.RELEASE_R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
-          EOF
-
-      - name: assemble + atomically promote latest.json
+      - name: assemble + promote latest.json to GitHub nightly release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           version="${{ needs.compute-version.outputs.nightly_version }}"
-          base="r2:readest-releases/nightly"
 
-          # Pull only the fragments that SUCCEEDED legs uploaded.
-          rclone copy "$base/${version}/manifest-fragments" ./frag || true
+          # Pull only the fragments uploaded by SUCCEEDED build legs in this run.
+          mkdir -p ./frag-artifacts ./frag
+          gh run download "${{ github.run_id }}" --pattern "nightly-frag-*" --dir ./frag-artifacts || true
+          find ./frag-artifacts -type f -name '*.json' -exec cp {} ./frag/ \;
           if [ -z "$(ls -A ./frag 2>/dev/null)" ]; then
             echo "::error::no manifest fragments found — all build legs failed; manifest NOT promoted"
             exit 1
@@ -615,30 +609,35 @@ jobs:
           echo "Assembled latest.json:"
           jq '{version, platforms: (.platforms | keys)}' latest.json
 
-          # Promote the manifest with a directory `rclone copy`, exactly like the
-          # stable release flow writes releases/latest.json (upload-to-r2.yml).
-          # A single-file `rclone copyto`/`moveto` first issues a CreateBucket
-          # probe (PUT /<bucket>) that the object-scoped R2 token can't satisfy
-          # (403 AccessDenied); a directory copy PUTs the object directly. R2
-          # PutObject is atomic, so readers never observe a half-written manifest.
-          mkdir -p promote && cp latest.json promote/latest.json
-          rclone copy promote "$base/"
+          .github/scripts/retry.sh gh release upload nightly latest.json --clobber
+          .github/scripts/retry.sh gh release edit nightly \
+            --title "BookRoom Nightly (${version})" \
+            --notes "Nightly build ${version}"
 
-      - name: prune old nightly folders (keep newest 7)
+      - name: prune old nightly release assets (keep newest 7 versions)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          base="r2:readest-releases/nightly"
-          # Version dirs are <base>-<YYYYMMDDHH>. Lexicographic order is NOT
-          # chronological across a base-version bump (e.g. 0.2.0-* sorts after
-          # 0.11.0-*), so sort by the numeric stamp tail (everything after the
-          # last '-') to keep the newest 7 by build time.
-          mapfile -t dirs < <(rclone lsf "$base/" --dirs-only | sed 's:/$::' \
-            | sed -E 's/^(.*)-([0-9]{10})$/\2 \1-\2/' | sort -n -k1,1 | cut -d' ' -f2-)
-          count=${#dirs[@]}
+          # Versioned assets carry `-<YYYYMMDDHH>` (10-digit stamp). Extract
+          # distinct stamps sorted ascending and delete assets belonging to
+          # stamps older than the newest 7, preserving latest.json.
+          mapfile -t assets < <(gh release view nightly --json assets --jq '.assets[].name')
+          mapfile -t stamps < <(
+            printf '%s\n' "${assets[@]}" \
+              | sed -nE 's/^BookRoom[_-][0-9]+\.[0-9]+\.[0-9]+-([0-9]{10}).*$/\1/p' \
+              | sort -un
+          )
+          count=${#stamps[@]}
           if [ "$count" -gt 7 ]; then
-            for d in "${dirs[@]:0:$((count-7))}"; do
-              echo "pruning $d"
-              rclone purge "$base/$d"
+            for stamp in "${stamps[@]:0:$((count-7))}"; do
+              for asset in "${assets[@]}"; do
+                if [[ "$asset" =~ ^BookRoom[_-][0-9]+\.[0-9]+\.[0-9]+-${stamp} ]]; then
+                  echo "pruning nightly asset $asset"
+                  gh release delete-asset nightly "$asset" --yes || true
+                fi
+              done
             done
           fi
 

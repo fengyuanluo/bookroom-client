@@ -18,6 +18,12 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::transfer_file::ensure_path_allowed;
 
+/// Maximum uncompressed size permitted for a single backup zip entry (2 GiB).
+/// Generous enough for large PDFs/EPUBs while preventing zip-bomb exhaustion.
+const MAX_ENTRY_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+/// Maximum total uncompressed bytes permitted across one backup restore (10 GiB).
+const MAX_TOTAL_EXTRACT_BYTES: u64 = 10 * 1024 * 1024 * 1024;
+
 #[derive(Debug, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BackupEntry {
@@ -200,10 +206,69 @@ fn write_entries<W: Write + Seek>(
         .map_err(|e| e.to_string())
 }
 
+fn copy_to_temp_with_limit<R: Read>(
+    reader: &mut R,
+    tmp: &Path,
+    entry_name: &str,
+    max_entry_bytes: u64,
+    max_total_bytes: u64,
+    remaining_total: u64,
+) -> Result<u64, String> {
+    let entry_limit = max_entry_bytes.min(remaining_total);
+    let _ = std::fs::remove_file(tmp);
+    let mut out = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(tmp)
+        .map_err(|e| format!("{}: {e}", tmp.display()))?;
+    let copied = {
+        let mut limited = reader.take(entry_limit.saturating_add(1));
+        io::copy(&mut limited, &mut out).map_err(|e| format!("{entry_name}: {e}"))
+    };
+    drop(out);
+    match copied {
+        Err(err) => {
+            let _ = std::fs::remove_file(tmp);
+            Err(err)
+        }
+        Ok(bytes) if bytes > entry_limit => {
+            let _ = std::fs::remove_file(tmp);
+            if bytes > max_entry_bytes {
+                Err(format!(
+                    "{entry_name}: decompressed size exceeds per-entry limit of {max_entry_bytes} bytes"
+                ))
+            } else {
+                Err(format!(
+                    "{entry_name}: total extracted size exceeds archive limit of {max_total_bytes} bytes"
+                ))
+            }
+        }
+        Ok(bytes) => Ok(bytes),
+    }
+}
+
 fn extract_entries<R: Read + Seek>(
     archive: R,
     dest_dir: &Path,
     entries: &[String],
+    on_progress: impl FnMut(ZipProgress),
+) -> Result<(), String> {
+    extract_entries_with_limits(
+        archive,
+        dest_dir,
+        entries,
+        MAX_ENTRY_BYTES,
+        MAX_TOTAL_EXTRACT_BYTES,
+        on_progress,
+    )
+}
+
+fn extract_entries_with_limits<R: Read + Seek>(
+    archive: R,
+    dest_dir: &Path,
+    entries: &[String],
+    max_entry_bytes: u64,
+    max_total_bytes: u64,
     mut on_progress: impl FnMut(ZipProgress),
 ) -> Result<(), String> {
     for name in entries {
@@ -211,6 +276,7 @@ fn extract_entries<R: Read + Seek>(
     }
     let mut archive = ZipArchive::new(BufReader::new(archive)).map_err(|e| e.to_string())?;
     let total = entries.len();
+    let mut total_extracted: u64 = 0;
     for (i, name) in entries.iter().enumerate() {
         on_progress(ZipProgress {
             current: i + 1,
@@ -218,6 +284,17 @@ fn extract_entries<R: Read + Seek>(
             name: name.clone(),
         });
         let mut file = archive.by_name(name).map_err(|e| format!("{name}: {e}"))?;
+        let declared_size = file.size();
+        if declared_size > max_entry_bytes {
+            return Err(format!(
+                "{name}: declared uncompressed size ({declared_size} bytes) exceeds per-entry limit of {max_entry_bytes} bytes"
+            ));
+        }
+        if total_extracted.saturating_add(declared_size) > max_total_bytes {
+            return Err(format!(
+                "{name}: declared archive extraction size exceeds limit of {max_total_bytes} bytes"
+            ));
+        }
         let dest = dest_dir.join(name);
         let parent = dest
             .parent()
@@ -234,21 +311,19 @@ fn extract_entries<R: Read + Seek>(
             ));
         }
         // Land the bytes next to the target and rename on success, so a
-        // corrupt entry cannot truncate the book the user already has.
-        // `create_new` refuses to follow a symlink left in the temp's place.
+        // corrupt or oversized entry cannot truncate the book the user already
+        // has. `create_new` refuses to follow a symlink left in the temp's place.
         let tmp = PathBuf::from(format!("{}.part", dest.display()));
-        let _ = std::fs::remove_file(&tmp);
-        let mut out = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&tmp)
-            .map_err(|e| format!("{}: {e}", tmp.display()))?;
-        let copied = io::copy(&mut file, &mut out).map_err(|e| format!("{name}: {e}"));
-        drop(out);
-        if let Err(err) = copied {
-            let _ = std::fs::remove_file(&tmp);
-            return Err(err);
-        }
+        let remaining_total = max_total_bytes.saturating_sub(total_extracted);
+        let written = copy_to_temp_with_limit(
+            &mut file,
+            &tmp,
+            name,
+            max_entry_bytes,
+            max_total_bytes,
+            remaining_total,
+        )?;
+        total_extracted = total_extracted.saturating_add(written);
         std::fs::rename(&tmp, &dest).map_err(|e| format!("{}: {e}", dest.display()))?;
     }
     Ok(())
@@ -429,5 +504,75 @@ mod tests {
         let _ = std::fs::remove_dir_all(outside);
         let _ = std::fs::remove_dir_all(dest);
         let _ = std::fs::remove_dir_all(src);
+    }
+
+    #[test]
+    fn extract_rejects_oversized_entry_and_leaves_no_part_file() {
+        let mut cursor = Cursor::new(Vec::new());
+        let oversized = "A".repeat(4096);
+        let entries = [BackupEntry {
+            name: "h/bomb.epub".into(),
+            content: Some(oversized),
+        }];
+        write_entries(&mut cursor, Path::new("/nonexistent"), &entries, |_| {}).unwrap();
+
+        let dest = temp_dir("oversized-entry");
+        let err = extract_entries_with_limits(
+            Cursor::new(cursor.into_inner()),
+            &dest,
+            &["h/bomb.epub".to_string()],
+            1024,
+            10_240,
+            |_| {},
+        )
+        .unwrap_err();
+        assert!(err.contains("exceeds per-entry limit"), "{err}");
+        assert!(!dest.join("h/bomb.epub").exists());
+        assert!(!dest.join("h/bomb.epub.part").exists());
+        let _ = std::fs::remove_dir_all(dest);
+    }
+
+    #[test]
+    fn extract_rejects_archive_exceeding_total_limit_and_leaves_no_part_file() {
+        let mut cursor = Cursor::new(Vec::new());
+        let entries = [
+            BackupEntry {
+                name: "h/a.epub".into(),
+                content: Some("A".repeat(800)),
+            },
+            BackupEntry {
+                name: "h/b.epub".into(),
+                content: Some("B".repeat(800)),
+            },
+        ];
+        write_entries(&mut cursor, Path::new("/nonexistent"), &entries, |_| {}).unwrap();
+
+        let dest = temp_dir("oversized-total");
+        let err = extract_entries_with_limits(
+            Cursor::new(cursor.into_inner()),
+            &dest,
+            &["h/a.epub".to_string(), "h/b.epub".to_string()],
+            1024,
+            1200,
+            |_| {},
+        )
+        .unwrap_err();
+        assert!(err.contains("exceeds limit"), "{err}");
+        assert!(dest.join("h/a.epub").exists());
+        assert!(!dest.join("h/b.epub").exists());
+        assert!(!dest.join("h/b.epub.part").exists());
+        let _ = std::fs::remove_dir_all(dest);
+    }
+
+    #[test]
+    fn copy_to_temp_with_limit_caps_stream_and_removes_part_file() {
+        let dest = temp_dir("stream-cap");
+        let tmp = dest.join("bomb.epub.part");
+        let mut reader = Cursor::new(vec![b'Z'; 2048]);
+        let err = copy_to_temp_with_limit(&mut reader, &tmp, "h/bomb.epub", 1024, 10_240, 10_240)
+            .unwrap_err();
+        assert!(err.contains("decompressed size exceeds per-entry limit"), "{err}");
+        assert!(!tmp.exists(), ".part file must be removed when size cap trips");
+        let _ = std::fs::remove_dir_all(dest);
     }
 }

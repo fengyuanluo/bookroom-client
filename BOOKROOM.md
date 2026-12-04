@@ -44,9 +44,21 @@ Android 应用 ID 与 Kotlin 包名都是 `com.bookroom.reader`（`gen/android/a
 
 发版：把 `apps/readest-app/package.json` 的 `version` 与 `release-notes.json` 改好推到 `main`，在 GitHub 发布 Release（标签 `v<版本>`）即触发 `release.yml`：Android ×3、Linux ×2、macOS、Windows ×2 与 KOReader/Calibre/CrossPoint 插件构建并上传，`latest.json` 由各平台合并。重跑用 `workflow_dispatch`（取最新 Release，资源覆盖上传）。
 
-CI（`.github/workflows`）：删除 `docker-image`、`vercel-merge`、`upload-to-r2`；`release.yml` 去掉 Discord 通知、浏览器扩展、R2 上传与 PostHog/Supabase/Sentry 注入，`latest.json` 的读写地址改为 `${{ github.repository }}`；`pull-request.yml` 去掉扩展测试与构建，Web e2e 用 `pnpm start-web`（`scripts/serve-web.mjs`，与 BookRoom `WEB_DIR` 相同的路由与跨源隔离头）；`nightly.yml` 只能手动触发——它仍发布到上游的 R2，要先改成 GitHub `nightly` Release 才能恢复定时。`nix-build.yml` 只读上游 Cachix（无 `CACHIX_AUTH_TOKEN` 不推送）。
+CI（`.github/workflows`）：删除 `docker-image`、`vercel-merge`、`upload-to-r2`；`release.yml` 去掉 Discord 通知、浏览器扩展、R2 上传与 PostHog/Supabase/Sentry 注入，`latest.json` 的读写地址改为 `${{ github.repository }}`；`pull-request.yml` 去掉扩展测试与构建，Web e2e 用 `pnpm start-web`（`scripts/serve-web.mjs`，与 BookRoom `WEB_DIR` 相同的路由与跨源隔离头）；`nightly.yml` 发布到 GitHub `nightly` prerelease（上传签名产物并合并 `releases/download/nightly/latest.json`，自动保留最近 7 个 nightly 版本的资源）。`nix-build.yml` 只读上游 Cachix（无 `CACHIX_AUTH_TOKEN` 不推送）。
 
 ## 构建与验证
+
+构建 Rust / Tauri 客户端前需先初始化 `packages/tauri` 子模块：
+
+```bash
+git submodule update --init --recursive
+```
+
+自托管 Web 构建可选环境变量（见 `apps/readest-app/.env.local.example`）：
+
+- `NEXT_PUBLIC_WORDLENS_CDN_URL`：覆盖 WordLens 词义包 CDN 基址（默认 `https://cdn.readest.com/wordlens`）。
+- `NEXT_PUBLIC_FONTS_BASE_URL`（或兼容别名 `NEXT_PUBLIC_FONT_BASE_URL`）：覆盖 CJK 在线字体包基址（官方 CDN 仅对 `readest.com` 放行 CORS）。
+- `NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID`（或 `NEXT_PUBLIC_GOOGLE_DRIVE_CLIENT_ID`）与 `NEXT_PUBLIC_MICROSOFT_CLIENT_ID`（或 `NEXT_PUBLIC_ONEDRIVE_CLIENT_ID`）：自托管非 `localhost` Web 域名启用 Google Drive / OneDrive OAuth 时必须配置，并在对应云控制台登记自托管域名的回调地址；未配置时 Web 端会自动禁用这两个 OAuth 后端并输出配置提示，避免跳转报 `redirect_uri_mismatch`。
 
 ```bash
 cd apps/readest-app
