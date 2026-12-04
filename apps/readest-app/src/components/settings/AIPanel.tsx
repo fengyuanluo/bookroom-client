@@ -1,4 +1,3 @@
-import clsx from 'clsx';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { PiCheckCircle, PiWarningCircle, PiArrowsClockwise, PiSpinner } from 'react-icons/pi';
 
@@ -292,13 +291,18 @@ const AIPanel: React.FC = () => {
             <div className='flex w-full items-center justify-between'>
               <SettingLabel>{_('Server URL')}</SettingLabel>
               <button
-                className='hover:bg-base-200 inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors duration-150'
+                type='button'
+                className='hover:bg-base-200 touch-target focus-visible:ring-base-content/25 inline-flex h-8 w-8 items-center justify-center rounded-md transition-colors duration-200 focus-visible:outline-hidden focus-visible:ring-2'
                 onClick={fetchOllamaModels}
                 disabled={!enabled || fetchingModels}
                 title={_('Refresh Models')}
                 aria-label={_('Refresh Models')}
               >
-                <PiArrowsClockwise className='size-4' />
+                {fetchingModels ? (
+                  <PiSpinner aria-hidden='true' className='size-4 motion-safe:animate-spin' />
+                ) : (
+                  <PiArrowsClockwise aria-hidden='true' className='size-4' />
+                )}
               </button>
             </div>
             <input
@@ -355,29 +359,19 @@ const AIPanel: React.FC = () => {
         <BoxedList
           title={_('OpenAI Compatible Configuration')}
           description={_(
-            'Bring your own API key for OpenAI or any OpenAI-compatible endpoint. Also works with Together / Groq / vLLM / OpenRouter and other OpenAI-compatible services. The model list is fetched live from the endpoint you configure.',
+            'Use your own API key for OpenAI or any OpenAI-compatible endpoint (such as DeepSeek, Groq, vLLM, or self-hosted gateways). The model list is fetched directly from your configured endpoint.',
           )}
           className={disabledSection}
         >
           {/* API key */}
           <div className='flex flex-col gap-2 pe-4 py-3'>
-            <div className='flex w-full items-center justify-between'>
-              <SettingLabel>{_('API Key')}</SettingLabel>
-              <a
-                href='https://openrouter.ai/keys'
-                target='_blank'
-                rel='noopener noreferrer'
-                className={clsx('link text-xs', !enabled && 'pointer-events-none')}
-              >
-                {_('Get Key')}
-              </a>
-            </div>
+            <SettingLabel>{_('API Key')}</SettingLabel>
             <input
               type='password'
               className='input input-sm w-full'
               value={openrouterKey}
               onChange={(e) => setOpenrouterKey(e.target.value)}
-              placeholder='sk-or-...'
+              placeholder='sk-...'
               disabled={!enabled}
               autoComplete='off'
             />
@@ -388,16 +382,17 @@ const AIPanel: React.FC = () => {
             <div className='flex w-full items-center justify-between'>
               <SettingLabel>{_('Base URL')}</SettingLabel>
               <button
-                className='hover:bg-base-200 inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors duration-150'
+                type='button'
+                className='hover:bg-base-200 touch-target focus-visible:ring-base-content/25 inline-flex h-8 w-8 items-center justify-center rounded-md transition-colors duration-200 focus-visible:outline-hidden focus-visible:ring-2'
                 onClick={fetchOpenrouterModelList}
                 disabled={!enabled || openrouterFetchingModels || !openrouterKey}
                 title={_('Refresh Models')}
                 aria-label={_('Refresh Models')}
               >
                 {openrouterFetchingModels ? (
-                  <PiSpinner className='size-4 animate-spin' />
+                  <PiSpinner aria-hidden='true' className='size-4 motion-safe:animate-spin' />
                 ) : (
-                  <PiArrowsClockwise className='size-4' />
+                  <PiArrowsClockwise aria-hidden='true' className='size-4' />
                 )}
               </button>
             </div>
@@ -406,7 +401,7 @@ const AIPanel: React.FC = () => {
               className='input input-sm w-full'
               value={openrouterUrl}
               onChange={(e) => setOpenrouterUrl(e.target.value)}
-              placeholder='https://openrouter.ai/api/v1'
+              placeholder='https://api.example.com/v1'
               disabled={!enabled}
             />
           </div>
@@ -435,7 +430,7 @@ const AIPanel: React.FC = () => {
                 className='input input-sm w-full'
                 value={openrouterModel}
                 onChange={(e) => setOpenrouterModel(e.target.value)}
-                placeholder='openai/gpt-4o-mini'
+                placeholder='gpt-4o-mini'
                 disabled={!enabled}
               />
             )}
@@ -476,7 +471,7 @@ const AIPanel: React.FC = () => {
                 className='input input-sm w-full'
                 value={openrouterEmbeddingModel}
                 onChange={(e) => setOpenrouterEmbeddingModel(e.target.value)}
-                placeholder='openai/text-embedding-3-small'
+                placeholder='text-embedding-3-small'
                 disabled={!enabled}
               />
             )}
@@ -497,7 +492,7 @@ const AIPanel: React.FC = () => {
             ? _(
                 'Uses Turso vector search + CFI-anchored citations. The model decides when to look up passages instead of getting them stuffed into the system prompt.',
               )
-            : _('Reedy is desktop-only in this beta. Use the Readest desktop app to try it.')
+            : _('Reedy is desktop-only in this beta. Use the BookRoom desktop app to try it.')
         }
       >
         <SettingsSwitchRow
@@ -531,6 +526,7 @@ const AIPanel: React.FC = () => {
             <SettingLabel>{_('Send Reedy feedback')}</SettingLabel>
           </div>
           <button
+            type='button'
             className='btn btn-outline btn-sm'
             disabled={!enabled || !isTauriAppPlatform() || !appService}
             onClick={async () => {
@@ -559,6 +555,7 @@ const AIPanel: React.FC = () => {
       <BoxedList title={_('Connection')} className={disabledSection}>
         <div className='flex min-h-14 items-center justify-between gap-3 pe-4'>
           <button
+            type='button'
             className='btn btn-outline btn-sm'
             onClick={handleTestConnection}
             disabled={!enabled || connectionStatus === 'testing'}

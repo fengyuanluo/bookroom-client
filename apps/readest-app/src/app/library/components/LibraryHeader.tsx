@@ -1,18 +1,22 @@
 import clsx from 'clsx';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { FaChevronDown, FaSearch } from 'react-icons/fa';
-import { MdClose, MdHistory, MdManageSearch } from 'react-icons/md';
+import { MdClose, MdDevices, MdHistory, MdManageSearch } from 'react-icons/md';
 import { PiPlus } from 'react-icons/pi';
 import { PiSelectionAll, PiSelectionAllFill } from 'react-icons/pi';
 import { PiDotsThreeCircle } from 'react-icons/pi';
 import { MdOutlineMenu } from 'react-icons/md';
 import { IoMdCloseCircle } from 'react-icons/io';
+import { RiCloudFill, RiCloudLine, RiRssLine } from 'react-icons/ri';
 
 import { useEnv } from '@/context/EnvContext';
 import { useThemeStore } from '@/store/themeStore';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { LibrarySearchConfig, LibrarySearchTarget } from '@/types/book';
 import { useLibraryStore } from '@/store/libraryStore';
+import { useSettingsStore } from '@/store/settingsStore';
+import { catalogOfRemote, getCurrentRemote, isFileSyncRemote } from '@/services/remote';
+import { cloudProviderDisplayName } from '@/services/sync/cloudSyncProvider';
 import { useTrafficLight } from '@/hooks/useTrafficLight';
 import { useResponsiveSize } from '@/hooks/useResponsiveSize';
 import useShortcuts from '@/hooks/useShortcuts';
@@ -76,6 +80,32 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
   const { appService } = useEnv();
   const { systemUIVisible, statusBarHeight } = useThemeStore();
   const { currentBookshelf } = useLibraryStore();
+  const settings = useSettingsStore((state) => state.settings);
+
+  const currentRemote = getCurrentRemote(settings);
+  const currentRemoteLabel =
+    currentRemote === 'bookroom'
+      ? 'BookRoom'
+      : currentRemote === 'local'
+        ? _('This Device')
+        : isFileSyncRemote(currentRemote)
+          ? cloudProviderDisplayName(currentRemote)
+          : catalogOfRemote(settings, currentRemote)?.name?.trim() || 'OPDS';
+  const RemoteIcon =
+    currentRemote === 'bookroom'
+      ? RiCloudFill
+      : currentRemote === 'local'
+        ? MdDevices
+        : isFileSyncRemote(currentRemote)
+          ? RiCloudLine
+          : RiRssLine;
+
+  const handleOpenLibrarySource = () => {
+    const store = useSettingsStore.getState();
+    store.setRequestedPanel('Integrations');
+    store.setActiveSettingsItemId('settings.integrations.librarySource');
+    store.setSettingsDialogOpen(true);
+  };
 
   const headerRef = useRef<HTMLDivElement>(null);
   const { isTrafficLightVisible } = useTrafficLight(headerRef);
@@ -154,10 +184,10 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
           : {}),
       }}
     >
-      <div className='flex w-full items-center justify-between space-x-6 max-[361px]:space-x-2 sm:space-x-12'>
+      <div className='flex w-full items-center justify-between gap-x-3 max-[361px]:gap-x-2 sm:gap-x-6'>
         <div
           ref={searchRef}
-          className='exclude-title-bar-mousedown relative flex w-full items-center ps-4'
+          className='exclude-title-bar-mousedown relative flex min-w-0 flex-1 items-center ps-4'
           onBlur={(event) => {
             if (!event.currentTarget.contains(event.relatedTarget)) setHistoryOpen(false);
           }}
@@ -170,7 +200,7 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
             }
           }}
         >
-          <div className='relative flex h-9 w-full items-center sm:h-7'>
+          <div className='relative flex h-9 w-full items-center sm:h-8'>
             {/* The icon doubles as the mode indicator and toggle: magnifier
                 for book search, full-text glyph for content search. */}
             <div className='absolute inset-y-0 start-0 z-10 flex items-center'>
@@ -231,7 +261,7 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
               onChange={handleSearchChange}
               spellCheck='false'
               className={clsx(
-                'window-drag-input search-input input h-9 w-full rounded-full ps-10 sm:h-7',
+                'window-drag-input search-input input h-9 w-full rounded-full ps-10 sm:h-8',
                 searchTarget === 'text'
                   ? 'pe-20'
                   : searchQuery
@@ -312,6 +342,7 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
                   />
                 </Dropdown>
                 <button
+                  type='button'
                   onClick={onToggleSelectMode}
                   aria-label={_('Select Books')}
                   title={_('Select Books')}
@@ -403,6 +434,7 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
             )}
           >
             <button
+              type='button'
               onClick={isSelectAll ? onDeselectAll : onSelectAll}
               className='btn btn-ghost text-base-content/85 h-8 min-h-8 w-[72px] p-0 sm:w-[80px]'
               aria-label={isSelectAll ? _('Deselect') : _('Select All')}
@@ -422,7 +454,32 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
             )}
           </div>
         ) : (
-          <div className='flex h-full items-center gap-x-2 sm:gap-x-4'>
+          <div className='flex h-full shrink-0 items-center gap-x-2 sm:gap-x-3'>
+            <button
+              type='button'
+              onClick={handleOpenLibrarySource}
+              aria-label={_('Current Remote: {{remote}}', { remote: currentRemoteLabel })}
+              title={_('Current Remote: {{remote}}', { remote: currentRemoteLabel })}
+              className={clsx(
+                'exclude-title-bar-mousedown eink-bordered border-base-300 bg-base-200/70 hover:bg-base-300/80',
+                'text-base-content/80 hover:text-base-content hidden h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border text-xs font-medium',
+                'transition-colors duration-200 active:scale-[0.98]',
+                'focus-visible:ring-base-content/25 focus-visible:outline-hidden focus-visible:ring-2',
+                searchQuery
+                  ? 'w-8 px-0 min-[380px]:inline-flex sm:w-auto sm:px-2.5'
+                  : 'px-2.5 min-[380px]:inline-flex',
+              )}
+            >
+              <RemoteIcon aria-hidden='true' className='h-3.5 w-3.5 shrink-0' />
+              <span
+                className={clsx(
+                  'max-w-20 truncate sm:max-w-28 md:max-w-36',
+                  searchQuery && 'max-sm:hidden',
+                )}
+              >
+                {currentRemoteLabel}
+              </span>
+            </button>
             <Dropdown
               label={_('View Menu')}
               className='exclude-title-bar-mousedown dropdown-bottom dropdown-end'

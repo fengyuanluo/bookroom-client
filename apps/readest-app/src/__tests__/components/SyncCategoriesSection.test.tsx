@@ -49,7 +49,7 @@ const row = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
 const renderSection = () => render(<SyncCategoriesSection />);
 
 const accountSubtitle =
-  'Always synced via Readest Cloud while signed in; turning a category off keeps it on this device';
+  'Always synced via BookRoom while signed in; turning a category off keeps it on this device';
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -128,7 +128,7 @@ describe('SyncCategoriesSection', () => {
     } as never);
     renderSection();
     const fonts = row('Fonts').closest('li')!.textContent;
-    expect(fonts).toContain('Readest Cloud');
+    expect(fonts).toContain('BookRoom');
     expect(fonts).not.toContain('WebDAV');
     expect(row('Books').closest('li')!.textContent).toContain('WebDAV');
 
@@ -150,14 +150,14 @@ describe('SyncCategoriesSection', () => {
     renderSection();
 
     expect(screen.getByText('Library & Media')).toBeTruthy();
-    expect(screen.getByText('Synced to Readest Cloud')).toBeTruthy();
+    expect(screen.getByText('Synced to BookRoom')).toBeTruthy();
     expect(screen.getByText('Account & Preferences')).toBeTruthy();
     expect(screen.getByText(accountSubtitle)).toBeTruthy();
-    expect(row('Books').closest('li')!.textContent).toContain('Readest Cloud');
-    expect(row('Dictionaries').closest('li')!.textContent).not.toContain('Readest Cloud');
+    expect(row('Books').closest('li')!.textContent).toContain('BookRoom');
+    expect(row('Dictionaries').closest('li')!.textContent).not.toContain('BookRoom');
   });
 
-  test('says Account & Preferences still sync via Readest Cloud with its library switch off', () => {
+  test('says Account & Preferences still sync via BookRoom with its library switch off', () => {
     // Replica categories never read the Readest Cloud switch: they sync while
     // signed in whatever the Cloud Sync selection is.
     useSettingsStore.setState({
@@ -167,7 +167,7 @@ describe('SyncCategoriesSection', () => {
     expect(screen.getByText(accountSubtitle)).toBeTruthy();
   });
 
-  test('shows parallel destination badges when both Readest Cloud and Google Drive are enabled', () => {
+  test('shows parallel destination badges when both BookRoom and Google Drive are enabled', () => {
     useSettingsStore.setState({
       settings: {
         ...base,
@@ -178,30 +178,28 @@ describe('SyncCategoriesSection', () => {
     } as never);
     renderSection();
 
-    expect(screen.getByText('Synced to Readest Cloud, Google Drive')).toBeTruthy();
+    expect(screen.getByText('Synced to BookRoom, Google Drive')).toBeTruthy();
 
     const progressLi = row('Reading progress').closest('li')!.textContent;
-    expect(progressLi).toContain('Readest Cloud');
+    expect(progressLi).toContain('BookRoom');
     expect(progressLi).toContain('Google Drive');
 
     const booksItem = row('Books').closest('li')!;
     const booksHeader = booksItem.querySelector('div > div')!.textContent;
-    expect(booksHeader).not.toContain('Readest Cloud');
+    expect(booksHeader).not.toContain('BookRoom');
     expect(booksHeader).toContain('Google Drive');
-    expect(booksItem.textContent).toContain(
-      'Readest Cloud sync is off; still synced via Google Drive',
-    );
+    expect(booksItem.textContent).toContain('BookRoom sync is off; still synced via Google Drive');
 
     const bookDataLi = row('Book Data').closest('li')!.textContent;
-    expect(bookDataLi).not.toContain('Readest Cloud');
+    expect(bookDataLi).not.toContain('BookRoom');
     expect(bookDataLi).not.toContain('Google Drive');
 
     const dictLi = row('Dictionaries').closest('li')!.textContent;
-    expect(dictLi).not.toContain('Readest Cloud');
+    expect(dictLi).not.toContain('BookRoom');
     expect(dictLi).not.toContain('Google Drive');
   });
 
-  test('shows Book Data synced to third-party only when Readest Cloud is off, and supports multiple providers', () => {
+  test('shows Book Data synced to third-party only when BookRoom is off, and supports multiple providers', () => {
     useSettingsStore.setState({
       settings: {
         ...base,
@@ -228,8 +226,8 @@ describe('SyncCategoriesSection', () => {
     expect(screen.getByText('Synced to WebDAV, Google Drive')).toBeTruthy();
     expect(row('Book Data').closest('li')!.textContent).toContain('WebDAV');
     expect(row('Book Data').closest('li')!.textContent).toContain('Google Drive');
-    expect(row('Book Data').closest('li')!.textContent).not.toContain('Readest Cloud');
-    expect(row('Dictionaries').closest('li')!.textContent).not.toContain('Readest Cloud');
+    expect(row('Book Data').closest('li')!.textContent).not.toContain('BookRoom');
+    expect(row('Dictionaries').closest('li')!.textContent).not.toContain('BookRoom');
   });
 
   test('shows Local only when no cloud sync provider is active', () => {

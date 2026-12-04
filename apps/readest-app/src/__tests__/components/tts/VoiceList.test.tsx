@@ -11,6 +11,11 @@ vi.mock('@/utils/misc', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/utils/misc')>()),
   getLocale: () => 'en-US',
 }));
+const isWebMock = vi.hoisted(() => ({ value: false }));
+
+vi.mock('@/services/environment', () => ({
+  isWebAppPlatform: () => isWebMock.value,
+}));
 vi.mock('@/services/tts/voicePreview', () => ({
   canPreviewEngine: () => false,
 }));
@@ -179,5 +184,38 @@ describe('VoiceList favorites', () => {
     const favorites = screen.getByText('Favorites').parentElement!;
     expect(document.querySelectorAll('[aria-current]')).toHaveLength(1);
     expect(favorites.querySelector('[aria-current]')).toBeNull();
+  });
+
+  it('hides the gender filter when fewer than two distinct genders exist', () => {
+    renderList(vi.fn(), {
+      groups: [
+        {
+          id: 'single-gender',
+          name: 'Single Gender',
+          engine: 'custom-tts',
+          voices: [{ id: 'v1', name: 'Aria', lang: 'en-US', gender: 'female' }],
+        },
+      ],
+    });
+    expect(screen.queryByRole('radiogroup', { name: 'Gender' })).toBeNull();
+  });
+
+  it('renders helpful Web empty state with Custom TTS action when no voices exist', () => {
+    isWebMock.value = true;
+    const onConfigureCustomTTS = vi.fn();
+    render(
+      <VoiceList
+        groups={[]}
+        selected={null}
+        onSelect={vi.fn()}
+        preview={{ toggle: vi.fn(), statusOf: () => null }}
+        onConfigureCustomTTS={onConfigureCustomTTS}
+      />,
+    );
+    expect(screen.getByText('No voices available')).toBeTruthy();
+    expect(screen.getByText(/Edge TTS is available in the desktop app/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Configure Custom TTS' }));
+    expect(onConfigureCustomTTS).toHaveBeenCalledTimes(1);
+    isWebMock.value = false;
   });
 });

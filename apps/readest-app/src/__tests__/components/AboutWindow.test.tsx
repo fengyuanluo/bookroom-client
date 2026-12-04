@@ -221,7 +221,7 @@ describe('AboutWindow check update error auto-revert', () => {
     await openDialog();
 
     fireEvent.click(screen.getByRole('button', { name: 'Check Update' }));
-    expect(await screen.findByText('Checking for updates...')).toBeTruthy();
+    expect(await screen.findByText('Checking for updates…')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Close dialog' }));
 
     await act(async () => {
@@ -229,13 +229,13 @@ describe('AboutWindow check update error auto-revert', () => {
       setAboutDialogVisible(true);
     });
     fireEvent.click(await screen.findByRole('button', { name: 'Check Update' }));
-    expect(await screen.findByText('Checking for updates...')).toBeTruthy();
+    expect(await screen.findByText('Checking for updates…')).toBeTruthy();
 
     // The abandoned check's deadline passes while the new check still runs.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5_000);
     });
-    expect(screen.getByText('Checking for updates...')).toBeTruthy();
+    expect(screen.getByText('Checking for updates…')).toBeTruthy();
     expect(screen.queryByText('Error checking for updates')).toBeNull();
 
     // The new check's own deadline still reports.
@@ -253,7 +253,7 @@ describe('AboutWindow check update error auto-revert', () => {
     await openDialog();
 
     fireEvent.click(screen.getByRole('button', { name: 'Check Update' }));
-    expect(await screen.findByText('Checking for updates...')).toBeTruthy();
+    expect(await screen.findByText('Checking for updates…')).toBeTruthy();
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(15_000);

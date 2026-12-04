@@ -747,6 +747,27 @@ const aiPanelItems = [
   },
 ];
 
+// integrations panel items
+const integrationsPanelItems = [
+  {
+    id: 'settings.integrations.librarySource',
+    labelKey: _('Current Remote'),
+    keywords: [
+      'remote',
+      'source',
+      'library',
+      'bookroom',
+      'local',
+      'this device',
+      'webdav',
+      'opds',
+      'switch',
+      'current',
+    ],
+    section: 'Library Remote',
+  },
+];
+
 // custom panel items
 const customPanelItems = [
   {
@@ -867,6 +888,11 @@ export const buildCommandRegistry = (options: CommandRegistryOptions): CommandIt
     for (const def of aiPanelItems) {
       items.push(createSettingsItem(def, 'AI'));
     }
+  }
+
+  // add integrations panel items
+  for (const def of integrationsPanelItems) {
+    items.push(createSettingsItem(def, 'Integrations'));
   }
 
   // add custom panel items

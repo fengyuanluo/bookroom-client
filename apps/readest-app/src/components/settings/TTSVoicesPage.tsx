@@ -28,6 +28,8 @@ interface TTSVoicesPageProps {
   // Runs just before the page leaves for sign-in or the plans page (a locked
   // voice, or a Readest Voice preview signed out), with the engine on show.
   onLeave: (section: string) => void;
+  // Opens Custom TTS Services when no voices are available on the current platform.
+  onOpenCustomServices?: () => void;
 }
 
 // One section of the list: an engine, or one custom service or system engine
@@ -45,6 +47,7 @@ const TTSVoicesPage: React.FC<TTSVoicesPageProps> = ({
   onDefaultChange,
   initialSection,
   onLeave,
+  onOpenCustomServices,
 }) => {
   const _ = useTranslation();
   const [lang, setLang] = useState(initialLang);
@@ -185,10 +188,14 @@ const TTSVoicesPage: React.FC<TTSVoicesPageProps> = ({
             selected={defaultVoice}
             onSelect={handleSelect}
             preview={preview}
+            onConfigureCustomTTS={onOpenCustomServices}
           />
         ) : (
           <div className='flex justify-center py-8' aria-busy='true'>
-            <PiSpinner className='text-base-content/60 h-6 w-6 animate-spin' />
+            <PiSpinner
+              aria-hidden='true'
+              className='text-base-content/60 h-6 w-6 motion-safe:animate-spin'
+            />
           </div>
         )}
       </div>

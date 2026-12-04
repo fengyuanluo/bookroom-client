@@ -839,10 +839,11 @@ describe('TTSPlayerSheet', () => {
     fireEvent.change(engineSelect!, { target: { value: 'custom-tts/custom' } });
     await waitFor(() => screen.getByText('Aseng'));
     // An engine with only male voices must not hide behind the retained
-    // Female tab either: its voices stay listed, with "All" shown selected.
+    // Female tab either: its voices stay listed and the redundant single-gender
+    // filter bar is hidden.
     fireEvent.change(engineSelect!, { target: { value: 'male-tts/maleonly' } });
     await waitFor(() => screen.getByText('MaleOne'));
-    expect(screen.getByRole('radio', { name: 'All' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.queryByRole('radio', { name: 'All' })).toBeNull();
     // Back to the gendered engine: the retained Female tab narrows it again.
     fireEvent.change(engineSelect!, { target: { value: 'edge-tts/edge' } });
     expect(screen.getByText('Ava')).toBeTruthy();

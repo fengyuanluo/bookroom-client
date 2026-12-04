@@ -5,6 +5,7 @@ import { PiSpinner } from 'react-icons/pi';
 import { BoxedList, SettingLabel } from '@/components/settings/primitives';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { VoicePreviewStatus } from '@/hooks/useVoicePreview';
+import { isWebAppPlatform } from '@/services/environment';
 import { MEDIA_OVERLAY_VOICE_ID } from '@/services/tts/mediaOverlay';
 import type { TTSVoice, TTSVoicesGroup } from '@/services/tts/types';
 import { TTSUtils } from '@/services/tts/TTSUtils';
@@ -40,6 +41,8 @@ interface VoiceListProps {
   // Only the voices whose name or language contains it, in any case; the
   // gender tab narrows them further.
   query?: string;
+  // Optional navigation shortcut to Custom TTS Services when no voices are available.
+  onConfigureCustomTTS?: () => void;
 }
 
 // Every group names its engine, though the type leaves it optional.
@@ -61,6 +64,7 @@ const VoiceList: React.FC<VoiceListProps> = ({
   onSelect,
   preview,
   query = '',
+  onConfigureCustomTTS,
 }) => {
   const _ = useTranslation();
   const [gender, setGender] = useState<GenderFilter>('all');
@@ -71,7 +75,13 @@ const VoiceList: React.FC<VoiceListProps> = ({
   const [listed] = useState(favorites);
   // A name a user's own service gave is shown as is; built-in names are UI strings.
   const nameOf = (item: TTSVoice | TTSVoicesGroup) => (item.literalName ? item.name : _(item.name));
-  const hasGenders = groups.some((group) => group.voices.some((voice) => voice.gender));
+  const distinctGenders = new Set<string>();
+  for (const group of groups) {
+    for (const voice of group.voices) {
+      if (voice.gender) distinctGenders.add(voice.gender);
+    }
+  }
+  const hasGenders = distinctGenders.size >= 2;
   // The retained tab only applies while the shown voices actually include one
   // of that gender: groups without gender metadata, or an engine that only
   // has male voices, must not hide behind a Female tab left over from another
@@ -138,11 +148,11 @@ const VoiceList: React.FC<VoiceListProps> = ({
             )}
           >
             {status === 'loading' ? (
-              <PiSpinner className='h-5 w-5 animate-spin' />
+              <PiSpinner aria-hidden='true' className='h-5 w-5 motion-safe:animate-spin' />
             ) : status === 'playing' ? (
-              <MdStop className='h-5 w-5' />
+              <MdStop aria-hidden='true' className='h-5 w-5' />
             ) : (
-              <MdPlayArrow className='h-5 w-5' />
+              <MdPlayArrow aria-hidden='true' className='h-5 w-5' />
             )}
           </button>
         )}
@@ -245,13 +255,32 @@ const VoiceList: React.FC<VoiceListProps> = ({
           ))}
         </div>
       )}
-      {shown.length === 0 && (
-        <p className='text-base-content/70 px-4 py-6 text-center'>
-          {effectiveGender === 'all' && !needle
-            ? _('No voices available')
-            : _('No voices match this filter')}
-        </p>
-      )}
+      {shown.length === 0 &&
+        (effectiveGender === 'all' && !needle ? (
+          <div className='eink-bordered border-base-300 bg-base-100 flex flex-col items-center gap-2 rounded-lg border border-dashed px-4 py-6 text-center'>
+            <p className='text-base-content text-sm font-medium'>{_('No voices available')}</p>
+            {isWebAppPlatform() && (
+              <p className='text-base-content/70 max-w-sm text-xs leading-relaxed'>
+                {_(
+                  'Browser built-in voices are unavailable here, and Edge TTS is available in the desktop app. Add an OpenAI-compatible Custom TTS service to listen in the browser.',
+                )}
+              </p>
+            )}
+            {onConfigureCustomTTS && (
+              <button
+                type='button'
+                onClick={onConfigureCustomTTS}
+                className='btn btn-primary btn-sm mt-2 rounded-lg transition-colors duration-200 active:scale-[0.99] focus-visible:ring-primary/40 focus-visible:outline-hidden focus-visible:ring-2'
+              >
+                {_('Configure Custom TTS')}
+              </button>
+            )}
+          </div>
+        ) : (
+          <p className='text-base-content/70 px-4 py-6 text-center'>
+            {_('No voices match this filter')}
+          </p>
+        ))}
       {narration.map(renderGroup)}
       {favoriteRows.length > 0 && (
         <BoxedList title={_('Favorites')}>

@@ -16,6 +16,7 @@ import {
   cloudProviderDisplayName,
   getActiveFileSyncBackends,
 } from '@/services/sync/cloudSyncProvider';
+import { eventDispatcher } from '@/utils/event';
 import { BoxedList, SettingsRow, SettingsSelect } from '../primitives';
 
 /**
@@ -30,42 +31,63 @@ const LibrarySourceSection: React.FC = () => {
   const library = useLibraryStore((state) => state.library);
   const currentRemote = getCurrentRemote(settings);
 
-  const options = useMemo(() => {
+  const { options, labelsByKey } = useMemo(() => {
     const keys = new Set<BookRemote>(['bookroom', 'local', ...getActiveFileSyncBackends(settings)]);
     for (const catalog of settings.opdsCatalogs ?? []) {
       if (!catalog.deletedAt) keys.add(opdsRemote(catalog));
     }
+    const counts = new Map<BookRemote, number>();
     for (const book of library) {
-      if (!book.deletedAt) keys.add(bookRemote(book));
+      if (!book.deletedAt) {
+        const remote = bookRemote(book);
+        keys.add(remote);
+        counts.set(remote, (counts.get(remote) ?? 0) + 1);
+      }
     }
     keys.add(currentRemote);
-    const labelOf = (key: BookRemote) =>
+    const labelOf = (key: BookRemote): string =>
       key === 'bookroom'
         ? 'BookRoom'
         : key === 'local'
           ? _('This Device')
           : isFileSyncRemote(key)
             ? cloudProviderDisplayName(key)
-            : (catalogOfRemote(settings, key)?.name ?? 'OPDS');
-    return [...keys].map((key) => ({ value: key, label: labelOf(key) }));
+            : catalogOfRemote(settings, key)?.name?.trim() || 'OPDS';
+    const labels = new Map<BookRemote, string>();
+    const opts = [...keys].map((key) => {
+      const baseLabel = labelOf(key);
+      labels.set(key, baseLabel);
+      const count = counts.get(key) ?? 0;
+      return { value: key, label: `${baseLabel} (${count})` };
+    });
+    return { options: opts, labelsByKey: labels };
   }, [_, settings, library, currentRemote]);
+
+  const handleChange = (event: React.ChangeEvent<HTMLSelectElement>) => {
+    const nextRemote = event.target.value as BookRemote;
+    saveSysSettings(envConfig, 'currentRemote', nextRemote);
+    const remoteLabel = labelsByKey.get(nextRemote) ?? nextRemote;
+    eventDispatcher.dispatch('toast', {
+      type: 'info',
+      message: _('Switched remote to {{remote}}', { remote: remoteLabel }),
+      timeout: 2000,
+    });
+  };
 
   return (
     <BoxedList
-      title={_('Library Source')}
+      title={_('Library Remote')}
       description={_(
-        'The library shows the books of one source. Each book syncs its shelves, progress and notes only with the source it came from.',
+        'The library shows books from one remote at a time. Each book syncs its reading lists, progress, and notes only with its own remote.',
       )}
       data-setting-id='settings.integrations.librarySource'
     >
-      <SettingsRow label={_('Show Books From')}>
+      <SettingsRow label={_('Current Remote')}>
         <SettingsSelect
           value={currentRemote}
-          onChange={(e) =>
-            saveSysSettings(envConfig, 'currentRemote', e.target.value as BookRemote)
-          }
+          onChange={handleChange}
           options={options}
-          ariaLabel={_('Show Books From')}
+          ariaLabel={_('Current Remote')}
         />
       </SettingsRow>
     </BoxedList>

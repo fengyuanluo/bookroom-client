@@ -10,20 +10,30 @@ interface UserInfoProps {
 const UserInfo: React.FC<UserInfoProps> = ({ user, server }) => {
   const _ = useTranslation();
   return (
-    <div className='flex flex-col items-center gap-x-6 gap-y-2 md:flex-row md:items-center'>
-      <PiUserCircle className='aspect-square h-16 w-16 shrink-0 md:h-24 md:w-24' />
-      <div className='grow text-center md:text-left'>
-        <h2 className='text-base-content text-xl font-bold md:text-2xl' dir='auto'>
-          {user.username}
-        </h2>
-        {user.email && <p className='text-base-content/60'>{user.email}</p>}
-        <p className='text-base-content/60 break-all text-sm'>{server}</p>
-        {user.isAdmin && (
-          <div className='mt-3'>
-            <span className='bg-base-300 text-base-content inline-block rounded-full px-3 py-1 text-sm font-medium'>
+    <div className='flex flex-col items-center gap-x-5 gap-y-3 sm:flex-row sm:items-center'>
+      <PiUserCircle
+        aria-hidden='true'
+        className='text-base-content/75 aspect-square h-16 w-16 shrink-0 sm:h-20 sm:w-20'
+      />
+      <div className='min-w-0 grow text-center sm:text-start'>
+        <div className='flex flex-wrap items-center justify-center gap-2 sm:justify-start'>
+          <h2 className='text-base-content text-xl font-bold tracking-tight sm:text-2xl' dir='auto'>
+            {user.username}
+          </h2>
+          {user.isAdmin && (
+            <span className='border-base-300 bg-base-200/80 text-base-content/85 eink-bordered inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium'>
               {_('Administrator')}
             </span>
-          </div>
+          )}
+        </div>
+        {user.email && <p className='text-base-content/70 mt-0.5 text-sm'>{user.email}</p>}
+        {server && (
+          <p
+            className='text-base-content/70 mt-1 break-all font-mono text-xs'
+            title={_('Remote Address')}
+          >
+            {server}
+          </p>
         )}
       </div>
     </div>

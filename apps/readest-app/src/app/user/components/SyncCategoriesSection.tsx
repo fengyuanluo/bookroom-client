@@ -197,7 +197,7 @@ export function SyncCategoriesSection() {
           provider: cloudProvidersDisplayName(fileBackends),
         })
       : readestOffWithMirror
-        ? _('Readest Cloud sync is off; still synced via {{provider}}', {
+        ? _('BookRoom sync is off; still synced via {{provider}}', {
             provider: cloudProvidersDisplayName(fileBackends),
           })
         : locked
@@ -283,7 +283,7 @@ export function SyncCategoriesSection() {
           <h4 className='text-base-content text-sm font-semibold'>{_('Account & Preferences')}</h4>
           <p className='text-base-content/60 text-xs'>
             {_(
-              'Always synced via Readest Cloud while signed in; turning a category off keeps it on this device',
+              'Always synced via BookRoom while signed in; turning a category off keeps it on this device',
             )}
           </p>
         </div>

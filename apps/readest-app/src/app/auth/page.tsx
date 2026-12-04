@@ -3,7 +3,7 @@ import clsx from 'clsx';
 import Image from 'next/image';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { IoArrowBack } from 'react-icons/io5';
+import { IoArrowBack, IoEye, IoEyeOff } from 'react-icons/io5';
 
 import { useAuth } from '@/context/AuthContext';
 import { useEnv } from '@/context/EnvContext';
@@ -14,11 +14,17 @@ import { useEnsureSettingsLoaded } from '@/hooks/useEnsureSettingsLoaded';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useTrafficLightStore } from '@/store/trafficLightStore';
 import { getBaseUrl, isTauriAppPlatform } from '@/services/environment';
-import { BookRoomAuthError, login } from '@/services/bookroom/session';
+import { BookRoomAuthError, login, normalizeServerUrl } from '@/services/bookroom/session';
 import { getHorizontalInsetStyle } from '@/utils/insets';
 import WindowButtons from '@/components/WindowButtons';
 
 const INPUT_CLASS = 'input eink-bordered w-full rounded-lg placeholder:text-sm';
+
+type FieldErrors = {
+  server?: string;
+  username?: string;
+  password?: string;
+};
 
 export default function AuthPage() {
   const _ = useTranslation();
@@ -28,18 +34,55 @@ export default function AuthPage() {
   const { safeAreaInsets, isRoundedWindow, isIPhoneDuo } = useThemeStore();
   const { isTrafficLightVisible } = useTrafficLightStore();
   const { settings, setSettings, saveSettings } = useSettingsStore();
-  const [isMounted, setIsMounted] = useState(false);
+
+  const [defaultServer, setDefaultServer] = useState('');
   const [loading, setLoading] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+
   const headerRef = useRef<HTMLDivElement>(null);
+  const serverInputRef = useRef<HTMLInputElement>(null);
+  const usernameInputRef = useRef<HTMLInputElement>(null);
+  const passwordInputRef = useRef<HTMLInputElement>(null);
+  const leavingRef = useRef(false);
 
   useTheme({ systemUIVisible: false });
   // A deep link can land here cold; hydrate before handleGoBack writes keepLogin.
   const settingsLoaded = useEnsureSettingsLoaded();
 
   useEffect(() => {
-    setIsMounted(true);
+    const base = getBaseUrl();
+    setDefaultServer(base);
+    if (serverInputRef.current && !serverInputRef.current.value && base) {
+      serverInputRef.current.value = base;
+    }
   }, []);
+
+  const validateServer = (raw: string): string | undefined => {
+    const trimmed = raw.trim();
+    if (!trimmed) return _('Enter the remote address');
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) && !/^https?:\/\//i.test(trimmed)) {
+      return _('Enter a valid HTTP or HTTPS address');
+    }
+    try {
+      const normalized = normalizeServerUrl(trimmed);
+      const parsed = new URL(normalized);
+      if (!parsed.hostname || /\s/.test(trimmed)) {
+        return _('Enter a valid remote address (e.g. https://books.example.com)');
+      }
+      return undefined;
+    } catch {
+      return _('Enter a valid remote address (e.g. https://books.example.com)');
+    }
+  };
+
+  const validateUsername = (raw: string): string | undefined =>
+    raw.trim() ? undefined : _('Enter your username or email');
+
+  const validatePassword = (raw: string): string | undefined =>
+    raw ? undefined : _('Enter your password');
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -49,7 +92,28 @@ export default function AuthPage() {
     const server = String(form.get('server') || '').trim();
     const username = String(form.get('username') || '').trim();
     const password = String(form.get('password') || '');
+
+    const nextErrors: FieldErrors = {
+      server: validateServer(server),
+      username: validateUsername(username),
+      password: validatePassword(password),
+    };
+    setFieldErrors(nextErrors);
     setError('');
+
+    if (nextErrors.server) {
+      serverInputRef.current?.focus();
+      return;
+    }
+    if (nextErrors.username) {
+      usernameInputRef.current?.focus();
+      return;
+    }
+    if (nextErrors.password) {
+      passwordInputRef.current?.focus();
+      return;
+    }
+
     setLoading(true);
     try {
       adoptSession(await login(server, username, password));
@@ -60,27 +124,28 @@ export default function AuthPage() {
       } else if (cause instanceof BookRoomAuthError) {
         setError(cause.message);
       } else {
-        setError(_('Cannot reach the server. Check the address and your connection.'));
+        setError(_('Cannot reach BookRoom. Check the address and your connection.'));
       }
     } finally {
       setLoading(false);
     }
   };
 
-  const handleGoBack = () => {
+  const handleGoBack = async () => {
+    if (leavingRef.current) return;
+    leavingRef.current = true;
+    setLeaving(true);
     // Keep login false to avoid an endless redirect back to this page. On a
-    // cold load the store is still empty, so read through to disk first.
-    void (async () => {
-      try {
-        const service = await envConfig.getAppService();
-        const current = settingsLoaded ? settings : await service.loadSettings();
-        const next = { ...current, keepLogin: false };
-        setSettings(next);
-        await saveSettings(envConfig, next);
-      } catch (cause) {
-        console.error('Failed to clear keepLogin:', cause);
-      }
-    })();
+    // cold load the store is still empty, so read through to disk first (#7726/#7567).
+    try {
+      const service = await envConfig.getAppService();
+      const current = settingsLoaded ? settings : await service.loadSettings();
+      const next = { ...current, keepLogin: false };
+      setSettings(next);
+      await saveSettings(envConfig, next);
+    } catch (cause) {
+      console.error('Failed to clear keepLogin:', cause);
+    }
     const redirectTo = new URLSearchParams(window.location.search).get('redirect');
     if (redirectTo) {
       router.push(redirectTo);
@@ -89,7 +154,7 @@ export default function AuthPage() {
     }
   };
 
-  if (!isMounted) return null;
+  const isWebPwa = appService?.appPlatform === 'web' && appService.hasSafeAreaInset;
 
   const panel = (
     <div className='flex w-full max-w-sm flex-col items-center gap-6'>
@@ -102,12 +167,13 @@ export default function AuthPage() {
           </p>
         </div>
       </div>
-      <form method='post' onSubmit={handleSubmit} className='w-full space-y-4'>
+      <form method='post' onSubmit={handleSubmit} noValidate className='w-full space-y-2'>
         <div className='flex flex-col'>
-          <label className='select-none px-1 py-2 text-sm' htmlFor='server'>
-            {_('Server')}
+          <label className='select-none px-1 py-1.5 text-sm font-medium' htmlFor='server'>
+            {_('Remote Address')}
           </label>
           <input
+            ref={serverInputRef}
             id='server'
             name='server'
             type='text'
@@ -116,17 +182,35 @@ export default function AuthPage() {
             autoCapitalize='off'
             autoCorrect='off'
             spellCheck={false}
-            defaultValue={getBaseUrl()}
+            defaultValue={defaultServer}
             placeholder='https://books.example.com'
-            className={INPUT_CLASS}
+            aria-invalid={Boolean(fieldErrors.server)}
+            aria-describedby={fieldErrors.server ? 'server-error' : undefined}
+            onBlur={(e) =>
+              setFieldErrors((prev) => ({ ...prev, server: validateServer(e.target.value) }))
+            }
+            onChange={(e) => {
+              if (fieldErrors.server) {
+                setFieldErrors((prev) => ({ ...prev, server: validateServer(e.target.value) }));
+              }
+            }}
+            className={clsx(INPUT_CLASS, fieldErrors.server && 'input-error')}
             disabled={loading}
           />
+          <p
+            id='server-error'
+            role={fieldErrors.server ? 'alert' : undefined}
+            className='text-error mt-1 min-h-[1lh] px-1 text-xs'
+          >
+            {fieldErrors.server ?? ''}
+          </p>
         </div>
         <div className='flex flex-col'>
-          <label className='select-none px-1 py-2 text-sm' htmlFor='username'>
+          <label className='select-none px-1 py-1.5 text-sm font-medium' htmlFor='username'>
             {_('Username or email')}
           </label>
           <input
+            ref={usernameInputRef}
             id='username'
             name='username'
             type='text'
@@ -134,28 +218,94 @@ export default function AuthPage() {
             autoCapitalize='off'
             autoCorrect='off'
             autoComplete='username'
-            className={INPUT_CLASS}
+            aria-invalid={Boolean(fieldErrors.username)}
+            aria-describedby={fieldErrors.username ? 'username-error' : undefined}
+            onBlur={(e) =>
+              setFieldErrors((prev) => ({ ...prev, username: validateUsername(e.target.value) }))
+            }
+            onChange={(e) => {
+              if (fieldErrors.username) {
+                setFieldErrors((prev) => ({
+                  ...prev,
+                  username: validateUsername(e.target.value),
+                }));
+              }
+            }}
+            className={clsx(INPUT_CLASS, fieldErrors.username && 'input-error')}
             disabled={loading}
           />
+          <p
+            id='username-error'
+            role={fieldErrors.username ? 'alert' : undefined}
+            className='text-error mt-1 min-h-[1lh] px-1 text-xs'
+          >
+            {fieldErrors.username ?? ''}
+          </p>
         </div>
         <div className='flex flex-col'>
-          <label className='select-none px-1 py-2 text-sm' htmlFor='password'>
+          <label className='select-none px-1 py-1.5 text-sm font-medium' htmlFor='password'>
             {_('Password')}
           </label>
-          <input
-            id='password'
-            name='password'
-            type='password'
-            required
-            autoComplete='current-password'
-            className={INPUT_CLASS}
-            disabled={loading}
-          />
+          <div className='relative flex items-center'>
+            <input
+              ref={passwordInputRef}
+              id='password'
+              name='password'
+              type={showPassword ? 'text' : 'password'}
+              required
+              autoComplete='current-password'
+              aria-invalid={Boolean(fieldErrors.password)}
+              aria-describedby={fieldErrors.password ? 'password-error' : undefined}
+              onBlur={(e) =>
+                setFieldErrors((prev) => ({
+                  ...prev,
+                  password: validatePassword(e.target.value),
+                }))
+              }
+              onChange={(e) => {
+                if (fieldErrors.password) {
+                  setFieldErrors((prev) => ({
+                    ...prev,
+                    password: validatePassword(e.target.value),
+                  }));
+                }
+              }}
+              className={clsx(INPUT_CLASS, 'pe-11', fieldErrors.password && 'input-error')}
+              disabled={loading}
+            />
+            <button
+              type='button'
+              onClick={() => setShowPassword((visible) => !visible)}
+              disabled={loading}
+              aria-label={showPassword ? _('Hide password') : _('Show password')}
+              aria-pressed={showPassword}
+              className='btn btn-ghost btn-sm touch-target text-base-content/70 hover:text-base-content focus-visible:ring-base-content/30 absolute end-1 flex h-8 min-h-8 w-8 items-center justify-center rounded-md p-0 transition-colors duration-200 focus-visible:outline-hidden focus-visible:ring-2'
+            >
+              {showPassword ? (
+                <IoEyeOff aria-hidden='true' className='h-4 w-4' />
+              ) : (
+                <IoEye aria-hidden='true' className='h-4 w-4' />
+              )}
+            </button>
+          </div>
+          <p
+            id='password-error'
+            role={fieldErrors.password ? 'alert' : undefined}
+            className='text-error mt-1 min-h-[1lh] px-1 text-xs'
+          >
+            {fieldErrors.password ?? ''}
+          </p>
         </div>
-        <button type='submit' className='btn btn-primary w-full rounded-lg' disabled={loading}>
-          {loading && <span className='loading loading-spinner loading-sm' aria-hidden='true' />}
-          {loading ? _('Signing in...') : _('Sign in')}
-        </button>
+        <div className='pt-1'>
+          <button
+            type='submit'
+            className='btn btn-primary w-full rounded-lg transition-colors duration-200 active:scale-[0.99]'
+            disabled={loading}
+          >
+            {loading && <span className='loading loading-spinner loading-sm' aria-hidden='true' />}
+            {loading ? _('Signing in…') : _('Sign in')}
+          </button>
+        </div>
         {error && (
           <div
             role='alert'
@@ -164,8 +314,8 @@ export default function AuthPage() {
             {error}
           </div>
         )}
-        <p className='text-base-content/60 text-center text-xs leading-relaxed'>
-          {_('Accounts are created by the administrator of your BookRoom server.')}
+        <p className='text-base-content/70 pt-2 text-center text-xs leading-relaxed'>
+          {_('Accounts are created by your BookRoom administrator.')}
         </p>
       </form>
     </div>
@@ -188,7 +338,7 @@ export default function AuthPage() {
         <div
           ref={headerRef}
           className={clsx(
-            'fixed z-10 flex w-full items-center justify-between py-2 pe-6 ps-4',
+            'bg-base-100/85 fixed z-30 flex w-full items-center justify-between py-2 pe-6 ps-4 backdrop-blur-xs',
             appService?.hasTrafficLight && 'pt-11',
           )}
           style={{
@@ -205,11 +355,13 @@ export default function AuthPage() {
           }}
         >
           <button
+            type='button'
             aria-label={_('Go Back')}
-            onClick={handleGoBack}
-            className='btn btn-ghost h-12 min-h-12 w-12 p-0 sm:h-8 sm:min-h-8 sm:w-8'
+            disabled={leaving}
+            onClick={() => void handleGoBack()}
+            className='btn btn-ghost focus-visible:ring-base-content/30 h-12 min-h-12 w-12 p-0 transition-colors duration-200 focus-visible:outline-hidden focus-visible:ring-2 sm:h-9 sm:min-h-9 sm:w-9'
           >
-            <IoArrowBack className='text-base-content' />
+            <IoArrowBack aria-hidden='true' className='text-base-content' />
           </button>
           {appService?.hasWindowBar && (
             <WindowButtons
@@ -217,13 +369,13 @@ export default function AuthPage() {
               showMinimize={!isTrafficLightVisible}
               showMaximize={!isTrafficLightVisible}
               showClose={!isTrafficLightVisible}
-              onClose={handleGoBack}
+              onClose={() => void handleGoBack()}
             />
           )}
         </div>
         <div
           className={clsx(
-            'z-20 flex w-full flex-col items-center px-6 pb-12',
+            'z-10 flex w-full flex-col items-center px-6 pb-12',
             appService?.hasTrafficLight ? 'mt-24' : 'mt-16',
           )}
         >
@@ -232,14 +384,33 @@ export default function AuthPage() {
       </div>
     </div>
   ) : (
-    <div className='bg-base-100 flex min-h-screen flex-col items-center overflow-y-auto px-6 pb-12 pt-20'>
-      <button
-        aria-label={_('Go Back')}
-        onClick={handleGoBack}
-        className='btn btn-ghost fixed start-6 top-6 h-8 min-h-8 w-8 p-0'
-      >
-        <IoArrowBack className='text-base-content' />
-      </button>
+    <div className='bg-base-100 flex min-h-dvh flex-col items-center overflow-y-auto px-6 pb-12 pt-20'>
+      {isWebPwa ? (
+        <div
+          className='bg-base-100 fixed inset-x-0 top-0 z-30 flex items-center px-4 py-2'
+          style={{ paddingTop: `max(8px, ${safeAreaInsets?.top || 0}px)` }}
+        >
+          <button
+            type='button'
+            aria-label={_('Go Back')}
+            disabled={leaving}
+            onClick={() => void handleGoBack()}
+            className='btn btn-ghost focus-visible:ring-base-content/30 h-11 min-h-11 w-11 p-0 transition-colors duration-200 focus-visible:outline-hidden focus-visible:ring-2 sm:h-9 sm:min-h-9 sm:w-9'
+          >
+            <IoArrowBack aria-hidden='true' className='text-base-content' />
+          </button>
+        </div>
+      ) : (
+        <button
+          type='button'
+          aria-label={_('Go Back')}
+          disabled={leaving}
+          onClick={() => void handleGoBack()}
+          className='btn btn-ghost bg-base-100/80 focus-visible:ring-base-content/30 fixed start-4 top-4 z-30 h-11 min-h-11 w-11 rounded-lg p-0 backdrop-blur-xs transition-colors duration-200 focus-visible:outline-hidden focus-visible:ring-2 sm:start-6 sm:top-6 sm:h-9 sm:min-h-9 sm:w-9'
+        >
+          <IoArrowBack aria-hidden='true' className='text-base-content' />
+        </button>
+      )}
       {panel}
     </div>
   );

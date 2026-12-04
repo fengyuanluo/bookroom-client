@@ -86,7 +86,12 @@ describe('buildCommandRegistry', () => {
     expect(panels.has('Theme')).toBe(true);
     expect(panels.has('Control')).toBe(true);
     expect(panels.has('Language')).toBe(true);
+    expect(panels.has('Integrations')).toBe(true);
     expect(panels.has('Custom')).toBe(true);
+
+    const librarySource = settingsItems.find((i) => i.id === 'settings.integrations.librarySource');
+    expect(librarySource).toBeDefined();
+    expect(librarySource!.panel).toBe('Integrations');
   });
 
   it('should include action items', () => {

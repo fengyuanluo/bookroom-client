@@ -109,6 +109,13 @@ describe('DataFlowPage diagram', () => {
     expect(screen.getByText('No integrations are set up yet')).toBeTruthy();
     expect(screen.queryByRole('list')).toBeNull();
   });
+
+  it('shows the active remote isolation notice', async () => {
+    await renderPage();
+
+    expect(screen.getByText('Current Remote: BookRoom')).toBeTruthy();
+    expect(screen.getByText(/Each remote is isolated/i)).toBeTruthy();
+  });
 });
 
 describe('DataFlowPage reset', () => {

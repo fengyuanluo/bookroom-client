@@ -8,16 +8,16 @@ interface PageFooterProps {
 }
 
 export const PageFooter: React.FC<PageFooterProps> = ({ tagline }) => (
-  <p className='text-base-content/50 mt-6 text-center text-xs'>
+  <footer className='text-base-content/70 mt-6 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-center text-xs'>
     <a
       href={BOOKROOM_SOURCE_URL}
-      className='hover:text-base-content/80 font-medium transition-colors'
+      className='hover:text-base-content focus-visible:ring-base-content/30 rounded-xs font-medium transition-colors duration-200 focus-visible:outline-hidden focus-visible:ring-2'
       target='_blank'
-      rel='noopener'
+      rel='noopener noreferrer'
     >
       BookRoom
     </a>
-    <span className='mx-1.5'>·</span>
+    <span aria-hidden='true' className='bg-base-content/30 h-3 w-px' />
     <span>{tagline}</span>
-  </p>
+  </footer>
 );

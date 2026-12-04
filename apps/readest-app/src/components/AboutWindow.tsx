@@ -158,7 +158,7 @@ export const AboutWindow = () => {
         <div className='about-content flex flex-col items-center justify-center gap-4 pb-10 sm:pb-0'>
           <div className='flex flex-1 flex-col items-center justify-end gap-2 px-8 py-2'>
             <div className='mb-2 mt-6'>
-              <Image src='/icon.png' alt='App Logo' className='h-20 w-20' width={64} height={64} />
+              <Image src='/icon.png' alt='' className='h-20 w-20' width={80} height={80} />
             </div>
             <div className='flex select-text flex-col items-center'>
               <h2 className='mb-2 text-2xl font-bold'>BookRoom</h2>
@@ -171,57 +171,51 @@ export const AboutWindow = () => {
                 {versionInfo}
               </button>
             </div>
-            <div className='my-1 h-5'>
+            <div className='my-1 flex min-h-8 items-center justify-center'>
               {!updateStatus && (
                 <button
-                  className='btn btn-sm btn-primary cursor-pointer p-1 text-xs'
+                  type='button'
+                  className='btn btn-sm btn-primary cursor-pointer px-3 text-xs'
                   onClick={appService?.hasUpdater ? handleCheckUpdate : handleShowRecentUpdates}
                 >
                   {_('Check Update')}
                 </button>
               )}
               {updateStatus === 'updated' && (
-                <p className='text-neutral-content mt-2 text-xs'>
-                  {_('Already the latest version')}
-                </p>
+                <p className='text-neutral-content text-xs'>{_('Already the latest version')}</p>
               )}
               {updateStatus === 'checking' && (
-                <p className='text-neutral-content mt-2 text-xs'>{_('Checking for updates...')}</p>
+                <p className='text-neutral-content text-xs'>{_('Checking for updates…')}</p>
               )}
               {updateStatus === 'error' && (
-                <p className='text-error mt-2 text-xs'>{_('Error checking for updates')}</p>
+                <p className='text-error text-xs'>{_('Error checking for updates')}</p>
               )}
             </div>
           </div>
 
           <hr aria-hidden='true' className='border-base-300 my-12 w-full sm:my-4' />
 
-          <div
-            className='flex flex-1 flex-col items-center justify-start gap-2 px-4 text-center'
-            dir='ltr'
-          >
+          <div className='flex flex-1 flex-col items-center justify-start gap-2 px-4 text-center'>
             <p className='text-neutral-content text-sm'>
-              BookRoom is based on{' '}
-              <Link href='https://github.com/readest/readest' className='text-blue-500 underline'>
+              {_('BookRoom is based on')}{' '}
+              <Link href='https://github.com/readest/readest' className='link link-primary'>
                 Readest
               </Link>{' '}
               © {new Date().getFullYear()} Bilingify LLC.
             </p>
 
-            <p className='text-neutral-content text-xs'>
-              This software is licensed under the{' '}
-              <Link
-                href='https://www.gnu.org/licenses/agpl-3.0.html'
-                className='text-blue-500 underline'
-              >
+            <p className='text-neutral-content text-xs leading-relaxed'>
+              {_('This software is licensed under the')}{' '}
+              <Link href='https://www.gnu.org/licenses/agpl-3.0.html' className='link link-primary'>
                 GNU Affero General Public License v3.0
               </Link>
-              . You are free to use, modify, and distribute this software under the terms of the
-              AGPL v3 license. Please see the license for more details.
+              {_(
+                '. You are free to use, modify, and distribute this software under the terms of the AGPL v3 license.',
+              )}
             </p>
             <p className='text-neutral-content text-xs'>
-              Source code is available at{' '}
-              <Link href={BOOKROOM_SOURCE_URL} className='text-blue-500 underline'>
+              {_('Source code is available on')}{' '}
+              <Link href={BOOKROOM_SOURCE_URL} className='link link-primary'>
                 GitHub
               </Link>
               .

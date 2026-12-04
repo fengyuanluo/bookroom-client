@@ -225,6 +225,11 @@ const TTSPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset }
           onLeave={(section) => {
             returnToVoices = section;
           }}
+          onOpenCustomServices={() => {
+            setReturnTo(null);
+            setShowVoices(false);
+            setShowCustomServices(true);
+          }}
         />
       </div>
     );

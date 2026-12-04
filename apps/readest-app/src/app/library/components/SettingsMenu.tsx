@@ -171,7 +171,7 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ onPullLibrary, setIsDropdow
   const handleRefreshMetadata = async () => {
     if (!appService || isRefreshingMetadata) return;
     setIsRefreshingMetadata(true);
-    setRefreshMetadataProgress(_('Loading library...'));
+    setRefreshMetadataProgress(_('Loading library…'));
     try {
       const books = await appService.loadLibraryBooks();
       const activeBooks = books.filter((b) => !b.deletedAt);
@@ -403,8 +403,8 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ onPullLibrary, setIsDropdow
               label={_('Set PIN…')}
               tooltip={
                 appService?.isMobileApp
-                  ? _('Require a PIN (and biometrics, if available) to open Readest')
-                  : _('Require a 4-digit PIN to open Readest')
+                  ? _('Require a PIN (and biometrics, if available) to open BookRoom')
+                  : _('Require a 4-digit PIN to open BookRoom')
               }
               onClick={() => openAppLockDialog('set')}
             />

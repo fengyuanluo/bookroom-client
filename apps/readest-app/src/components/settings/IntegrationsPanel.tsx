@@ -261,7 +261,7 @@ const IntegrationsPanel: React.FC = () => {
               </li>
               <li>
                 {_(
-                  'App settings, reading statistics, and dictionaries still sync through your Readest account while signed in.',
+                  'App settings, reading statistics, and dictionaries still sync through your BookRoom account while signed in.',
                 )}
               </li>
             </Tips>
@@ -291,7 +291,7 @@ const IntegrationsPanel: React.FC = () => {
               </li>
               <li>
                 {_(
-                  'App settings, reading statistics, and dictionaries still sync through your Readest account while signed in.',
+                  'App settings, reading statistics, and dictionaries still sync through your BookRoom account while signed in.',
                 )}
               </li>
             </Tips>
@@ -323,7 +323,7 @@ const IntegrationsPanel: React.FC = () => {
             {
               <li>
                 {_(
-                  'App settings, reading statistics, and dictionaries still sync through your Readest account while signed in.',
+                  'App settings, reading statistics, and dictionaries still sync through your BookRoom account while signed in.',
                 )}
               </li>
             }
@@ -365,7 +365,7 @@ const IntegrationsPanel: React.FC = () => {
               </li>
               <li>
                 {_(
-                  'App settings, reading statistics, and dictionaries still sync through your Readest account while signed in.',
+                  'App settings, reading statistics, and dictionaries still sync through your BookRoom account while signed in.',
                 )}
               </li>
             </Tips>
@@ -395,7 +395,7 @@ const IntegrationsPanel: React.FC = () => {
               </li>
               <li>
                 {_(
-                  'App settings, reading statistics, and dictionaries still sync through your Readest account while signed in.',
+                  'App settings, reading statistics, and dictionaries still sync through your BookRoom account while signed in.',
                 )}
               </li>
             </Tips>
@@ -408,8 +408,8 @@ const IntegrationsPanel: React.FC = () => {
       <div className='my-4 w-full'>
         <SubPageHeader
           parentLabel={_('Integrations')}
-          currentLabel={_('Readest Cloud')}
-          description={_('Sync your library, reading progress, and highlights with Readest Cloud.')}
+          currentLabel='BookRoom'
+          description={_('Sync your library, reading progress, and highlights with BookRoom.')}
           onBack={() => setSubPage(null)}
         />
         <BoxedList>
@@ -716,13 +716,13 @@ const IntegrationsPanel: React.FC = () => {
           >
             <CloudProviderRow
               icon={RiCloudFill}
-              title={_('Readest Cloud')}
+              title='BookRoom'
               status={readestStatus}
               checked={!!user && readestEnabled}
               canToggle={!!user}
               onToggle={(next) => toggleCloudProvider('readest', next)}
               onOpen={() => (user ? setSubPage('readest-cloud') : navigateToLogin(router))}
-              toggleLabel={_('Sync with Readest Cloud')}
+              toggleLabel={_('Sync with BookRoom')}
             />
             {/* A configured third-party provider can be switched on inline;
                 an unconfigured one opens its config sub-page to connect. */}
@@ -817,7 +817,7 @@ const IntegrationsPanel: React.FC = () => {
               </li>
               <li>
                 {_(
-                  'App settings, reading statistics, and dictionaries still sync through your Readest account while signed in.',
+                  'App settings, reading statistics, and dictionaries still sync through your BookRoom account while signed in.',
                 )}
               </li>
             </Tips>

@@ -2,7 +2,7 @@
 
 import clsx from 'clsx';
 import dayjs from 'dayjs';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
   IoAdd,
   IoBook,
@@ -12,6 +12,13 @@ import {
   IoCloudDownloadOutline,
 } from 'react-icons/io5';
 import { MdChevronRight, MdDragIndicator } from 'react-icons/md';
+import {
+  RiBankLine,
+  RiBook2Line,
+  RiBookOpenLine,
+  RiFireLine,
+  RiLockUnlockLine,
+} from 'react-icons/ri';
 import {
   DndContext,
   KeyboardSensor,
@@ -39,6 +46,7 @@ import { useEnv } from '@/context/EnvContext';
 import { useTranslation } from '@/hooks/useTranslation';
 import { isTauriAppPlatform, isWebAppPlatform } from '@/services/environment';
 import { useCustomOPDSStore } from '@/store/customOPDSStore';
+import { useSettingsStore } from '@/store/settingsStore';
 import { ensurePassphraseUnlocked } from '@/services/sync/passphraseGate';
 import { isCredentialsSyncEnabled } from '@/services/sync/syncCategories';
 import { isSyncError } from '@/libs/errors';
@@ -58,41 +66,59 @@ import {
 } from '@/utils/customHeaders';
 import ModalPortal from '@/components/ModalPortal';
 
+const POPULAR_CATALOG_ICONS: Record<string, React.ElementType> = {
+  gutenberg: RiBankLine,
+  standardebooks: RiBookOpenLine,
+  manybooks: RiBook2Line,
+  'unglue.it': RiLockUnlockLine,
+  firesidefolio: RiFireLine,
+};
+
+function renderCatalogIcon(catalog: OPDSCatalog) {
+  const Icon = POPULAR_CATALOG_ICONS[catalog.id];
+  if (Icon) {
+    return <Icon aria-hidden='true' className='text-base-content/70 h-4 w-4 shrink-0' />;
+  }
+  if (catalog.icon) {
+    return (
+      <span aria-hidden='true' className='shrink-0'>
+        {catalog.icon}
+      </span>
+    );
+  }
+  return null;
+}
+
 const POPULAR_CATALOGS: OPDSCatalog[] = [
   {
     id: 'gutenberg',
     name: 'Project Gutenberg',
     url: 'https://m.gutenberg.org/ebooks.opds/',
     description: _("World's largest collection of free ebooks"),
-    icon: '🏛️',
   },
   {
     id: 'standardebooks',
     name: 'Standard Ebooks',
     url: 'https://standardebooks.org/feeds/opds',
     description: _('Free and liberated ebooks, carefully produced for the true book lover'),
-    icon: '📚',
   },
   {
     id: 'manybooks',
     name: 'ManyBooks',
     url: 'https://manybooks.net/opds/index.php',
     description: _('Over 50,000 free ebooks'),
-    icon: '📖',
   },
   {
     id: 'unglue.it',
     name: 'Unglue.it',
     url: 'https://unglue.it/api/opds/',
     description: _('Free ebooks from authors who have "unglued" their books'),
-    icon: '🔓',
   },
   {
     id: 'firesidefolio',
     name: 'Fireside Folio',
     url: 'https://firesidefolio.com/opds/catalog',
     description: _('Free public-domain books, comics, magazines and puzzles'),
-    icon: '🔥',
   },
 ];
 
@@ -247,7 +273,7 @@ function CatalogCard({
             </div>
           )}
           <h4 className='flex min-w-0 flex-1 items-center gap-1.5 text-sm font-semibold'>
-            {catalog.icon && <span className='shrink-0'>{catalog.icon}</span>}
+            {renderCatalogIcon(catalog)}
             <span className='truncate'>{catalog.name}</span>
           </h4>
           {/* stopPropagation on the trigger wrapper so opening
@@ -386,6 +412,9 @@ export function CatalogManager({ inSubPage = false }: CatalogManagerProps = {}) 
   const _ = useTranslation();
   const router = useRouter();
   const { envConfig, appService } = useEnv();
+  const settings = useSettingsStore((s) => s.settings);
+  const progressSyncId = useId();
+  const progressSyncHelpId = useId();
   // Hydrate the store from settings on mount; all CRUD goes through it
   // so the replica-sync push fires automatically. The local `catalogs`
   // mirror tracks the visible (non-deleted) entries; we keep the
@@ -492,7 +521,7 @@ export function CatalogManager({ inSubPage = false }: CatalogManagerProps = {}) 
     if (isWebCatalogProxyWarningRequired && !newCatalog.proxyConsent) {
       setProxyConsentError(
         _(
-          'Please confirm that this OPDS connection will be proxied through Readest servers on the web app before continuing.',
+          'Please confirm that this OPDS connection will be proxied through your BookRoom server on the web app before continuing.',
         ),
       );
       return;
@@ -695,6 +724,30 @@ export function CatalogManager({ inSubPage = false }: CatalogManagerProps = {}) 
     setEditingCatalogId(null);
   };
 
+  const selectedProgressSync = newCatalog.progressSync;
+  const isSelectedProgressSyncConfigured =
+    !selectedProgressSync ||
+    (selectedProgressSync === 'kosync'
+      ? Boolean(settings?.kosync?.enabled)
+      : selectedProgressSync === 'grimmory'
+        ? Boolean(settings?.grimmory?.enabled)
+        : Boolean(settings?.bookorbit?.enabled));
+  const selectedProgressSyncLabel =
+    selectedProgressSync === 'kosync'
+      ? _('KOReader Sync')
+      : selectedProgressSync === 'grimmory'
+        ? 'Grimmory'
+        : 'BookOrbit';
+
+  const openProgressSyncSettings = () => {
+    if (!selectedProgressSync) return;
+    handleCloseDialog();
+    const store = useSettingsStore.getState();
+    store.setRequestedPanel('Integrations');
+    store.setRequestedSubPage(selectedProgressSync);
+    store.setSettingsDialogOpen(true);
+  };
+
   return (
     <div className='container max-w-2xl'>
       {!inSubPage && (
@@ -711,22 +764,27 @@ export function CatalogManager({ inSubPage = false }: CatalogManagerProps = {}) 
         <div className='mb-3 flex items-center justify-between'>
           <SectionTitle>{_('My Catalogs')}</SectionTitle>
           <button
+            type='button'
             onClick={() => setShowAddDialog(true)}
             className='eink-bordered border-base-200 hover:border-base-300 hover:bg-base-200/60 focus-visible:ring-base-content/15 inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-sm font-medium transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2'
           >
-            <IoAdd className='h-4 w-4' />
+            <IoAdd aria-hidden='true' className='h-4 w-4' />
             {_('Add Catalog')}
           </button>
         </div>
 
         {catalogs.length === 0 ? (
           <div className='eink-bordered border-base-300 rounded-lg border-2 border-dashed p-12 text-center'>
-            <IoBook className='text-base-content/40 mx-auto mb-4 h-12 w-12' />
+            <IoBook aria-hidden='true' className='text-base-content/40 mx-auto mb-4 h-12 w-12' />
             <h3 className='mb-2 font-semibold'>{_('No catalogs yet')}</h3>
             <p className='text-base-content/70 mb-4 text-sm'>
               {_('Add your first OPDS catalog to start browsing books')}
             </p>
-            <button onClick={() => setShowAddDialog(true)} className='btn btn-primary btn-sm'>
+            <button
+              type='button'
+              onClick={() => setShowAddDialog(true)}
+              className='btn btn-primary btn-sm'
+            >
               {_('Add Your First Catalog')}
             </button>
           </div>
@@ -775,7 +833,7 @@ export function CatalogManager({ inSubPage = false }: CatalogManagerProps = {}) 
                     onClick={() => handleOpenCatalog(catalog)}
                     className='flex w-full min-w-0 items-center gap-1.5 rounded-xs text-start text-sm font-semibold transition-colors duration-150 hover:underline focus-visible:underline focus-visible:outline-hidden'
                   >
-                    {catalog.icon && <span className='shrink-0'>{catalog.icon}</span>}
+                    {renderCatalogIcon(catalog)}
                     <span className='truncate'>{catalog.name}</span>
                   </button>
                 </h4>
@@ -786,18 +844,20 @@ export function CatalogManager({ inSubPage = false }: CatalogManagerProps = {}) 
                 )}
                 <div className='border-base-200 mt-auto flex items-center justify-end gap-1 border-t pt-3'>
                   <button
+                    type='button'
                     onClick={() => handleAddPopularCatalog(catalog)}
                     className='hover:bg-base-200 focus-visible:ring-base-content/15 inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2'
                   >
-                    <IoAdd className='h-4 w-4' />
+                    <IoAdd aria-hidden='true' className='h-4 w-4' />
                     {_('Add')}
                   </button>
                   <button
+                    type='button'
                     onClick={() => handleOpenCatalog(catalog)}
                     className='hover:bg-base-200 focus-visible:ring-base-content/15 inline-flex items-center gap-0.5 rounded-md px-2 py-1 text-xs font-medium transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2'
                   >
                     {_('Browse')}
-                    <MdChevronRight className='h-4 w-4' />
+                    <MdChevronRight aria-hidden='true' className='h-4 w-4' />
                   </button>
                 </div>
               </div>
@@ -862,10 +922,15 @@ export function CatalogManager({ inSubPage = false }: CatalogManagerProps = {}) 
                 </div>
 
                 <div className='flex flex-col'>
-                  <div className='flex select-none items-center justify-between px-1 py-2'>
-                    <span className='text-sm'>{_('Sync Progress With')}</span>
-                  </div>
+                  <label
+                    htmlFor={progressSyncId}
+                    className='flex select-none items-center justify-between px-1 py-2 text-sm'
+                  >
+                    {_('Sync Progress With')}
+                  </label>
                   <select
+                    id={progressSyncId}
+                    aria-describedby={progressSyncHelpId}
                     value={newCatalog.progressSync ?? ''}
                     onChange={(e) =>
                       setNewCatalog({
@@ -881,11 +946,31 @@ export function CatalogManager({ inSubPage = false }: CatalogManagerProps = {}) 
                     <option value='grimmory'>Grimmory</option>
                     <option value='bookorbit'>BookOrbit</option>
                   </select>
-                  <p className='text-base-content/60 px-1 pt-1 text-xs'>
+                  <p id={progressSyncHelpId} className='text-base-content/65 px-1 pt-1 text-xs'>
                     {_(
                       'Progress and notes of books downloaded from this catalog sync through this service, using its account in Integrations',
                     )}
                   </p>
+                  {selectedProgressSync && !isSelectedProgressSyncConfigured && (
+                    <div
+                      role='status'
+                      className='eink-bordered border-warning/40 bg-warning/10 text-base-content mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs leading-relaxed'
+                    >
+                      <span>
+                        {_(
+                          '{{service}} is not connected yet. Configure its account in Integrations for progress sync to work.',
+                          { service: selectedProgressSyncLabel },
+                        )}
+                      </span>
+                      <button
+                        type='button'
+                        onClick={openProgressSyncSettings}
+                        className='btn btn-ghost btn-xs shrink-0 font-medium underline underline-offset-2 focus-visible:ring-base-content/30 focus-visible:outline-hidden focus-visible:ring-2'
+                      >
+                        {_('Configure')}
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 {isTauriAppPlatform() && (
@@ -950,13 +1035,14 @@ export function CatalogManager({ inSubPage = false }: CatalogManagerProps = {}) 
                     <button
                       type='button'
                       onClick={() => setShowPassword(!showPassword)}
+                      aria-label={showPassword ? _('Hide password') : _('Show password')}
+                      aria-pressed={showPassword}
                       className='btn btn-ghost btn-sm btn-square absolute right-1 top-1/2 -translate-y-1/2'
-                      tabIndex={-1}
                     >
                       {showPassword ? (
-                        <IoEyeOff className='h-4 w-4' />
+                        <IoEyeOff aria-hidden='true' className='h-4 w-4' />
                       ) : (
-                        <IoEye className='h-4 w-4' />
+                        <IoEye aria-hidden='true' className='h-4 w-4' />
                       )}
                     </button>
                   </div>
@@ -1007,9 +1093,9 @@ export function CatalogManager({ inSubPage = false }: CatalogManagerProps = {}) 
                         }}
                         disabled={isValidating}
                       />
-                      <span className='text-sm text-sm leading-6'>
+                      <span className='text-sm leading-6'>
                         {_(
-                          'I understand this OPDS connection will be proxied through Readest servers on the web app. If I do not trust Readest with these credentials or headers, I should use the native app instead.',
+                          'I understand this OPDS connection will be proxied through your BookRoom server on the web app. If I do not trust this server with these credentials or headers, I should use the native app instead.',
                         )}
                       </span>
                     </label>
@@ -1116,7 +1202,7 @@ export function CatalogManager({ inSubPage = false }: CatalogManagerProps = {}) 
                     'New publications from this catalog will no longer be downloaded automatically.',
                   )
                 : _(
-                    'Readest will automatically download every new publication from this catalog when the app syncs. This may download a large number of books.',
+                    'BookRoom will automatically download every new publication from this catalog when the app syncs. This may download a large number of books.',
                   )
             }
             confirmLabel={confirmAutoDownloadCatalog.autoDownload ? _('Turn Off') : _('Enable')}

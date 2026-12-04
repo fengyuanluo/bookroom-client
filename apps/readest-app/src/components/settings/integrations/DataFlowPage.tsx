@@ -24,6 +24,9 @@ import {
 } from 'react-icons/ri';
 import { useEnv } from '@/context/EnvContext';
 import { useTranslation } from '@/hooks/useTranslation';
+import { useSettingsStore } from '@/store/settingsStore';
+import { catalogOfRemote, getCurrentRemote, isFileSyncRemote } from '@/services/remote';
+import { cloudProviderDisplayName } from '@/services/sync/cloudSyncProvider';
 import { runConnectionCheck, type FlowConnector } from '@/services/sync/dataFlow/connectors';
 import {
   getConnectorHealth,
@@ -210,7 +213,15 @@ const HistoryRow: React.FC<{ entry: FlowEntry }> = ({ entry }) => {
     <SettingsRow
       asLabel={false}
       label={<span className='line-clamp-1'>{entry.bookTitle ?? flow}</span>}
-      description={entry.error ? `${entry.error} · ${time}` : `${flow} · ${time}`}
+      description={
+        <span className='inline-flex flex-wrap items-center gap-x-2'>
+          <span>{entry.error ?? flow}</span>
+          <span aria-hidden='true' className='text-base-content/40'>
+            —
+          </span>
+          <span>{time}</span>
+        </span>
+      }
     >
       <span className='shrink-0 text-sm tabular-nums'>
         {entry.error ? _('Failed') : entry.count}
@@ -284,9 +295,15 @@ const ConnectorDetail: React.FC<{
                 asLabel={false}
                 label={flows[direction][kind]}
                 description={
-                  at
-                    ? `${failed ? total?.lastError : _('Last synced')} · ${formatSyncTimeFromNow(at)}`
-                    : undefined
+                  at ? (
+                    <span className='inline-flex flex-wrap items-center gap-x-2'>
+                      <span>{failed ? total?.lastError : _('Last synced')}</span>
+                      <span aria-hidden='true' className='text-base-content/40'>
+                        —
+                      </span>
+                      <span>{formatSyncTimeFromNow(at)}</span>
+                    </span>
+                  ) : undefined
                 }
               >
                 <span className='shrink-0 text-sm tabular-nums'>{total?.count ?? 0}</span>
@@ -326,11 +343,22 @@ interface DataFlowPageProps {
 const DataFlowPage: React.FC<DataFlowPageProps> = ({ onBack, onOpenSettings }) => {
   const _ = useTranslation();
   const { appService } = useEnv();
+  const settings = useSettingsStore((s) => s.settings);
   const { health } = useFlowLabels();
   const connectors = useFlowConnectors();
   const state = useFlowState();
   const [selectedId, setSelectedId] = useState<ConnectorId | null>(null);
   const [checking, setChecking] = useState(false);
+
+  const currentRemote = getCurrentRemote(settings);
+  const currentRemoteLabel =
+    currentRemote === 'bookroom'
+      ? 'BookRoom'
+      : currentRemote === 'local'
+        ? _('This Device')
+        : isFileSyncRemote(currentRemote)
+          ? cloudProviderDisplayName(currentRemote)
+          : catalogOfRemote(settings, currentRemote)?.name?.trim() || 'OPDS';
 
   const runChecks = async (list: FlowConnector[]) => {
     setChecking(true);
@@ -379,6 +407,19 @@ const DataFlowPage: React.FC<DataFlowPageProps> = ({ onBack, onOpenSettings }) =
         description={_('See where your reading data comes from and where it goes')}
         onBack={onBack}
       />
+      <div
+        role='note'
+        className='eink-bordered border-base-300 bg-base-200/50 text-base-content/80 mb-4 rounded-lg border px-4 py-3 text-xs leading-relaxed'
+      >
+        <p className='text-base-content font-medium'>
+          {_('Current Remote: {{remote}}', { remote: currentRemoteLabel })}
+        </p>
+        <p className='mt-1'>
+          {_(
+            'Each remote is isolated. Library data, reading lists, progress, and notes flow only between this device and the remote each book belongs to.',
+          )}
+        </p>
+      </div>
       {connectors.length === 0 ? (
         <BoxedList>
           <SettingsRow asLabel={false} label={_('No integrations are set up yet')} />

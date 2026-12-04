@@ -67,7 +67,7 @@ const SettingsSelect: React.FC<SettingsSelectProps> = ({
     // included -- and scope the name so a page full of these rows resolves each
     // picker to its own wrapper rather than to the last one in tree order.
     // `position-anchor` is applied to `::picker(select)` in globals.css.
-    <div className='[anchor-name:--settings-select] [anchor-scope:--settings-select] flex max-w-[60%] items-center rounded-md focus-within:bg-transparent hover:bg-transparent'>
+    <div className='[anchor-name:--settings-select] [anchor-scope:--settings-select] hover:bg-base-200/60 focus-within:bg-base-200/70 has-[:focus-visible]:ring-base-content/25 eink:has-[:focus-visible]:ring-base-content has-[:disabled]:opacity-55 has-[:disabled]:hover:bg-transparent flex max-w-[60%] items-center rounded-md transition-colors duration-200 has-[:focus-visible]:ring-2'>
       {/* No `appearance-none!` here: daisyUI's `.select` already hides the
           native arrow and, where supported, opts into `appearance: base-select`
           so the option popup is painted by the page in the app theme instead
@@ -80,7 +80,7 @@ const SettingsSelect: React.FC<SettingsSelectProps> = ({
         onKeyDown={(e) => e.stopPropagation()}
         disabled={disabled}
         aria-label={ariaLabel}
-        className='select settings-content h-9 w-auto min-w-0 [field-sizing:content] cursor-pointer truncate border-0! bg-transparent! bg-none! pe-6! ps-2! text-end focus:border-0! focus:shadow-none! focus:outline-hidden! focus:ring-0! open:outline-hidden!'
+        className='select settings-content h-9 w-auto min-w-0 [field-sizing:content] cursor-pointer truncate border-0! bg-transparent! bg-none! pe-6! ps-2! text-end active:opacity-80 disabled:cursor-not-allowed focus:border-0! focus:shadow-none! focus:outline-hidden! focus:ring-0! open:outline-hidden!'
         style={{
           textAlignLast: 'end',
         }}

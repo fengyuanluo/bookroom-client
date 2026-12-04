@@ -1112,7 +1112,7 @@ export default function BrowserPage() {
   return (
     <div
       className={clsx(
-        'bg-base-100 flex h-screen select-none flex-col',
+        'bg-base-100 flex h-dvh select-none flex-col',
         appService?.hasRoundedWindow && isRoundedWindow && 'window-border rounded-window',
       )}
     >
@@ -1147,21 +1147,34 @@ export default function BrowserPage() {
           <div className='flex h-full items-center justify-center'>
             <div className='text-center'>
               <div className='loading loading-spinner loading-lg mb-4'></div>
-              <h1 className='text-base font-semibold'>{_('Loading...')}</h1>
+              <h1 className='text-base font-semibold'>{_('Loading…')}</h1>
             </div>
           </div>
         )}
 
         {viewMode === 'error' && (
-          <div className='flex h-full items-center justify-center'>
+          <div className='flex h-full items-center justify-center p-6'>
             <div className='max-w-md text-center'>
               <h1 className='text-error mb-4 text-xl font-bold'>{_('Cannot Load Page')}</h1>
-              <p className='text-base-content/70 mb-4'>
+              <p className='text-base-content/70 mb-6'>
                 {error?.message || _('An error occurred')}
               </p>
-              <button className='btn btn-primary' onClick={() => window.location.reload()}>
-                {_('Reload Page')}
-              </button>
+              <div className='flex flex-wrap items-center justify-center gap-3'>
+                <button
+                  type='button'
+                  className='btn btn-outline eink-bordered'
+                  onClick={() => backOrCloseRef.current()}
+                >
+                  {canGoBack ? _('Go Back') : _('Close')}
+                </button>
+                <button
+                  type='button'
+                  className='btn btn-primary'
+                  onClick={() => window.location.reload()}
+                >
+                  {_('Reload Page')}
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -1218,7 +1231,7 @@ export default function BrowserPage() {
               htmlFor={catalogNameId}
               className='flex select-none items-center justify-between px-1 py-2'
             >
-              <span className='text-sm font-medium text-sm'>{_('Catalog Name')}</span>
+              <span className='text-sm font-medium'>{_('Catalog Name')}</span>
             </label>
             <input
               id={catalogNameId}
@@ -1236,10 +1249,15 @@ export default function BrowserPage() {
             />
           </div>
           <div className='mt-2 flex justify-end gap-2'>
-            <button className='btn btn-ghost btn-sm' onClick={() => setShowAddCatalog(false)}>
+            <button
+              type='button'
+              className='btn btn-ghost btn-sm'
+              onClick={() => setShowAddCatalog(false)}
+            >
               {_('Cancel')}
             </button>
             <button
+              type='button'
               className='btn btn-primary btn-sm'
               onClick={handleConfirmAddCatalog}
               disabled={!newCatalogName.trim()}

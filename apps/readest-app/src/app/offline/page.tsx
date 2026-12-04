@@ -1,17 +1,52 @@
+'use client';
+
 import Image from 'next/image';
+import { useTheme } from '@/hooks/useTheme';
+import { useTranslation } from '@/hooks/useTranslation';
 
 export default function Offline() {
+  const _ = useTranslation();
+  useTheme({ systemUIVisible: false });
+
   return (
-    <div className='flex min-h-screen flex-col items-center justify-center bg-gray-100 text-center'>
-      <div className='mb-4'>
-        <Image src='/icon.png' alt='App Icon' width={100} height={100} className='rounded-lg' />
+    <main className='bg-base-100 text-base-content flex min-h-dvh flex-col items-center justify-center px-6 py-12 text-center'>
+      <div className='flex w-full max-w-sm flex-col items-center'>
+        <div className='mb-5'>
+          <Image
+            src='/icon.png'
+            alt=''
+            width={80}
+            height={80}
+            className='eink-bordered h-20 w-20 rounded-xl'
+          />
+        </div>
+
+        <h1 className='text-base-content text-2xl font-semibold tracking-tight'>
+          {_("You're offline")}
+        </h1>
+
+        <p className='text-base-content/70 mt-3 text-sm leading-relaxed'>
+          {_(
+            'Check your network connection and try again, or open your library to read books cached on this device.',
+          )}
+        </p>
+
+        <div className='mt-8 flex w-full flex-col gap-3'>
+          <button
+            type='button'
+            onClick={() => window.location.reload()}
+            className='btn btn-primary w-full rounded-lg transition-colors duration-200 active:scale-[0.99]'
+          >
+            {_('Retry')}
+          </button>
+          <a
+            href='/library'
+            className='btn btn-outline eink-bordered w-full rounded-lg transition-colors duration-200 active:scale-[0.99]'
+          >
+            {_('Go to Library')}
+          </a>
+        </div>
       </div>
-
-      <h1 className='text-2xl font-bold text-gray-800'>BookRoom</h1>
-
-      <p className='mt-2 text-gray-600'>
-        It seems you&apos;re offline. Please check your internet connection and try again.
-      </p>
-    </div>
+    </main>
   );
 }
