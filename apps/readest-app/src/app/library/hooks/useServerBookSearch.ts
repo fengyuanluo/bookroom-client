@@ -224,8 +224,14 @@ export function useServerBookSearch(
     const resolved: Book[] = [];
     for (const item of raw.items) {
       const local = localByHash ? localByHash.get(item.hash) : storeState.getBookByHash(item.hash);
-      if (local?.deletedAt) continue;
-      resolved.push(local ?? raw.synthByHash.get(item.hash) ?? serverBookToBook(item));
+      // Under ADR 0014, removing a book from your personal shelves tombstones
+      // only the local/user row; the book stays in the shared server library
+      // and remains searchable so it can be re-opened or re-added to a shelf.
+      if (local && !local.deletedAt) {
+        resolved.push(local);
+      } else {
+        resolved.push(raw.synthByHash.get(item.hash) ?? serverBookToBook(item));
+      }
     }
     return resolved;
   }, [raw, libraryBooks]);

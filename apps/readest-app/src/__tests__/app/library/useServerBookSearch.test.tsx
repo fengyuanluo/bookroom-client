@@ -29,8 +29,11 @@ import {
   hasServerBookCover,
   hydrateServerBook,
   isSyntheticServerBook,
+  listLibraryBooks,
+  listServerShelves,
   searchLibraryBooks,
   serverBookToBook,
+  setServerBookState,
 } from '@/services/bookroom/api';
 
 const serverItem = (hash: string, over: Record<string, unknown> = {}) => ({
@@ -101,7 +104,7 @@ describe('useServerBookSearch', () => {
     expect(result.current.books.map((b) => b.hash)).toEqual(['epub1']);
   });
 
-  it('reacts to libraryBooks updates without refetching and omits locally deleted books', async () => {
+  it('reacts to libraryBooks updates without refetching and keeps locally deleted books discoverable as server results (ADR 0014)', async () => {
     h.fetch.mockResolvedValueOnce(page({ items: [serverItem('h1'), serverItem('h2')], total: 2 }));
     const initialLibrary: Book[] = [];
 
@@ -112,7 +115,7 @@ describe('useServerBookSearch', () => {
     expect(result.current.books.map((b) => b.hash)).toEqual(['h1', 'h2']);
     expect(result.current.books[0]!.coverHash).toBeNull();
 
-    // Local pull brings h1 with a cover and shelf; h2 is deleted locally.
+    // Local pull brings h1 with a cover and shelf; h2 was removed from personal shelves (tombstoned).
     const syncedH1: Book = {
       hash: 'h1',
       format: 'EPUB',
@@ -135,7 +138,12 @@ describe('useServerBookSearch', () => {
     };
     rerender({ books: [syncedH1, deletedH2] });
 
-    expect(result.current.books).toEqual([syncedH1]);
+    // h1 uses live store row; h2 remains searchable as a synthetic server book (not the local tombstone) so it can be re-shelved.
+    expect(result.current.books).toHaveLength(2);
+    expect(result.current.books[0]).toBe(syncedH1);
+    expect(result.current.books[1]!.hash).toBe('h2');
+    expect(result.current.books[1]!.deletedAt).toBeUndefined();
+    expect(isSyntheticServerBook(result.current.books[1]!)).toBe(true);
     expect(h.fetch).toHaveBeenCalledTimes(1);
   });
 
@@ -250,12 +258,83 @@ describe('searchLibraryBooks & serverBookToBook', () => {
     expect(reqUrl.searchParams.get('type')).toBe('books');
     expect(reqUrl.searchParams.get('book')).toBe('s-hydrate');
 
-    // Fallback when sync row unavailable still strips synthetic marker and sets syncedAt.
+    // Confirmed absent on server (ADR 0014 unshelved book) clears syncedAt so client pushes on open/edit.
+    h.fetch.mockResolvedValueOnce(page({ books: [] }));
+    const absent = await hydrateServerBook(synthetic);
+    expect(absent.hash).toBe('s-hydrate');
+    expect(isSyntheticServerBook(absent)).toBe(false);
+    expect(absent.syncedAt).toBeUndefined();
+    expect(absent.deletedAt).toBeUndefined();
+
+    // Tombstoned server row revives cleanly with cleared deletedAt and clock > tombstone.
+    h.fetch.mockResolvedValueOnce(
+      page({
+        books: [
+          {
+            book_hash: 's-hydrate',
+            format: 'EPUB',
+            title: 'Previously Removed',
+            author: 'Real Author',
+            created_at: '2026-01-01T00:00:00Z',
+            updated_at: '2026-01-02T00:00:00Z',
+            deleted_at: '2026-01-03T00:00:00Z',
+            uploaded_at: '2026-01-01T00:00:00Z',
+          },
+        ],
+      }),
+    );
+    const revived = await hydrateServerBook(synthetic);
+    expect(revived.deletedAt).toBeUndefined();
+    expect(revived.syncedAt).toBeUndefined();
+    expect(revived.updatedAt).toBeGreaterThan(Date.parse('2026-01-03T00:00:00Z'));
+
+    // Fallback when sync endpoint errors still strips synthetic marker and keeps syncedAt.
     h.fetch.mockResolvedValueOnce({ ok: false, status: 500 });
     const fallback = await hydrateServerBook(synthetic);
     expect(fallback.hash).toBe('s-hydrate');
     expect(isSyntheticServerBook(fallback)).toBe(false);
     expect(fallback.syncedAt).toBeTruthy();
+  });
+
+  it('fetches paginated library catalog, shelves, and updates book state via /api/v1 (ADR 0014)', async () => {
+    h.fetch.mockResolvedValueOnce(
+      page({ items: [serverItem('cat-1')], total: 42, nextCursor: 'cur-2' }),
+    );
+    const catalog = await listLibraryBooks({
+      q: 'dune',
+      format: 'EPUB',
+      sort: 'title',
+      order: 'asc',
+      limit: 40,
+      cursor: 'cur-1',
+    });
+    expect(catalog?.total).toBe(42);
+    expect(catalog?.nextCursor).toBe('cur-2');
+    const listUrl = new URL(h.fetch.mock.calls[0]![0] as string);
+    expect(listUrl.pathname).toBe('/api/v1/books');
+    expect(listUrl.searchParams.get('q')).toBe('dune');
+    expect(listUrl.searchParams.get('format')).toBe('EPUB');
+    expect(listUrl.searchParams.get('sort')).toBe('title');
+    expect(listUrl.searchParams.get('order')).toBe('asc');
+    expect(listUrl.searchParams.get('limit')).toBe('40');
+    expect(listUrl.searchParams.get('cursor')).toBe('cur-1');
+
+    h.fetch.mockResolvedValueOnce(
+      page({ items: [{ path: 'SciFi', name: 'SciFi', depth: 0, count: 3, totalCount: 3 }] }),
+    );
+    const shelves = await listServerShelves();
+    expect(shelves).toHaveLength(1);
+    expect(shelves![0]!.path).toBe('SciFi');
+
+    h.fetch.mockResolvedValueOnce(
+      page(serverItem('cat-1', { state: { shelf: 'SciFi/Classics' } })),
+    );
+    const updated = await setServerBookState('cat-1', { shelf: 'SciFi/Classics' });
+    expect(updated?.state?.shelf).toBe('SciFi/Classics');
+    const [stateUrl, stateInit] = h.fetch.mock.calls[2]!;
+    expect(stateUrl).toBe('https://x/api/v1/books/cat-1/state');
+    expect(stateInit.method).toBe('PUT');
+    expect(JSON.parse(stateInit.body as string)).toEqual({ shelf: 'SciFi/Classics' });
   });
 
   it('supports loadMore cursor pagination, retry after fallback, and avoids flashing to empty on next query (UI-P0-2)', async () => {

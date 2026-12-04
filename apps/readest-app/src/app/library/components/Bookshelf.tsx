@@ -121,6 +121,7 @@ interface BookshelfProps {
   contentSearch: ContentSearchRequest | null;
   onSearchContents: () => void;
   onSearchProgress?: (value: number | null) => void;
+  onBrowseServerLibrary?: () => void;
 }
 
 const DEFAULT_FOOTER_HEIGHT = 34;
@@ -145,6 +146,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   contentSearch,
   onSearchContents,
   onSearchProgress,
+  onBrowseServerLibrary,
 }) => {
   const _ = useTranslation();
   const router = useRouter();
@@ -324,11 +326,20 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   );
   const modalLibraryBooks = useMemo(() => {
     if (pendingModalBooks.length === 0) return libraryBooks;
-    const store = useLibraryStore.getState();
-    const extra = pendingModalBooks
-      .filter((book) => !store.getBookByHash(book.hash))
-      .map((book) => ({ ...book }));
-    return extra.length > 0 ? [...libraryBooks, ...extra] : libraryBooks;
+    const pendingByHash = new Map(pendingModalBooks.map((book) => [book.hash, { ...book }]));
+    let replaced = false;
+    const next = libraryBooks.map((book) => {
+      const replacement = pendingByHash.get(book.hash);
+      if (replacement && book.deletedAt) {
+        pendingByHash.delete(book.hash);
+        replaced = true;
+        return replacement;
+      }
+      pendingByHash.delete(book.hash);
+      return book;
+    });
+    if (pendingByHash.size === 0 && !replaced) return libraryBooks;
+    return [...next, ...pendingByHash.values()];
   }, [libraryBooks, pendingModalBooks]);
 
   const manualGroupName = groupBy === LibraryGroupByType.Group ? getGroupName(groupId) : undefined;
@@ -617,15 +628,18 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   const hydrateMissingBooks = useCallback(
     async (hashes: string[]): Promise<Book[]> => {
       const store = useLibraryStore.getState();
-      const missing: Book[] = [];
+      const missing: Array<{ candidate: Book; existing?: Book }> = [];
       for (const id of hashes) {
-        if (store.getBookByHash(id)) continue;
+        const existing = store.getBookByHash(id);
+        if (existing && !existing.deletedAt) continue;
         const candidate = filteredByHash.get(id);
-        if (candidate) missing.push(candidate);
+        if (candidate) missing.push({ candidate, existing });
       }
       if (missing.length === 0) return [];
       return Promise.all(
-        missing.map((book) => (isSyntheticServerBook(book) ? hydrateServerBook(book) : book)),
+        missing.map(({ candidate, existing }) =>
+          isSyntheticServerBook(candidate) ? hydrateServerBook(candidate, existing) : candidate,
+        ),
       );
     },
     [filteredByHash],
@@ -844,11 +858,12 @@ const Bookshelf: React.FC<BookshelfProps> = ({
     }
 
     const hydrated = await Promise.all(
-      candidates.map((book) =>
-        isSyntheticServerBook(book) && !store.getBookByHash(book.hash)
-          ? hydrateServerBook(book)
-          : book,
-      ),
+      candidates.map((book) => {
+        const existing = store.getBookByHash(book.hash);
+        return isSyntheticServerBook(book) && (!existing || existing.deletedAt)
+          ? hydrateServerBook(book, existing)
+          : book;
+      }),
     );
     const booksToUpdate = hydrated.map((book) => withReadingStatus(book, status));
 
@@ -863,9 +878,10 @@ const Bookshelf: React.FC<BookshelfProps> = ({
 
   const handleUpdateReadingStatus = useCallback(
     async (book: Book, status: ReadingStatus | undefined) => {
+      const existing = useLibraryStore.getState().getBookByHash(book.hash);
       const target =
-        isSyntheticServerBook(book) && !useLibraryStore.getState().getBookByHash(book.hash)
-          ? await hydrateServerBook(book)
+        isSyntheticServerBook(book) && (!existing || existing.deletedAt)
+          ? await hydrateServerBook(book, existing)
           : book;
       const updatedBook = withReadingStatus(target, status);
       await updateBooks(envConfig, [updatedBook]);
@@ -1356,7 +1372,10 @@ const Bookshelf: React.FC<BookshelfProps> = ({
       )}
       {!visibleBooks.length && !queryTerm ? (
         <div className='flex min-h-0 flex-1 items-center-safe justify-center overflow-y-auto p-6'>
-          <LibraryEmptyState onImport={handleImportBooks} />
+          <LibraryEmptyState
+            onImport={handleImportBooks}
+            onBrowseServerLibrary={onBrowseServerLibrary}
+          />
         </div>
       ) : contentSearch?.query.trim() && appService ? (
         <LibrarySearchResults

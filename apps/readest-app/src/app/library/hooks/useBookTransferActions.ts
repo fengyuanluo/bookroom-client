@@ -185,15 +185,21 @@ export const useBookTransferActions = (
 
       if (redownload || !queued) {
         const synthetic = isSyntheticServerBook(book);
+        const existingLocal = synthetic
+          ? useLibraryStore.getState().getBookByHash(book.hash)
+          : undefined;
         const targetBook = synthetic
-          ? (useLibraryStore.getState().getBookByHash(book.hash) ?? (await hydrateServerBook(book)))
+          ? existingLocal && !existingLocal.deletedAt
+            ? existingLocal
+            : await hydrateServerBook(book, existingLocal)
           : book;
         const tracker = trackProgress(targetBook.hash);
         try {
           await appService?.downloadBook(targetBook, false, redownload, tracker.onProgress);
           recordFlow({ ...CLOUD_DOWNLOAD, bookTitle: targetBook.title });
           tracker.done();
-          if (synthetic && !useLibraryStore.getState().getBookByHash(targetBook.hash)) {
+          const currentLocal = useLibraryStore.getState().getBookByHash(targetBook.hash);
+          if (synthetic && (!currentLocal || currentLocal.deletedAt)) {
             await useLibraryStore.getState().upsertBook(envConfig, targetBook);
           } else {
             await updateBook(envConfig, targetBook);
@@ -231,8 +237,11 @@ export const useBookTransferActions = (
       // and upsert its authoritative row first so TransferManager can resolve
       // it from getLibrary() and persist downloadedAt on completion.
       let queuedBook = book;
-      if (isSyntheticServerBook(book) && !useLibraryStore.getState().getBookByHash(book.hash)) {
-        queuedBook = await hydrateServerBook(book);
+      const existingQueued = isSyntheticServerBook(book)
+        ? useLibraryStore.getState().getBookByHash(book.hash)
+        : undefined;
+      if (isSyntheticServerBook(book) && (!existingQueued || existingQueued.deletedAt)) {
+        queuedBook = await hydrateServerBook(book, existingQueued);
         await useLibraryStore.getState().upsertBook(envConfig, queuedBook);
       }
 

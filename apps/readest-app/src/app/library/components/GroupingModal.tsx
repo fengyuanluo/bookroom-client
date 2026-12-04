@@ -29,6 +29,8 @@ interface GroupingModalProps {
   parentGroupName: string;
   /** Full path of the one group the selection stands for, if any. */
   renameGroupName?: string;
+  /** Optional custom handler invoked when confirming a shelf selection (or null to remove from shelf). */
+  onConfirmGrouping?: (group: BookGroupType | null) => Promise<void> | void;
   onCancel: () => void;
   onConfirm: () => void;
 }
@@ -38,6 +40,7 @@ const GroupingModal: React.FC<GroupingModalProps> = ({
   selectedBooks,
   parentGroupName,
   renameGroupName,
+  onConfirmGrouping,
   onCancel,
   onConfirm,
 }) => {
@@ -133,7 +136,18 @@ const GroupingModal: React.FC<GroupingModalProps> = ({
     setIsRenaming(true);
   };
 
-  const handleRemoveFromGroup = () => {
+  const handleRemoveFromGroup = async () => {
+    if (savingRef.current) return;
+    if (onConfirmGrouping) {
+      savingRef.current = true;
+      try {
+        await onConfirmGrouping(null);
+        onConfirm();
+      } finally {
+        savingRef.current = false;
+      }
+      return;
+    }
     selectedBooks.forEach((id) => {
       for (const book of libraryBooks.filter((book) => book.hash === id || book.groupId === id)) {
         if (
@@ -243,10 +257,26 @@ const GroupingModal: React.FC<GroupingModalProps> = ({
     setCurrentPath(path);
   };
 
-  const handleConfirmGrouping = () => {
+  const handleConfirmGrouping = async () => {
+    if (savingRef.current || !selectedGroup) return;
+    if (onConfirmGrouping) {
+      savingRef.current = true;
+      try {
+        await onConfirmGrouping(selectedGroup);
+        onConfirm();
+      } finally {
+        savingRef.current = false;
+      }
+      return;
+    }
     selectedBooks.forEach((id) => {
       for (const book of libraryBooks.filter((book) => book.hash === id || book.groupId === id)) {
         if (book && selectedGroup) {
+          if (book.deletedAt) {
+            const revivedAt = Math.max(Date.now(), (book.updatedAt ?? 0) + 1, book.deletedAt + 1);
+            book.deletedAt = undefined;
+            book.updatedAt = revivedAt;
+          }
           setBookGroup(book, selectedGroup.id, selectedGroup.name);
         }
       }

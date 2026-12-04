@@ -153,6 +153,30 @@ export interface ServerBook {
   updatedAt: string;
 }
 
+export interface ServerShelf {
+  path: string;
+  name: string;
+  depth: number;
+  count: number;
+  totalCount: number;
+}
+
+export type ServerLibrarySort = 'added' | 'updated' | 'title' | 'author' | 'lastRead';
+export type ServerLibraryOrder = 'asc' | 'desc';
+
+export interface LibraryBooksQuery {
+  q?: string;
+  shelf?: string;
+  recursive?: boolean;
+  tag?: string;
+  format?: string;
+  sort?: ServerLibrarySort;
+  order?: ServerLibraryOrder;
+  cursor?: string;
+  limit?: number;
+  signal?: AbortSignal;
+}
+
 export interface ServerBookPage {
   items: ServerBook[];
   total: number;
@@ -164,6 +188,121 @@ export interface ServerSearchResult {
   total: number;
   truncated: boolean;
   nextCursor?: string;
+}
+
+export const SERVER_CATALOG_PAGE_SIZE = 40;
+
+/**
+ * Fetch a single bounded page of the shared BookRoom library (`GET /api/v1/books`).
+ * Used by the paginated Server Library Browser (ADR 0014) so clients can browse
+ * tens of thousands of books without syncing the full library locally.
+ */
+export async function listLibraryBooks(opts?: LibraryBooksQuery): Promise<ServerBookPage | null> {
+  const base = getBaseUrl();
+  const token = await getValidAccessToken();
+  if (!base || !token) return null;
+
+  const params = new URLSearchParams();
+  const trimmedQ = opts?.q?.trim();
+  if (trimmedQ) {
+    params.set('q', trimmedQ.slice(0, SERVER_BOOK_SEARCH_MAX_QUERY_LENGTH));
+  }
+  if (opts?.shelf !== undefined) {
+    params.set('shelf', opts.shelf);
+  }
+  if (opts?.recursive) {
+    params.set('recursive', 'true');
+  }
+  if (opts?.tag) {
+    params.set('tag', opts.tag);
+  }
+  if (opts?.format) {
+    params.set('format', opts.format);
+  }
+  if (opts?.sort) {
+    params.set('sort', opts.sort);
+  }
+  if (opts?.order) {
+    params.set('order', opts.order);
+  }
+  if (opts?.cursor) {
+    params.set('cursor', opts.cursor);
+  }
+  const limit = Math.max(1, Math.min(200, opts?.limit ?? SERVER_CATALOG_PAGE_SIZE));
+  params.set('limit', String(limit));
+
+  const response = await fetch(`${base}/api/v1/books?${params.toString()}`, {
+    method: 'GET',
+    headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+    signal: opts?.signal,
+  });
+  if (!response.ok) {
+    const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
+    throw new Error(problem?.detail || response.statusText);
+  }
+  return (await response.json()) as ServerBookPage;
+}
+
+/**
+ * List the signed-in user's shelves on BookRoom (`GET /api/v1/shelves`).
+ */
+export async function listServerShelves(signal?: AbortSignal): Promise<ServerShelf[] | null> {
+  const base = getBaseUrl();
+  const token = await getValidAccessToken();
+  if (!base || !token) return null;
+
+  const response = await fetch(`${base}/api/v1/shelves`, {
+    method: 'GET',
+    headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+    signal,
+  });
+  if (!response.ok) {
+    const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
+    throw new Error(problem?.detail || response.statusText);
+  }
+  const data = (await response.json()) as { items?: ServerShelf[] };
+  return data.items ?? [];
+}
+
+/**
+ * Update a book's shelf and/or reading status on BookRoom (`PUT /api/v1/books/{hash}/state`).
+ * Under ADR 0014, assigning a non-empty shelf or reading status atomically materializes
+ * (or revives) the user's authoritative `books` sync row on the server.
+ * Only keys present on `state` are sent (absent keys are left untouched by the server).
+ */
+export async function setServerBookState(
+  hash: string,
+  state: { shelf?: string | null; readingStatus?: ReadingStatus | null },
+  opts?: { signal?: AbortSignal },
+): Promise<ServerBook | null> {
+  const base = getBaseUrl();
+  const token = await getValidAccessToken();
+  if (!base || !token) return null;
+
+  const payload: { shelf?: string | null; readingStatus?: ReadingStatus | null } = {};
+  if ('shelf' in state) {
+    payload.shelf = state.shelf ?? null;
+  }
+  if ('readingStatus' in state) {
+    payload.readingStatus = state.readingStatus ?? null;
+  }
+  if (Object.keys(payload).length === 0) return null;
+
+  const response = await fetch(`${base}/api/v1/books/${encodeURIComponent(hash)}/state`, {
+    method: 'PUT',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+    signal: opts?.signal,
+  });
+  if (!response.ok) {
+    const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
+    throw new Error(problem?.detail || response.statusText);
+  }
+  return (await response.json()) as ServerBook;
 }
 
 /**
@@ -217,17 +356,15 @@ export async function searchLibraryBooks(
   return { items, total, truncated: false, nextCursor: undefined };
 }
 
-/**
- * Fetch the authoritative BookRoom sync row for a single book hash via
- * `GET /api/sync?since=0&type=books&book=<hash>`. Used before persisting or
- * mutating a synthesized server-search result so incomplete search summaries
- * never overwrite authoritative server fields (coverHash, metadata, status,
- * LWW timestamps).
- */
-export async function fetchServerSyncBook(hash: string): Promise<Book | null> {
+type ServerSyncBookFetchResult =
+  | { status: 'found'; book: Book }
+  | { status: 'not_found' }
+  | { status: 'error' };
+
+async function fetchServerSyncBookWithStatus(hash: string): Promise<ServerSyncBookFetchResult> {
   const token = await getValidAccessToken();
   const base = getBaseUrl();
-  if (!base || !token) return null;
+  if (!base || !token) return { status: 'error' };
   const apiBase = `${base.replace(/\/+$/, '')}/api`;
 
   try {
@@ -236,32 +373,73 @@ export async function fetchServerSyncBook(hash: string): Promise<Book | null> {
       method: 'GET',
       headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
     });
-    if (!response.ok) return null;
+    if (!response.ok) return { status: 'error' };
     const data = (await response.json().catch(() => null)) as { books?: DBBook[] } | null;
-    const row = data?.books?.find((b) => b.book_hash === hash) ?? data?.books?.[0];
-    if (!row) return null;
+    const row = data?.books?.find((b) => b.book_hash === hash);
+    if (!row) return { status: 'not_found' };
     const hydrated = transformBookFromDB(row);
     hydrated.remote = 'bookroom';
     hydrated.syncedAt = Date.now();
     if (hydrated.metadata?.language && !hydrated.primaryLanguage) {
       hydrated.primaryLanguage = getPrimaryLanguage(hydrated.metadata.language);
     }
-    return hydrated;
+    return { status: 'found', book: hydrated };
   } catch {
-    return null;
+    return { status: 'error' };
   }
 }
 
 /**
- * Resolve an authoritative Book row for a synthesized server-search result
- * before inserting it into `libraryStore` or mutating it. Falls back to a
- * non-synthetic clone stamped with `syncedAt` if the sync endpoint cannot be
- * reached, so `getNewBooks()` still does not blindly overwrite server data
- * unless the user explicitly mutated a field.
+ * Fetch the authoritative BookRoom sync row for a single book hash via
+ * `GET /api/sync?since=0&type=books&book=<hash>`. Used before persisting or
+ * mutating a synthesized server-search result so incomplete search summaries
+ * never overwrite authoritative server fields (coverHash, metadata, status,
+ * LWW timestamps).
  */
-export async function hydrateServerBook(book: Book): Promise<Book> {
-  const authoritative = await fetchServerSyncBook(book.hash);
-  if (authoritative) {
+export async function fetchServerSyncBook(hash: string): Promise<Book | null> {
+  const result = await fetchServerSyncBookWithStatus(hash);
+  return result.status === 'found' ? result.book : null;
+}
+
+/**
+ * Resolve an authoritative Book row for a synthesized server-search result
+ * before inserting it into `libraryStore` or mutating it.
+ * - Live server row -> returns authoritative row stamped with `syncedAt`.
+ * - Tombstoned server row -> revives it (clears `deletedAt`, advances `updatedAt`
+ *   past the tombstone, leaves `syncedAt` undefined so the next push resurrects it).
+ * - Confirmed absent on server (ADR 0014 unshelved library book) -> strips
+ *   synthetic marker and leaves `syncedAt` undefined so opening/mutating pushes
+ *   and materializes the row on BookRoom.
+ * - Unreachable server -> keeps `syncedAt` set so offline actions do not blindly
+ *   overwrite unknown server data.
+ */
+export async function hydrateServerBook(book: Book, priorLocal?: Book): Promise<Book> {
+  const result = await fetchServerSyncBookWithStatus(book.hash);
+  const reviveFloor = Math.max(
+    Date.now(),
+    (book.updatedAt ?? 0) + 1,
+    (priorLocal?.updatedAt ?? 0) + 1,
+    (priorLocal?.deletedAt ?? 0) + 1,
+  );
+  if (result.status === 'found') {
+    const authoritative = result.book;
+    if (authoritative.deletedAt) {
+      const revivedAt = Math.max(
+        reviveFloor,
+        (authoritative.updatedAt ?? 0) + 1,
+        authoritative.deletedAt + 1,
+      );
+      return {
+        ...authoritative,
+        deletedAt: undefined,
+        updatedAt: revivedAt,
+        syncedAt: undefined,
+        ...(book.downloadedAt ? { downloadedAt: book.downloadedAt } : {}),
+        ...(book.coverImageUrl && !authoritative.coverImageUrl
+          ? { coverImageUrl: book.coverImageUrl }
+          : {}),
+      };
+    }
     return {
       ...authoritative,
       ...(book.downloadedAt ? { downloadedAt: book.downloadedAt } : {}),
@@ -270,9 +448,19 @@ export async function hydrateServerBook(book: Book): Promise<Book> {
         : {}),
     };
   }
+  if (result.status === 'not_found') {
+    return {
+      ...book,
+      remote: 'bookroom',
+      deletedAt: undefined,
+      updatedAt: reviveFloor,
+      syncedAt: undefined,
+    };
+  }
   return {
     ...book,
     remote: 'bookroom',
+    deletedAt: undefined,
     syncedAt: book.syncedAt ?? Date.now(),
   };
 }

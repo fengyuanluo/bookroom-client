@@ -95,9 +95,11 @@ export async function pullBooksPaged(
   since: number,
   onPage?: (cursor: number) => void,
   pageSize = BOOKS_PULL_PAGE_SIZE,
+  onComplete?: (complete: boolean) => void,
 ): Promise<BookDataRecord[]> {
   const byHash = new Map<string, BookDataRecord>();
   let cursor = since;
+  let completed = true;
   for (;;) {
     let page: BookDataRecord[];
     try {
@@ -109,6 +111,7 @@ export async function pullBooksPaged(
       // past them, so dropping them here would skip their rows forever. Keep
       // the partial delta — it matches the cursor — and resume next sync.
       if (cursor === since) throw err;
+      completed = false;
       break;
     }
     for (const rec of page) {
@@ -123,6 +126,7 @@ export async function pullBooksPaged(
     }
     if (page.length < pageSize) break;
   }
+  onComplete?.(completed);
   return [...byHash.values()];
 }
 
@@ -186,6 +190,8 @@ export function useSync(bookKey?: string) {
     notes: null,
   });
   const [syncedBooks, setSyncedBooks] = useState<Book[] | null>(null);
+  const [syncedBooksIsFullPull, setSyncedBooksIsFullPull] = useState(false);
+  const pendingFullBooksPullRef = useRef(false);
   const [syncedConfigs, setSyncedConfigs] = useState<BookConfig[] | null>(null);
   const [syncedNotes, setSyncedNotes] = useState<BookNote[] | null>(null);
 
@@ -206,6 +212,8 @@ export function useSync(bookKey?: string) {
       setLastSyncedAtNotes(0);
       setSyncResult({ books: null, configs: null, notes: null });
       setSyncedBooks(null);
+      setSyncedBooksIsFullPull(false);
+      pendingFullBooksPullRef.current = false;
       setSyncedConfigs(null);
       setSyncedNotes(null);
       setLastSyncedAtInited(false);
@@ -278,6 +286,7 @@ export function useSync(bookKey?: string) {
 
     try {
       let records: BookDataRecord[] | null | undefined;
+      let isCompleteFullBooksPull = false;
       if (type === 'books' && !bookId && !metaHash) {
         records = await pullBooksPaged(
           async (cursor, limit) => {
@@ -293,7 +302,12 @@ export function useSync(bookKey?: string) {
             settings.lastSyncedAtBooks = cursor;
             setSettings(settings);
           },
+          BOOKS_PULL_PAGE_SIZE,
+          (complete) => {
+            isCompleteFullBooksPull = since === 0 && complete;
+          },
         );
+        pendingFullBooksPullRef.current = isCompleteFullBooksPull;
       } else {
         const result = await syncClient.pullChanges(since, type, bookId, metaHash);
         records = (result as unknown as Record<string, BookDataRecord[] | null | undefined>)[type];
@@ -374,6 +388,9 @@ export function useSync(bookKey?: string) {
 
     try {
       const result = await syncClient.pushChanges(payload);
+      if (payload.books) {
+        pendingFullBooksPullRef.current = false;
+      }
       setSyncResult(result);
       for (const type of pushedTypes) {
         const seenUpTo = lastSeenAt(type, bookKey);
@@ -494,7 +511,11 @@ export function useSync(bookKey?: string) {
       const notes = dbBookNotes?.map((dbBookNote) =>
         transformsFromDB['notes'](dbBookNote as unknown as DBBookNote),
       );
-      if (books) setSyncedBooks(books);
+      if (books) {
+        setSyncedBooksIsFullPull(pendingFullBooksPullRef.current);
+        pendingFullBooksPullRef.current = false;
+        setSyncedBooks(books);
+      }
       if (configs) setSyncedConfigs(configs);
       if (notes) setSyncedNotes(notes);
     }
@@ -505,6 +526,7 @@ export function useSync(bookKey?: string) {
     syncError,
     syncResult,
     syncedBooks,
+    syncedBooksIsFullPull,
     syncedConfigs,
     syncedNotes,
     lastSyncedAtBooks,

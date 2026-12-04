@@ -2,7 +2,7 @@ import clsx from 'clsx';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { FaChevronDown, FaSearch } from 'react-icons/fa';
 import { MdClose, MdDevices, MdHistory, MdManageSearch } from 'react-icons/md';
-import { PiPlus } from 'react-icons/pi';
+import { PiBooks, PiPlus } from 'react-icons/pi';
 import { PiSelectionAll, PiSelectionAllFill } from 'react-icons/pi';
 import { PiDotsThreeCircle } from 'react-icons/pi';
 import { MdOutlineMenu } from 'react-icons/md';
@@ -44,6 +44,7 @@ interface LibraryHeaderProps {
   onImportBooksFromDirectory?: () => void;
   onImportFromWebBrowser?: () => void;
   onOpenCatalogManager: () => void;
+  onOpenServerCatalog?: () => void;
   onToggleSelectMode: () => void;
   onSelectAll: () => void;
   onDeselectAll: () => void;
@@ -65,6 +66,7 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
   onImportBooksFromDirectory,
   onImportFromWebBrowser,
   onOpenCatalogManager,
+  onOpenServerCatalog,
   onToggleSelectMode,
   onSelectAll,
   onDeselectAll,
@@ -455,6 +457,24 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
           </div>
         ) : (
           <div className='flex h-full shrink-0 items-center gap-x-2 sm:gap-x-3'>
+            {currentRemote === 'bookroom' && onOpenServerCatalog && (
+              <button
+                type='button'
+                onClick={onOpenServerCatalog}
+                aria-label={_('Browse Library')}
+                title={_('Browse Library')}
+                className={clsx(
+                  'exclude-title-bar-mousedown eink-bordered border-base-300 bg-base-200/70 hover:bg-base-300/80',
+                  'text-base-content/85 hover:text-base-content inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border text-xs font-medium',
+                  'transition-colors duration-200 active:scale-[0.98]',
+                  'focus-visible:ring-base-content/25 focus-visible:outline-hidden focus-visible:ring-2',
+                  searchQuery ? 'w-8 px-0 sm:w-auto sm:px-2.5' : 'w-8 px-0 sm:w-auto sm:px-2.5',
+                )}
+              >
+                <PiBooks aria-hidden='true' className='h-4 w-4 shrink-0' />
+                <span className='hidden truncate sm:inline'>{_('Browse Library')}</span>
+              </button>
+            )}
             <button
               type='button'
               onClick={handleOpenLibrarySource}

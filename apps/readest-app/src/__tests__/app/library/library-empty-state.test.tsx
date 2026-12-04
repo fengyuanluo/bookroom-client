@@ -93,16 +93,20 @@ describe('LibraryEmptyState', () => {
     expect(saveSysSettingsMock).toHaveBeenCalledWith({}, 'currentRemote', 'local');
   });
 
-  it('shows BookRoom empty state with Import and Switch Remote when signed in', () => {
+  it('shows BookRoom empty state with Browse Library, Import, and Switch Remote when signed in', () => {
     useSettingsStore.setState({
       settings: { currentRemote: 'bookroom' } as unknown as SystemSettings,
     });
     useEnvMock.mockReturnValue({ envConfig: {}, appService: { isMobile: false } });
     useAuthMock.mockReturnValue({ user: { id: 'stub-user' } });
     const handleImport = vi.fn();
-    render(<LibraryEmptyState onImport={handleImport} />);
+    const handleBrowse = vi.fn();
+    render(<LibraryEmptyState onImport={handleImport} onBrowseServerLibrary={handleBrowse} />);
 
-    expect(screen.getByRole('heading', { name: 'Your BookRoom library is empty' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Your BookRoom shelves are empty' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Browse Library' }));
+    expect(handleBrowse).toHaveBeenCalledTimes(1);
+
     fireEvent.click(screen.getByRole('button', { name: 'Import Books' }));
     expect(handleImport).toHaveBeenCalledTimes(1);
 

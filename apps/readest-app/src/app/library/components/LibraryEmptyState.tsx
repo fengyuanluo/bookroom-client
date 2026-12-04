@@ -15,9 +15,13 @@ import LibraryImportButton from './LibraryImportButton';
 
 interface LibraryEmptyStateProps {
   onImport: (anchor: HTMLElement) => void;
+  onBrowseServerLibrary?: () => void;
 }
 
-const LibraryEmptyState: React.FC<LibraryEmptyStateProps> = ({ onImport }) => {
+const LibraryEmptyState: React.FC<LibraryEmptyStateProps> = ({
+  onImport,
+  onBrowseServerLibrary,
+}) => {
   const _ = useTranslation();
   const { envConfig, appService } = useEnv();
   const { user } = useAuth();
@@ -66,11 +70,11 @@ const LibraryEmptyState: React.FC<LibraryEmptyStateProps> = ({ onImport }) => {
       'Sign in to access your BookRoom library, or switch to This Device to read local books.',
     );
   } else if (isBookRoom) {
-    heading = _('Your BookRoom library is empty');
+    heading = _('Your BookRoom shelves are empty');
     description = isMobile
-      ? _('Pick a book from your device to upload it to BookRoom.')
+      ? _('Browse the BookRoom library to add books to a shelf, or upload a book from your device.')
       : _(
-          'Drop a book anywhere on this window, or pick one from your computer to upload it to BookRoom.',
+          'Browse the BookRoom library to add books to a shelf, drop a book onto this window, or upload one from your computer.',
         );
   } else if (isOPDS) {
     heading = _('No books from {{remote}} yet', { remote: remoteLabel });
@@ -154,6 +158,36 @@ const LibraryEmptyState: React.FC<LibraryEmptyStateProps> = ({ onImport }) => {
                 className={clsx(
                   'btn w-full rounded-lg transition-colors duration-200 active:scale-[0.99]',
                   opdsCatalog ? 'btn-outline eink-bordered' : 'btn-primary',
+                )}
+                onClick={openLibrarySource}
+              >
+                {_('Switch Remote')}
+              </button>
+            </>
+          ) : isBookRoom && user && onBrowseServerLibrary ? (
+            <>
+              <button
+                type='button'
+                className='btn btn-primary w-full rounded-lg transition-colors duration-200 active:scale-[0.99]'
+                onClick={onBrowseServerLibrary}
+              >
+                {_('Browse Library')}
+              </button>
+              <button
+                type='button'
+                aria-label={_('Import Books')}
+                aria-haspopup='menu'
+                className='btn btn-outline eink-bordered w-full rounded-lg transition-colors duration-200 active:scale-[0.99]'
+                onClick={(event) => onImport(event.currentTarget)}
+              >
+                {_('Import Books')}
+              </button>
+              <button
+                type='button'
+                className={clsx(
+                  'text-base-content/75 hover:text-base-content mt-1 py-2 text-sm font-medium',
+                  'underline underline-offset-4',
+                  'focus-visible:text-base-content focus-visible:ring-base-content/30 rounded-md focus-visible:outline-hidden focus-visible:ring-2',
                 )}
                 onClick={openLibrarySource}
               >

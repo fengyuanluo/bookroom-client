@@ -1,0 +1,137 @@
+// @vitest-environment happy-dom
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { Book } from '@/types/book';
+import { useLibraryStore } from '@/store/libraryStore';
+import ServerCatalogDialog from '@/app/library/components/ServerCatalogDialog';
+
+const h = vi.hoisted(() => ({
+  listLibraryBooks: vi.fn(),
+}));
+
+vi.mock('@/hooks/useTranslation', () => ({
+  useTranslation: () => (key: string, options?: Record<string, string | number>) => {
+    if (!options) return key;
+    return key.replace(/{{(\w+)}}/g, (_match, name) => String(options[name] ?? ''));
+  },
+}));
+
+vi.mock('@/components/BookCover', () => ({
+  default: ({ book }: { book: Book }) => <div data-testid={`cover-${book.hash}`}>{book.title}</div>,
+}));
+
+vi.mock('@/services/bookroom/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/services/bookroom/api')>();
+  return {
+    ...actual,
+    listLibraryBooks: (...args: unknown[]) => h.listLibraryBooks(...args),
+  };
+});
+
+const makeItem = (hash: string, overrides: Record<string, unknown> = {}) => ({
+  hash,
+  format: 'EPUB',
+  size: 1024 * 512,
+  title: `Book ${hash}`,
+  authors: ['Author Name'],
+  tags: [],
+  hasCover: true,
+  addedAt: '2026-01-01T00:00:00Z',
+  updatedAt: '2026-01-01T00:00:00Z',
+  ...overrides,
+});
+
+beforeEach(() => {
+  h.listLibraryBooks.mockReset();
+  useLibraryStore.getState().setLibrary([]);
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+describe('ServerCatalogDialog', () => {
+  it('loads paginated server books, hides unsupported CBR, shows live shelf badges, and loads more via cursor', async () => {
+    useLibraryStore.getState().setLibrary([
+      {
+        hash: 'b1',
+        format: 'EPUB',
+        title: 'Book b1',
+        author: 'Author Name',
+        remote: 'bookroom',
+        groupName: 'SciFi/Classics',
+        groupId: '1234567',
+        createdAt: 1,
+        updatedAt: 1,
+      } as Book,
+    ]);
+    h.listLibraryBooks
+      .mockResolvedValueOnce({
+        items: [makeItem('b1'), makeItem('cbr-1', { format: 'CBR' })],
+        total: 3,
+        nextCursor: 'cursor-2',
+      })
+      .mockResolvedValueOnce({
+        items: [makeItem('b2')],
+        total: 3,
+        nextCursor: undefined,
+      });
+
+    const onAddToShelf = vi.fn();
+    const onOpenBook = vi.fn();
+    const onClose = vi.fn();
+
+    render(
+      <ServerCatalogDialog
+        isOpen
+        onClose={onClose}
+        onAddToShelf={onAddToShelf}
+        onOpenBook={onOpenBook}
+      />,
+    );
+
+    await waitFor(() => expect(screen.getByText('SciFi/Classics')).toBeTruthy());
+    // CBR is filtered out per ADR 0012.
+    expect(screen.queryByTestId('cover-cbr-1')).toBeNull();
+    // Already-shelved book offers "Change Shelf".
+    fireEvent.click(screen.getByRole('button', { name: 'Change Shelf' }));
+    expect(onAddToShelf).toHaveBeenCalledWith(expect.objectContaining({ hash: 'b1' }));
+
+    // Load more appends page 2 using cursor-2.
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await waitFor(() => expect(screen.getByTestId('cover-b2')).toBeTruthy());
+    expect(h.listLibraryBooks).toHaveBeenLastCalledWith(
+      expect.objectContaining({ cursor: 'cursor-2' }),
+    );
+
+    // Clicking "Add to Shelf" on unshelved b2 passes synthetic server book.
+    fireEvent.click(screen.getByRole('button', { name: 'Add to Shelf' }));
+    expect(onAddToShelf).toHaveBeenLastCalledWith(expect.objectContaining({ hash: 'b2' }));
+
+    // Clicking Read closes dialog and opens book.
+    const readButtons = screen.getAllByRole('button', { name: 'Read' });
+    fireEvent.click(readButtons[1]!);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onOpenBook).toHaveBeenCalledWith(expect.objectContaining({ hash: 'b2' }));
+  });
+
+  it('recovers from network errors via Retry and filters by format and sort', async () => {
+    h.listLibraryBooks
+      .mockRejectedValueOnce(new Error('Server unreachable'))
+      .mockResolvedValueOnce({ items: [makeItem('b1')], total: 1 })
+      .mockResolvedValueOnce({ items: [makeItem('p1', { format: 'PDF' })], total: 1 });
+
+    render(
+      <ServerCatalogDialog isOpen onClose={vi.fn()} onAddToShelf={vi.fn()} onOpenBook={vi.fn()} />,
+    );
+
+    await waitFor(() => expect(screen.getByText('Server unreachable')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.getByTestId('cover-b1')).toBeTruthy());
+
+    fireEvent.change(screen.getByLabelText('Filter by format'), { target: { value: 'PDF' } });
+    await waitFor(() => expect(screen.getByTestId('cover-p1')).toBeTruthy());
+    expect(h.listLibraryBooks).toHaveBeenLastCalledWith(expect.objectContaining({ format: 'PDF' }));
+  });
+});

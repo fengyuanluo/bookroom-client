@@ -29,6 +29,26 @@ import {
 } from '@/app/library/utils/libraryUtils';
 import { getBookChangedAt, getPrimaryLanguage, pickFresherGroup } from '@/utils/book';
 
+const SHELF_SCOPED_RECONCILE_PREFIX = 'bookroom:shelf-scoped-reconciled-v1:';
+
+const getReconcileKey = (userId: string) => `${SHELF_SCOPED_RECONCILE_PREFIX}${userId}`;
+
+/**
+ * True for an untouched ADR 0013 cloud-only placeholder (no shelf, no reading
+ * status, no progress, not downloaded, no local path). Under ADR 0014, a full
+ * pull (`since === 0`) prunes these placeholders when the server no longer
+ * returns them in the user's shelf-scoped `books` table.
+ */
+const isUntouchedBookRoomPlaceholder = (book: Book): boolean =>
+  isOnBookRoom(book) &&
+  !!book.syncedAt &&
+  !book.downloadedAt &&
+  !book.filePath &&
+  !book.deletedAt &&
+  !book.groupName &&
+  !book.readingStatus &&
+  !book.progress;
+
 export const useBooksSync = () => {
   const _ = useTranslation();
   const { user } = useAuth();
@@ -40,7 +60,13 @@ export const useBooksSync = () => {
   const setIsSyncing = useLibraryStore((s) => s.setIsSyncing);
   const setIsPullingLibrary = useLibraryStore((s) => s.setIsPullingLibrary);
   const setSyncProgress = useLibraryStore((s) => s.setSyncProgress);
-  const { useSyncInited, syncedBooks, syncBooks, lastSyncedAtBooks } = useSync();
+  const {
+    useSyncInited,
+    syncedBooks,
+    syncedBooksIsFullPull = false,
+    syncBooks,
+    lastSyncedAtBooks,
+  } = useSync();
   const isPullingRef = useRef(false);
   const lastForegroundPullAtRef = useRef(0);
   // A library change that lands while a sync is in flight must not be lost.
@@ -211,7 +237,25 @@ export const useBooksSync = () => {
 
   useEffect(() => {
     if (!user || !useSyncInited || !libraryLoaded) return;
-    pullLibrary();
+    // One-time ADR 0014 upgrade reconcile: clients upgraded from ADR 0013 may
+    // hold thousands of untouched cloud-only BookRoom placeholders in
+    // library.json. Trigger a single fullRefresh pull so updateLibrary prunes
+    // placeholders the server no longer returns in shelf-scoped `books`.
+    let needsFullReconcile = false;
+    if (typeof window !== 'undefined' && user.id) {
+      try {
+        const key = getReconcileKey(user.id);
+        if (!window.localStorage.getItem(key)) {
+          const currentLibrary = useLibraryStore.getState().library;
+          if (currentLibrary.some(isUntouchedBookRoomPlaceholder)) {
+            needsFullReconcile = true;
+          } else {
+            window.localStorage.setItem(key, '1');
+          }
+        }
+      } catch {}
+    }
+    pullLibrary(needsFullReconcile);
   }, [user, useSyncInited, libraryLoaded, pullLibrary]);
 
   // Keep the library fresh while it stays open: book rows carry shelf (group)
@@ -258,7 +302,8 @@ export const useBooksSync = () => {
   }, [user, useSyncInited, libraryLoaded]);
 
   const updateLibrary = useCallback(async () => {
-    if (!syncedBooks?.length) return;
+    if (!syncedBooks) return;
+    if (syncedBooks.length === 0 && !syncedBooksIsFullPull) return;
 
     const libraryNow = useLibraryStore.getState().library;
     const ownerByHash = new Map(libraryNow.map((book) => [book.hash, bookRemote(book)]));
@@ -367,8 +412,28 @@ export const useBooksSync = () => {
       return oldBook;
     };
 
-    const updatedLibrary = await Promise.all(liveLibrary.map(processOldBook));
-    if (oldBooks.length > 0) {
+    const mergedLibrary = await Promise.all(liveLibrary.map(processOldBook));
+    let updatedLibrary = mergedLibrary;
+    let prunedCount = 0;
+    if (syncedBooksIsFullPull) {
+      // Complete full pull (since=0): drop untouched BookRoom cloud-only
+      // placeholders no longer present in the user's shelf-scoped `books`
+      // table (ADR 0014). Books with a shelf, reading status, progress, local
+      // download, unsynced edit, or non-BookRoom remote are strictly preserved.
+      const before = mergedLibrary.length;
+      updatedLibrary = mergedLibrary.filter((book) => {
+        if (bookHashesInSynced.has(book.hash)) return true;
+        if (!isUntouchedBookRoomPlaceholder(book)) return true;
+        return Math.max(lastSyncedAtBooks, book.syncedAt ?? 0) < getBookChangedAt(book);
+      });
+      prunedCount = before - updatedLibrary.length;
+      if (typeof window !== 'undefined' && user?.id) {
+        try {
+          window.localStorage.setItem(getReconcileKey(user.id), '1');
+        } catch {}
+      }
+    }
+    if (oldBooks.length > 0 || prunedCount > 0) {
       setLibrary(updatedLibrary);
       await appService?.saveLibraryBooks(updatedLibrary);
     }
@@ -422,7 +487,7 @@ export const useBooksSync = () => {
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [syncedBooks]);
+  }, [syncedBooks, syncedBooksIsFullPull]);
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const debouncedUpdateLibrary = useCallback(

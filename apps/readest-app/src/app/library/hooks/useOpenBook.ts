@@ -51,7 +51,8 @@ export const useOpenBook = ({ setLoading, handleBookDownload }: UseOpenBookOptio
       const isSynthetic = isSyntheticServerBook(book);
       if (isSynthetic) {
         const existing = useLibraryStore.getState().getBookByHash(book.hash);
-        targetBook = existing ?? (await hydrateServerBook(book));
+        targetBook =
+          existing && !existing.deletedAt ? existing : await hydrateServerBook(book, existing);
         if (!mountedRef.current) return;
       }
 
@@ -89,7 +90,8 @@ export const useOpenBook = ({ setLoading, handleBookDownload }: UseOpenBookOptio
       }
       const available = await makeBookAvailable(targetBook);
       if (!available || !mountedRef.current) return;
-      if (isSynthetic && !useLibraryStore.getState().getBookByHash(targetBook.hash)) {
+      const existingAfter = useLibraryStore.getState().getBookByHash(targetBook.hash);
+      if (isSynthetic && (!existingAfter || existingAfter.deletedAt)) {
         await useLibraryStore.getState().upsertBook(envConfig, targetBook);
         if (!mountedRef.current) return;
       }

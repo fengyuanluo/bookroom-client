@@ -8,7 +8,7 @@ import { MdChevronRight } from 'react-icons/md';
 import { useState, useRef, useEffect, Suspense, useCallback } from 'react';
 import { ReadonlyURLSearchParams, useSearchParams } from 'next/navigation';
 
-import { Book, BooksGroup, type LibrarySearchConfig } from '@/types/book';
+import { Book, BookGroupType, BooksGroup, type LibrarySearchConfig } from '@/types/book';
 import { AppService, DeleteAction } from '@/types/system';
 import {
   buildBookLookupIndex,
@@ -25,7 +25,7 @@ import { DEFAULT_NEARBY_WORDS } from '@/utils/searchConfig';
 import { addLibrarySearchHistory } from './utils/searchHistory';
 import type { LibrarySearchTarget } from '@/types/book';
 import { navigateToLibrary, navigateToReader } from '@/utils/nav';
-import { listFormater, markBookDeleted } from '@/utils/book';
+import { listFormater, markBookDeleted, setBookGroup } from '@/utils/book';
 import { getImportErrorMessage } from '@/services/errors';
 import { ingestFile } from '@/services/ingestService';
 import { saveBookMetadataEdit } from '@/services/bookMetadataEdit';
@@ -34,7 +34,12 @@ import { transferManager } from '@/services/transferManager';
 import { purgeCloudBookData } from '@/services/purgeCloudBookData';
 import { catalogOfRemote, getCurrentRemote, isOnBookRoom } from '@/services/remote';
 import { hasBookSyncTarget } from '@/services/sync/cloudSyncProvider';
-import { hydrateServerBook, isSyntheticServerBook } from '@/services/bookroom/api';
+import {
+  fetchServerSyncBook,
+  hydrateServerBook,
+  isSyntheticServerBook,
+  setServerBookState,
+} from '@/services/bookroom/api';
 import { getSession } from '@/services/bookroom/session';
 import { getFilename, getFolderImportGroupName, joinScannedPath } from '@/utils/path';
 import {
@@ -61,6 +66,7 @@ import { useUICSS } from '@/hooks/useUICSS';
 import { useBooksSync } from './hooks/useBooksSync';
 import { useLibraryFileSync } from './hooks/useLibraryFileSync';
 import { useBookTransferActions } from './hooks/useBookTransferActions';
+import { useOpenBook } from './hooks/useOpenBook';
 import { useAutoImportFolders } from './hooks/useAutoImportFolders';
 import { useBookDataStore } from '@/store/bookDataStore';
 import { useTransferStore } from '@/store/transferStore';
@@ -104,6 +110,7 @@ import { KeyboardShortcutsHelp } from '@/components/KeyboardShortcutsHelp';
 import LocalSendManager from '@/components/localsend/LocalSendManager';
 import { BookDetailModal } from '@/components/metadata';
 import GroupingModal from './components/GroupingModal';
+import ServerCatalogDialog from './components/ServerCatalogDialog';
 import { UpdaterWindow } from '@/components/UpdaterWindow';
 import { CatalogDialog } from './components/OPDSDialog';
 import { MigrateDataWindow } from './components/MigrateDataWindow';
@@ -271,6 +278,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
   const [showCatalogManager, setShowCatalogManager] = useState(
     searchParams?.get('opds') === 'true',
   );
+  const [showServerCatalog, setShowServerCatalog] = useState(false);
   const [showWebSources, setShowWebSources] = useState(false);
   const [showImportPastedText, setShowImportPastedText] = useState(false);
   const [importMenuAnchor, setImportMenuAnchor] = useState<HTMLElement | null>(null);
@@ -1183,6 +1191,10 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     upsertBook,
     setBooksTransferProgress,
   );
+  const { openBook: handleOpenServerCatalogBook } = useOpenBook({
+    setLoading,
+    handleBookDownload,
+  });
 
   const handleBookDelete = (deleteAction: DeleteAction) => {
     return async (book: Book, syncBooks = true) => {
@@ -1854,25 +1866,93 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     setShowDetailsBook(book);
   };
 
-  // Add-to-shelf from the detail view (reachable from search results). Do NOT
-  // insert a synthesized server-only result into libraryStore before the user
-  // confirms GroupingModal; hydrate the authoritative sync row and pass it
-  // transiently to GroupingModal so Cancel leaves libraryStore untouched.
+  // Add-to-shelf from the detail view or ServerCatalogDialog. Do NOT insert a
+  // synthesized server-only result into libraryStore before the user confirms
+  // GroupingModal; pass it transiently so Cancel leaves libraryStore untouched.
   const handleAddToShelf = async (book: Book) => {
     setShowDetailsBook(null);
     const store = useLibraryStore.getState();
     const existing = store.getBookByHash(book.hash);
-    if (existing) {
+    if (existing && !existing.deletedAt) {
       setShelfBook(existing);
       return;
     }
-    const hydrated = isSyntheticServerBook(book) ? await hydrateServerBook(book) : book;
+    const hydrated = isSyntheticServerBook(book) ? await hydrateServerBook(book, existing) : book;
     setShelfBook(hydrated);
   };
 
+  const handleConfirmShelfBook = useCallback(
+    async (group: BookGroupType | null) => {
+      if (!shelfBook) return;
+      const shelfName = group?.name ?? null;
+      const store = useLibraryStore.getState();
+      const existing = store.getBookByHash(shelfBook.hash);
+
+      // On BookRoom, write shelf state authoritatively via PUT /api/v1/books/{hash}/state
+      // so ADR 0014 immediately materializes (or revives) the user's `books` row with
+      // authoritative library metadata and cover_hash.
+      if (isOnBookRoom(shelfBook) && user) {
+        try {
+          await setServerBookState(shelfBook.hash, { shelf: shelfName });
+          const authoritative = await fetchServerSyncBook(shelfBook.hash);
+          if (authoritative) {
+            const merged: Book = {
+              ...authoritative,
+              ...(existing?.downloadedAt ? { downloadedAt: existing.downloadedAt } : {}),
+              ...(existing?.filePath ? { filePath: existing.filePath } : {}),
+              ...(existing?.altFilePaths ? { altFilePaths: existing.altFilePaths } : {}),
+              ...(existing?.coverDownloadedAt && existing.coverHash === authoritative.coverHash
+                ? {
+                    coverDownloadedAt: existing.coverDownloadedAt,
+                    coverImageUrl: existing.coverImageUrl,
+                  }
+                : {}),
+            };
+            if (merged.coverHash && !merged.coverDownloadedAt && appService) {
+              await appService.downloadBookCovers([merged]).catch(() => {});
+              merged.coverImageUrl = await appService.generateCoverImageUrl(merged);
+            }
+            await upsertBook(envConfig, merged);
+            eventDispatcher.dispatch('toast', {
+              type: 'success',
+              timeout: 2000,
+              message: shelfName
+                ? _('Added to "{{shelf}}"', { shelf: shelfName })
+                : _('Removed from shelf'),
+            });
+            return;
+          }
+        } catch (err) {
+          console.warn('Server shelf update failed; falling back to local sync:', err);
+        }
+      }
+
+      const base: Book = { ...(existing && !existing.deletedAt ? existing : shelfBook) };
+      if (base.deletedAt) {
+        const revivedAt = Math.max(Date.now(), (base.updatedAt ?? 0) + 1, base.deletedAt + 1);
+        base.deletedAt = undefined;
+        base.updatedAt = revivedAt;
+      }
+      setBookGroup(base, group?.id, group?.name);
+      await upsertBook(envConfig, base);
+      eventDispatcher.dispatch('toast', {
+        type: 'success',
+        timeout: 2000,
+        message: shelfName
+          ? _('Added to "{{shelf}}"', { shelf: shelfName })
+          : _('Removed from shelf'),
+      });
+    },
+    [appService, envConfig, shelfBook, upsertBook, user, _],
+  );
+
   const shelfModalLibraryBooks = React.useMemo(() => {
     if (!shelfBook) return libraryBooks;
-    if (useLibraryStore.getState().getBookByHash(shelfBook.hash)) return libraryBooks;
+    const existing = useLibraryStore.getState().getBookByHash(shelfBook.hash);
+    if (existing && !existing.deletedAt) return libraryBooks;
+    if (existing?.deletedAt) {
+      return libraryBooks.map((book) => (book.hash === shelfBook.hash ? { ...shelfBook } : book));
+    }
     return [...libraryBooks, { ...shelfBook }];
   }, [libraryBooks, shelfBook]);
 
@@ -1926,6 +2006,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
           }
           onImportFromWebBrowser={isTauriAppPlatform() ? () => setShowWebSources(true) : undefined}
           onOpenCatalogManager={handleShowOPDSDialog}
+          onOpenServerCatalog={user ? () => setShowServerCatalog(true) : undefined}
           onToggleSelectMode={() => handleSetSelectMode(!isSelectMode)}
           onSelectAll={handleSelectAll}
           onDeselectAll={handleDeselectAll}
@@ -2044,6 +2125,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
               handlePushLibrary={pushLibrary}
               onSearchContents={() => handleSearchTargetChange('text')}
               onSearchProgress={setLibrarySearchProgress}
+              onBrowseServerLibrary={user ? () => setShowServerCatalog(true) : undefined}
               contentSearch={
                 librarySearchTarget === 'text'
                   ? { query: searchParams?.get('q') ?? '', config: librarySearchConfig }
@@ -2065,6 +2147,20 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
           onImportFromWebBrowser={isTauriAppPlatform() ? () => setShowWebSources(true) : undefined}
           onOpenCatalogManager={handleShowOPDSDialog}
         />
+      )}
+      {showServerCatalog && (
+        <ModalPortal>
+          <ServerCatalogDialog
+            isOpen={showServerCatalog}
+            suspended={!!shelfBook || !!showDetailsBook}
+            onClose={() => setShowServerCatalog(false)}
+            onAddToShelf={handleAddToShelf}
+            onOpenBook={(book) => {
+              void handleOpenServerCatalogBook(book);
+            }}
+            onShowDetails={handleShowDetailsBook}
+          />
+        </ModalPortal>
       )}
       {showDetailsBook && (
         <BookDetailModal
@@ -2096,6 +2192,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
             libraryBooks={shelfModalLibraryBooks}
             selectedBooks={[shelfBook.hash]}
             parentGroupName={''}
+            onConfirmGrouping={handleConfirmShelfBook}
             onCancel={() => setShelfBook(null)}
             onConfirm={() => setShelfBook(null)}
           />
