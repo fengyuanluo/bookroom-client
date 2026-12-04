@@ -489,3 +489,68 @@ describe('quota failure handling', () => {
     expect(transfer?.retryCount).toBe(3);
   });
 });
+
+describe('multi-remote gating, batch enqueue, and account cleanup (FN-P1-2, FN-P1-3, PERF-P1-2)', () => {
+  test('queueDelete refuses non-BookRoom books', async () => {
+    await initManager();
+    const localBook = makeBook({ hash: 'local-del', remote: 'local' });
+    expect(transferManager.queueDelete(localBook)).toBeNull();
+    expect(Object.keys(useTransferStore.getState().transfers)).toHaveLength(0);
+  });
+
+  test('queueBatchUploads adds all books and persists once instead of O(N) writes', async () => {
+    const books = Array.from({ length: 25 }, (_, i) =>
+      makeBook({ hash: `batch-${i}`, title: `Book ${i}` }),
+    );
+    await initManager(undefined, books);
+    useTransferStore.getState().pauseQueue();
+    const setItemSpy = vi.spyOn(localStorage, 'setItem');
+    setItemSpy.mockClear();
+
+    const ids = transferManager.queueBatchUploads(books);
+
+    expect(ids).toHaveLength(25);
+    expect(Object.keys(useTransferStore.getState().transfers)).toHaveLength(25);
+    expect(setItemSpy).toHaveBeenCalledTimes(1);
+    setItemSpy.mockRestore();
+  });
+
+  test('clearBookRoomTransfers removes BookRoom transfers while keeping file-sync transfers', async () => {
+    await initManager();
+    useTransferStore.setState({
+      transfers: {
+        br1: makeTransferItem({ id: 'br1', kind: 'book', status: 'pending' }),
+        fs1: makeTransferItem({
+          id: 'fs1',
+          kind: 'file',
+          provider: 'webdav',
+          status: 'pending',
+        }),
+      },
+    });
+
+    transferManager.clearBookRoomTransfers();
+
+    const remaining = useTransferStore.getState().transfers;
+    expect(remaining['br1']).toBeUndefined();
+    expect(remaining['fs1']).toBeDefined();
+  });
+
+  test('completed transfer history is bounded at 200 items', () => {
+    const store = useTransferStore.getState();
+    const entries: Record<string, ReturnType<typeof makeTransferItem>> = {};
+    for (let i = 0; i < 210; i++) {
+      entries[`done-${i}`] = makeTransferItem({
+        id: `done-${i}`,
+        bookHash: `h-${i}`,
+        status: 'completed',
+        completedAt: 1000 + i,
+      });
+    }
+    store.restoreTransfers(entries, false);
+    expect(Object.keys(useTransferStore.getState().transfers)).toHaveLength(200);
+    // Oldest completed items were evicted; newest survive.
+    expect(useTransferStore.getState().transfers['done-0']).toBeUndefined();
+    expect(useTransferStore.getState().transfers['done-209']).toBeDefined();
+  });
+});

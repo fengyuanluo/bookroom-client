@@ -5,6 +5,8 @@ import type { AppService } from '@/types/system';
 import { createProgressThrottle, toProgressPercent, type ProgressPayload } from '@/utils/transfer';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useSettingsStore } from '@/store/settingsStore';
+import { useLibraryStore } from '@/store/libraryStore';
+import { hydrateServerBook, isSyntheticServerBook } from '@/services/bookroom/api';
 import { eventDispatcher } from '@/utils/event';
 import { transferManager } from '@/services/transferManager';
 import { resolveBookSyncGate } from '@/services/sync/cloudSyncProvider';
@@ -182,18 +184,26 @@ export const useBookTransferActions = (
       }
 
       if (redownload || !queued) {
-        const tracker = trackProgress(book.hash);
+        const synthetic = isSyntheticServerBook(book);
+        const targetBook = synthetic
+          ? (useLibraryStore.getState().getBookByHash(book.hash) ?? (await hydrateServerBook(book)))
+          : book;
+        const tracker = trackProgress(targetBook.hash);
         try {
-          await appService?.downloadBook(book, false, redownload, tracker.onProgress);
-          recordFlow({ ...CLOUD_DOWNLOAD, bookTitle: book.title });
+          await appService?.downloadBook(targetBook, false, redownload, tracker.onProgress);
+          recordFlow({ ...CLOUD_DOWNLOAD, bookTitle: targetBook.title });
           tracker.done();
-          await updateBook(envConfig, book);
+          if (synthetic && !useLibraryStore.getState().getBookByHash(targetBook.hash)) {
+            await useLibraryStore.getState().upsertBook(envConfig, targetBook);
+          } else {
+            await updateBook(envConfig, targetBook);
+          }
           if (!silent) {
             eventDispatcher.dispatch('toast', {
               type: 'info',
               timeout: 2000,
               message: _('Book downloaded: {{title}}', {
-                title: book.title,
+                title: targetBook.title,
               }),
             });
           }
@@ -201,14 +211,14 @@ export const useBookTransferActions = (
         } catch (error) {
           recordFlow({
             ...CLOUD_DOWNLOAD,
-            bookTitle: book.title,
+            bookTitle: targetBook.title,
             error: error instanceof Error ? error.message : String(error),
           });
           tracker.done();
           if (!silent) {
             eventDispatcher.dispatch('toast', {
               message: _('Failed to download book: {{title}}', {
-                title: book.title,
+                title: targetBook.title,
               }),
               type: 'error',
             });
@@ -217,16 +227,25 @@ export const useBookTransferActions = (
         }
       }
 
+      // A synthesized server-search result is not in libraryStore yet; hydrate
+      // and upsert its authoritative row first so TransferManager can resolve
+      // it from getLibrary() and persist downloadedAt on completion.
+      let queuedBook = book;
+      if (isSyntheticServerBook(book) && !useLibraryStore.getState().getBookByHash(book.hash)) {
+        queuedBook = await hydrateServerBook(book);
+        await useLibraryStore.getState().upsertBook(envConfig, queuedBook);
+      }
+
       // Use transfer queue for normal downloads - priority 1 for manual downloads.
       // A silent (bulk) download also stays quiet when each transfer completes.
-      const transferId = transferManager.queueDownload(book, 1, silent);
+      const transferId = transferManager.queueDownload(queuedBook, 1, silent);
       if (transferId) {
         if (!silent) {
           eventDispatcher.dispatch('toast', {
             type: 'info',
             timeout: 2000,
             message: _('Download queued: {{title}}', {
-              title: book.title,
+              title: queuedBook.title,
             }),
           });
         }

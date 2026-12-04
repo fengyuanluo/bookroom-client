@@ -123,11 +123,40 @@ describe('useBooksSync cover download failures', () => {
       title: 'Book',
       author: 'Author',
       format: 'EPUB',
+      remote: 'bookroom',
       createdAt: 100,
       updatedAt: 100,
       uploadedAt: 100,
       ...overrides,
     }) as Book;
+
+  it('does not hijack a local-remote book when a matching hash arrives from BookRoom sync', async () => {
+    useLibraryStore.setState({
+      library: [
+        makeBook({
+          hash: 'local-only-1',
+          title: 'Local Edition',
+          remote: 'local',
+          updatedAt: 100,
+        }),
+      ],
+    });
+    syncState.syncedBooks = [
+      makeBook({
+        hash: 'local-only-1',
+        title: 'Cloud Edition',
+        remote: 'bookroom',
+        updatedAt: 200,
+      }),
+    ];
+    renderHook(() => useBooksSync());
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(useLibraryStore.getState().library[0]?.remote).toBe('local');
+    expect(useLibraryStore.getState().library[0]?.title).toBe('Local Edition');
+  });
 
   it('merges metadata despite a failed cover refresh and retries the cover on the next sync', async () => {
     useLibraryStore.setState({

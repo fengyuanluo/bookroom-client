@@ -907,7 +907,7 @@ describe('library bookshelf integration', () => {
         }}
       />,
     );
-    expect(screen.getByRole('heading', { name: 'Start your library' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Sign in to BookRoom' })).toBeTruthy();
     expect(screen.queryByTestId('content-search-results')).toBeNull();
   });
   it('hides enabled shelves without matching books from the library', () => {

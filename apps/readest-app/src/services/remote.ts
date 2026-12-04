@@ -7,6 +7,7 @@ import type { Book, BookRemote } from '@/types/book';
 import type { OPDSCatalog } from '@/types/opds';
 import type { SystemSettings } from '@/types/settings';
 import type { FileSyncBackendKind } from '@/services/sync/file/providerRegistry';
+import { useBookDataStore } from '@/store/bookDataStore';
 import { useLibraryStore } from '@/store/libraryStore';
 
 type Settings = SystemSettings | null | undefined;
@@ -64,9 +65,23 @@ export const progressSyncOf = (
   book: Pick<Book, 'remote'>,
 ): OPDSProgressSync | null => catalogOfRemote(settings, bookRemote(book))?.progressSync ?? null;
 
+const resolveBookByHash = (hash: string): Book | undefined => {
+  const libState = useLibraryStore.getState();
+  const fromLibrary = libState.getBookByHash(hash);
+  if (fromLibrary) return fromLibrary;
+  // On a cold reader start (e.g. deep link or independent reader window),
+  // libraryStore may not have finished hydrating from disk yet while
+  // bookDataStore already holds the open book.
+  if (!libState.libraryLoaded) {
+    const dataState = useBookDataStore.getState?.();
+    return dataState?.booksData?.[hash]?.book ?? dataState?.getBookData?.(hash)?.book ?? undefined;
+  }
+  return undefined;
+};
+
 /** Whether the library book with this hash belongs to BookRoom. */
 export const isBookRoomHash = (hash: string): boolean => {
-  const book = useLibraryStore.getState().getBookByHash(hash);
+  const book = resolveBookByHash(hash);
   return !!book && isOnBookRoom(book);
 };
 
@@ -76,6 +91,6 @@ export const syncsHashVia = (
   hash: string,
   service: OPDSProgressSync,
 ): boolean => {
-  const book = useLibraryStore.getState().getBookByHash(hash);
+  const book = resolveBookByHash(hash);
   return !!book && progressSyncOf(settings, book) === service;
 };

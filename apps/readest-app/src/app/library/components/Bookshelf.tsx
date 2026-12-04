@@ -34,7 +34,10 @@ import {
   withReadingStatus,
 } from '../utils/libraryUtils';
 import { readBookshelves } from '@/services/bookshelves/state';
-import { bookRemote, getCurrentRemote, importRemote } from '@/services/remote';
+import { bookRemote, getCurrentRemote } from '@/services/remote';
+import { hydrateServerBook, isSyntheticServerBook } from '@/services/bookroom/api';
+import { getSession } from '@/services/bookroom/session';
+import { ingestFile } from '@/services/ingestService';
 import {
   assignBookshelfOwnership,
   evaluateBookshelves,
@@ -147,8 +150,8 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   const router = useRouter();
   const searchParams = useSearchParams();
   const { envConfig, appService } = useEnv();
-  const { settings } = useSettingsStore();
-  const { safeAreaInsets } = useThemeStore();
+  const settings = useSettingsStore((s) => s.settings);
+  const safeAreaInsets = useThemeStore((s) => s.safeAreaInsets);
 
   const groupId = searchParams?.get('group') || '';
   const shelfId = searchParams?.get('shelf') || '';
@@ -234,6 +237,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   const [showStatusAlert, setShowStatusAlert] = useState(false);
   const [showGroupingModal, setShowGroupingModal] = useState(false);
   const [tagBookHashes, setTagBookHashes] = useState<string[] | null>(null);
+  const [pendingModalBooks, setPendingModalBooks] = useState<Book[]>([]);
   const [importBookUrl] = useState(searchParams?.get('url') || '');
 
   // Bumped by each deletion run and by Cancel; a run stops once it is stale.
@@ -245,13 +249,18 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   const autofocusRef = useAutoFocus<HTMLDivElement>();
   useSpatialNavigation(autofocusRef);
 
-  const { setCurrentBookshelf, setLibrary, updateBooks } = useLibraryStore();
-  const { setSelectedBooks, getSelectedBooks, toggleSelectedBook } = useLibraryStore();
+  const libraryLoaded = useLibraryStore((s) => s.libraryLoaded);
+  const setCurrentBookshelf = useLibraryStore((s) => s.setCurrentBookshelf);
+  const setLibrary = useLibraryStore((s) => s.setLibrary);
+  const updateBooks = useLibraryStore((s) => s.updateBooks);
+  const setSelectedBooks = useLibraryStore((s) => s.setSelectedBooks);
+  const getSelectedBooks = useLibraryStore((s) => s.getSelectedBooks);
+  const toggleSelectedBook = useLibraryStore((s) => s.toggleSelectedBook);
   // The raw Set from the store: its identity only changes when the selection
   // does, so memos keyed on it stay stable across unrelated re-renders
   // (getSelectedBooks() allocates a fresh array per call).
-  const { selectedBooks: selectedBookSet } = useLibraryStore();
-  const { getGroupName } = useLibraryStore();
+  const selectedBookSet = useLibraryStore((s) => s.selectedBooks);
+  const getGroupName = useLibraryStore((s) => s.getGroupName);
 
   const uiLanguage = localStorage?.getItem('i18nextLng') || '';
 
@@ -294,15 +303,33 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   );
 
   // On the BookRoom remote, book-mode search queries the whole server library
-  // (GET /api/v1/books); it falls back to the local filter while loading, on
-  // error, offline, or on any other remote.
+  // (GET /api/v1/books); keeps showing previous server results while refining a
+  // query (no local flash) and falls back to the local filter on error/offline.
   const serverSearchEnabled = currentRemote === 'bookroom';
   const serverSearch = useServerBookSearch(queryTerm, serverSearchEnabled, libraryBooks);
   const filteredBooks = useMemo(() => {
     if (!queryTerm) return visibleBooks;
-    if (serverSearchEnabled && serverSearch.status === 'ready') return serverSearch.books;
+    if (
+      serverSearchEnabled &&
+      (serverSearch.status === 'ready' ||
+        (serverSearch.status === 'loading' && serverSearch.books.length > 0))
+    ) {
+      return serverSearch.books;
+    }
     return visibleBooks.filter(createBookFilter(queryTerm));
   }, [visibleBooks, queryTerm, serverSearchEnabled, serverSearch.status, serverSearch.books]);
+  const filteredByHash = useMemo(
+    () => new Map(filteredBooks.map((book) => [book.hash, book])),
+    [filteredBooks],
+  );
+  const modalLibraryBooks = useMemo(() => {
+    if (pendingModalBooks.length === 0) return libraryBooks;
+    const store = useLibraryStore.getState();
+    const extra = pendingModalBooks
+      .filter((book) => !store.getBookByHash(book.hash))
+      .map((book) => ({ ...book }));
+    return extra.length > 0 ? [...libraryBooks, ...extra] : libraryBooks;
+  }, [libraryBooks, pendingModalBooks]);
 
   const manualGroupName = groupBy === LibraryGroupByType.Group ? getGroupName(groupId) : undefined;
   const pageDurations = useMedianPageDurationsSecs(libraryBooks, showTimeRemaining);
@@ -462,25 +489,29 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   ]);
 
   useEffect(() => {
-    if (isImportingBook.current) return;
+    if (!importBookUrl || !appService || !libraryLoaded || isImportingBook.current) return;
     isImportingBook.current = true;
 
-    if (importBookUrl && appService) {
-      const importBook = async () => {
-        console.log('Importing book from URL:', importBookUrl);
-        const book = await appService.importBook(importBookUrl, libraryBooks, {
-          remote: importRemote(settings),
-        });
-        if (book) {
-          setLibrary(libraryBooks);
-          appService.saveLibraryBooks(libraryBooks);
-          navigateToReader(router, [book.hash]);
-        }
-      };
-      importBook();
-    }
+    const importBook = async () => {
+      console.log('Importing book from URL:', importBookUrl);
+      const nextLibrary = [...useLibraryStore.getState().library];
+      const book = await ingestFile(
+        { file: importBookUrl, books: nextLibrary },
+        {
+          appService,
+          settings: useSettingsStore.getState().settings,
+          isLoggedIn: !!getSession(),
+        },
+      );
+      if (book) {
+        setLibrary(nextLibrary);
+        await appService.saveLibraryBooks(nextLibrary);
+        navigateToReader(router, [book.hash]);
+      }
+    };
+    void importBook();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [importBookUrl, appService]);
+  }, [importBookUrl, appService, libraryLoaded]);
 
   useEffect(() => {
     setCurrentBookshelf(currentShelfBooks);
@@ -520,7 +551,9 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   const openBookDetails = () => {
     handleSetSelectMode(false);
     const selectedBooks = getSelectedBooks();
-    const book = libraryBooks.find((book) => book.hash === selectedBooks[0]);
+    const id = selectedBooks[0];
+    if (!id) return;
+    const book = useLibraryStore.getState().getBookByHash(id) ?? filteredByHash.get(id);
     if (book) {
       handleShowDetailsBook(book);
     }
@@ -578,25 +611,39 @@ const Bookshelf: React.FC<BookshelfProps> = ({
     setShowDeleteAlert(true);
   };
 
-  const groupSelectedBooks = () => {
-    // A synthesized server-search result may not exist in libraryStore yet;
-    // insert it first so GroupingModal can assign its shelf and sync it.
-    const store = useLibraryStore.getState();
-    const missing = getSelectedBooks()
-      .filter((id) => !store.getBookByHash(id))
-      .map((id) => filteredBooks.find((b) => b.hash === id))
-      .filter((b): b is Book => !!b);
-    if (missing.length > 0) {
-      const next = [...store.library, ...missing];
-      store.setLibrary(next);
-      appService?.saveLibraryBooks(next);
-    }
+  // Hydrate synthesized server-search books not yet in libraryStore using
+  // authoritative server sync rows, keeping them transient until the user
+  // confirms the modal so Cancel leaves libraryStore completely untouched.
+  const hydrateMissingBooks = useCallback(
+    async (hashes: string[]): Promise<Book[]> => {
+      const store = useLibraryStore.getState();
+      const missing: Book[] = [];
+      for (const id of hashes) {
+        if (store.getBookByHash(id)) continue;
+        const candidate = filteredByHash.get(id);
+        if (candidate) missing.push(candidate);
+      }
+      if (missing.length === 0) return [];
+      return Promise.all(
+        missing.map((book) => (isSyntheticServerBook(book) ? hydrateServerBook(book) : book)),
+      );
+    },
+    [filteredByHash],
+  );
+
+  const groupSelectedBooks = async () => {
+    const selectedIds = getSelectedBooks();
+    const hydrated = await hydrateMissingBooks(selectedIds);
+    setPendingModalBooks(hydrated);
     setShowSelectModeActions(false);
     setShowGroupingModal(true);
   };
 
-  const tagSelectedBooks = () => {
-    setTagBookHashes(expandBookshelfSelection(getSelectedBooks(), sortedBookshelfItems));
+  const tagSelectedBooks = async () => {
+    const expanded = expandBookshelfSelection(getSelectedBooks(), sortedBookshelfItems);
+    const hydrated = await hydrateMissingBooks(expanded);
+    setPendingModalBooks(hydrated);
+    setTagBookHashes(expanded);
     setShowSelectModeActions(false);
   };
 
@@ -625,7 +672,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
 
     const ids = getSelectedBooks();
     if (ids.length !== 1) return;
-    const book = filteredBooks.find((b) => b.hash === ids[0]);
+    const book = filteredByHash.get(ids[0]!);
     if (!book || !appService) return;
 
     // Anchor the macOS share popover to the selected book's cover, not
@@ -714,9 +761,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
 
   const sendSelectedNearby = () => {
     const ids = expandBookshelfSelection(getSelectedBooks(), sortedBookshelfItems);
-    const books = ids
-      .map((id) => filteredBooks.find((book) => book.hash === id))
-      .filter((book): book is Book => !!book);
+    const books = ids.map((id) => filteredByHash.get(id)).filter((book): book is Book => !!book);
     if (books.length === 0) return;
     setShowSelectModeActions(false);
     handleSetSelectMode(false);
@@ -735,9 +780,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   const handlePackSelectedBooks = async () => {
     if (!appService) return;
     const ids = expandBookshelfSelection(getSelectedBooks(), sortedBookshelfItems);
-    const books = ids
-      .map((id) => filteredBooks.find((book) => book.hash === id))
-      .filter((book): book is Book => !!book);
+    const books = ids.map((id) => filteredByHash.get(id)).filter((book): book is Book => !!book);
     if (books.length === 0) return;
 
     setShowSelectModeActions(false);
@@ -791,15 +834,23 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   };
 
   const updateBooksStatus = async (status: ReadingStatus | undefined) => {
-    const selectedIds = getSelectedBooks();
-    const booksToUpdate: Book[] = [];
+    const selectedIds = expandBookshelfSelection(getSelectedBooks(), sortedBookshelfItems);
+    const store = useLibraryStore.getState();
+    const candidates: Book[] = [];
 
     for (const id of selectedIds) {
-      const book = filteredBooks.find((b) => b.hash === id);
-      if (book) {
-        booksToUpdate.push(withReadingStatus(book, status));
-      }
+      const book = store.getBookByHash(id) ?? filteredByHash.get(id);
+      if (book) candidates.push(book);
     }
+
+    const hydrated = await Promise.all(
+      candidates.map((book) =>
+        isSyntheticServerBook(book) && !store.getBookByHash(book.hash)
+          ? hydrateServerBook(book)
+          : book,
+      ),
+    );
+    const booksToUpdate = hydrated.map((book) => withReadingStatus(book, status));
 
     if (booksToUpdate.length > 0) {
       await updateBooks(envConfig, booksToUpdate);
@@ -812,7 +863,11 @@ const Bookshelf: React.FC<BookshelfProps> = ({
 
   const handleUpdateReadingStatus = useCallback(
     async (book: Book, status: ReadingStatus | undefined) => {
-      const updatedBook = withReadingStatus(book, status);
+      const target =
+        isSyntheticServerBook(book) && !useLibraryStore.getState().getBookByHash(book.hash)
+          ? await hydrateServerBook(book)
+          : book;
+      const updatedBook = withReadingStatus(target, status);
       await updateBooks(envConfig, [updatedBook]);
     },
     [envConfig, updateBooks],
@@ -892,14 +947,18 @@ const Bookshelf: React.FC<BookshelfProps> = ({
     [onScrollerRef],
   );
 
-  const selectedBooks = getSelectedBooks();
+  const selectedBooks = useMemo(() => [...selectedBookSet], [selectedBookSet]);
 
   // Bulk download (#5244): a selected group stands in for every book it shows,
   // which is how a 300-book folder gets onto a new device in one action. Only
   // worth computing while the select-mode bar is up.
-  const downloadableBooks = isSelectMode
-    ? selectDownloadableBooks(selectedBooks, sortedBookshelfItems, filteredBooks)
-    : [];
+  const downloadableBooks = useMemo(
+    () =>
+      isSelectMode
+        ? selectDownloadableBooks(selectedBooks, sortedBookshelfItems, filteredBooks)
+        : [],
+    [isSelectMode, selectedBooks, sortedBookshelfItems, filteredBooks],
+  );
 
   const downloadSelectedBooks = async () => {
     const books = downloadableBooks;
@@ -1239,7 +1298,63 @@ const Bookshelf: React.FC<BookshelfProps> = ({
           </button>
         </div>
       )}
-      {!visibleBooks.length ? (
+      {!contentSearch?.query.trim() && serverSearchEnabled && queryTerm && (
+        <>
+          {serverSearch.status === 'loading' && (
+            <div
+              role='status'
+              aria-live='polite'
+              className='text-base-content/70 flex shrink-0 items-center justify-center gap-2 px-4 pb-2 text-xs'
+            >
+              <span className='loading loading-spinner loading-xs' aria-hidden='true' />
+              <span>{_('Searching server library…')}</span>
+            </div>
+          )}
+          {serverSearch.status === 'fallback' && (
+            <div
+              role='status'
+              aria-live='polite'
+              className='flex shrink-0 items-center justify-center px-4 pb-2'
+            >
+              <div className='border-warning/30 bg-warning/10 text-base-content/85 flex flex-wrap items-center gap-2 rounded-lg border px-3 py-1.5 text-xs'>
+                <span>{_('Server search unavailable; showing local results')}</span>
+                <button
+                  type='button'
+                  onClick={serverSearch.retry}
+                  className='btn btn-ghost btn-xs focus-visible:ring-base-content/20 h-7 min-h-7 px-2 font-medium underline underline-offset-2 focus-visible:ring-2'
+                >
+                  {_('Retry')}
+                </button>
+              </div>
+            </div>
+          )}
+          {serverSearch.status === 'ready' && serverSearch.truncated && (
+            <div
+              role='status'
+              aria-live='polite'
+              className='flex shrink-0 items-center justify-center px-4 pb-2'
+            >
+              <div className='border-base-300 bg-base-100/80 text-base-content/80 flex flex-wrap items-center gap-2 rounded-lg border px-3 py-1.5 text-xs'>
+                <span>
+                  {_('Showing {{shown}} of {{total}} results', {
+                    shown: serverSearch.books.length,
+                    total: serverSearch.total,
+                  })}
+                </span>
+                <button
+                  type='button'
+                  onClick={serverSearch.loadMore}
+                  disabled={serverSearch.loadingMore}
+                  className='btn btn-ghost btn-xs focus-visible:ring-base-content/20 h-7 min-h-7 px-2 font-medium focus-visible:ring-2 disabled:opacity-50'
+                >
+                  {serverSearch.loadingMore ? _('Loading more…') : _('Load more')}
+                </button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+      {!visibleBooks.length && !queryTerm ? (
         <div className='flex min-h-0 flex-1 items-center-safe justify-center overflow-y-auto p-6'>
           <LibraryEmptyState onImport={handleImportBooks} />
         </div>
@@ -1325,15 +1440,17 @@ const Bookshelf: React.FC<BookshelfProps> = ({
       {showGroupingModal && selectedBooks.length > 0 && (
         <ModalPortal>
           <GroupingModal
-            libraryBooks={libraryBooks}
+            libraryBooks={modalLibraryBooks}
             selectedBooks={selectedBooks}
             parentGroupName={getGroupName(groupId) || ''}
             renameGroupName={findSelectedManualGroup(selectedBooks, sortedBookshelfItems)?.name}
             onCancel={() => {
+              setPendingModalBooks([]);
               setShowGroupingModal(false);
               setShowSelectModeActions(true);
             }}
             onConfirm={() => {
+              setPendingModalBooks([]);
               setShowGroupingModal(false);
               handleSetSelectMode(false);
             }}
@@ -1343,13 +1460,15 @@ const Bookshelf: React.FC<BookshelfProps> = ({
       {tagBookHashes && (
         <ModalPortal>
           <TaggingModal
-            libraryBooks={libraryBooks}
+            libraryBooks={modalLibraryBooks}
             bookHashes={tagBookHashes}
             onCancel={() => {
+              setPendingModalBooks([]);
               setTagBookHashes(null);
               setShowSelectModeActions(true);
             }}
             onConfirm={() => {
+              setPendingModalBooks([]);
               setTagBookHashes(null);
               handleSetSelectMode(false);
             }}

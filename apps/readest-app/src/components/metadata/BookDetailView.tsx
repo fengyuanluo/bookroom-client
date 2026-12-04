@@ -149,7 +149,13 @@ const BookDetailView: React.FC<BookDetailViewProps> = ({
               </button>
             )}
             {onAddToShelf && (
-              <button onClick={onAddToShelf} title={_('Add to Shelf')}>
+              <button
+                type='button'
+                aria-label={_('Add to Shelf')}
+                onClick={onAddToShelf}
+                title={_('Add to Shelf')}
+                className='btn btn-ghost touch-target h-8 min-h-8 w-8 p-0 transition-[transform,background-color] duration-150 focus-visible:ring-2 focus-visible:ring-base-content/20 active:scale-95 motion-reduce:transition-none'
+              >
                 <MdOutlineCreateNewFolder className='fill-base-content' />
               </button>
             )}
@@ -259,7 +265,7 @@ const BookDetailView: React.FC<BookDetailViewProps> = ({
             onClick={toggleOthersCollapse}
           >
             <span className='text-neutral-content/85 text-base font-semibold'>{_('Metadata')}</span>
-            <div className='transition-transform duration-200'>
+            <div className='transition-transform duration-200 motion-reduce:transition-none'>
               {settings.metadataOthersCollapsed ? (
                 <MdExpandMore className='h-5 w-5' />
               ) : (
@@ -408,7 +414,7 @@ const BookDetailView: React.FC<BookDetailViewProps> = ({
             onClick={toggleSeriesCollapse}
           >
             <span className='text-neutral-content/85 text-base font-semibold'>{_('Series')}</span>
-            <div className='transition-transform duration-200'>
+            <div className='transition-transform duration-200 motion-reduce:transition-none'>
               {settings.metadataSeriesCollapsed ? (
                 <MdExpandMore className='h-5 w-5' />
               ) : (
@@ -445,7 +451,7 @@ const BookDetailView: React.FC<BookDetailViewProps> = ({
             <span className='text-neutral-content/85 text-base font-semibold'>
               {_('Description')}
             </span>
-            <div className='transition-transform duration-200'>
+            <div className='transition-transform duration-200 motion-reduce:transition-none'>
               {settings.metadataDescriptionCollapsed ? (
                 <MdExpandMore className='h-5 w-5' />
               ) : (

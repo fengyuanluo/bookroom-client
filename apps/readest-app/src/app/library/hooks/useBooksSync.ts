@@ -19,6 +19,7 @@ import {
   getActiveFileSyncBackends,
 } from '@/services/sync/cloudSyncProvider';
 import { bookRemote, isOnBookRoom } from '@/services/remote';
+import { isSyntheticServerBook } from '@/services/bookroom/api';
 import { runFileLibrarySyncPass } from '@/services/sync/file/runLibrarySync';
 import {
   pickFresherReadingStatus,
@@ -41,6 +42,7 @@ export const useBooksSync = () => {
   const setSyncProgress = useLibraryStore((s) => s.setSyncProgress);
   const { useSyncInited, syncedBooks, syncBooks, lastSyncedAtBooks } = useSync();
   const isPullingRef = useRef(false);
+  const lastForegroundPullAtRef = useRef(0);
   // A library change that lands while a sync is in flight must not be lost.
   // The post-import chain (push, pull, follow-up pull) runs for seconds and a
   // book's upload completes inside it, stamping `uploadedAt` — the field
@@ -57,8 +59,8 @@ export const useBooksSync = () => {
     if (!user) return {};
     const library = useLibraryStore.getState().library;
     const newBooks = library
-      // Only BookRoom's own books go to BookRoom (ADR 0010).
-      .filter(isOnBookRoom)
+      // Only BookRoom's own hydrated books go to BookRoom (ADR 0010).
+      .filter((book) => isOnBookRoom(book) && !isSyntheticServerBook(book))
       .filter(
         (book) =>
           !book.syncedAt ||
@@ -83,6 +85,8 @@ export const useBooksSync = () => {
       lastSyncedAt: lastSyncedAtBooks,
     };
   }, [user, lastSyncedAtBooks]);
+  const getNewBooksRef = useRef(getNewBooks);
+  getNewBooksRef.current = getNewBooks;
 
   const pullLibrary = useCallback(
     async (fullRefresh = false, verbose = false) => {
@@ -102,6 +106,7 @@ export const useBooksSync = () => {
       if (isPullingRef.current) return;
 
       isPullingRef.current = true;
+      lastForegroundPullAtRef.current = Date.now();
       try {
         // Both legs run to completion (under the same isPullingRef guard)
         // before anything is reported: a `verbose` pull emits exactly ONE
@@ -169,7 +174,7 @@ export const useBooksSync = () => {
         // library sync itself is useLibraryFileSync's).
         const settingsNow = useSettingsStore.getState().settings;
         if (!isReadestCloudEnabled(settingsNow)) return;
-        const newBooks = getNewBooks();
+        const newBooks = getNewBooksRef.current();
         if (!newBooks.lastSyncedAt) return;
         // getNewBooks just read the live library, so every change up to now
         // rides on this sync; only changes landing during it re-arm.
@@ -184,7 +189,7 @@ export const useBooksSync = () => {
       SYNC_BOOKS_INTERVAL_SEC * 1000,
       { emitLast: true },
     ),
-    [syncBooks],
+    [syncBooks, releaseSyncLock],
   );
 
   useEffect(() => {
@@ -198,11 +203,11 @@ export const useBooksSync = () => {
 
   const pushLibrary = useCallback(async () => {
     if (!user) return;
-    const newBooks = getNewBooks();
+    const newBooks = getNewBooksRef.current();
     if (newBooks.lastSyncedAt) {
       await syncBooks(newBooks?.books, 'push');
     }
-  }, [user, syncBooks, getNewBooks]);
+  }, [user, syncBooks]);
 
   useEffect(() => {
     if (!user || !useSyncInited || !libraryLoaded) return;
@@ -212,15 +217,15 @@ export const useBooksSync = () => {
   // Keep the library fresh while it stays open: book rows carry shelf (group)
   // and metadata, and the mount/import/manual triggers above are not enough to
   // surface a change made on the server or another device. Pull incrementally
-  // on focus/visibility/online (one shared throttle) and on a periodic tick.
-  // `pullLibrary` is single-flight (isPullingRef), so overlaps are dropped.
+  // on focus/visibility/online (one shared throttle, also updated on mount
+  // pull) and on a periodic tick. `pullLibrary` is single-flight
+  // (isPullingRef), so overlaps are dropped.
   const pullLibraryRef = useRef(pullLibrary);
   useEffect(() => {
     pullLibraryRef.current = pullLibrary;
   }, [pullLibrary]);
   useEffect(() => {
     if (!user || !useSyncInited || !libraryLoaded) return;
-    let lastForegroundPullAt = 0;
     const foreground = (source: 'focus' | 'visibilitychange' | 'online') => {
       if (
         source === 'visibilitychange' &&
@@ -229,8 +234,8 @@ export const useBooksSync = () => {
       )
         return;
       const now = Date.now();
-      if (now - lastForegroundPullAt < BOOKS_PULL_FOREGROUND_THROTTLE_MS) return;
-      lastForegroundPullAt = now;
+      if (now - lastForegroundPullAtRef.current < BOOKS_PULL_FOREGROUND_THROTTLE_MS) return;
+      lastForegroundPullAtRef.current = now;
       pullLibraryRef.current();
     };
     const onFocus = () => foreground('focus');
@@ -258,10 +263,9 @@ export const useBooksSync = () => {
     const libraryNow = useLibraryStore.getState().library;
     const ownerByHash = new Map(libraryNow.map((book) => [book.hash, bookRemote(book)]));
     const cloudBooks = syncedBooks.filter((book) => {
-      // A book another remote owns stays there (ADR 0010). A copy on this
-      // device joins BookRoom only when BookRoom still holds the book.
+      // A book owned by another remote (including `'local'`) stays there (ADR 0010).
       const owner = ownerByHash.get(book.hash);
-      return !owner || owner === 'bookroom' || (owner === 'local' && !book.deletedAt);
+      return !owner || owner === 'bookroom';
     });
 
     // Process old books first so that when we update the library the order is preserved
@@ -273,39 +277,60 @@ export const useBooksSync = () => {
     // Books whose cover must be (re)fetched: never-downloaded, or a newer cover
     // edit arrived from another device (issue #4544). Captured before the
     // download loop so the post-download merge can still tell which covers were
-    // refreshed (the loop mutates coverDownloadedAt).
+    // refreshed (the loop sets coverDownloadedAt on clones).
     const oldBooksNeedsDownload = oldBooks.filter((book) => {
       const matchingBook = syncedByHash.get(book.hash);
       return !!matchingBook && needsCoverRefresh(book, matchingBook);
     });
     const coverRefreshHashes = new Set(oldBooksNeedsDownload.map((book) => book.hash));
+    const coverDownloadClones = new Map<string, Book>();
+
+    const oldBooksBatchSize = 100;
+    for (let i = 0; i < oldBooksNeedsDownload.length; i += oldBooksBatchSize) {
+      const batch = oldBooksNeedsDownload.slice(i, i + oldBooksBatchSize).map((book) => ({
+        ...book,
+      }));
+      await appService?.downloadBookCovers(batch).catch((error) => {
+        console.warn('Cover refresh failed; continuing library sync:', error);
+        // The merge adopts the remote cover hash below. Keep failed covers
+        // eligible for retry even after their metadata clocks match.
+        for (const book of batch) book.coverDownloadedAt = null;
+      });
+      for (const book of batch) {
+        coverDownloadClones.set(book.hash, book);
+      }
+    }
 
     const processOldBook = async (oldBook: Book) => {
       const matchingBook = syncedByHash.get(oldBook.hash);
       if (matchingBook) {
-        if (coverRefreshHashes.has(oldBook.hash)) {
-          oldBook.coverImageUrl = await appService?.generateCoverImageUrl(oldBook);
-        }
+        const baseOldBook = coverDownloadClones.get(oldBook.hash) ?? oldBook;
+        const refreshedCoverUrl = coverRefreshHashes.has(oldBook.hash)
+          ? await appService?.generateCoverImageUrl(baseOldBook)
+          : undefined;
         const mergedBook =
-          matchingBook.updatedAt >= oldBook.updatedAt
-            ? { ...oldBook, ...matchingBook, syncedAt: Date.now() }
-            : { ...matchingBook, ...oldBook, syncedAt: Date.now() };
+          matchingBook.updatedAt >= baseOldBook.updatedAt
+            ? { ...baseOldBook, ...matchingBook, syncedAt: Date.now() }
+            : { ...matchingBook, ...baseOldBook, syncedAt: Date.now() };
+        if (refreshedCoverUrl !== undefined) {
+          mergedBook.coverImageUrl = refreshedCoverUrl;
+        }
         mergedBook.remote = 'bookroom';
         // Status is resolved by its own timestamp, independent of the row's
         // updatedAt (which page-turn progress dominates) — see #4634.
-        const status = pickFresherReadingStatus(oldBook, matchingBook);
+        const status = pickFresherReadingStatus(baseOldBook, matchingBook);
         mergedBook.readingStatus = status.readingStatus;
         mergedBook.readingStatusUpdatedAt = status.readingStatusUpdatedAt;
         // Cover is likewise resolved by its own coverUpdatedAt, independent of
         // the row's updatedAt — issue #4544.
-        const cover = pickFresherCover(oldBook, matchingBook);
+        const cover = pickFresherCover(baseOldBook, matchingBook);
         mergedBook.coverHash = cover.coverHash;
         mergedBook.coverUpdatedAt = cover.coverUpdatedAt;
         // The metadata group merges on its own metadataUpdatedAt clock so a
         // metadata edit survives losing whole-row LWW to page-turn progress
         // (issue #5438). Null means neither side is fresher — the row-level
         // winner already in mergedBook stands.
-        const meta = pickFresherMetadata(oldBook, matchingBook);
+        const meta = pickFresherMetadata(baseOldBook, matchingBook);
         if (meta) {
           mergedBook.title = meta.title;
           mergedBook.author = meta.author;
@@ -325,9 +350,9 @@ export const useBooksSync = () => {
         // the group. `updatedAt` is bumped by an UPLOAD as well as by an edit,
         // so a stale cloud row could outrank every real grouping.
         const group = pickFresherGroup(
-          oldBook,
+          baseOldBook,
           matchingBook,
-          matchingBook.updatedAt >= oldBook.updatedAt,
+          matchingBook.updatedAt >= baseOldBook.updatedAt,
         );
         mergedBook.groupId = group.groupId;
         mergedBook.groupName = group.groupName;
@@ -336,26 +361,17 @@ export const useBooksSync = () => {
         // cloud row whose `metadata` column is null arrives as `metadata: null`
         // and the spread clears the local copy. An absent blob always means
         // "this row never had one", never "the user cleared it" (#5912).
-        mergedBook.metadata = mergedBook.metadata ?? oldBook.metadata ?? matchingBook.metadata;
+        mergedBook.metadata = mergedBook.metadata ?? baseOldBook.metadata ?? matchingBook.metadata;
         return mergedBook;
       }
       return oldBook;
     };
 
-    const oldBooksBatchSize = 100;
-    for (let i = 0; i < oldBooksNeedsDownload.length; i += oldBooksBatchSize) {
-      const batch = oldBooksNeedsDownload.slice(i, i + oldBooksBatchSize);
-      await appService?.downloadBookCovers(batch).catch((error) => {
-        console.warn('Cover refresh failed; continuing library sync:', error);
-        // The merge adopts the remote cover hash below. Keep failed covers
-        // eligible for retry even after their metadata clocks match.
-        for (const book of batch) book.coverDownloadedAt = null;
-      });
-    }
-
     const updatedLibrary = await Promise.all(liveLibrary.map(processOldBook));
-    setLibrary(updatedLibrary);
-    appService?.saveLibraryBooks(updatedLibrary);
+    if (oldBooks.length > 0) {
+      setLibrary(updatedLibrary);
+      await appService?.saveLibraryBooks(updatedLibrary);
+    }
 
     const bookHashesInLibrary = new Set(updatedLibrary.map((book) => book.hash));
     // `uploadedAt` gates adoption so a peer never shelves a book whose file it
@@ -381,6 +397,7 @@ export const useBooksSync = () => {
     if (newBooks.length > 0) {
       setIsSyncing(true);
     }
+    let addedNewBooks = 0;
     try {
       const batchSize = 10;
       for (let i = 0; i < newBooks.length; i += batchSize) {
@@ -389,14 +406,17 @@ export const useBooksSync = () => {
           console.warn('Cover download failed; continuing library sync:', error);
         });
         await Promise.all(batch.map(processNewBook));
+        addedNewBooks += batch.length;
         const progress = Math.min((i + batchSize) / newBooks.length, 1);
         setSyncProgress(progress);
-        setLibrary([...updatedLibrary]);
-        appService?.saveLibraryBooks(updatedLibrary);
       }
     } catch (err) {
       console.error('Error updating new books:', err);
     } finally {
+      if (addedNewBooks > 0) {
+        setLibrary([...updatedLibrary]);
+        await appService?.saveLibraryBooks(updatedLibrary);
+      }
       if (newBooks.length > 0) {
         setIsSyncing(false);
       }

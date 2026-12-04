@@ -187,10 +187,36 @@ export const getGroupDisplayName = (
  * letting callers like the bookshelf delete flow collect the right set up
  * front instead of re-deriving it later.
  */
+const maxNumber = <T>(items: T[], get: (item: T) => number): number => {
+  let max = -Infinity;
+  for (let i = 0; i < items.length; i++) {
+    const value = get(items[i]!);
+    if (Number.isNaN(value)) return NaN;
+    if (value > max) max = value;
+  }
+  return max;
+};
+
+const minNumber = <T>(items: T[], get: (item: T) => number): number => {
+  let min = Infinity;
+  for (let i = 0; i < items.length; i++) {
+    const value = get(items[i]!);
+    if (Number.isNaN(value)) return NaN;
+    if (value < min) min = value;
+  }
+  return min;
+};
+
 export const expandBookshelfSelection = (ids: string[], items: (Book | BooksGroup)[]): string[] => {
+  const groupsById = new Map<string, BooksGroup>();
+  for (const item of items) {
+    if ('books' in item) {
+      groupsById.set(item.id, item);
+    }
+  }
   const hashes = new Set<string>();
   for (const id of ids) {
-    const group = findGroupById(items, id);
+    const group = groupsById.get(id);
     if (group) {
       for (const book of group.books) {
         if (!book.deletedAt) hashes.add(book.hash);
@@ -297,15 +323,19 @@ export const applyBookTagEdits = (
   selectedHashes: string[],
   edits: BookTagEdits,
   now = Date.now(),
-): Book[] =>
-  books.map((book) => {
-    if (book.deletedAt || !selectedHashes.includes(book.hash)) return book;
+): Book[] => {
+  const selectedSet = new Set(selectedHashes);
+  const removeSet = new Set(edits.remove);
+  return books.map((book) => {
+    if (book.deletedAt || !selectedSet.has(book.hash)) return book;
     const current = book.tags ?? [];
-    const kept = current.filter((tag) => !edits.remove.includes(tag.trim()));
-    const added = edits.add.filter((tag) => !kept.some((k) => k.trim() === tag));
+    const kept = removeSet.size > 0 ? current.filter((tag) => !removeSet.has(tag.trim())) : current;
+    const keptTrimmed = edits.add.length > 0 ? new Set(kept.map((k) => k.trim())) : null;
+    const added = keptTrimmed ? edits.add.filter((tag) => !keptTrimmed.has(tag)) : [];
     if (kept.length === current.length && added.length === 0) return book;
     return { ...book, tags: [...kept, ...added], metadataUpdatedAt: now };
   });
+};
 
 const getBookValuesText = (book: Book): string =>
   [...getBookTags(book), ...getBookSubjects(book)].join(' ');
@@ -868,7 +898,7 @@ const createSeriesGroups = (books: Book[]): (Book | BooksGroup)[] => {
     name: seriesName,
     displayName: seriesName,
     books: seriesBooks,
-    updatedAt: Math.max(...seriesBooks.map((b) => b.updatedAt)),
+    updatedAt: maxNumber(seriesBooks, (b) => b.updatedAt),
   }));
 
   return [...groups, ...ungroupedBooks];
@@ -914,7 +944,7 @@ const createAuthorGroups = (books: Book[]): (Book | BooksGroup)[] => {
     name: authorName,
     displayName: authorName,
     books: authorBooks,
-    updatedAt: Math.max(...authorBooks.map((b) => b.updatedAt)),
+    updatedAt: maxNumber(authorBooks, (b) => b.updatedAt),
   }));
 
   return [...groups, ...ungroupedBooks];
@@ -953,7 +983,7 @@ const createValueGroups = (
       name,
       displayName: getDisplayKey ? getDisplayKey(name) : name,
       books: groupBooks,
-      updatedAt: Math.max(...groupBooks.map(({ updatedAt }) => updatedAt)),
+      updatedAt: maxNumber(groupBooks, (b) => b.updatedAt),
     };
     if (getDisplayKey) group.localized = true;
     return group;
@@ -1138,15 +1168,15 @@ export const getGroupSortValue = (
 
     case LibrarySortByType.Updated:
       // Return the most recent updatedAt
-      return Math.max(...books.map((b) => b.updatedAt));
+      return maxNumber(books, (b) => b.updatedAt);
 
     case LibrarySortByType.Created:
       // Return the most recent createdAt
-      return Math.max(...books.map((b) => b.createdAt));
+      return maxNumber(books, (b) => b.createdAt);
 
     case LibrarySortByType.Progress:
       // Return the most-progressed book's read ratio
-      return Math.max(...books.map((b) => getBookReadRatio(b)));
+      return maxNumber(books, (b) => getBookReadRatio(b));
 
     case LibrarySortByType.Pages:
       // Return the group's total page count
@@ -1154,23 +1184,24 @@ export const getGroupSortValue = (
 
     case LibrarySortByType.Published: {
       // Return the most recent published date
-      const publishedDates = books
-        .map((b) => b.metadata?.published)
-        .filter((d): d is string => !!d)
-        .map((d) => new Date(d).getTime())
-        .filter((t) => !isNaN(t));
-
-      return publishedDates.length > 0
-        ? Math.max(...publishedDates)
-        : new Date(UNDATED_PUBLISHED).getTime();
+      let maxPublished = -Infinity;
+      for (const b of books) {
+        const published = b.metadata?.published;
+        if (!published) continue;
+        const time = new Date(published).getTime();
+        if (!isNaN(time) && time > maxPublished) {
+          maxPublished = time;
+        }
+      }
+      return maxPublished !== -Infinity ? maxPublished : new Date(UNDATED_PUBLISHED).getTime();
     }
 
     case LibrarySortByType.TimeRemaining:
       // Return book with least amount of time remaining
-      return Math.min(...books.map((b) => getTimeRemainingMinutes(b) ?? Infinity));
+      return minNumber(books, (b) => getTimeRemainingMinutes(b) ?? Infinity);
 
     default:
-      return Math.max(...books.map((b) => b.updatedAt));
+      return maxNumber(books, (b) => b.updatedAt);
   }
 };
 

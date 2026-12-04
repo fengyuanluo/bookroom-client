@@ -1,4 +1,4 @@
-import { cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Book } from '@/types/book';
 import { md5Fingerprint } from '@/utils/md5';
@@ -13,11 +13,25 @@ const h = vi.hoisted(() => ({
 vi.mock('@/services/environment', () => ({ getBaseUrl: () => h.base }));
 vi.mock('@/services/bookroom/session', () => ({ getValidAccessToken: async () => h.token }));
 vi.mock('@/store/libraryStore', () => ({
-  useLibraryStore: { getState: () => ({ getBookByHash: (hash: string) => h.local[hash] }) },
+  useLibraryStore: {
+    getState: () => ({
+      library: Object.values(h.local),
+      getBookByHash: (hash: string) => h.local[hash],
+    }),
+  },
 }));
 
 import { useServerBookSearch } from '@/app/library/hooks/useServerBookSearch';
-import { searchLibraryBooks, serverBookToBook } from '@/services/bookroom/api';
+import {
+  clearServerBookCoverCache,
+  fetchServerBookCoverUrl,
+  fetchServerSyncBook,
+  hasServerBookCover,
+  hydrateServerBook,
+  isSyntheticServerBook,
+  searchLibraryBooks,
+  serverBookToBook,
+} from '@/services/bookroom/api';
 
 const serverItem = (hash: string, over: Record<string, unknown> = {}) => ({
   hash,
@@ -173,5 +187,144 @@ describe('searchLibraryBooks & serverBookToBook', () => {
     const book = serverBookToBook(serverItem('s1', { state: { shelf: 'Fiction/SciFi' } }));
     expect(book.groupName).toBe('Fiction/SciFi');
     expect(book.groupId).toBe(md5Fingerprint('Fiction/SciFi'));
+  });
+
+  it('truncates q to 200 characters to stay within OpenAPI maxLength (FN-P2-2)', async () => {
+    const longQuery = 'a'.repeat(260);
+    h.fetch.mockResolvedValueOnce(page({ items: [], total: 0 }));
+
+    await searchLibraryBooks(longQuery);
+
+    const reqUrl = new URL(h.fetch.mock.calls[0]![0] as string);
+    expect(reqUrl.searchParams.get('q')).toHaveLength(200);
+  });
+
+  it('maps readingStatus, progress, lastReadAt, synthetic marker, and hasCover (FN-P0-1 & UI-P2-2)', () => {
+    const book = serverBookToBook(
+      serverItem('s-rich', {
+        hasCover: true,
+        state: {
+          readingStatus: 'reading',
+          progress: [4, 10],
+          lastReadAt: '2026-02-03T04:05:06Z',
+        },
+      }),
+    );
+    expect(book.readingStatus).toBe('reading');
+    expect(book.progress).toEqual([4, 10]);
+    expect(book.lastUpdated).toBe(Date.parse('2026-02-03T04:05:06Z'));
+    expect(isSyntheticServerBook(book)).toBe(true);
+    expect(hasServerBookCover(book)).toBe(true);
+  });
+
+  it('hydrates authoritative book via GET /api/sync?since=0&type=books&book=<hash> (FN-P0-2)', async () => {
+    const synthetic = serverBookToBook(serverItem('s-hydrate', { title: 'Synthetic' }));
+    expect(isSyntheticServerBook(synthetic)).toBe(true);
+
+    h.fetch.mockResolvedValueOnce(
+      page({
+        books: [
+          {
+            book_hash: 's-hydrate',
+            format: 'EPUB',
+            title: 'Authoritative Title',
+            author: 'Real Author',
+            created_at: '2026-01-01T00:00:00Z',
+            updated_at: '2026-01-02T00:00:00Z',
+            uploaded_at: '2026-01-01T00:00:00Z',
+            reading_status: 'finished',
+          },
+        ],
+      }),
+    );
+
+    const direct = await fetchServerSyncBook('s-hydrate');
+    expect(direct).not.toBeNull();
+    expect(direct!.title).toBe('Authoritative Title');
+    expect(direct!.remote).toBe('bookroom');
+    expect(direct!.syncedAt).toBeTruthy();
+    expect(isSyntheticServerBook(direct!)).toBe(false);
+    const reqUrl = new URL(h.fetch.mock.calls[0]![0] as string);
+    expect(reqUrl.pathname).toBe('/api/sync');
+    expect(reqUrl.searchParams.get('since')).toBe('0');
+    expect(reqUrl.searchParams.get('type')).toBe('books');
+    expect(reqUrl.searchParams.get('book')).toBe('s-hydrate');
+
+    // Fallback when sync row unavailable still strips synthetic marker and sets syncedAt.
+    h.fetch.mockResolvedValueOnce({ ok: false, status: 500 });
+    const fallback = await hydrateServerBook(synthetic);
+    expect(fallback.hash).toBe('s-hydrate');
+    expect(isSyntheticServerBook(fallback)).toBe(false);
+    expect(fallback.syncedAt).toBeTruthy();
+  });
+
+  it('supports loadMore cursor pagination, retry after fallback, and avoids flashing to empty on next query (UI-P0-2)', async () => {
+    // First query fails -> fallback -> retry succeeds with truncated result (1000 items + nextCursor) -> loadMore appends next page.
+    h.fetch.mockResolvedValueOnce({ ok: false, status: 503 });
+    const { result, rerender } = renderHook(({ q }) => useServerBookSearch(q, true, []), {
+      initialProps: { q: 'dune' },
+    });
+
+    await waitFor(() => expect(result.current.status).toBe('fallback'));
+
+    const firstChunk = Array.from({ length: 1000 }, (_, i) => serverItem(`p${i}`));
+    h.fetch.mockResolvedValueOnce(page({ items: firstChunk, total: 1001, nextCursor: 'c2' }));
+    act(() => {
+      result.current.retry();
+    });
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(result.current.books).toHaveLength(1000);
+    expect(result.current.truncated).toBe(true);
+
+    // Load more appends page 2 using cursor=c2.
+    h.fetch.mockResolvedValueOnce(page({ items: [serverItem('p1000')], total: 1001 }));
+    await act(async () => {
+      await result.current.loadMore();
+    });
+    expect(result.current.books).toHaveLength(1001);
+    expect(result.current.books[1000]?.hash).toBe('p1000');
+    expect(result.current.truncated).toBe(false);
+    const moreUrl = new URL(h.fetch.mock.calls[2]![0] as string);
+    expect(moreUrl.searchParams.get('cursor')).toBe('c2');
+
+    // Typing next query enters loading while keeping previous results visible (no local flash).
+    let resolveNext: ((resp: unknown) => void) | undefined;
+    h.fetch.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveNext = resolve;
+        }),
+    );
+    rerender({ q: 'dune messiah' });
+    await waitFor(() => expect(result.current.status).toBe('loading'));
+    expect(result.current.books).toHaveLength(1001);
+    await waitFor(() => expect(resolveNext).toBeTypeOf('function'));
+    resolveNext!(page({ items: [serverItem('p-next')], total: 1 }));
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(result.current.books.map((b) => b.hash)).toEqual(['p-next']);
+  });
+
+  it('caches authenticated server book covers and revokes Blob URLs on clear (UI-P2-2)', async () => {
+    const createSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:cover-1');
+    const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    clearServerBookCoverCache();
+
+    h.fetch.mockResolvedValueOnce({
+      ok: true,
+      blob: async () => new Blob(['img'], { type: 'image/jpeg' }),
+    });
+
+    const [url1, url2] = await Promise.all([
+      fetchServerBookCoverUrl('cov-hash'),
+      fetchServerBookCoverUrl('cov-hash'),
+    ]);
+    expect(url1).toBe('blob:cover-1');
+    expect(url2).toBe('blob:cover-1');
+    expect(h.fetch).toHaveBeenCalledTimes(1);
+
+    clearServerBookCoverCache();
+    expect(revokeSpy).toHaveBeenCalledWith('blob:cover-1');
+    createSpy.mockRestore();
+    revokeSpy.mockRestore();
   });
 });

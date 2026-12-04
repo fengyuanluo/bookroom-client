@@ -440,7 +440,10 @@ export async function mergeBooks(
           b.format === book.format &&
           (b.metaHash === book.metaHash || (!!stableHash && getStableBookHash(b) === stableHash)),
       );
-  const duplicates = [...new Set(candidates)].filter((b) => !b.deletedAt && b !== book);
+  const targetRemote = book.remote ?? 'local';
+  const duplicates = [...new Set(candidates)].filter(
+    (b) => !b.deletedAt && b !== book && (b.remote ?? 'local') === targetRemote,
+  );
   if (duplicates.length === 0) return undefined;
 
   const allCandidates = [book, ...duplicates];
@@ -705,7 +708,11 @@ export async function importBook(
           loadedBook = nativeBookDoc;
           format = nativeFormat;
         } else {
-          ({ book: loadedBook, format } = await new DocumentLoader(fileobj).open());
+          const loader = new DocumentLoader(fileobj);
+          ({ book: loadedBook, format } =
+            typeof loader.openForImport === 'function'
+              ? await loader.openForImport()
+              : await loader.open());
         }
       }
       if (!loadedBook) {
@@ -743,12 +750,13 @@ export async function importBook(
           // A deleted row was left out of the metadata indexes when they were
           // built; add it back so later imports in this batch can match it.
           if (lookupIndex) indexBookKeys(lookupIndex, existingBook, metaHash, stableHash);
-          // A book added again after deletion joins the remote it is added to;
-          // a cloud copy on its former remote is no copy on the new one.
-          if ((existingBook.remote ?? 'local') !== remote) {
-            existingBook.remote = remote;
-            existingBook.uploadedAt = null;
-          }
+        }
+        // Importing the same file into a different remote transfers ownership
+        // to the target remote; any cloud copy on its former remote is not on
+        // the new one.
+        if ((existingBook.remote ?? 'local') !== remote) {
+          existingBook.remote = remote;
+          existingBook.uploadedAt = null;
         }
         existingBook.deletedAt = null;
         existingBook.fileSyncDeletionRequestedAt = null;
@@ -757,15 +765,20 @@ export async function importBook(
       existingBook.updatedAt = Date.now();
     }
 
-    // Aggregate all books with same metaHash and format, deduplicating into one entry
+    // Aggregate all books with same metaHash and format within the same remote,
+    // deduplicating into one entry without cross-merging distinct remotes (ADR 0010).
     let bestConfigData: string | undefined;
     let mergeResult: BookMergeResult | undefined;
     if (!transient && metaHash) {
       if (!existingBook) {
+        const sameRemote = (b: Book) => (b.remote ?? 'local') === remote;
         const metaKey = `${metaHash}:${format}`;
         let firstMatch = lookupIndex
-          ? (lookupIndex.byMetaKey.get(metaKey) ?? []).find((b) => !b.deletedAt)
-          : books.find((b) => b.metaHash === metaHash && b.format === format && !b.deletedAt);
+          ? (lookupIndex.byMetaKey.get(metaKey) ?? []).find((b) => !b.deletedAt && sameRemote(b))
+          : books.find(
+              (b) =>
+                b.metaHash === metaHash && b.format === format && !b.deletedAt && sameRemote(b),
+            );
         // The metaHash of a calibre-built file moves with every export, so a
         // re-downloaded update of a book already in the library misses above
         // (issue #5959). Retry on the hash that leaves those throwaway
@@ -773,9 +786,15 @@ export async function importBook(
         if (!firstMatch && stableHash) {
           const stableKey = `${stableHash}:${format}`;
           firstMatch = lookupIndex
-            ? (lookupIndex.byStableKey.get(stableKey) ?? []).find((b) => !b.deletedAt)
+            ? (lookupIndex.byStableKey.get(stableKey) ?? []).find(
+                (b) => !b.deletedAt && sameRemote(b),
+              )
             : books.find(
-                (b) => !b.deletedAt && b.format === format && getStableBookHash(b) === stableHash,
+                (b) =>
+                  !b.deletedAt &&
+                  sameRemote(b) &&
+                  b.format === format &&
+                  getStableBookHash(b) === stableHash,
               );
         }
         if (firstMatch) {
@@ -1294,7 +1313,12 @@ export async function fetchBookDetails(
   const { file } = await loadBookContent(fs, book);
   let bookDoc: BookDoc | undefined;
   try {
-    bookDoc = (await new DocumentLoader(file).open()).book;
+    const loader = new DocumentLoader(file);
+    bookDoc = (
+      typeof loader.openForImport === 'function'
+        ? await loader.openForImport()
+        : await loader.open()
+    ).book;
     return bookDoc.metadata;
   } finally {
     try {
@@ -1317,7 +1341,11 @@ export async function refreshBookMetadata(fs: FileSystem, book: Book): Promise<b
   const { file } = await loadBookContent(fs, book);
   let bookDoc: BookDoc | undefined;
   try {
-    ({ book: bookDoc } = await new DocumentLoader(file).open());
+    const loader = new DocumentLoader(file);
+    ({ book: bookDoc } =
+      typeof loader.openForImport === 'function'
+        ? await loader.openForImport()
+        : await loader.open());
     if (!bookDoc) return false;
 
     const kosyncFilename = book.metadata?.kosyncFilename;

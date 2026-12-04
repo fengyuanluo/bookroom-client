@@ -596,4 +596,48 @@ describe('libraryStore', () => {
       expect(shelf).toHaveLength(1);
     });
   });
+
+  describe('upsertBook and O(1) visibleLibrary progress update (FN-P0-1 & PERF-P2-4)', () => {
+    test('upsertBook inserts a missing book and updates an existing book in place', async () => {
+      const saveLibraryBooks = vi.fn(async () => {});
+      const envConfig = {
+        getAppService: async () => ({ saveLibraryBooks, loadLibraryBooks: async () => [] }),
+      } as unknown as Parameters<ReturnType<typeof useLibraryStore.getState>['upsertBook']>[0];
+
+      useLibraryStore.setState({
+        library: [],
+        hashIndex: new Map(),
+        visibleLibrary: [],
+        visibleHashIndex: new Map(),
+        libraryLoaded: true,
+      });
+
+      const first = makeBook({ hash: 'server-1', title: 'Server Title', remote: 'bookroom' });
+      await useLibraryStore.getState().upsertBook(envConfig, first);
+      expect(useLibraryStore.getState().getBookByHash('server-1')?.title).toBe('Server Title');
+      expect(useLibraryStore.getState().visibleLibrary).toHaveLength(1);
+
+      const updated = { ...first, title: 'Updated Server Title', downloadedAt: 1234 };
+      await useLibraryStore.getState().upsertBook(envConfig, updated);
+      expect(useLibraryStore.getState().library).toHaveLength(1);
+      expect(useLibraryStore.getState().getBookByHash('server-1')?.title).toBe(
+        'Updated Server Title',
+      );
+      expect(saveLibraryBooks).toHaveBeenCalledTimes(2);
+    });
+
+    test('updateBookProgress updates visibleLibrary via visibleHashIndex without resurrecting deleted books', () => {
+      const live = makeBook({ hash: 'live-1', progress: [1, 10] });
+      const deleted = makeBook({ hash: 'del-1', deletedAt: 100 });
+      useLibraryStore.getState().setLibrary([live, deleted]);
+      expect(useLibraryStore.getState().visibleLibrary.map((b) => b.hash)).toEqual(['live-1']);
+
+      useLibraryStore.getState().updateBookProgress('live-1', [5, 10], 'reading');
+      expect(useLibraryStore.getState().visibleLibrary).toHaveLength(1);
+      expect(useLibraryStore.getState().visibleLibrary[0]?.progress).toEqual([5, 10]);
+
+      useLibraryStore.getState().updateBookProgress('del-1', [2, 10], 'reading');
+      expect(useLibraryStore.getState().visibleLibrary.map((b) => b.hash)).toEqual(['live-1']);
+    });
+  });
 });

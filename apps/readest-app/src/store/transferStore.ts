@@ -69,6 +69,15 @@ interface TransferState {
     priority?: number,
     isBackground?: boolean,
   ) => string;
+  addBatchTransfers: (
+    items: Array<{
+      bookHash: string;
+      bookTitle: string;
+      type: TransferType;
+      priority?: number;
+      isBackground?: boolean;
+    }>,
+  ) => string[];
   addReplicaTransfer: (
     replicaKind: string,
     replicaId: string,
@@ -85,6 +94,7 @@ interface TransferState {
   addFileTransfer: (provider: CloudSyncProviderKind, path: string, type: TransferType) => string;
   setTransferProvider: (transferId: string, provider: CloudSyncProviderKind) => void;
   removeTransfer: (transferId: string) => void;
+  removeTransfers: (transferIds: string[]) => void;
   updateTransferProgress: (
     transferId: string,
     progress: number,
@@ -135,8 +145,31 @@ interface TransferState {
   restoreTransfers: (transfers: Record<string, TransferItem>, isQueuePaused: boolean) => void;
 }
 
+export const MAX_COMPLETED_TRANSFERS = 200;
+
+let transferIdCounter = 0;
 const generateTransferId = (): string => {
-  return `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
+  transferIdCounter = (transferIdCounter + 1) % 1_000_000;
+  return `${Date.now()}-${transferIdCounter}-${Math.random().toString(36).substring(2, 9)}`;
+};
+
+const pruneCompletedTransfers = (
+  transfers: Record<string, TransferItem>,
+  cap = MAX_COMPLETED_TRANSFERS,
+): Record<string, TransferItem> => {
+  const completed: TransferItem[] = [];
+  for (const t of Object.values(transfers)) {
+    if (t.kind !== 'file' && t.status === 'completed') {
+      completed.push(t);
+    }
+  }
+  if (completed.length <= cap) return transfers;
+  completed.sort((a, b) => (b.completedAt ?? b.createdAt) - (a.completedAt ?? a.createdAt));
+  const next = { ...transfers };
+  for (const stale of completed.slice(cap)) {
+    delete next[stale.id];
+  }
+  return next;
 };
 
 /**
@@ -213,6 +246,40 @@ export const useTransferStore = create<TransferState>((set, get) => ({
     }));
 
     return id;
+  },
+
+  addBatchTransfers: (items) => {
+    if (items.length === 0) return [];
+    const now = Date.now();
+    const ids: string[] = [];
+    const additions: Record<string, TransferItem> = {};
+    for (const item of items) {
+      const id = generateTransferId();
+      ids.push(id);
+      additions[id] = {
+        id,
+        kind: 'book',
+        bookHash: item.bookHash,
+        bookTitle: item.bookTitle,
+        type: item.type,
+        status: 'pending',
+        progress: 0,
+        totalBytes: 0,
+        transferredBytes: 0,
+        transferSpeed: 0,
+        retryCount: 0,
+        maxRetries: 3,
+        createdAt: now,
+        priority: item.priority ?? 10,
+        isBackground: item.isBackground ?? false,
+      };
+    }
+
+    set((state) => ({
+      transfers: { ...state.transfers, ...additions },
+    }));
+
+    return ids;
   },
 
   addReplicaTransfer: (replicaKind, replicaId, displayTitle, type, opts = {}) => {
@@ -301,6 +368,23 @@ export const useTransferStore = create<TransferState>((set, get) => ({
     });
   },
 
+  removeTransfers: (transferIds) => {
+    if (transferIds.length === 0) return;
+    const toRemove = new Set(transferIds);
+    set((state) => {
+      let changed = false;
+      const remaining: Record<string, TransferItem> = {};
+      for (const [id, transfer] of Object.entries(state.transfers)) {
+        if (toRemove.has(id)) {
+          changed = true;
+        } else {
+          remaining[id] = transfer;
+        }
+      }
+      return changed ? { transfers: remaining } : state;
+    });
+  },
+
   updateTransferProgress: (transferId, progress, transferred, total, speed) => {
     set((state) => {
       const transfer = state.transfers[transferId];
@@ -355,11 +439,12 @@ export const useTransferStore = create<TransferState>((set, get) => ({
         updates.completedAt = Date.now();
       }
 
+      const nextTransfers: Record<string, TransferItem> = {
+        ...state.transfers,
+        [transferId]: { ...transfer, ...updates },
+      };
       return {
-        transfers: {
-          ...state.transfers,
-          [transferId]: { ...transfer, ...updates },
-        },
+        transfers: status === 'completed' ? pruneCompletedTransfers(nextTransfers) : nextTransfers,
       };
     });
   },
@@ -533,6 +618,6 @@ export const useTransferStore = create<TransferState>((set, get) => ({
         restoredTransfers[id] = withKind;
       }
     });
-    set({ transfers: restoredTransfers, isQueuePaused });
+    set({ transfers: pruneCompletedTransfers(restoredTransfers), isQueuePaused });
   },
 }));

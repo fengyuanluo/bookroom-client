@@ -78,7 +78,16 @@ describe('useBooksSync auto-refresh', () => {
     });
     expect(syncState.syncBooks).toHaveBeenCalledTimes(1);
 
-    // Focus triggers an immediate pull (first foreground pull).
+    // Immediate focus right after the initial mount pull is suppressed by the
+    // shared foreground throttle so opening the tab doesn't double-pull.
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+      await Promise.resolve();
+    });
+    expect(syncState.syncBooks).toHaveBeenCalledTimes(1);
+
+    // Once the throttle window elapses, focus triggers the next foreground pull.
+    vi.advanceTimersByTime(BOOKS_PULL_FOREGROUND_THROTTLE_MS + 100);
     await act(async () => {
       window.dispatchEvent(new Event('focus'));
       await Promise.resolve();

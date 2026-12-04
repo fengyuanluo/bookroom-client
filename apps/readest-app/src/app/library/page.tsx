@@ -34,6 +34,7 @@ import { transferManager } from '@/services/transferManager';
 import { purgeCloudBookData } from '@/services/purgeCloudBookData';
 import { catalogOfRemote, getCurrentRemote, isOnBookRoom } from '@/services/remote';
 import { hasBookSyncTarget } from '@/services/sync/cloudSyncProvider';
+import { hydrateServerBook, isSyntheticServerBook } from '@/services/bookroom/api';
 import { getSession } from '@/services/bookroom/session';
 import { getFilename, getFolderImportGroupName, joinScannedPath } from '@/utils/path';
 import {
@@ -213,29 +214,32 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
   const router = useAppRouter();
   const { envConfig, appService } = useEnv();
   const { token, user } = useAuth();
-  const {
-    library: libraryBooks,
-    libraryLoaded: libraryLoadedFromDisk,
-    isSyncing,
-    isPullingLibrary,
-    syncProgress,
-    updateBook,
-    updateBooks,
-    setLibrary,
-    getGroupId,
-    getGroupName,
-    checkOpenWithBooks,
-    checkLastOpenBooks,
-    checkPendingLaunchLink,
-    setCheckOpenWithBooks,
-    setCheckLastOpenBooks,
-  } = useLibraryStore();
+  const libraryBooks = useLibraryStore((s) => s.library);
+  const libraryLoadedFromDisk = useLibraryStore((s) => s.libraryLoaded);
+  const isSyncing = useLibraryStore((s) => s.isSyncing);
+  const isPullingLibrary = useLibraryStore((s) => s.isPullingLibrary);
+  const syncProgress = useLibraryStore((s) => s.syncProgress);
+  const updateBook = useLibraryStore((s) => s.updateBook);
+  const upsertBook = useLibraryStore((s) => s.upsertBook);
+  const updateBooks = useLibraryStore((s) => s.updateBooks);
+  const setLibrary = useLibraryStore((s) => s.setLibrary);
+  const getGroupId = useLibraryStore((s) => s.getGroupId);
+  const getGroupName = useLibraryStore((s) => s.getGroupName);
+  const checkOpenWithBooks = useLibraryStore((s) => s.checkOpenWithBooks);
+  const checkLastOpenBooks = useLibraryStore((s) => s.checkLastOpenBooks);
+  const checkPendingLaunchLink = useLibraryStore((s) => s.checkPendingLaunchLink);
+  const setCheckOpenWithBooks = useLibraryStore((s) => s.setCheckOpenWithBooks);
+  const setCheckLastOpenBooks = useLibraryStore((s) => s.setCheckLastOpenBooks);
   const _ = useTranslation();
   const { selectFiles } = useFileSelector(appService, _);
-  const { safeAreaInsets: insets, isRoundedWindow } = useThemeStore();
-  const { clearBookData } = useBookDataStore();
-  const { settings, setSettings, saveSettings } = useSettingsStore();
-  const { isSettingsDialogOpen, setSettingsDialogOpen } = useSettingsStore();
+  const insets = useThemeStore((s) => s.safeAreaInsets);
+  const isRoundedWindow = useThemeStore((s) => s.isRoundedWindow);
+  const clearBookData = useBookDataStore((s) => s.clearBookData);
+  const settings = useSettingsStore((s) => s.settings);
+  const setSettings = useSettingsStore((s) => s.setSettings);
+  const saveSettings = useSettingsStore((s) => s.saveSettings);
+  const isSettingsDialogOpen = useSettingsStore((s) => s.isSettingsDialogOpen);
+  const setSettingsDialogOpen = useSettingsStore((s) => s.setSettingsDialogOpen);
   // Field selector, not `const { isTransferQueueOpen } = useTransferStore()`:
   // a whole-store subscription re-renders the entire library tree on every
   // transfer progress tick (~10/sec per active upload), freezing the app
@@ -1176,7 +1180,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
   const { handleBookUpload, handleBookDownload } = useBookTransferActions(
     envConfig,
     appService,
-    updateBook,
+    upsertBook,
     setBooksTransferProgress,
   );
 
@@ -1850,18 +1854,27 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     setShowDetailsBook(book);
   };
 
-  // Add-to-shelf from the detail view (reachable from search results). A
-  // synthesized server-only result has no local row yet; insert it first so
-  // GroupingModal can set its group, which the next sync pushes to BookRoom.
-  const handleAddToShelf = (book: Book) => {
-    const store = useLibraryStore.getState();
-    if (!store.getBookByHash(book.hash)) {
-      store.setLibrary([...store.library, book]);
-      appService?.saveLibraryBooks(useLibraryStore.getState().library);
-    }
+  // Add-to-shelf from the detail view (reachable from search results). Do NOT
+  // insert a synthesized server-only result into libraryStore before the user
+  // confirms GroupingModal; hydrate the authoritative sync row and pass it
+  // transiently to GroupingModal so Cancel leaves libraryStore untouched.
+  const handleAddToShelf = async (book: Book) => {
     setShowDetailsBook(null);
-    setShelfBook(book);
+    const store = useLibraryStore.getState();
+    const existing = store.getBookByHash(book.hash);
+    if (existing) {
+      setShelfBook(existing);
+      return;
+    }
+    const hydrated = isSyntheticServerBook(book) ? await hydrateServerBook(book) : book;
+    setShelfBook(hydrated);
   };
+
+  const shelfModalLibraryBooks = React.useMemo(() => {
+    if (!shelfBook) return libraryBooks;
+    if (useLibraryStore.getState().getBookByHash(shelfBook.hash)) return libraryBooks;
+    return [...libraryBooks, { ...shelfBook }];
+  }, [libraryBooks, shelfBook]);
 
   const handleNavigateToPath = (path: string | undefined) => {
     const group = path ? getGroupId(path) || '' : '';
@@ -1958,7 +1971,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
       )}
       {currentGroupPath && (
         <div
-          className={`transition-all duration-300 ease-in-out ${
+          className={`transition-opacity duration-300 ease-in-out motion-reduce:transition-none ${
             currentGroupPath ? 'opacity-100' : 'max-h-0 opacity-0'
           }`}
         >
@@ -2080,7 +2093,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
       {shelfBook && (
         <ModalPortal>
           <GroupingModal
-            libraryBooks={libraryBooks}
+            libraryBooks={shelfModalLibraryBooks}
             selectedBooks={[shelfBook.hash]}
             parentGroupName={''}
             onCancel={() => setShelfBook(null)}

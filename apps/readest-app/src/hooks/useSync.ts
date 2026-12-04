@@ -1,14 +1,16 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useEnv } from '@/context/EnvContext';
 import { useSyncContext } from '@/context/SyncContext';
 import { SyncData, SyncOp, SyncResult, SyncType } from '@/libs/sync';
+import { getSession, SESSION_CHANGE_EVENT } from '@/services/bookroom/session';
 import { recordFlow } from '@/services/sync/dataFlow/log';
 import type { FlowDirection } from '@/services/sync/dataFlow/types';
 import { isSyncCategoryEnabled } from '@/services/sync/syncCategories';
 import { useSettingsStore } from '@/store/settingsStore';
 import { isBookRoomHash } from '@/services/remote';
 import { useBookDataStore } from '@/store/bookDataStore';
+import { useLibraryStore } from '@/store/libraryStore';
 import { transformBookConfigFromDB } from '@/utils/transform';
 import { transformBookNoteFromDB } from '@/utils/transform';
 import { transformBookFromDB } from '@/utils/transform';
@@ -137,10 +139,38 @@ export function useSync(bookKey?: string) {
   const [syncingConfigs, setSyncingConfigs] = useState(false);
   const [syncingNotes, setSyncingNotes] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
-  const [lastSyncedAtBooks, setLastSyncedAtBooks] = useState<number>(0);
-  const [lastSyncedAtConfigs, setLastSyncedAtConfigs] = useState<number>(0);
-  const [lastSyncedAtNotes, setLastSyncedAtNotes] = useState<number>(0);
+  const [lastSyncedAtBooks, setLastSyncedAtBooksState] = useState<number>(0);
+  const [lastSyncedAtConfigs, setLastSyncedAtConfigsState] = useState<number>(0);
+  const [lastSyncedAtNotes, setLastSyncedAtNotesState] = useState<number>(0);
+  const lastSyncedAtBooksRef = useRef<number>(0);
+  const lastSyncedAtConfigsRef = useRef<number>(0);
+  const lastSyncedAtNotesRef = useRef<number>(0);
   const [lastSyncedAtInited, setLastSyncedAtInited] = useState(false);
+
+  const setLastSyncedAtBooks: React.Dispatch<React.SetStateAction<number>> = useCallback(
+    (value) => {
+      const next = typeof value === 'function' ? value(lastSyncedAtBooksRef.current) : value;
+      lastSyncedAtBooksRef.current = next;
+      setLastSyncedAtBooksState(next);
+    },
+    [],
+  );
+  const setLastSyncedAtConfigs: React.Dispatch<React.SetStateAction<number>> = useCallback(
+    (value) => {
+      const next = typeof value === 'function' ? value(lastSyncedAtConfigsRef.current) : value;
+      lastSyncedAtConfigsRef.current = next;
+      setLastSyncedAtConfigsState(next);
+    },
+    [],
+  );
+  const setLastSyncedAtNotes: React.Dispatch<React.SetStateAction<number>> = useCallback(
+    (value) => {
+      const next = typeof value === 'function' ? value(lastSyncedAtNotesRef.current) : value;
+      lastSyncedAtNotesRef.current = next;
+      setLastSyncedAtNotesState(next);
+    },
+    [],
+  );
   // The book's config only matters until the first sync is set up below: every
   // page turn and progress save replaces it, which would re-render the viewer
   // and annotator this hook runs in.
@@ -160,6 +190,36 @@ export function useSync(bookKey?: string) {
   const [syncedNotes, setSyncedNotes] = useState<BookNote[] | null>(null);
 
   const { syncClient } = useSyncContext();
+  const accountUserIdRef = useRef<string | null>(getSession()?.user?.id ?? null);
+
+  // Reset local sync cursors and buffered results when the signed-in BookRoom
+  // user changes (logout or account switch) so the next account pulls from its
+  // own clean cursor instead of reusing the prior user's watermark.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleSessionChange = () => {
+      const nextUserId = getSession()?.user?.id ?? null;
+      if (nextUserId === accountUserIdRef.current) return;
+      accountUserIdRef.current = nextUserId;
+      setLastSyncedAtBooks(0);
+      setLastSyncedAtConfigs(0);
+      setLastSyncedAtNotes(0);
+      setSyncResult({ books: null, configs: null, notes: null });
+      setSyncedBooks(null);
+      setSyncedConfigs(null);
+      setSyncedNotes(null);
+      setLastSyncedAtInited(false);
+    };
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key.startsWith('bookroom:')) handleSessionChange();
+    };
+    window.addEventListener(SESSION_CHANGE_EVENT, handleSessionChange);
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener(SESSION_CHANGE_EVENT, handleSessionChange);
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, [setLastSyncedAtBooks, setLastSyncedAtConfigs, setLastSyncedAtNotes]);
 
   useEffect(() => {
     if (!bookKey) return;
@@ -187,7 +247,7 @@ export function useSync(bookKey?: string) {
     );
     setLastSyncedAtInited(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bookKey, settings, config]);
+  }, [bookKey, settings, config, lastSyncedAtInited]);
 
   /** Newest change this device already had before a sync, from the live store. */
   const lastSeenAt = (type: SyncType, bookId?: string) => {
@@ -238,7 +298,7 @@ export function useSync(bookKey?: string) {
         const result = await syncClient.pullChanges(since, type, bookId, metaHash);
         records = (result as unknown as Record<string, BookDataRecord[] | null | undefined>)[type];
       }
-      setSyncResult({ ...syncResult, [type]: records });
+      setSyncResult((prev) => ({ ...prev, [type]: records }));
       // A pull looks back further than the cursor, so it brings records again.
       const seenUpTo = lastSeenAt(type, bookId);
       const newRecords = records?.filter((rec) => computeMaxTimestamp([rec]) > seenUpTo);
@@ -337,43 +397,54 @@ export function useSync(bookKey?: string) {
     }
   };
 
+  const pullChangesRef = useRef(pullChanges);
+  pullChangesRef.current = pullChanges;
+  const pushChangesRef = useRef(pushChanges);
+  pushChangesRef.current = pushChanges;
+
+  const hasResolvedBookRemote = (bookId: string) =>
+    useLibraryStore.getState().libraryLoaded ||
+    !!useLibraryStore.getState().getBookByHash(bookId) ||
+    !!useBookDataStore.getState?.()?.getBookData?.(bookId)?.book;
+
+  // Cursor values are read through refs so `syncBooks` / `syncConfigs` /
+  // `syncNotes` keep a stable callback identity when a pull advances its
+  // watermark (avoiding redundant double pulls on mount in `useBooksSync`).
   const syncBooks = useCallback(
     async (books?: Book[], op: SyncOp = 'both', since?: number) => {
       if (!lastSyncedAtInited) return;
       if (!isSyncCategoryEnabled('book')) return;
       if ((op === 'push' || op === 'both') && books?.length) {
-        await pushChanges({ books });
+        await pushChangesRef.current({ books });
       }
       if (op === 'pull' || op === 'both') {
-        return await pullChanges(
+        return await pullChangesRef.current(
           'books',
-          since ?? lastSyncedAtBooks + 1,
+          since ?? lastSyncedAtBooksRef.current + 1,
           setLastSyncedAtBooks,
           setSyncingBooks,
         );
       }
       return;
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [lastSyncedAtInited, lastSyncedAtBooks],
+    [lastSyncedAtInited, setLastSyncedAtBooks],
   );
 
   const syncConfigs = useCallback(
     async (bookConfigs?: BookConfig[], bookId?: string, metaHash?: string, op: SyncOp = 'both') => {
       if (!bookId && !lastSyncedAtInited) return;
       if (!isSyncCategoryEnabled('progress')) return;
-      // Progress goes to BookRoom only for BookRoom's own books (ADR 0010).
-      if (bookId && !isBookRoomHash(bookId)) return;
+      if (bookId && (!hasResolvedBookRemote(bookId) || !isBookRoomHash(bookId))) return;
       if ((op === 'push' || op === 'both') && bookConfigs?.length) {
-        const pushed = await pushChanges({ configs: bookConfigs });
+        const pushed = await pushChangesRef.current({ configs: bookConfigs });
         if (pushed && bookId && bookKey) {
           setConfig(bookKey, { lastPushedAtConfig: Date.now() });
         }
       }
       if (op === 'pull' || op === 'both') {
-        await pullChanges(
+        await pullChangesRef.current(
           'configs',
-          lastSyncedAtConfigs,
+          lastSyncedAtConfigsRef.current,
           setLastSyncedAtConfigs,
           setSyncingConfigs,
           bookId,
@@ -381,26 +452,25 @@ export function useSync(bookKey?: string) {
         );
       }
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [lastSyncedAtInited, lastSyncedAtConfigs],
+    [lastSyncedAtInited, bookKey, setConfig, setLastSyncedAtConfigs],
   );
 
   const syncNotes = useCallback(
     async (bookNotes?: BookNote[], bookId?: string, metaHash?: string, op: SyncOp = 'both') => {
       if (!lastSyncedAtInited) return;
       if (!isSyncCategoryEnabled('note')) return;
-      if (bookId && !isBookRoomHash(bookId)) return;
+      if (bookId && (!hasResolvedBookRemote(bookId) || !isBookRoomHash(bookId))) return;
       let pushed: boolean | undefined;
       if ((op === 'push' || op === 'both') && bookNotes?.length) {
-        pushed = await pushChanges({ notes: bookNotes });
+        pushed = await pushChangesRef.current({ notes: bookNotes });
         if (pushed && bookId && bookKey) {
           setConfig(bookKey, { lastPushedAtNotes: Date.now() });
         }
       }
       if (op === 'pull' || op === 'both') {
-        await pullChanges(
+        await pullChangesRef.current(
           'notes',
-          lastSyncedAtNotes,
+          lastSyncedAtNotesRef.current,
           setLastSyncedAtNotes,
           setSyncingNotes,
           bookId,
@@ -409,8 +479,7 @@ export function useSync(bookKey?: string) {
       }
       return pushed;
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [lastSyncedAtInited, lastSyncedAtNotes],
+    [lastSyncedAtInited, bookKey, setConfig, setLastSyncedAtNotes],
   );
 
   useEffect(() => {

@@ -373,7 +373,7 @@ describe('restoreFromBackupZip on Tauri', () => {
     expect(importBook).toHaveBeenCalledWith(
       `/data/Books/${ORPHAN_HASH}/book.pdf`,
       expect.anything(),
-      { overwrite: true },
+      { overwrite: true, remote: 'bookroom' },
     );
   });
 
@@ -382,7 +382,7 @@ describe('restoreFromBackupZip on Tauri', () => {
       ...appService,
       loadLibraryBooks: async () => [
         makeBook({ hash: LIVE_HASH }),
-        makeBook({ hash: ORPHAN_HASH, deletedAt: 1 }),
+        makeBook({ hash: ORPHAN_HASH, deletedAt: 1, remote: 'local' }),
       ],
     } as AppService;
 
@@ -391,7 +391,7 @@ describe('restoreFromBackupZip on Tauri', () => {
     expect(importBook).toHaveBeenCalledWith(
       `/data/Books/${ORPHAN_HASH}/book.pdf`,
       expect.anything(),
-      { overwrite: true },
+      { overwrite: true, remote: 'local' },
     );
   });
 

@@ -3,7 +3,9 @@ import { Collection, Contributor, Identifier, LanguageMap } from '@/utils/book';
 import { configureZip } from '@/utils/zip';
 import { getOSPlatform } from '@/utils/misc';
 import { installPDFImageShrink } from '@/libs/pdfImageShrink';
-import { stripDuplicateMarker } from '@/utils/path';
+import { getBaseFilename, stripDuplicateMarker } from '@/utils/path';
+import { detectLanguage, LANGUAGE_SAMPLE_MAX_CHARS } from '@/utils/lang';
+import { partialMD5 } from '@/utils/md5';
 import type { WidePagesOptions } from '@/utils/spread';
 import * as epubcfi from 'foliate-js/epubcfi.js';
 
@@ -289,6 +291,86 @@ const isImageArchive = (entries: { filename: string; directory?: boolean }[]) =>
   );
 };
 
+const TXT_IMPORT_SAMPLE_BYTES = 128 * 1024;
+const TXT_HEADER_AUTHOR_SCAN_CHARS = 1024;
+
+const stripTxtWrappingPunctuation = (text: string): string => {
+  const trimmed = text.trim();
+  try {
+    return trimmed.replace(/^[\p{P}\p{S}\s]+|[\p{P}\p{S}\s]+$/gu, '');
+  } catch {
+    return trimmed;
+  }
+};
+
+const isPlausibleTxtAuthorName = (name: string): boolean =>
+  name.length > 0 && name.length <= 20 && !/[:：]/.test(name) && !/\d{4,}/.test(name);
+
+const parseTxtFilenameMetadata = (filename: string): { title: string; author?: string } => {
+  const base = getBaseFilename(filename);
+  const cjkMatch = base.match(/《([^》]+)》(.*)/);
+  if (!cjkMatch) {
+    const labeled = base.match(/作者\s*[：:\s]\s*(.+)$/);
+    const author = labeled ? stripTxtWrappingPunctuation(labeled[1]!) : '';
+    return author ? { title: base, author } : { title: base };
+  }
+  const title = cjkMatch[1]!.trim();
+  const rest = (cjkMatch[2] ?? '').trim();
+  let author = '';
+  if (rest) {
+    const labeled = rest.match(/作者\s*[：:\s]\s*(.+)$/);
+    if (labeled) {
+      author = stripTxtWrappingPunctuation(labeled[1]!);
+    } else {
+      const bracketed = rest.match(/[[(（【［]\s*([^\])）】］]+?)\s*[\])）】］]/);
+      author = bracketed
+        ? stripTxtWrappingPunctuation(bracketed[1]!)
+        : stripTxtWrappingPunctuation(rest);
+    }
+  }
+  return author ? { title, author } : { title };
+};
+
+const trimIncompleteUtf8Tail = (bytes: Uint8Array, isTruncated: boolean): Uint8Array => {
+  if (!isTruncated || bytes.length === 0) return bytes;
+  const end = bytes.length;
+  let i = end - 1;
+  while (i > Math.max(0, end - 4) && (bytes[i]! & 0xc0) === 0x80) {
+    i--;
+  }
+  const lead = bytes[i]!;
+  let expectedLen = 1;
+  if ((lead & 0x80) === 0) expectedLen = 1;
+  else if ((lead & 0xe0) === 0xc0) expectedLen = 2;
+  else if ((lead & 0xf0) === 0xe0) expectedLen = 3;
+  else if ((lead & 0xf8) === 0xf0) expectedLen = 4;
+  return end - i < expectedLen ? bytes.subarray(0, i) : bytes;
+};
+
+const decodeTxtSample = (buffer: ArrayBuffer, isTruncated: boolean): string => {
+  const raw = new Uint8Array(buffer);
+  if (raw.length >= 2 && raw[0] === 0xff && raw[1] === 0xfe) {
+    return new TextDecoder('utf-16le').decode(raw.subarray(2));
+  }
+  if (raw.length >= 2 && raw[0] === 0xfe && raw[1] === 0xff) {
+    return new TextDecoder('utf-16be').decode(raw.subarray(2));
+  }
+  const utf8Bytes =
+    raw.length >= 3 && raw[0] === 0xef && raw[1] === 0xbb && raw[2] === 0xbf
+      ? raw.subarray(3)
+      : raw;
+  const trimmedUtf8 = trimIncompleteUtf8Tail(utf8Bytes, isTruncated);
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(trimmedUtf8);
+  } catch {
+    try {
+      return new TextDecoder('gb18030').decode(raw);
+    } catch {
+      return new TextDecoder('utf-8').decode(trimmedUtf8);
+    }
+  }
+};
+
 export class DocumentLoader {
   private file: File;
   private nativeFilePath?: string;
@@ -571,6 +653,58 @@ export class DocumentLoader {
     );
   }
 
+  public async openForImport(): Promise<{ book: BookDoc; format: BookFormat }> {
+    if (!this.file.size) {
+      throw new Error('File is empty');
+    }
+    if (!this.isMd() && !this.isHtml() && this.isTxt()) {
+      const sampleEnd = Math.min(this.file.size, TXT_IMPORT_SAMPLE_BYTES);
+      const buffer = await this.file.slice(0, sampleEnd).arrayBuffer();
+      const sampleText = decodeTxtSample(buffer, sampleEnd < this.file.size)
+        .trim()
+        .slice(0, LANGUAGE_SAMPLE_MAX_CHARS);
+      const filenameMeta = parseTxtFilenameMetadata(this.filename);
+      const fileHeader = sampleText.slice(0, TXT_HEADER_AUTHOR_SCAN_CHARS);
+      const authorMatch =
+        fileHeader.match(/[【\[]?作者[】\]]?[:：\s]\s*(.+)\r?\n/) ||
+        fileHeader.match(/[【\[]?\s*(.+)\s+著\s*[】\]]?\r?\n/);
+      let matchedAuthor = authorMatch ? authorMatch[1]!.trim() : '';
+      try {
+        matchedAuthor = matchedAuthor.replace(/^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/gu, '');
+      } catch {}
+      const headerAuthor = isPlausibleTxtAuthorName(matchedAuthor) ? matchedAuthor : '';
+      const author = headerAuthor || filenameMeta.author || '';
+      const language = detectLanguage(sampleText);
+      const identifier = await partialMD5(this.file);
+      const book: BookDoc = {
+        metadata: {
+          title: filenameMeta.title,
+          author,
+          language,
+          identifier,
+        },
+        rendition: {},
+        dir: 'ltr',
+        toc: [],
+        sections: [
+          {
+            id: 'txt-content',
+            cfi: '',
+            size: this.file.size,
+            linear: 'yes',
+            createDocument: async () => {
+              throw new Error('Metadata-only TXT stub does not support section rendering');
+            },
+          },
+        ],
+        splitTOCHref: () => [],
+        getCover: async () => null,
+      };
+      return { book, format: 'TXT' };
+    }
+    return this.open();
+  }
+
   public async open(): Promise<{ book: BookDoc; format: BookFormat }> {
     let book = null;
     let format: BookFormat = 'EPUB';
@@ -581,7 +715,8 @@ export class DocumentLoader {
       // A raw .txt has no binary book format, so the checks below all miss and
       // `book` stays null. The library stores TXT as-is (its hash is the TXT's
       // own partialMD5, the same one BookRoom and KOReader compute), so every
-      // open converts it to EPUB in memory and reports the source format.
+      // open converts it to EPUB in memory (offloaded to a worker when
+      // supported) and reports the source format.
       // Markdown is rendered to HTML at runtime (no EPUB conversion). Check
       // this BEFORE isTxt() — a .md served as text/plain would otherwise be
       // grabbed by the TXT->EPUB path below.
@@ -596,8 +731,8 @@ export class DocumentLoader {
         return { book: await makeHtmlBook(this.file), format: 'HTML' };
       }
       if (this.isTxt()) {
-        const { TxtToEpubConverter } = await import('@/utils/txt');
-        const { file: epubFile } = await new TxtToEpubConverter().convert({ file: this.file });
+        const { convertTxtToEpubWithFallback } = await import('@/utils/txt-worker');
+        const { file: epubFile } = await convertTxtToEpubWithFallback({ file: this.file });
         const { book } = await new DocumentLoader(epubFile).open();
         return { book, format: 'TXT' };
       }

@@ -21,6 +21,7 @@ interface LibraryState {
   groups: Record<string, string>;
   hashIndex: Map<string, number>; // hash -> array index for O(1) lookup
   visibleLibrary: Book[];
+  visibleHashIndex: Map<string, number>; // hash -> visibleLibrary index for O(1) progress updates
   coverThumbnails: Map<string, { coverHash: string | null; url: string }>;
   setIsSyncing: (syncing: boolean) => void;
   setIsPullingLibrary: (pulling: boolean) => void;
@@ -45,6 +46,7 @@ interface LibraryState {
     readingStatus: ReadingStatus | undefined,
   ) => void;
   updateBook: (envConfig: EnvConfigType, book: Book) => Promise<void>;
+  upsertBook: (envConfig: EnvConfigType, book: Book) => Promise<void>;
   updateBooks: (
     envConfig: EnvConfigType,
     books: Book[],
@@ -69,6 +71,22 @@ function buildHashIndex(books: Book[]): Map<string, number> {
   return index;
 }
 
+function buildVisibleLibrary(books: Book[]): {
+  visibleLibrary: Book[];
+  visibleHashIndex: Map<string, number>;
+} {
+  const visibleLibrary: Book[] = [];
+  const visibleHashIndex = new Map<string, number>();
+  for (let i = 0; i < books.length; i++) {
+    const book = books[i]!;
+    if (!book.deletedAt) {
+      visibleHashIndex.set(book.hash, visibleLibrary.length);
+      visibleLibrary.push(book);
+    }
+  }
+  return { visibleLibrary, visibleHashIndex };
+}
+
 export const useLibraryStore = create<LibraryState>((set, get) => ({
   library: [],
   libraryLoaded: false,
@@ -80,6 +98,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   groups: {},
   hashIndex: new Map(),
   visibleLibrary: [],
+  visibleHashIndex: new Map(),
   coverThumbnails: new Map(),
   checkOpenWithBooks: isTauriAppPlatform(),
   checkLastOpenBooks: isTauriAppPlatform(),
@@ -113,11 +132,13 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     for (const [hash, thumbnail] of coverThumbnails) {
       if (liveCoverHashes.get(hash) !== thumbnail.coverHash) coverThumbnails.delete(hash);
     }
+    const { visibleLibrary, visibleHashIndex } = buildVisibleLibrary(books);
     set({
       library: books,
       libraryLoaded: true,
       hashIndex: buildHashIndex(books),
-      visibleLibrary: books.filter((b) => !b.deletedAt),
+      visibleLibrary,
+      visibleHashIndex,
       coverThumbnails,
     });
     get().refreshGroups();
@@ -136,11 +157,11 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   },
 
   // Immutable lightweight progress update — skips refreshGroups (which is the
-  // expensive O(n) MD5 path) but still creates new array references for
-  // `library` and `visibleLibrary` so Zustand subscribers re-render correctly
-  // and the visibleLibrary cache stays in sync.
+  // expensive O(n) MD5 path) and updates the single matching visibleLibrary
+  // index in place on a shallow copy instead of filtering all 20k books on
+  // every page turn.
   updateBookProgress: (hash, progress, readingStatus) => {
-    const { library, hashIndex } = get();
+    const { library, hashIndex, visibleLibrary, visibleHashIndex } = get();
     const idx = hashIndex.get(hash);
     if (idx === undefined) return;
     const book = library[idx]!;
@@ -154,14 +175,33 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     };
     const newLibrary = library.slice();
     newLibrary[idx] = updatedBook;
+
+    const visIdx = visibleHashIndex.get(hash);
+    if (!updatedBook.deletedAt && visIdx !== undefined && visibleLibrary[visIdx]?.hash === hash) {
+      const nextVisible = visibleLibrary.slice();
+      nextVisible[visIdx] = updatedBook;
+      set({
+        library: newLibrary,
+        visibleLibrary: nextVisible,
+      });
+      return;
+    }
+    if (updatedBook.deletedAt && visIdx === undefined) {
+      set({ library: newLibrary });
+      return;
+    }
+    const rebuilt = buildVisibleLibrary(newLibrary);
     set({
       library: newLibrary,
-      visibleLibrary: newLibrary.filter((b) => !b.deletedAt),
+      visibleLibrary: rebuilt.visibleLibrary,
+      visibleHashIndex: rebuilt.visibleHashIndex,
     });
   },
 
   rebuildHashIndex: () => {
-    set({ hashIndex: buildHashIndex(get().library) });
+    const { library } = get();
+    const { visibleLibrary, visibleHashIndex } = buildVisibleLibrary(library);
+    set({ hashIndex: buildHashIndex(library), visibleLibrary, visibleHashIndex });
   },
 
   updateBook: async (envConfig: EnvConfigType, book: Book) => {
@@ -173,13 +213,41 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       idx !== undefined
         ? [...library.slice(0, idx), book, ...library.slice(idx + 1)]
         : library.slice();
+    const { visibleLibrary, visibleHashIndex } = buildVisibleLibrary(newLibrary);
     set({
       library: newLibrary,
       hashIndex: buildHashIndex(newLibrary),
-      visibleLibrary: newLibrary.filter((b) => !b.deletedAt),
+      visibleLibrary,
+      visibleHashIndex,
     });
     await appService.saveLibraryBooks(newLibrary);
   },
+
+  upsertBook: async (envConfig: EnvConfigType, book: Book) => {
+    const appService = await envConfig.getAppService();
+    let { library, hashIndex } = get();
+    const { libraryLoaded, refreshGroups } = get();
+    if (!libraryLoaded) {
+      library = await appService.loadLibraryBooks();
+      hashIndex = buildHashIndex(library);
+    }
+    const idx = hashIndex.get(book.hash);
+    const newLibrary =
+      idx !== undefined
+        ? [...library.slice(0, idx), book, ...library.slice(idx + 1)]
+        : [...library, book];
+    const { visibleLibrary, visibleHashIndex } = buildVisibleLibrary(newLibrary);
+    set({
+      library: newLibrary,
+      libraryLoaded: true,
+      hashIndex: buildHashIndex(newLibrary),
+      visibleLibrary,
+      visibleHashIndex,
+    });
+    refreshGroups();
+    await appService.saveLibraryBooks(newLibrary);
+  },
+
   updateBooks: async (
     envConfig: EnvConfigType,
     books: Book[],
@@ -196,19 +264,23 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     if (!libraryLoaded) {
       const appService = await envConfig.getAppService();
       library = await appService.loadLibraryBooks();
+      const loadedVisible = buildVisibleLibrary(library);
       set({
         library,
         libraryLoaded: true,
         hashIndex: buildHashIndex(library),
-        visibleLibrary: library.filter((b) => !b.deletedAt),
+        visibleLibrary: loadedVisible.visibleLibrary,
+        visibleHashIndex: loadedVisible.visibleHashIndex,
       });
     }
 
     const newLibrary = Array.from(new Map([...library, ...books].map((b) => [b.hash, b])).values());
+    const { visibleLibrary, visibleHashIndex } = buildVisibleLibrary(newLibrary);
     set({
       library: newLibrary,
       hashIndex: buildHashIndex(newLibrary),
-      visibleLibrary: newLibrary.filter((b) => !b.deletedAt),
+      visibleLibrary,
+      visibleHashIndex,
     });
     refreshGroups();
 

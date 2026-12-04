@@ -31,10 +31,14 @@ interface TokenPair {
 
 const SERVER_KEY = 'bookroom:server';
 const SESSION_KEY = 'bookroom:session';
+const LAST_ACCOUNT_KEY = 'bookroom:lastAccount';
 export const SESSION_CHANGE_EVENT = 'bookroom-session-change';
 // Refresh this long before expiry so a request in flight never carries a token
 // that lapses on the way.
 const REFRESH_MARGIN_MS = 60_000;
+// Node/browser timers clamp delays above 2^31 - 1 ms (~24.8 days) to 1ms,
+// which would spin-loop refresh requests for long-lived tokens.
+const MAX_TIMEOUT_MS = 0x7fffffff;
 
 export class BookRoomAuthError extends Error {
   constructor(
@@ -47,6 +51,43 @@ export class BookRoomAuthError extends Error {
 
 const storage = (): Storage | null => (typeof window === 'undefined' ? null : localStorage);
 
+const accountIdentity = (
+  server: string | null,
+  userId: string | null | undefined,
+): string | null => (server && userId ? `${server}\0${userId}` : null);
+
+const getLastAccountIdentity = (): string | null => storage()?.getItem(LAST_ACCOUNT_KEY) || null;
+
+const setLastAccountIdentity = (identity: string | null) => {
+  if (identity) storage()?.setItem(LAST_ACCOUNT_KEY, identity);
+  else storage()?.removeItem(LAST_ACCOUNT_KEY);
+};
+
+type AccountCleanupHandler = () => void;
+const accountCleanupHandlers = new Set<AccountCleanupHandler>();
+
+/**
+ * Register a cleanup callback invoked when the user logs out or signs in as a
+ * different BookRoom user/server. Keeps low-level session code decoupled from
+ * UI stores while guaranteeing cross-account data isolation.
+ */
+export const onAccountReset = (handler: AccountCleanupHandler): (() => void) => {
+  accountCleanupHandlers.add(handler);
+  return () => {
+    accountCleanupHandlers.delete(handler);
+  };
+};
+
+const runAccountCleanup = () => {
+  for (const handler of accountCleanupHandlers) {
+    try {
+      handler();
+    } catch (error) {
+      console.error('BookRoom account cleanup failed:', error);
+    }
+  }
+};
+
 /**
  * `books.example.com`, `https://books.example.com/`, `…/api` all mean the
  * same server: the origin (plus any path prefix) without a trailing slash or
@@ -55,8 +96,24 @@ const storage = (): Storage | null => (typeof window === 'undefined' ? null : lo
 export const normalizeServerUrl = (input: string): string => {
   let url = input.trim();
   if (!url) return '';
-  if (!/^https?:\/\//i.test(url)) url = `https://${url}`;
-  const parsed = new URL(url);
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(url)) {
+    if (!/^https?:\/\//i.test(url)) {
+      throw new BookRoomAuthError('Invalid server URL', 400);
+    }
+  } else if (/^(?:javascript|data|vbscript|blob|about|mailto):/i.test(url)) {
+    throw new BookRoomAuthError('Invalid server URL', 400);
+  } else {
+    url = `https://${url}`;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new BookRoomAuthError('Invalid server URL', 400);
+  }
+  if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || !parsed.hostname) {
+    throw new BookRoomAuthError('Invalid server URL', 400);
+  }
   const path = parsed.pathname.replace(/\/+$/, '').replace(/\/api$/, '');
   return `${parsed.origin}${path}`;
 };
@@ -83,20 +140,35 @@ const notify = () => {
 };
 
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+// Monotonic generation bumped on login/logout/session clear/cross-tab change so
+// an in-flight refresh can never resurrect a logged-out or superseded session.
+let sessionGeneration = 0;
 
 // Keep the stored access token current while the app runs: proxied URLs (OPDS
 // covers in <img>, catalog fetches) embed it synchronously via
 // `getCurrentAccessToken()`, so nothing else would refresh it in time.
 const scheduleRefresh = (session: BookRoomSession | null) => {
   clearTimeout(refreshTimer);
+  refreshTimer = undefined;
   if (!session || typeof window === 'undefined') return;
-  const delay = Math.max(0, session.expiresAt - Date.now() - REFRESH_MARGIN_MS);
+  if (!Number.isFinite(session.expiresAt)) return;
+  const remaining = session.expiresAt - Date.now() - REFRESH_MARGIN_MS;
+  if (remaining > MAX_TIMEOUT_MS) {
+    refreshTimer = setTimeout(() => scheduleRefresh(getSession()), MAX_TIMEOUT_MS);
+    return;
+  }
+  const delay = Math.max(0, remaining);
   refreshTimer = setTimeout(() => void refresh(session), delay);
 };
 
 const saveSession = (session: BookRoomSession | null) => {
-  if (session) storage()?.setItem(SESSION_KEY, JSON.stringify(session));
-  else storage()?.removeItem(SESSION_KEY);
+  if (session) {
+    storage()?.setItem(SESSION_KEY, JSON.stringify(session));
+  } else {
+    sessionGeneration += 1;
+    refreshing = null;
+    storage()?.removeItem(SESSION_KEY);
+  }
   scheduleRefresh(session);
   notify();
 };
@@ -127,9 +199,19 @@ export const login = async (
   password: string,
 ): Promise<BookRoomSession> => {
   const server = normalizeServerUrl(serverInput);
+  if (!server) throw new BookRoomAuthError('Invalid server URL', 400);
+  const previousIdentity =
+    accountIdentity(getServerUrl(), getSession()?.user?.id) ?? getLastAccountIdentity();
   const response = await authRequest(server, 'login', { username, password });
   const session = toSession((await response.json()) as TokenPair);
+  const nextIdentity = accountIdentity(server, session.user?.id);
+  if (previousIdentity && nextIdentity && previousIdentity !== nextIdentity) {
+    runAccountCleanup();
+  }
+  sessionGeneration += 1;
+  refreshing = null;
   storage()?.setItem(SERVER_KEY, server);
+  setLastAccountIdentity(nextIdentity);
   saveSession(session);
   return session;
 };
@@ -139,13 +221,17 @@ let refreshing: Promise<BookRoomSession | null> | null = null;
 const refresh = (current: BookRoomSession): Promise<BookRoomSession | null> => {
   const server = getServerUrl();
   if (!server) return Promise.resolve(null);
-  refreshing ??= authRequest(server, 'refresh', { refreshToken: current.refreshToken })
+  if (refreshing) return refreshing;
+  const gen = sessionGeneration;
+  const inFlight = authRequest(server, 'refresh', { refreshToken: current.refreshToken })
     .then(async (response) => {
       const session = toSession((await response.json()) as TokenPair);
+      if (gen !== sessionGeneration) return null;
       saveSession(session);
       return session;
     })
     .catch((error: unknown) => {
+      if (gen !== sessionGeneration) return null;
       const stored = getSession();
       // Refresh tokens are single-use: a 401 after another tab already rotated
       // this one just means that tab's pair is the current one.
@@ -159,16 +245,19 @@ const refresh = (current: BookRoomSession): Promise<BookRoomSession | null> => {
       return stored;
     })
     .finally(() => {
-      refreshing = null;
+      if (refreshing === inFlight) refreshing = null;
     });
-  return refreshing;
+  refreshing = inFlight;
+  return inFlight;
 };
 
 /** A non-expired access token, refreshing it first when it is about to lapse. */
 export const getValidAccessToken = async (): Promise<string | null> => {
   const session = getSession();
   if (!session) return null;
-  if (session.expiresAt - Date.now() > REFRESH_MARGIN_MS) return session.accessToken;
+  if (Number.isFinite(session.expiresAt) && session.expiresAt - Date.now() > REFRESH_MARGIN_MS) {
+    return session.accessToken;
+  }
   return (await refresh(session))?.accessToken ?? null;
 };
 
@@ -187,7 +276,11 @@ export const refreshSession = async (): Promise<boolean> => {
 export const logout = async () => {
   const session = getSession();
   const server = getServerUrl();
+  sessionGeneration += 1;
+  refreshing = null;
   saveSession(null);
+  setLastAccountIdentity(null);
+  runAccountCleanup();
   if (session && server) {
     await authRequest(server, 'logout', { refreshToken: session.refreshToken }).catch(() => {});
   }
@@ -207,5 +300,15 @@ export const changePassword = async (currentPassword: string, newPassword: strin
     throw new BookRoomAuthError(problem?.detail || response.statusText, response.status);
   }
 };
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (event: StorageEvent) => {
+    if (event.key === null || event.key === SESSION_KEY || event.key === SERVER_KEY) {
+      sessionGeneration += 1;
+      refreshing = null;
+      scheduleRefresh(getSession());
+    }
+  });
+}
 
 scheduleRefresh(getSession());

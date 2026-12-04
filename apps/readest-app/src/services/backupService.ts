@@ -19,6 +19,8 @@ import {
   writeVocabularyFile,
 } from '@/services/vocabulary/persistence';
 import { useVocabularyStore } from '@/store/vocabularyStore';
+import { useSettingsStore } from '@/store/settingsStore';
+import { importRemote } from '@/services/remote';
 
 /** Book file extensions for identifying book files in backup directories. */
 const BOOK_EXTS = new Set(Object.values(EXTS));
@@ -264,9 +266,11 @@ export function mergeBookConfigs(
  * then reconciles timestamps. Only marks as deleted if BOTH sides agree.
  */
 export function mergeBookMetadata(current: Book, backup: Book): Book {
-  const base = backup.updatedAt > current.updatedAt ? { ...backup } : { ...current };
+  const backupWins = backup.updatedAt > current.updatedAt;
+  const base = backupWins ? { ...backup } : { ...current };
   base.updatedAt = Math.max(current.updatedAt, backup.updatedAt);
   base.createdAt = Math.min(current.createdAt, backup.createdAt);
+  base.remote = backupWins ? (backup.remote ?? current.remote) : (current.remote ?? backup.remote);
   // Only deleted if BOTH sides agree
   base.deletedAt =
     current.deletedAt && backup.deletedAt ? Math.max(current.deletedAt, backup.deletedAt) : null;
@@ -692,11 +696,17 @@ async function restoreLibraryEntries(
     await appService.writeFile(filename, 'Books', json);
   }
 
+  const defaultOrphanRemote = importRemote(useSettingsStore.getState().settings);
   for (const bookEntry of orphanImports) {
     tick(bookEntry.filename);
     try {
       const filePath = await appService.resolveFilePath(bookEntry.filename, 'Books');
-      const imported = await appService.importBook(filePath, currentBooks, { overwrite: true });
+      const orphanHash = bookEntry.filename.split('/')[0] ?? '';
+      const existingOrphan = currentBooksMap.get(orphanHash);
+      const imported = await appService.importBook(filePath, currentBooks, {
+        overwrite: true,
+        remote: existingOrphan?.remote ?? defaultOrphanRemote,
+      });
       if (imported) {
         currentBooksMap.set(imported.hash, imported);
         booksAdded++;

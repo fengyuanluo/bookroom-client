@@ -2,6 +2,8 @@ import { Book } from '@/types/book';
 import { AppService, BaseDir } from '@/types/system';
 import { useTransferStore, TransferItem, ReplicaTransferFile } from '@/store/transferStore';
 import { useSettingsStore } from '@/store/settingsStore';
+import { useLibraryStore } from '@/store/libraryStore';
+import { isOnBookRoom } from '@/services/remote';
 import { resolveBookSyncGate, syncsBookToBookRoom } from '@/services/sync/cloudSyncProvider';
 import { recordFlow } from '@/services/sync/dataFlow/log';
 import { isSyncCategoryEnabled } from '@/services/sync/syncCategories';
@@ -227,6 +229,10 @@ class TransferManager {
       console.warn('TransferManager not initialized');
       return null;
     }
+    // BookRoom cloud deletion applies only to BookRoom's own books (ADR 0010).
+    if (!isOnBookRoom(book)) {
+      return null;
+    }
 
     const store = useTransferStore.getState();
 
@@ -242,9 +248,117 @@ class TransferManager {
   }
 
   queueBatchUploads(books: Book[], priority: number = 10): string[] {
-    return books
-      .map((book) => this.queueUpload(book, priority))
-      .filter((id): id is string => id !== null);
+    if (!this.isReady()) {
+      console.warn('TransferManager not initialized');
+      return [];
+    }
+    if (books.length === 0) return [];
+
+    const store = useTransferStore.getState();
+    const settingsLoaded = this.isSettingsLoaded();
+
+    // Build existing active/pending upload index once — O(M) instead of O(N·M).
+    const existingUploadIdByHash = new Map<string, string>();
+    for (const t of Object.values(store.transfers)) {
+      if (
+        t.kind === 'book' &&
+        t.type === 'upload' &&
+        (t.status === 'pending' || t.status === 'in_progress')
+      ) {
+        existingUploadIdByHash.set(t.bookHash, t.id);
+      }
+    }
+
+    const resultSlots: Array<{ kind: 'existing'; id: string } | { kind: 'new'; batchIdx: number }> =
+      [];
+    const pendingNewBatchIdxByHash = new Map<string, number>();
+    const toAdd: Array<{
+      bookHash: string;
+      bookTitle: string;
+      type: 'upload';
+      priority: number;
+    }> = [];
+
+    for (const book of books) {
+      if (settingsLoaded && !this.isBookUploadAllowed(book)) continue;
+      const existingId = existingUploadIdByHash.get(book.hash);
+      if (existingId) {
+        resultSlots.push({ kind: 'existing', id: existingId });
+        continue;
+      }
+      const plannedIdx = pendingNewBatchIdxByHash.get(book.hash);
+      if (plannedIdx !== undefined) {
+        resultSlots.push({ kind: 'new', batchIdx: plannedIdx });
+        continue;
+      }
+      const batchIdx = toAdd.length;
+      pendingNewBatchIdxByHash.set(book.hash, batchIdx);
+      toAdd.push({
+        bookHash: book.hash,
+        bookTitle: book.title,
+        type: 'upload',
+        priority,
+      });
+      resultSlots.push({ kind: 'new', batchIdx });
+    }
+
+    const createdIds = toAdd.length > 0 ? store.addBatchTransfers(toAdd) : [];
+    if (createdIds.length > 0) {
+      this.persistQueue();
+      this.processQueue();
+    }
+
+    return resultSlots.map((slot) =>
+      slot.kind === 'existing' ? slot.id : createdIds[slot.batchIdx]!,
+    );
+  }
+
+  /**
+   * Abort and remove all BookRoom-scoped transfers (book uploads/deletes,
+   * BookRoom book downloads, replica bundles, and readest file entries) on
+   * logout or account switch, while preserving third-party file-sync entries.
+   */
+  clearBookRoomTransfers(): void {
+    const store = useTransferStore.getState();
+    const libState = useLibraryStore.getState?.();
+    const idsToRemove: string[] = [];
+
+    for (const transfer of Object.values(store.transfers)) {
+      let isBookRoomTransfer = false;
+      if (transfer.kind === 'replica') {
+        isBookRoomTransfer = true;
+      } else if (transfer.kind === 'file') {
+        isBookRoomTransfer = transfer.provider === 'readest';
+      } else if (transfer.kind === 'book') {
+        if (transfer.type === 'upload' || transfer.type === 'delete') {
+          isBookRoomTransfer = true;
+        } else if (transfer.type === 'download') {
+          if (transfer.provider === 'readest') {
+            isBookRoomTransfer = true;
+          } else if (!transfer.provider) {
+            const book = libState?.getBookByHash?.(transfer.bookHash);
+            isBookRoomTransfer = !book || isOnBookRoom(book);
+          }
+        }
+      }
+      if (isBookRoomTransfer) {
+        idsToRemove.push(transfer.id);
+      }
+    }
+
+    if (idsToRemove.length === 0) return;
+
+    for (const id of idsToRemove) {
+      const controller = this.abortControllers.get(id);
+      if (controller) {
+        controller.abort();
+        this.abortControllers.delete(id);
+      }
+    }
+
+    store.removeTransfers(idsToRemove);
+    store.setActiveCount(store.getActiveTransfers().length);
+    this.persistQueue();
   }
 
   queueReplicaUpload(

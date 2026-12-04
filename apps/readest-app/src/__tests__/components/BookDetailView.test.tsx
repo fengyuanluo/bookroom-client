@@ -290,11 +290,15 @@ describe('BookDetailView untrusted description', () => {
 });
 
 describe('BookDetailView add to shelf', () => {
-  it('renders the Add to Shelf action and calls the handler when provided', () => {
+  it('renders the Add to Shelf action with accessible button attributes and calls the handler when provided', () => {
     const onAddToShelf = vi.fn();
     const { container } = renderView({ onAddToShelf });
     const button = container.querySelector('button[title="Add to Shelf"]');
     expect(button).toBeTruthy();
+    expect(button!.getAttribute('type')).toBe('button');
+    expect(button!.getAttribute('aria-label')).toBe('Add to Shelf');
+    expect(button!.className).toContain('touch-target');
+    expect(button!.className).toContain('focus-visible:ring-2');
     fireEvent.click(button!);
     expect(onAddToShelf).toHaveBeenCalledTimes(1);
   });

@@ -6,6 +6,11 @@ import { LibraryCoverFitType, LibraryViewModeType } from '@/types/settings';
 import { formatAuthors, formatTitle } from '@/utils/book';
 import { getFallbackCoverColor } from '@/utils/cover';
 import { getInitializedAppService } from '@/services/environment';
+import {
+  fetchServerBookCoverUrl,
+  getCachedServerBookCoverUrl,
+  hasServerBookCover,
+} from '@/services/bookroom/api';
 import { observeCoverForThumbnail } from '@/services/coverThumbnailService';
 import { useDefaultBookshelfCovers } from '@/hooks/useDefaultBookshelfCovers';
 import { useLibraryStore } from '@/store/libraryStore';
@@ -48,10 +53,38 @@ const BookCover: React.FC<BookCoverProps> = memo<BookCoverProps>(
       thumbnail?.coverHash === (book.coverHash ?? null) ? thumbnail.url : null;
     const usableThumbnail = matchingThumbnail === failedThumbnailUrl ? null : matchingThumbnail;
     const metadataCoverImageUrl = book.metadata?.coverImageUrl || null;
-    const coverImageUrl = metadataCoverImageUrl || usableThumbnail || book.coverImageUrl || null;
     const shelfHideCovers = useContext(HideBookCoversContext);
     const defaultShelfCovers = useDefaultBookshelfCovers();
     const hideCovers = shelfHideCovers ?? defaultShelfCovers.hideCovers;
+    const needsServerCover =
+      !hideCovers &&
+      !metadataCoverImageUrl &&
+      !usableThumbnail &&
+      !book.coverImageUrl &&
+      hasServerBookCover(book);
+    const [serverCoverUrl, setServerCoverUrl] = useState<string | null>(() =>
+      needsServerCover ? getCachedServerBookCoverUrl(book.hash) : null,
+    );
+    useEffect(() => {
+      if (!needsServerCover) {
+        setServerCoverUrl(null);
+        return;
+      }
+      const cached = getCachedServerBookCoverUrl(book.hash);
+      if (cached) {
+        setServerCoverUrl(cached);
+        return;
+      }
+      let cancelled = false;
+      void fetchServerBookCoverUrl(book.hash).then((url) => {
+        if (!cancelled) setServerCoverUrl(url);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }, [needsServerCover, book.hash]);
+    const coverImageUrl =
+      metadataCoverImageUrl || usableThumbnail || book.coverImageUrl || serverCoverUrl || null;
     const displayCoverUrl = hideCovers ? null : coverImageUrl;
     const shelfPlainCovers = useContext(PlainPlaceholderCoversContext);
     // Hidden covers and the plain option share the neutral title panel.
@@ -233,7 +266,7 @@ const BookCover: React.FC<BookCoverProps> = memo<BookCoverProps>(
                 className='fallback-cover-spine eink:opacity-100 absolute inset-y-0 start-[4%] border-s border-current opacity-35'
               />
               {mode === 'grid' && !isPreview && book.format && (
-                <span className='fallback-cover-format shrink-0 font-sans text-[10px] leading-none tracking-widest'>
+                <span className='fallback-cover-format shrink-0 font-sans text-[10px] leading-none tracking-[0.02em]'>
                   {book.format.toUpperCase()}
                 </span>
               )}
@@ -276,6 +309,7 @@ const BookCover: React.FC<BookCoverProps> = memo<BookCoverProps>(
   (prevProps, nextProps) => {
     return (
       prevProps.book.hash === nextProps.book.hash &&
+      prevProps.book.remote === nextProps.book.remote &&
       prevProps.book.coverHash === nextProps.book.coverHash &&
       prevProps.book.deletedAt === nextProps.book.deletedAt &&
       prevProps.book.coverImageUrl === nextProps.book.coverImageUrl &&

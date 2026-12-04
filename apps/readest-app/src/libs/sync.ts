@@ -93,8 +93,9 @@ export class SyncClient {
     );
 
     if (!res.ok) {
-      const error = await res.json();
-      throw new Error(`Failed to pull changes: ${error.error || res.statusText}`);
+      const error = (await res.json().catch(() => null)) as { error?: string } | null;
+      const fallback = [res.status, res.statusText].filter(Boolean).join(' ') || 'Request failed';
+      throw new Error(`Failed to pull changes: ${error?.error || fallback}`);
     }
 
     return res.json();
@@ -137,8 +138,9 @@ export class SyncClient {
     );
 
     if (!res.ok) {
-      const error = await res.json();
-      throw new Error(`Failed to push changes: ${error.error || res.statusText}`);
+      const error = (await res.json().catch(() => null)) as { error?: string } | null;
+      const fallback = [res.status, res.statusText].filter(Boolean).join(' ') || 'Request failed';
+      throw new Error(`Failed to push changes: ${error?.error || fallback}`);
     }
 
     return res.json();

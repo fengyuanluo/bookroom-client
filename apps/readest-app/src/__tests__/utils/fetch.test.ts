@@ -195,4 +195,19 @@ describe('fetchWithAuth', () => {
       'Request failed',
     );
   });
+
+  it('surfaces HTTP status when error response body is non-JSON HTML (FN-P2-1)', async () => {
+    vi.mocked(getAccessToken).mockResolvedValueOnce('token');
+    mockFetch.mockResolvedValueOnce(
+      new Response('<html><body>502 Bad Gateway</body></html>', {
+        status: 502,
+        statusText: 'Bad Gateway',
+        headers: { 'Content-Type': 'text/html' },
+      }),
+    );
+
+    await expect(fetchWithAuth('https://api.example.com', { method: 'GET' })).rejects.toThrow(
+      '502 Bad Gateway',
+    );
+  });
 });
