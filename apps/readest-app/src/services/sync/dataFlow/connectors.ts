@@ -189,7 +189,7 @@ const cloudConnectors = ({ settings, signedIn }: ConnectorContext): FlowConnecto
     ];
     connectors.push({
       id: 'readest-cloud',
-      title: _('Readest Cloud'),
+      title: _('BookRoom'),
       sources: kinds,
       sinks: kinds,
       // Asks for changes from now on: there are none, so nothing is transferred.

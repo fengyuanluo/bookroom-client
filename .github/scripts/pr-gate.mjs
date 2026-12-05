@@ -15,7 +15,7 @@ const EXEMPT = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 const ATTRIBUTION = /^co-authored-by:[ \t]*[^\s(][^(\n]*\([ \t]*[^\s()][^()\n]*\)[ \t]*<[^<>\s]+>[ \t]*$/im;
 const MARKER = '<!-- pr-gate -->';
 const LABELS = { missingIssue: 'needs-issue', unattributed: 'needs-attribution' };
-const GUIDE = 'https://github.com/readest/readest/blob/main/CONTRIBUTING.md';
+const GUIDE = 'https://github.com/fengyuanluo/bookroom-client/blob/main/CONTRIBUTING.md';
 
 export const hasAttribution = (message) => ATTRIBUTION.test(message);
 

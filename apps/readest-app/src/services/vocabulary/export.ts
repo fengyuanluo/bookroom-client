@@ -69,7 +69,7 @@ export const toAnkiText = (
     '#separator:tab',
     '#html:true',
     '#notetype:Basic',
-    '#deck:Readest Vocabulary',
+    '#deck:BookRoom Vocabulary',
     '#tags column:3',
   ];
   for (const e of entries) {

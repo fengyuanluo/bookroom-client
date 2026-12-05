@@ -3,7 +3,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: readest.koplugin\n"
-"Last-Translator: Readest contributors\n"
+"Last-Translator: BookRoom contributors\n"
 "Language-Team: Russian\n"
 "Language: ru\n"
 "MIME-Version: 1.0\n"
@@ -11,11 +11,11 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
 
-msgid "Readest"
-msgstr "Readest"
+msgid "BookRoom"
+msgstr "BookRoom"
 
-msgid "Keeps your KOReader and Readest devices in sync."
-msgstr "Поддерживает синхронизацию устройств KOReader и Readest."
+msgid "Keeps your KOReader and BookRoom devices in sync."
+msgstr "Поддерживает синхронизацию устройств KOReader и BookRoom."
 
 msgid "Downloading %1 of %2…"
 msgstr "Загрузка %1 из %2…"
@@ -116,14 +116,14 @@ msgstr "Папка загрузки…"
 msgid "Pick a folder for downloaded books"
 msgstr "Выберите папку для загруженных книг"
 
-msgid "Sign in to Readest to open the Library"
-msgstr "Войдите в Readest, чтобы открыть библиотеку"
+msgid "Sign in to BookRoom to open the Library"
+msgstr "Войдите в BookRoom, чтобы открыть библиотеку"
 
 msgid "Library"
 msgstr "Библиотека"
 
-msgid "Readest Library"
-msgstr "Библиотека Readest"
+msgid "BookRoom Library"
+msgstr "Библиотека BookRoom"
 
 msgid "Cancel"
 msgstr "Отмена"
@@ -152,14 +152,14 @@ msgstr "Для полного отображения библиотеки тре
 msgid "File moved or deleted. Rescan library?"
 msgstr "Файл перемещён или удалён. Пересканировать библиотеку?"
 
-msgid "Download this book from Readest?"
-msgstr "Загрузить эту книгу из Readest?"
+msgid "Download this book from BookRoom?"
+msgstr "Загрузить эту книгу из BookRoom?"
 
 msgid "Download"
 msgstr "Загрузить"
 
-msgid "No cover available on Readest."
-msgstr "Обложка недоступна в Readest."
+msgid "No cover available on BookRoom."
+msgstr "Обложка недоступна в BookRoom."
 
 msgid "Cover download failed."
 msgstr "Не удалось загрузить обложку."
@@ -215,8 +215,8 @@ msgstr "Квота хранилища превышена."
 msgid "Upload failed."
 msgstr "Не удалось загрузить."
 
-msgid "Send to nearby Readest devices"
-msgstr "Отправить на устройства Readest поблизости"
+msgid "Send to nearby BookRoom devices"
+msgstr "Отправить на устройства BookRoom поблизости"
 
 msgid "Download Book"
 msgstr "Загрузить книгу"
@@ -227,14 +227,14 @@ msgstr "Загрузить обложку"
 msgid "Download All"
 msgstr "Загрузить все"
 
-msgid "Open Readest Library"
-msgstr "Открыть библиотеку Readest"
+msgid "Open BookRoom Library"
+msgstr "Открыть библиотеку BookRoom"
 
-msgid "Push Readest book library"
-msgstr "Отправить библиотеку Readest"
+msgid "Push BookRoom book library"
+msgstr "Отправить библиотеку BookRoom"
 
-msgid "Pull Readest book library"
-msgstr "Получить библиотеку Readest"
+msgid "Pull BookRoom book library"
+msgstr "Получить библиотеку BookRoom"
 
 msgid "Set auto progress sync"
 msgstr "Настроить автосинхронизацию прогресса"
@@ -245,29 +245,29 @@ msgstr "вкл"
 msgid "off"
 msgstr "выкл"
 
-msgid "Toggle auto readest sync"
-msgstr "Переключить автосинхронизацию Readest"
+msgid "Toggle auto BookRoom sync"
+msgstr "Переключить автосинхронизацию BookRoom"
 
-msgid "Push readest progress from this device"
-msgstr "Отправить прогресс Readest с этого устройства"
+msgid "Push BookRoom progress from this device"
+msgstr "Отправить прогресс BookRoom с этого устройства"
 
-msgid "Pull readest progress from other devices"
-msgstr "Получить прогресс Readest с других устройств"
+msgid "Pull BookRoom progress from other devices"
+msgstr "Получить прогресс BookRoom с других устройств"
 
-msgid "Push readest annotations from this device"
-msgstr "Отправить заметки Readest с этого устройства"
+msgid "Push BookRoom annotations from this device"
+msgstr "Отправить заметки BookRoom с этого устройства"
 
-msgid "Pull readest annotations from other devices"
-msgstr "Получить заметки Readest с других устройств"
+msgid "Pull BookRoom annotations from other devices"
+msgstr "Получить заметки BookRoom с других устройств"
 
-msgid "Full sync all readest annotations"
-msgstr "Полная синхронизация всех заметок Readest"
+msgid "Full sync all BookRoom annotations"
+msgstr "Полная синхронизация всех заметок BookRoom"
 
-msgid "Add to Readest library"
-msgstr "Добавить в библиотеку Readest"
+msgid "Add to BookRoom library"
+msgstr "Добавить в библиотеку BookRoom"
 
-msgid "Sign in to Readest first."
-msgstr "Сначала войдите в Readest."
+msgid "Sign in to BookRoom first."
+msgstr "Сначала войдите в BookRoom."
 
 msgid "File not found."
 msgstr "Файл не найден."
@@ -281,29 +281,29 @@ msgstr "Вычисление хеша книги…"
 msgid "Could not read file."
 msgstr "Не удалось прочитать файл."
 
-msgid "Already in your Readest library:"
-msgstr "Уже в вашей библиотеке Readest:"
+msgid "Already in your BookRoom library:"
+msgstr "Уже в вашей библиотеке BookRoom:"
 
-msgid "Added to Readest:"
-msgstr "Добавлено в Readest:"
+msgid "Added to BookRoom:"
+msgstr "Добавлено в BookRoom:"
 
 msgid "No book is open"
 msgstr "Нет открытой книги"
 
-msgid "Uploaded to Readest:"
-msgstr "Загружено в Readest:"
+msgid "Uploaded to BookRoom:"
+msgstr "Загружено в BookRoom:"
 
 msgid "Auto sync"
 msgstr "Автосинхронизация"
 
-msgid "Log in Readest Account"
-msgstr "Войти в аккаунт Readest"
+msgid "Log in BookRoom Account"
+msgstr "Войти в аккаунт BookRoom"
 
 msgid "Log out as %1"
 msgstr "Выйти из %1"
 
-msgid "Readest library"
-msgstr "Библиотека Readest"
+msgid "BookRoom library"
+msgstr "Библиотека BookRoom"
 
 msgid "Push stats now"
 msgstr "Отправить статистику сейчас"
@@ -317,8 +317,8 @@ msgstr "Отправить прогресс чтения сейчас"
 msgid "Pull reading progress now"
 msgstr "Получить прогресс чтения сейчас"
 
-msgid "Upload current book to Readest"
-msgstr "Загрузить текущую книгу в Readest"
+msgid "Upload current book to BookRoom"
+msgstr "Загрузить текущую книгу в BookRoom"
 
 msgid "Push annotations now"
 msgstr "Отправить заметки сейчас"
@@ -368,8 +368,8 @@ msgstr "Сведения о синхронизации"
 msgid "Library not initialized"
 msgstr "Библиотека не инициализирована"
 
-msgid "Set a Readest download folder or a KOReader home folder first."
-msgstr "Сначала укажите папку загрузок Readest или домашнюю папку KOReader."
+msgid "Set a BookRoom download folder or a KOReader home folder first."
+msgstr "Сначала укажите папку загрузок BookRoom или домашнюю папку KOReader."
 
 msgid "Nearby BookDrop error: could not find a free port."
 msgstr "Ошибка Nearby BookDrop: не найден свободный порт."
@@ -476,8 +476,8 @@ msgstr "Загрузка обновления…"
 msgid "Failed to download update. Please try again later."
 msgstr "Не удалось загрузить обновление. Повторите попытку позже."
 
-msgid "Readest plugin updated to v%1.\n\nPlease restart KOReader to apply the update."
-msgstr "Плагин Readest обновлён до v%1.\n\nПерезапустите KOReader, чтобы применить обновление."
+msgid "BookRoom plugin updated to v%1.\n\nPlease restart KOReader to apply the update."
+msgstr "Плагин BookRoom обновлён до v%1.\n\nПерезапустите KOReader, чтобы применить обновление."
 
 msgid "Restart now"
 msgstr "Перезапустить сейчас"
@@ -521,8 +521,8 @@ msgstr "Новых заметок не найдено"
 msgid "%1 annotations pulled"
 msgstr "Получено заметок: %1"
 
-msgid "Your Readest session has expired. Please log in again."
-msgstr "Сеанс Readest истёк. Войдите снова."
+msgid "Your BookRoom session has expired. Please log in again."
+msgstr "Сеанс BookRoom истёк. Войдите снова."
 
 msgid "Authentication failed, please login again"
 msgstr "Ошибка аутентификации, войдите снова"
@@ -545,17 +545,17 @@ msgstr "Вход…"
 msgid "Login failed: %1"
 msgstr "Не удалось войти: %1"
 
-msgid "Successfully logged in to Readest"
-msgstr "Вы вошли в Readest"
+msgid "Successfully logged in to BookRoom"
+msgstr "Вы вошли в BookRoom"
 
-msgid "Scan the QR code with a phone signed in to Readest, or open %1 and enter this code:\n\n%2"
-msgstr "Отсканируйте QR-код телефоном, на котором выполнен вход в Readest, или откройте %1 и введите этот код:\n\n%2"
+msgid "Scan the QR code with a phone signed in to BookRoom, or open %1 and enter this code:\n\n%2"
+msgstr "Отсканируйте QR-код телефоном, на котором выполнен вход в BookRoom, или откройте %1 и введите этот код:\n\n%2"
 
 msgid "The code expired. Please try again."
 msgstr "Срок действия кода истёк. Попробуйте ещё раз."
 
-msgid "Logged out from Readest"
-msgstr "Выход из Readest выполнен"
+msgid "Logged out from BookRoom"
+msgstr "Выход из BookRoom выполнен"
 
 msgid "Cannot identify the current book"
 msgstr "Не удалось определить текущую книгу"

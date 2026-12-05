@@ -143,7 +143,7 @@ export const BOOKSHELF_FIELDS: BookshelfField[] = [
     kind: 'text',
     choices: [
       { value: 'local', label: _('On this device') },
-      { value: 'cloud', label: _('In Readest Cloud') },
+      { value: 'cloud', label: _('In BookRoom') },
       { value: 'unavailable', label: _('Unavailable') },
     ],
     read: (b) =>

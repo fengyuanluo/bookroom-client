@@ -83,7 +83,7 @@ end
 -- ---------------------------------------------------------------------------
 function M.canOpen(settings)
     if not settings or not settings.user_id or settings.user_id == "" then
-        return false, _("Sign in to Readest to open the Library")
+        return false, _("Sign in to BookRoom to open the Library")
     end
     return true
 end
@@ -362,7 +362,7 @@ end
 -- active, surface it so the user can see why their library "looks empty".
 -- ---------------------------------------------------------------------------
 local function title_for(search)
-    local title = _("Readest Library")
+    local title = _("BookRoom Library")
     if M._group_path then
         title = title .. ": " .. M._group_path
     end
@@ -856,7 +856,7 @@ function M.handleTap(item, opts)
     if row.cloud_present == 1 then
         local ConfirmBox = require("ui/widget/confirmbox")
         UIManager:show(ConfirmBox:new{
-            text = _("Download this book from Readest?") .. "\n\n" .. (row.title or ""),
+            text = _("Download this book from BookRoom?") .. "\n\n" .. (row.title or ""),
             ok_text = _("Download"),
             ok_callback = function()
                 queueDownloads({ row }, opts, function(path)
@@ -891,7 +891,7 @@ local function downloadCoverOnly(row, opts, after_cb)
     }, function(success, path_or_err, status)
         if not success then
             local msg = (status == 404)
-                and _("No cover available on Readest.")
+                and _("No cover available on BookRoom.")
                 or SyncError.withDetail(_("Cover download failed."), path_or_err, status)
             UIManager:show(InfoMessage:new{ text = msg, timeout = 5 })
             if after_cb then after_cb(false) end
@@ -1163,7 +1163,7 @@ function M.handleHold(item, opts)
         -- device (isAvailable()) and we have a real file to hand off.
         local LocalSend = require("readest_localsend")
         if row.file_path and LocalSend:isAvailable() then
-            add_row(_("Send to nearby Readest devices"), function()
+            add_row(_("Send to nearby BookRoom devices"), function()
                 close()
                 LocalSend:sendFile(row.file_path)
             end)

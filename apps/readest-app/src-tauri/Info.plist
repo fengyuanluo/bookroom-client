@@ -209,7 +209,7 @@
         <key>UTTypeIdentifier</key>
         <string>com.readest.books</string>
         <key>UTTypeDescription</key>
-        <string>Readest Book Package</string>
+        <string>BookRoom Book Package</string>
         <key>UTTypeConformsTo</key>
         <array>
           <string>public.zip-archive</string>

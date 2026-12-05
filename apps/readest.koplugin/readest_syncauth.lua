@@ -231,12 +231,12 @@ function SyncAuth:showLoginPrompt(settings, path, expired)
     if login_prompts[settings] then return end
     local function dismissed() login_prompts[settings] = nil end
     local prompt = ConfirmBox:new{
-        text = expired and _("Your Readest session has expired. Please log in again.")
+        text = expired and _("Your BookRoom session has expired. Please log in again.")
             or _("Authentication failed, please login again"),
         ok_text = _("Login"),
         ok_callback = function()
             dismissed()
-            self:login(settings, path, _("Log in Readest Account"))
+            self:login(settings, path, _("Log in BookRoom Account"))
         end,
         cancel_callback = dismissed,
     }
@@ -404,7 +404,7 @@ function SyncAuth:saveSession(settings, response, email, menu)
     end
 
     UIManager:show(InfoMessage:new{
-        text = _("Successfully logged in to Readest"),
+        text = _("Successfully logged in to BookRoom"),
         timeout = 3,
     })
 end
@@ -439,7 +439,7 @@ function SyncAuth:loginWithCode(settings, path)
         end
         local waiting = true
         local message = InfoMessage:new{
-            text = T(_("Scan the QR code with a phone signed in to Readest, or open %1 and enter this code:\n\n%2"),
+            text = T(_("Scan the QR code with a phone signed in to BookRoom, or open %1 and enter this code:\n\n%2"),
                 code.verification_uri, code.user_code),
             image = qrImage(code.verification_uri_complete or code.verification_uri),
             dismiss_callback = function() waiting = false end,
@@ -497,7 +497,7 @@ function SyncAuth:logout(settings, path, menu)
     end
 
     UIManager:show(InfoMessage:new{
-        text = _("Logged out from Readest"),
+        text = _("Logged out from BookRoom"),
         timeout = 2,
     })
 end

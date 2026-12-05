@@ -3,7 +3,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: readest.koplugin\n"
-"Last-Translator: Readest contributors\n"
+"Last-Translator: BookRoom contributors\n"
 "Language-Team: Tibetan\n"
 "Language: bo\n"
 "MIME-Version: 1.0\n"
@@ -11,11 +11,11 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 
-msgid "Readest"
-msgstr "Readest"
+msgid "BookRoom"
+msgstr "BookRoom"
 
-msgid "Keeps your KOReader and Readest devices in sync."
-msgstr "ཁྱེད་ཀྱི་ KOReader དང་ Readest སྒྲིག་ཆས་མཉམ་འགྱུར་འཇོག"
+msgid "Keeps your KOReader and BookRoom devices in sync."
+msgstr "ཁྱེད་ཀྱི་ KOReader དང་ BookRoom སྒྲིག་ཆས་མཉམ་འགྱུར་འཇོག"
 
 msgid "Downloading %1 of %2…"
 msgstr "%2 ནང་གི་ %1 ཕབ་ལེན་བྱེད་བཞིན་པ་…"
@@ -116,14 +116,14 @@ msgstr "ཕབ་ལེན་ཡིག་སྣོད་…"
 msgid "Pick a folder for downloaded books"
 msgstr "ཕབ་ལེན་བྱས་ཟིན་པའི་དེབ་ཀྱི་ཡིག་སྣོད་འདེམས་པ་"
 
-msgid "Sign in to Readest to open the Library"
-msgstr "དཔེ་མཛོད་འབྱེད་པར་Readestལ་ཐོ་འཇུག་གནང་རོགས་"
+msgid "Sign in to BookRoom to open the Library"
+msgstr "དཔེ་མཛོད་འབྱེད་པར་BookRoomལ་ཐོ་འཇུག་གནང་རོགས་"
 
 msgid "Library"
 msgstr "དཔེ་མཛོད་"
 
-msgid "Readest Library"
-msgstr "Readest དཔེ་མཛོད་"
+msgid "BookRoom Library"
+msgstr "BookRoom དཔེ་མཛོད་"
 
 msgid "Cancel"
 msgstr "འདོར་བ།"
@@ -152,14 +152,14 @@ msgstr "དཔེ་མཛོད་ཡོངས་སུ་འཆར་སྟོ
 msgid "File moved or deleted. Rescan library?"
 msgstr "ཡིག་ཆ་སྤོ་འགྱུར་ངམ་སུབ་ཡོད། དཔེ་མཛོད་ཡང་བསྐྱར་ཞིབ་ཤིབ་བྱེད་དམ?"
 
-msgid "Download this book from Readest?"
-msgstr "དེབ་འདི་Readestནས་ཕབ་ལེན་བྱེད་དམ?"
+msgid "Download this book from BookRoom?"
+msgstr "དེབ་འདི་BookRoomནས་ཕབ་ལེན་བྱེད་དམ?"
 
 msgid "Download"
 msgstr "ཕབ་ལེན་"
 
-msgid "No cover available on Readest."
-msgstr "Readestལ་འགྲམ་ཤོག་མེད།"
+msgid "No cover available on BookRoom."
+msgstr "BookRoomལ་འགྲམ་ཤོག་མེད།"
 
 msgid "Cover download failed."
 msgstr "འགྲམ་ཤོག་ཕབ་ལེན་མ་ཐུབ།"
@@ -215,8 +215,8 @@ msgstr "གསོག་འཇོག་ཁྱོན་བསྡོམས་ལས
 msgid "Upload failed."
 msgstr "སྦར་འཛུགས་མ་ཐུབ།"
 
-msgid "Send to nearby Readest devices"
-msgstr "ཉེ་འགྲམ་གྱི་ Readest སྒྲིག་ཆས་ལ་སྐུར།"
+msgid "Send to nearby BookRoom devices"
+msgstr "ཉེ་འགྲམ་གྱི་ BookRoom སྒྲིག་ཆས་ལ་སྐུར།"
 
 msgid "Download Book"
 msgstr "དེབ་ཕབ་ལེན་"
@@ -227,14 +227,14 @@ msgstr "འགྲམ་ཤོག་ཕབ་ལེན་"
 msgid "Download All"
 msgstr "ཐམས་ཅད་ཕབ་ལེན་"
 
-msgid "Open Readest Library"
-msgstr "Readestདཔེ་མཛོད་འབྱེད་པ་"
+msgid "Open BookRoom Library"
+msgstr "BookRoomདཔེ་མཛོད་འབྱེད་པ་"
 
-msgid "Push Readest book library"
-msgstr "Readestདེབ་མཛོད་སྐུར་བ་"
+msgid "Push BookRoom book library"
+msgstr "BookRoomདེབ་མཛོད་སྐུར་བ་"
 
-msgid "Pull Readest book library"
-msgstr "Readestདེབ་མཛོད་ལེན་པ་"
+msgid "Pull BookRoom book library"
+msgstr "BookRoomདེབ་མཛོད་ལེན་པ་"
 
 msgid "Set auto progress sync"
 msgstr "རང་འགུལ་འཕེལ་རིམ་མཉམ་འགྱུར་སྒྲིག"
@@ -245,29 +245,29 @@ msgstr "བཀོལ།"
 msgid "off"
 msgstr "བཀག"
 
-msgid "Toggle auto readest sync"
-msgstr "Readest རང་འགུལ་མཉམ་འགྱུར་སྒྱུར་བ།"
+msgid "Toggle auto BookRoom sync"
+msgstr "BookRoom རང་འགུལ་མཉམ་འགྱུར་སྒྱུར་བ།"
 
-msgid "Push readest progress from this device"
-msgstr "སྒྲིག་ཆས་འདི་ནས་ Readest འཕེལ་རིམ་སྐུར་བ།"
+msgid "Push BookRoom progress from this device"
+msgstr "སྒྲིག་ཆས་འདི་ནས་ BookRoom འཕེལ་རིམ་སྐུར་བ།"
 
-msgid "Pull readest progress from other devices"
-msgstr "སྒྲིག་ཆས་གཞན་ནས་ Readest འཕེལ་རིམ་ལེན་པ།"
+msgid "Pull BookRoom progress from other devices"
+msgstr "སྒྲིག་ཆས་གཞན་ནས་ BookRoom འཕེལ་རིམ་ལེན་པ།"
 
-msgid "Push readest annotations from this device"
-msgstr "སྒྲིག་ཆས་འདི་ནས་ Readest མཆན་འགྲེལ་སྐུར་བ།"
+msgid "Push BookRoom annotations from this device"
+msgstr "སྒྲིག་ཆས་འདི་ནས་ BookRoom མཆན་འགྲེལ་སྐུར་བ།"
 
-msgid "Pull readest annotations from other devices"
-msgstr "སྒྲིག་ཆས་གཞན་ནས་ Readest མཆན་འགྲེལ་ལེན་པ།"
+msgid "Pull BookRoom annotations from other devices"
+msgstr "སྒྲིག་ཆས་གཞན་ནས་ BookRoom མཆན་འགྲེལ་ལེན་པ།"
 
-msgid "Full sync all readest annotations"
-msgstr "Readest མཆན་འགྲེལ་ཡོངས་རྫོགས་ཆ་ཚང་མཉམ་འགྱུར།"
+msgid "Full sync all BookRoom annotations"
+msgstr "BookRoom མཆན་འགྲེལ་ཡོངས་རྫོགས་ཆ་ཚང་མཉམ་འགྱུར།"
 
-msgid "Add to Readest library"
-msgstr "Readest དཔེ་མཛོད་དུ་སྣོན།"
+msgid "Add to BookRoom library"
+msgstr "BookRoom དཔེ་མཛོད་དུ་སྣོན།"
 
-msgid "Sign in to Readest first."
-msgstr "ཐོག་མར་Readestལ་ཐོ་འཇུག་གནང་རོགས།"
+msgid "Sign in to BookRoom first."
+msgstr "ཐོག་མར་BookRoomལ་ཐོ་འཇུག་གནང་རོགས།"
 
 msgid "File not found."
 msgstr "ཡིག་ཆ་མ་རྙེད།"
@@ -281,29 +281,29 @@ msgstr "དེབ་ཀྱི་མཛུབ་རྗེས་རྩིས་བ
 msgid "Could not read file."
 msgstr "ཡིག་ཆ་ཀློག་མ་ཐུབ།"
 
-msgid "Already in your Readest library:"
-msgstr "ཁྱེད་ཀྱི་Readestདཔེ་མཛོད་ནང་ཡོད་ཟིན་:"
+msgid "Already in your BookRoom library:"
+msgstr "ཁྱེད་ཀྱི་BookRoomདཔེ་མཛོད་ནང་ཡོད་ཟིན་:"
 
-msgid "Added to Readest:"
-msgstr "Readestལ་སྣོན་ཟིན་:"
+msgid "Added to BookRoom:"
+msgstr "BookRoomལ་སྣོན་ཟིན་:"
 
 msgid "No book is open"
 msgstr "དཔེ་ཆ་ཁ་ཕྱེ་མེད།"
 
-msgid "Uploaded to Readest:"
-msgstr "Readest ལ་སྦར་ཟིན་:"
+msgid "Uploaded to BookRoom:"
+msgstr "BookRoom ལ་སྦར་ཟིན་:"
 
 msgid "Auto sync"
 msgstr "རང་འགུལ་མཉམ་སྦྱོར་"
 
-msgid "Log in Readest Account"
-msgstr "Readest རྩིས་ཐོར་འཛུལ་ཞུགས།"
+msgid "Log in BookRoom Account"
+msgstr "BookRoom རྩིས་ཐོར་འཛུལ་ཞུགས།"
 
 msgid "Log out as %1"
 msgstr "%1 ནས་ཕྱིར་ཐོན།"
 
-msgid "Readest library"
-msgstr "Readest དཔེ་མཛོད་"
+msgid "BookRoom library"
+msgstr "BookRoom དཔེ་མཛོད་"
 
 msgid "Push stats now"
 msgstr "གྲངས་ཐོ་ད་ལྟ་སྐུར་"
@@ -317,8 +317,8 @@ msgstr "ད་ལྟ་ཀློག་པའི་འཕེལ་རིམ་ས
 msgid "Pull reading progress now"
 msgstr "ད་ལྟ་ཀློག་པའི་འཕེལ་རིམ་ལེན་པ།"
 
-msgid "Upload current book to Readest"
-msgstr "མིག་སྔའི་དཔེ་ཆ་ Readest ལ་སྦར་བ།"
+msgid "Upload current book to BookRoom"
+msgstr "མིག་སྔའི་དཔེ་ཆ་ BookRoom ལ་སྦར་བ།"
 
 msgid "Push annotations now"
 msgstr "ད་ལྟ་མཆན་འགྲེལ་སྐུར་བ།"
@@ -368,8 +368,8 @@ msgstr "མཉམ་འགྱུར་གསལ་བཤད།"
 msgid "Library not initialized"
 msgstr "དཔེ་མཛོད་འགོ་འཛུགས་མ་བྱས་པ་"
 
-msgid "Set a Readest download folder or a KOReader home folder first."
-msgstr "ཐོག་མར་ Readest ཕབ་ལེན་ཡིག་སྣོད་དམ་ KOReader གཙོ་ཡིག་སྣོད་ཅིག་སྒྲིག་རོགས།"
+msgid "Set a BookRoom download folder or a KOReader home folder first."
+msgstr "ཐོག་མར་ BookRoom ཕབ་ལེན་ཡིག་སྣོད་དམ་ KOReader གཙོ་ཡིག་སྣོད་ཅིག་སྒྲིག་རོགས།"
 
 msgid "Nearby BookDrop error: could not find a free port."
 msgstr "Nearby BookDrop ནོར་འཁྲུལ: འབྲེལ་མཐུད་ཁ་སྟོང་པ་ཞིག་རྙེད་མ་སོང་།"
@@ -476,8 +476,8 @@ msgstr "གསར་སྤེལ་ཕབ་ལེན་བཞིན་པ…"
 msgid "Failed to download update. Please try again later."
 msgstr "གསར་སྤེལ་ཕབ་ལེན་མ་ཐུབ། རྗེས་སུ་ཡང་བསྐྱར་ཚོད་ལྟ་གནང་རོགས།"
 
-msgid "Readest plugin updated to v%1.\n\nPlease restart KOReader to apply the update."
-msgstr "Readest plugin v%1 ལ་གསར་སྤེལ་བྱས་སོང་།\n\nགསར་སྤེལ་སྤྱོད་པར་ KOReader ཡང་བསྐྱར་འགོ་འཛུགས་གནང་རོགས།"
+msgid "BookRoom plugin updated to v%1.\n\nPlease restart KOReader to apply the update."
+msgstr "BookRoom plugin v%1 ལ་གསར་སྤེལ་བྱས་སོང་།\n\nགསར་སྤེལ་སྤྱོད་པར་ KOReader ཡང་བསྐྱར་འགོ་འཛུགས་གནང་རོགས།"
 
 msgid "Restart now"
 msgstr "ད་ལྟ་ཡང་བསྐྱར་འགོ་འཛུགས།"
@@ -521,8 +521,8 @@ msgstr "མཆན་འགྲེལ་གསར་པ་མ་རྙེད།"
 msgid "%1 annotations pulled"
 msgstr "མཆན་འགྲེལ་ %1 ལེན་སོང་།"
 
-msgid "Your Readest session has expired. Please log in again."
-msgstr "ཁྱེད་ཀྱི་ Readest འཛུལ་ཞུགས་ཀྱི་དུས་ཚོད་རྫོགས་སོང་། ཡང་བསྐྱར་འཛུལ་ཞུགས་གནང་རོགས།"
+msgid "Your BookRoom session has expired. Please log in again."
+msgstr "ཁྱེད་ཀྱི་ BookRoom འཛུལ་ཞུགས་ཀྱི་དུས་ཚོད་རྫོགས་སོང་། ཡང་བསྐྱར་འཛུལ་ཞུགས་གནང་རོགས།"
 
 msgid "Authentication failed, please login again"
 msgstr "ཡིད་ཆེས་ཞིབ་བཤེར་མ་ཐུབ། ཡང་བསྐྱར་འཛུལ་ཞུགས་གནང་རོགས།"
@@ -545,17 +545,17 @@ msgstr "འཛུལ་ཞུགས་བཞིན་པ…"
 msgid "Login failed: %1"
 msgstr "འཛུལ་ཞུགས་མ་ཐུབ: %1"
 
-msgid "Successfully logged in to Readest"
-msgstr "Readest ལ་ལེགས་པར་འཛུལ་ཞུགས་སོང་།"
+msgid "Successfully logged in to BookRoom"
+msgstr "BookRoom ལ་ལེགས་པར་འཛུལ་ཞུགས་སོང་།"
 
-msgid "Scan the QR code with a phone signed in to Readest, or open %1 and enter this code:\n\n%2"
-msgstr "Readest ལ་ནང་འཛུལ་བྱས་པའི་ཁ་པར་གྱིས་ QR ཨང་རྟགས་བཤེར་རོགས། ཡང་ན་ %1 ཁ་ཕྱེ་ནས་ཨང་རྟགས་འདི་འཇུག་རོགས།\n\n%2"
+msgid "Scan the QR code with a phone signed in to BookRoom, or open %1 and enter this code:\n\n%2"
+msgstr "BookRoom ལ་ནང་འཛུལ་བྱས་པའི་ཁ་པར་གྱིས་ QR ཨང་རྟགས་བཤེར་རོགས། ཡང་ན་ %1 ཁ་ཕྱེ་ནས་ཨང་རྟགས་འདི་འཇུག་རོགས།\n\n%2"
 
 msgid "The code expired. Please try again."
 msgstr "ཨང་རྟགས་དུས་ཚོད་རྫོགས་སོང་། ཡང་བསྐྱར་ཚོད་ལྟ་བྱེད་རོགས།"
 
-msgid "Logged out from Readest"
-msgstr "Readest ནས་ཕྱིར་ཐོན་སོང་།"
+msgid "Logged out from BookRoom"
+msgstr "BookRoom ནས་ཕྱིར་ཐོན་སོང་།"
 
 msgid "Cannot identify the current book"
 msgstr "མིག་སྔའི་དཔེ་ཆ་ངོས་འཛིན་མི་ཐུབ།"

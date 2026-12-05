@@ -3,7 +3,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: readest.koplugin\n"
-"Last-Translator: Readest contributors\n"
+"Last-Translator: BookRoom contributors\n"
 "Language-Team: Greek\n"
 "Language: el\n"
 "MIME-Version: 1.0\n"
@@ -11,11 +11,11 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-msgid "Readest"
-msgstr "Readest"
+msgid "BookRoom"
+msgstr "BookRoom"
 
-msgid "Keeps your KOReader and Readest devices in sync."
-msgstr "Διατηρεί τις συσκευές KOReader και Readest συγχρονισμένες."
+msgid "Keeps your KOReader and BookRoom devices in sync."
+msgstr "Διατηρεί τις συσκευές KOReader και BookRoom συγχρονισμένες."
 
 msgid "Downloading %1 of %2…"
 msgstr "Γίνεται λήψη %1 από %2…"
@@ -116,14 +116,14 @@ msgstr "Φάκελος λήψης…"
 msgid "Pick a folder for downloaded books"
 msgstr "Επιλέξτε φάκελο για τα ληφθέντα βιβλία"
 
-msgid "Sign in to Readest to open the Library"
-msgstr "Συνδεθείτε στο Readest για να ανοίξετε τη βιβλιοθήκη"
+msgid "Sign in to BookRoom to open the Library"
+msgstr "Συνδεθείτε στο BookRoom για να ανοίξετε τη βιβλιοθήκη"
 
 msgid "Library"
 msgstr "Βιβλιοθήκη"
 
-msgid "Readest Library"
-msgstr "Βιβλιοθήκη Readest"
+msgid "BookRoom Library"
+msgstr "Βιβλιοθήκη BookRoom"
 
 msgid "Cancel"
 msgstr "Ακύρωση"
@@ -152,14 +152,14 @@ msgstr "Το πρόσθετο Cover Browser απαιτείται για πλήρ
 msgid "File moved or deleted. Rescan library?"
 msgstr "Το αρχείο μετακινήθηκε ή διαγράφηκε. Επανασάρωση βιβλιοθήκης;"
 
-msgid "Download this book from Readest?"
-msgstr "Λήψη αυτού του βιβλίου από το Readest;"
+msgid "Download this book from BookRoom?"
+msgstr "Λήψη αυτού του βιβλίου από το BookRoom;"
 
 msgid "Download"
 msgstr "Λήψη"
 
-msgid "No cover available on Readest."
-msgstr "Δεν υπάρχει εξώφυλλο διαθέσιμο στο Readest."
+msgid "No cover available on BookRoom."
+msgstr "Δεν υπάρχει εξώφυλλο διαθέσιμο στο BookRoom."
 
 msgid "Cover download failed."
 msgstr "Αποτυχία λήψης εξωφύλλου."
@@ -215,8 +215,8 @@ msgstr "Υπέρβαση ορίου αποθήκευσης."
 msgid "Upload failed."
 msgstr "Η μεταφόρτωση απέτυχε."
 
-msgid "Send to nearby Readest devices"
-msgstr "Αποστολή σε κοντινές συσκευές Readest"
+msgid "Send to nearby BookRoom devices"
+msgstr "Αποστολή σε κοντινές συσκευές BookRoom"
 
 msgid "Download Book"
 msgstr "Λήψη βιβλίου"
@@ -227,14 +227,14 @@ msgstr "Λήψη εξωφύλλου"
 msgid "Download All"
 msgstr "Λήψη όλων"
 
-msgid "Open Readest Library"
-msgstr "Άνοιγμα βιβλιοθήκης Readest"
+msgid "Open BookRoom Library"
+msgstr "Άνοιγμα βιβλιοθήκης BookRoom"
 
-msgid "Push Readest book library"
-msgstr "Αποστολή βιβλιοθήκης Readest"
+msgid "Push BookRoom book library"
+msgstr "Αποστολή βιβλιοθήκης BookRoom"
 
-msgid "Pull Readest book library"
-msgstr "Λήψη βιβλιοθήκης Readest"
+msgid "Pull BookRoom book library"
+msgstr "Λήψη βιβλιοθήκης BookRoom"
 
 msgid "Set auto progress sync"
 msgstr "Ορισμός αυτόματου συγχρονισμού προόδου"
@@ -245,29 +245,29 @@ msgstr "ναι"
 msgid "off"
 msgstr "όχι"
 
-msgid "Toggle auto readest sync"
-msgstr "Εναλλαγή αυτόματου συγχρονισμού Readest"
+msgid "Toggle auto BookRoom sync"
+msgstr "Εναλλαγή αυτόματου συγχρονισμού BookRoom"
 
-msgid "Push readest progress from this device"
-msgstr "Αποστολή προόδου Readest από αυτή τη συσκευή"
+msgid "Push BookRoom progress from this device"
+msgstr "Αποστολή προόδου BookRoom από αυτή τη συσκευή"
 
-msgid "Pull readest progress from other devices"
-msgstr "Λήψη προόδου Readest από άλλες συσκευές"
+msgid "Pull BookRoom progress from other devices"
+msgstr "Λήψη προόδου BookRoom από άλλες συσκευές"
 
-msgid "Push readest annotations from this device"
-msgstr "Αποστολή σχολίων Readest από αυτή τη συσκευή"
+msgid "Push BookRoom annotations from this device"
+msgstr "Αποστολή σχολίων BookRoom από αυτή τη συσκευή"
 
-msgid "Pull readest annotations from other devices"
-msgstr "Λήψη σχολίων Readest από άλλες συσκευές"
+msgid "Pull BookRoom annotations from other devices"
+msgstr "Λήψη σχολίων BookRoom από άλλες συσκευές"
 
-msgid "Full sync all readest annotations"
-msgstr "Πλήρης συγχρονισμός όλων των σχολίων Readest"
+msgid "Full sync all BookRoom annotations"
+msgstr "Πλήρης συγχρονισμός όλων των σχολίων BookRoom"
 
-msgid "Add to Readest library"
-msgstr "Προσθήκη στη βιβλιοθήκη Readest"
+msgid "Add to BookRoom library"
+msgstr "Προσθήκη στη βιβλιοθήκη BookRoom"
 
-msgid "Sign in to Readest first."
-msgstr "Συνδεθείτε πρώτα στο Readest."
+msgid "Sign in to BookRoom first."
+msgstr "Συνδεθείτε πρώτα στο BookRoom."
 
 msgid "File not found."
 msgstr "Το αρχείο δεν βρέθηκε."
@@ -281,29 +281,29 @@ msgstr "Υπολογισμός hash βιβλίου…"
 msgid "Could not read file."
 msgstr "Δεν ήταν δυνατή η ανάγνωση του αρχείου."
 
-msgid "Already in your Readest library:"
-msgstr "Ήδη στη βιβλιοθήκη σας Readest:"
+msgid "Already in your BookRoom library:"
+msgstr "Ήδη στη βιβλιοθήκη σας BookRoom:"
 
-msgid "Added to Readest:"
-msgstr "Προστέθηκε στο Readest:"
+msgid "Added to BookRoom:"
+msgstr "Προστέθηκε στο BookRoom:"
 
 msgid "No book is open"
 msgstr "Δεν υπάρχει ανοιχτό βιβλίο"
 
-msgid "Uploaded to Readest:"
-msgstr "Μεταφορτώθηκε στο Readest:"
+msgid "Uploaded to BookRoom:"
+msgstr "Μεταφορτώθηκε στο BookRoom:"
 
 msgid "Auto sync"
 msgstr "Αυτόματος συγχρονισμός"
 
-msgid "Log in Readest Account"
-msgstr "Σύνδεση στον λογαριασμό Readest"
+msgid "Log in BookRoom Account"
+msgstr "Σύνδεση στον λογαριασμό BookRoom"
 
 msgid "Log out as %1"
 msgstr "Αποσύνδεση ως %1"
 
-msgid "Readest library"
-msgstr "Βιβλιοθήκη Readest"
+msgid "BookRoom library"
+msgstr "Βιβλιοθήκη BookRoom"
 
 msgid "Push stats now"
 msgstr "Αποστολή στατιστικών τώρα"
@@ -317,8 +317,8 @@ msgstr "Αποστολή προόδου ανάγνωσης τώρα"
 msgid "Pull reading progress now"
 msgstr "Λήψη προόδου ανάγνωσης τώρα"
 
-msgid "Upload current book to Readest"
-msgstr "Μεταφόρτωση τρέχοντος βιβλίου στο Readest"
+msgid "Upload current book to BookRoom"
+msgstr "Μεταφόρτωση τρέχοντος βιβλίου στο BookRoom"
 
 msgid "Push annotations now"
 msgstr "Αποστολή σχολίων τώρα"
@@ -368,8 +368,8 @@ msgstr "Πληροφορίες συγχρονισμού"
 msgid "Library not initialized"
 msgstr "Η βιβλιοθήκη δεν αρχικοποιήθηκε"
 
-msgid "Set a Readest download folder or a KOReader home folder first."
-msgstr "Ορίστε πρώτα έναν φάκελο λήψεων Readest ή έναν αρχικό φάκελο KOReader."
+msgid "Set a BookRoom download folder or a KOReader home folder first."
+msgstr "Ορίστε πρώτα έναν φάκελο λήψεων BookRoom ή έναν αρχικό φάκελο KOReader."
 
 msgid "Nearby BookDrop error: could not find a free port."
 msgstr "Σφάλμα Nearby BookDrop: δεν βρέθηκε ελεύθερη θύρα."
@@ -476,8 +476,8 @@ msgstr "Λήψη ενημέρωσης…"
 msgid "Failed to download update. Please try again later."
 msgstr "Η λήψη της ενημέρωσης απέτυχε. Δοκιμάστε ξανά αργότερα."
 
-msgid "Readest plugin updated to v%1.\n\nPlease restart KOReader to apply the update."
-msgstr "Το πρόσθετο Readest ενημερώθηκε στην v%1.\n\nΕπανεκκινήστε το KOReader για να εφαρμοστεί η ενημέρωση."
+msgid "BookRoom plugin updated to v%1.\n\nPlease restart KOReader to apply the update."
+msgstr "Το πρόσθετο BookRoom ενημερώθηκε στην v%1.\n\nΕπανεκκινήστε το KOReader για να εφαρμοστεί η ενημέρωση."
 
 msgid "Restart now"
 msgstr "Επανεκκίνηση τώρα"
@@ -521,8 +521,8 @@ msgstr "Δεν βρέθηκαν νέα σχόλια"
 msgid "%1 annotations pulled"
 msgstr "Ελήφθησαν %1 σχόλια"
 
-msgid "Your Readest session has expired. Please log in again."
-msgstr "Η συνεδρία Readest έληξε. Συνδεθείτε ξανά."
+msgid "Your BookRoom session has expired. Please log in again."
+msgstr "Η συνεδρία BookRoom έληξε. Συνδεθείτε ξανά."
 
 msgid "Authentication failed, please login again"
 msgstr "Αποτυχία ταυτοποίησης, συνδεθείτε ξανά"
@@ -545,17 +545,17 @@ msgstr "Σύνδεση…"
 msgid "Login failed: %1"
 msgstr "Η σύνδεση απέτυχε: %1"
 
-msgid "Successfully logged in to Readest"
-msgstr "Συνδεθήκατε στο Readest"
+msgid "Successfully logged in to BookRoom"
+msgstr "Συνδεθήκατε στο BookRoom"
 
-msgid "Scan the QR code with a phone signed in to Readest, or open %1 and enter this code:\n\n%2"
-msgstr "Σαρώστε τον κωδικό QR με ένα τηλέφωνο συνδεδεμένο στο Readest ή ανοίξτε το %1 και εισαγάγετε αυτόν τον κωδικό:\n\n%2"
+msgid "Scan the QR code with a phone signed in to BookRoom, or open %1 and enter this code:\n\n%2"
+msgstr "Σαρώστε τον κωδικό QR με ένα τηλέφωνο συνδεδεμένο στο BookRoom ή ανοίξτε το %1 και εισαγάγετε αυτόν τον κωδικό:\n\n%2"
 
 msgid "The code expired. Please try again."
 msgstr "Ο κωδικός έληξε. Δοκιμάστε ξανά."
 
-msgid "Logged out from Readest"
-msgstr "Αποσυνδεθήκατε από το Readest"
+msgid "Logged out from BookRoom"
+msgstr "Αποσυνδεθήκατε από το BookRoom"
 
 msgid "Cannot identify the current book"
 msgstr "Αδυναμία αναγνώρισης του τρέχοντος βιβλίου"

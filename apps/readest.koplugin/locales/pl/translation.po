@@ -3,7 +3,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: readest.koplugin\n"
-"Last-Translator: Readest contributors\n"
+"Last-Translator: BookRoom contributors\n"
 "Language-Team: Polish\n"
 "Language: pl\n"
 "MIME-Version: 1.0\n"
@@ -11,11 +11,11 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=3; plural=(n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
 
-msgid "Readest"
-msgstr "Readest"
+msgid "BookRoom"
+msgstr "BookRoom"
 
-msgid "Keeps your KOReader and Readest devices in sync."
-msgstr "Synchronizuje urządzenia KOReader i Readest."
+msgid "Keeps your KOReader and BookRoom devices in sync."
+msgstr "Synchronizuje urządzenia KOReader i BookRoom."
 
 msgid "Downloading %1 of %2…"
 msgstr "Pobieranie %1 z %2…"
@@ -116,14 +116,14 @@ msgstr "Folder pobierania…"
 msgid "Pick a folder for downloaded books"
 msgstr "Wybierz folder na pobrane książki"
 
-msgid "Sign in to Readest to open the Library"
-msgstr "Zaloguj się do Readest, aby otworzyć bibliotekę"
+msgid "Sign in to BookRoom to open the Library"
+msgstr "Zaloguj się do BookRoom, aby otworzyć bibliotekę"
 
 msgid "Library"
 msgstr "Biblioteka"
 
-msgid "Readest Library"
-msgstr "Biblioteka Readest"
+msgid "BookRoom Library"
+msgstr "Biblioteka BookRoom"
 
 msgid "Cancel"
 msgstr "Anuluj"
@@ -152,14 +152,14 @@ msgstr "Wtyczka Cover Browser wymagana do pełnego renderowania biblioteki. Powr
 msgid "File moved or deleted. Rescan library?"
 msgstr "Plik przeniesiono lub usunięto. Przeskanować bibliotekę ponownie?"
 
-msgid "Download this book from Readest?"
-msgstr "Pobrać tę książkę z Readest?"
+msgid "Download this book from BookRoom?"
+msgstr "Pobrać tę książkę z BookRoom?"
 
 msgid "Download"
 msgstr "Pobierz"
 
-msgid "No cover available on Readest."
-msgstr "Brak okładki w Readest."
+msgid "No cover available on BookRoom."
+msgstr "Brak okładki w BookRoom."
 
 msgid "Cover download failed."
 msgstr "Nie udało się pobrać okładki."
@@ -215,8 +215,8 @@ msgstr "Przekroczono limit miejsca."
 msgid "Upload failed."
 msgstr "Przesyłanie nie powiodło się."
 
-msgid "Send to nearby Readest devices"
-msgstr "Wyślij do pobliskich urządzeń Readest"
+msgid "Send to nearby BookRoom devices"
+msgstr "Wyślij do pobliskich urządzeń BookRoom"
 
 msgid "Download Book"
 msgstr "Pobierz książkę"
@@ -227,14 +227,14 @@ msgstr "Pobierz okładkę"
 msgid "Download All"
 msgstr "Pobierz wszystkie"
 
-msgid "Open Readest Library"
-msgstr "Otwórz bibliotekę Readest"
+msgid "Open BookRoom Library"
+msgstr "Otwórz bibliotekę BookRoom"
 
-msgid "Push Readest book library"
-msgstr "Wyślij bibliotekę Readest"
+msgid "Push BookRoom book library"
+msgstr "Wyślij bibliotekę BookRoom"
 
-msgid "Pull Readest book library"
-msgstr "Pobierz bibliotekę Readest"
+msgid "Pull BookRoom book library"
+msgstr "Pobierz bibliotekę BookRoom"
 
 msgid "Set auto progress sync"
 msgstr "Ustaw automatyczną synchronizację postępu"
@@ -245,29 +245,29 @@ msgstr "wł."
 msgid "off"
 msgstr "wył."
 
-msgid "Toggle auto readest sync"
-msgstr "Przełącz automatyczną synchronizację Readest"
+msgid "Toggle auto BookRoom sync"
+msgstr "Przełącz automatyczną synchronizację BookRoom"
 
-msgid "Push readest progress from this device"
-msgstr "Wyślij postęp Readest z tego urządzenia"
+msgid "Push BookRoom progress from this device"
+msgstr "Wyślij postęp BookRoom z tego urządzenia"
 
-msgid "Pull readest progress from other devices"
-msgstr "Pobierz postęp Readest z innych urządzeń"
+msgid "Pull BookRoom progress from other devices"
+msgstr "Pobierz postęp BookRoom z innych urządzeń"
 
-msgid "Push readest annotations from this device"
-msgstr "Wyślij notatki Readest z tego urządzenia"
+msgid "Push BookRoom annotations from this device"
+msgstr "Wyślij notatki BookRoom z tego urządzenia"
 
-msgid "Pull readest annotations from other devices"
-msgstr "Pobierz notatki Readest z innych urządzeń"
+msgid "Pull BookRoom annotations from other devices"
+msgstr "Pobierz notatki BookRoom z innych urządzeń"
 
-msgid "Full sync all readest annotations"
-msgstr "Pełna synchronizacja wszystkich notatek Readest"
+msgid "Full sync all BookRoom annotations"
+msgstr "Pełna synchronizacja wszystkich notatek BookRoom"
 
-msgid "Add to Readest library"
-msgstr "Dodaj do biblioteki Readest"
+msgid "Add to BookRoom library"
+msgstr "Dodaj do biblioteki BookRoom"
 
-msgid "Sign in to Readest first."
-msgstr "Najpierw zaloguj się do Readest."
+msgid "Sign in to BookRoom first."
+msgstr "Najpierw zaloguj się do BookRoom."
 
 msgid "File not found."
 msgstr "Nie znaleziono pliku."
@@ -281,29 +281,29 @@ msgstr "Obliczanie skrótu książki…"
 msgid "Could not read file."
 msgstr "Nie można odczytać pliku."
 
-msgid "Already in your Readest library:"
-msgstr "Już w twojej bibliotece Readest:"
+msgid "Already in your BookRoom library:"
+msgstr "Już w twojej bibliotece BookRoom:"
 
-msgid "Added to Readest:"
-msgstr "Dodano do Readest:"
+msgid "Added to BookRoom:"
+msgstr "Dodano do BookRoom:"
 
 msgid "No book is open"
 msgstr "Brak otwartej książki"
 
-msgid "Uploaded to Readest:"
-msgstr "Wysłano do Readest:"
+msgid "Uploaded to BookRoom:"
+msgstr "Wysłano do BookRoom:"
 
 msgid "Auto sync"
 msgstr "Auto synchronizacja"
 
-msgid "Log in Readest Account"
-msgstr "Zaloguj się do konta Readest"
+msgid "Log in BookRoom Account"
+msgstr "Zaloguj się do konta BookRoom"
 
 msgid "Log out as %1"
 msgstr "Wyloguj jako %1"
 
-msgid "Readest library"
-msgstr "Biblioteka Readest"
+msgid "BookRoom library"
+msgstr "Biblioteka BookRoom"
 
 msgid "Push stats now"
 msgstr "Wyślij statystyki teraz"
@@ -317,8 +317,8 @@ msgstr "Wyślij teraz postęp czytania"
 msgid "Pull reading progress now"
 msgstr "Pobierz teraz postęp czytania"
 
-msgid "Upload current book to Readest"
-msgstr "Wyślij bieżącą książkę do Readest"
+msgid "Upload current book to BookRoom"
+msgstr "Wyślij bieżącą książkę do BookRoom"
 
 msgid "Push annotations now"
 msgstr "Wyślij teraz notatki"
@@ -368,8 +368,8 @@ msgstr "Informacje o synchronizacji"
 msgid "Library not initialized"
 msgstr "Biblioteka nie została zainicjowana"
 
-msgid "Set a Readest download folder or a KOReader home folder first."
-msgstr "Najpierw ustaw folder pobierania Readest lub folder domowy KOReader."
+msgid "Set a BookRoom download folder or a KOReader home folder first."
+msgstr "Najpierw ustaw folder pobierania BookRoom lub folder domowy KOReader."
 
 msgid "Nearby BookDrop error: could not find a free port."
 msgstr "Błąd Nearby BookDrop: nie znaleziono wolnego portu."
@@ -476,8 +476,8 @@ msgstr "Pobieranie aktualizacji…"
 msgid "Failed to download update. Please try again later."
 msgstr "Nie udało się pobrać aktualizacji. Spróbuj ponownie później."
 
-msgid "Readest plugin updated to v%1.\n\nPlease restart KOReader to apply the update."
-msgstr "Wtyczka Readest zaktualizowana do v%1.\n\nUruchom ponownie KOReader, aby zastosować aktualizację."
+msgid "BookRoom plugin updated to v%1.\n\nPlease restart KOReader to apply the update."
+msgstr "Wtyczka BookRoom zaktualizowana do v%1.\n\nUruchom ponownie KOReader, aby zastosować aktualizację."
 
 msgid "Restart now"
 msgstr "Uruchom ponownie"
@@ -521,8 +521,8 @@ msgstr "Nie znaleziono nowych notatek"
 msgid "%1 annotations pulled"
 msgstr "Pobrano %1 notatek"
 
-msgid "Your Readest session has expired. Please log in again."
-msgstr "Sesja Readest wygasła. Zaloguj się ponownie."
+msgid "Your BookRoom session has expired. Please log in again."
+msgstr "Sesja BookRoom wygasła. Zaloguj się ponownie."
 
 msgid "Authentication failed, please login again"
 msgstr "Błąd uwierzytelniania, zaloguj się ponownie"
@@ -545,17 +545,17 @@ msgstr "Logowanie…"
 msgid "Login failed: %1"
 msgstr "Logowanie nie powiodło się: %1"
 
-msgid "Successfully logged in to Readest"
-msgstr "Zalogowano do Readest"
+msgid "Successfully logged in to BookRoom"
+msgstr "Zalogowano do BookRoom"
 
-msgid "Scan the QR code with a phone signed in to Readest, or open %1 and enter this code:\n\n%2"
-msgstr "Zeskanuj kod QR telefonem zalogowanym do Readest albo otwórz %1 i wpisz ten kod:\n\n%2"
+msgid "Scan the QR code with a phone signed in to BookRoom, or open %1 and enter this code:\n\n%2"
+msgstr "Zeskanuj kod QR telefonem zalogowanym do BookRoom albo otwórz %1 i wpisz ten kod:\n\n%2"
 
 msgid "The code expired. Please try again."
 msgstr "Kod wygasł. Spróbuj ponownie."
 
-msgid "Logged out from Readest"
-msgstr "Wylogowano z Readest"
+msgid "Logged out from BookRoom"
+msgstr "Wylogowano z BookRoom"
 
 msgid "Cannot identify the current book"
 msgstr "Nie można zidentyfikować bieżącej książki"

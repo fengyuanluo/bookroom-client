@@ -673,7 +673,7 @@ export class NotionClient {
       type: 'paragraph',
       paragraph: {
         rich_text: richTextItems(
-          'Synced from Readest',
+          'Synced from BookRoom',
           { italic: true, color: 'gray' },
           bookMarkerUrl(bookHash),
         ),

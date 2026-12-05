@@ -18,7 +18,7 @@ local SelfUpdate = require("readest_selfupdate")
 
 local ReadestSync = WidgetContainer:new{
     name = "readest",
-    title = _("Readest"),
+    title = _("BookRoom"),
     settings = nil,
 }
 
@@ -97,9 +97,9 @@ end
 -- Register Library actions (Open / Push / Pull) — available in both
 -- reader and FileManager via the `general=true` flag.
 function ReadestSync:onDispatcherRegisterActions()
-    Dispatcher:registerAction("readest_open_library", { category="none", event="ReadestOpenLibrary", title=_("Open Readest Library"), general=true,})
-    Dispatcher:registerAction("readest_push_books", { category="none", event="ReadestPushBooks", title=_("Push Readest book library"), general=true,})
-    Dispatcher:registerAction("readest_pull_books", { category="none", event="ReadestPullBooks", title=_("Pull Readest book library"), general=true,})
+    Dispatcher:registerAction("readest_open_library", { category="none", event="ReadestOpenLibrary", title=_("Open BookRoom Library"), general=true,})
+    Dispatcher:registerAction("readest_push_books", { category="none", event="ReadestPushBooks", title=_("Push BookRoom book library"), general=true,})
+    Dispatcher:registerAction("readest_pull_books", { category="none", event="ReadestPullBooks", title=_("Pull BookRoom book library"), general=true,})
 end
 
 -- Reader-only actions (progress + annotations sync) — registered only
@@ -111,15 +111,15 @@ function ReadestSync:onDispatcherRegisterReaderActions()
     Dispatcher:registerAction("readest_sync_set_autosync",
         { category="string", event="ReadestSyncToggleAutoSync", title=_("Set auto progress sync"), reader=true,
         args={true, false}, toggle={_("on"), _("off")},})
-    Dispatcher:registerAction("readest_sync_toggle_autosync", { category="none", event="ReadestSyncToggleAutoSync", title=_("Toggle auto readest sync"), reader=true,})
-    Dispatcher:registerAction("readest_sync_push_progress", { category="none", event="ReadestSyncPushProgress", title=_("Push readest progress from this device"), reader=true,})
-    Dispatcher:registerAction("readest_sync_pull_progress", { category="none", event="ReadestSyncPullProgress", title=_("Pull readest progress from other devices"), reader=true, separator=true,})
-    Dispatcher:registerAction("readest_sync_push_annotations", { category="none", event="ReadestSyncPushAnnotations", title=_("Push readest annotations from this device"), reader=true,})
-    Dispatcher:registerAction("readest_sync_pull_annotations", { category="none", event="ReadestSyncPullAnnotations", title=_("Pull readest annotations from other devices"), reader=true,})
+    Dispatcher:registerAction("readest_sync_toggle_autosync", { category="none", event="ReadestSyncToggleAutoSync", title=_("Toggle auto BookRoom sync"), reader=true,})
+    Dispatcher:registerAction("readest_sync_push_progress", { category="none", event="ReadestSyncPushProgress", title=_("Push BookRoom progress from this device"), reader=true,})
+    Dispatcher:registerAction("readest_sync_pull_progress", { category="none", event="ReadestSyncPullProgress", title=_("Pull BookRoom progress from other devices"), reader=true, separator=true,})
+    Dispatcher:registerAction("readest_sync_push_annotations", { category="none", event="ReadestSyncPushAnnotations", title=_("Push BookRoom annotations from this device"), reader=true,})
+    Dispatcher:registerAction("readest_sync_pull_annotations", { category="none", event="ReadestSyncPullAnnotations", title=_("Pull BookRoom annotations from other devices"), reader=true,})
     -- Issue #5094: reaching a full annotation sync through the menu takes
     -- several taps. The title keeps the "readest" token because the gesture
     -- picker pools every plugin's actions into one flat list.
-    Dispatcher:registerAction("readest_sync_full_annotations", { category="none", event="ReadestSyncFullSyncAnnotations", title=_("Full sync all readest annotations"), reader=true, separator=true,})
+    Dispatcher:registerAction("readest_sync_full_annotations", { category="none", event="ReadestSyncFullSyncAnnotations", title=_("Full sync all BookRoom annotations"), reader=true, separator=true,})
 end
 
 function ReadestSync:onReaderReady()
@@ -210,7 +210,7 @@ function ReadestSync:registerFileDialogButton()
                 if not readest_format_for_ext(ext) then return nil end
                 return {
                     {
-                        text = _("Add to Readest library"),
+                        text = _("Add to BookRoom library"),
                         enabled = plugin.settings.access_token ~= nil,
                         callback = function()
                             local fc = FileManager.instance and FileManager.instance.file_chooser
@@ -232,7 +232,7 @@ function ReadestSync:registerFileDialogButton()
                 if not (plugin.localsend and plugin.localsend:isAvailable()) then return nil end
                 return {
                     {
-                        text = _("Send to nearby Readest devices"),
+                        text = _("Send to nearby BookRoom devices"),
                         callback = function()
                             local fc = FileManager.instance and FileManager.instance.file_chooser
                             local dlg = fc and fc.file_dialog
@@ -258,7 +258,7 @@ function ReadestSync:addToReadest(file, opts)
     if not self.settings.access_token then
         if not opts.silent then
             UIManager:show(InfoMessage:new{
-                text = _("Sign in to Readest first."), timeout = 3,
+                text = _("Sign in to BookRoom first."), timeout = 3,
             })
         end
         return
@@ -314,7 +314,7 @@ function ReadestSync:_addLocalRow(file, hash, format, _size, opts)
     if not store then
         if not (opts and opts.silent) then
             UIManager:show(InfoMessage:new{
-                text = _("Sign in to Readest first."), timeout = 3,
+                text = _("Sign in to BookRoom first."), timeout = 3,
             })
         end
         return
@@ -361,7 +361,7 @@ function ReadestSync:_addLocalRow(file, hash, format, _size, opts)
         if LibraryWidget._menu then LibraryWidget.refresh() end
         if not (opts and opts.silent) then
             UIManager:show(InfoMessage:new{
-                text = _("Already in your Readest library:") .. " "
+                text = _("Already in your BookRoom library:") .. " "
                     .. (existing.title or title),
                 timeout = 2,
             })
@@ -411,7 +411,7 @@ function ReadestSync:_addLocalRow(file, hash, format, _size, opts)
     if LibraryWidget._menu then LibraryWidget.refresh() end
     if not (opts and opts.silent) then
         UIManager:show(InfoMessage:new{
-            text = _("Added to Readest:") .. " " .. title,
+            text = _("Added to BookRoom:") .. " " .. title,
             timeout = 2,
         })
     end
@@ -438,7 +438,7 @@ end
 function ReadestSync:uploadCurrentBook()
     if not self.settings.access_token then
         UIManager:show(InfoMessage:new{
-            text = _("Sign in to Readest first."), timeout = 3,
+            text = _("Sign in to BookRoom first."), timeout = 3,
         })
         return
     end
@@ -462,7 +462,7 @@ function ReadestSync:uploadCurrentBook()
     local store = self:getLibraryStore()
     if not store then
         UIManager:show(InfoMessage:new{
-            text = _("Sign in to Readest first."), timeout = 3,
+            text = _("Sign in to BookRoom first."), timeout = 3,
         })
         return
     end
@@ -561,7 +561,7 @@ function ReadestSync:_uploadBookRow(store, file, hash, format)
             return
         end
         UIManager:show(InfoMessage:new{
-            text = _("Uploaded to Readest:") .. " " .. (row.title or ""),
+            text = _("Uploaded to BookRoom:") .. " " .. (row.title or ""),
             timeout = 2,
         })
         refreshLibraryWidget()
@@ -584,7 +584,7 @@ function ReadestSync:addToMainMenu(menu_items)
     end
     menu_items.readest_sync = {
         sorting_hint = "tools",
-        text = _("Readest"),
+        text = _("BookRoom"),
         sub_item_table = {
             {
                 text = _("Auto sync"),
@@ -595,7 +595,7 @@ function ReadestSync:addToMainMenu(menu_items)
             },
             {
                 text_func = function()
-                    return SyncAuth:needsLogin(self.settings) and _("Log in Readest Account")
+                    return SyncAuth:needsLogin(self.settings) and _("Log in BookRoom Account")
                         or T(_("Log out as %1"), self.settings.user_name or "")
                 end,
                 callback_func = function()
@@ -612,7 +612,7 @@ function ReadestSync:addToMainMenu(menu_items)
                 separator = true,
             },
             {
-                text = _("Readest library"),
+                text = _("BookRoom library"),
                 enabled_func = function()
                     return self.settings.access_token ~= nil and self.settings.user_id ~= nil
                 end,
@@ -657,7 +657,7 @@ function ReadestSync:addToMainMenu(menu_items)
                 end,
             },
             {
-                text = _("Upload current book to Readest"),
+                text = _("Upload current book to BookRoom"),
                 enabled_func = function()
                     return self.settings.access_token ~= nil and self.ui.document ~= nil
                 end,

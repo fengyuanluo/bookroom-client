@@ -304,7 +304,7 @@ describe('ankiNotesToSend', () => {
     const card = ankiCardOf(spice);
     expect(ankiNotesToSend([spice], [])).toEqual([
       {
-        deck: 'Readest Vocabulary::English',
+        deck: 'BookRoom Vocabulary::English',
         fields: [card.front, card.back, 'spice', 'en_US', ''],
         tags: [...card.tags, 'readest::lang::en', 'readest::learning'],
       },
@@ -326,9 +326,9 @@ describe('ankiNotesToSend', () => {
       [],
     ).map((n) => n.deck);
     expect(decks).toEqual([
-      'Readest Vocabulary::French',
-      'Readest Vocabulary::Spanish',
-      'Readest Vocabulary',
+      'BookRoom Vocabulary::French',
+      'BookRoom Vocabulary::Spanish',
+      'BookRoom Vocabulary',
     ]);
   });
 
@@ -546,7 +546,7 @@ describe('card profiles (#7849)', () => {
     const settings = profiles();
     settings.profiles[0]!.deck = '';
     expect(ankiNotesToSend([haus], [], {}, settings, [MINING])[0]!.deck).toBe(
-      'Readest Vocabulary::German',
+      'BookRoom Vocabulary::German',
     );
   });
 
@@ -629,7 +629,7 @@ describe('card profiles (#7849)', () => {
       // Another note type in Readest's decks: everything there is Readest's, as before.
       { id: 1, mid: 9, fields: ['kettle'], tags: '' },
       { id: 2, mid: 40, fields: ['Haus', '', 'house', ''], tags: 'readest readest::lang::de' },
-      // A profile that sends to a deck under Readest Vocabulary meets the reader's own cards.
+      // A profile that sends to a deck under BookRoom Vocabulary meets the reader's own cards.
       { id: 3, mid: 40, fields: ['Baum', '', 'tree', ''], tags: 'mine' },
     ];
     const { notes, known } = ankiSyncNotes(own, [], layouts);
@@ -682,15 +682,15 @@ describe('ankiNoteFills', () => {
 
 describe('ankiDeckName', () => {
   it('names the subdeck in English, whatever the UI language, with one name per language', () => {
-    expect(ankiDeckName('en')).toBe('Readest Vocabulary::English');
-    expect(ankiDeckName('el')).toBe('Readest Vocabulary::Greek');
-    expect(ankiDeckName('nl')).toBe('Readest Vocabulary::Dutch');
-    expect(ankiDeckName('ro')).toBe('Readest Vocabulary::Romanian');
-    expect(ankiDeckName('zh')).toBe('Readest Vocabulary::Chinese');
+    expect(ankiDeckName('en')).toBe('BookRoom Vocabulary::English');
+    expect(ankiDeckName('el')).toBe('BookRoom Vocabulary::Greek');
+    expect(ankiDeckName('nl')).toBe('BookRoom Vocabulary::Dutch');
+    expect(ankiDeckName('ro')).toBe('BookRoom Vocabulary::Romanian');
+    expect(ankiDeckName('zh')).toBe('BookRoom Vocabulary::Chinese');
   });
 
   it('keeps words of unknown language in the parent deck', () => {
-    expect(ankiDeckName('und')).toBe('Readest Vocabulary');
+    expect(ankiDeckName('und')).toBe('BookRoom Vocabulary');
   });
 });
 

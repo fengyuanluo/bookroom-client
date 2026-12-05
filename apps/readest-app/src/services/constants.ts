@@ -1014,7 +1014,7 @@ export const READEST_NIGHTLY_UPDATER_FILE = `${BOOKROOM_SOURCE_URL}/releases/dow
 export const READEST_UPDATER_PUBKEY =
   'dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDFCOTg1Q0E4QzBDNkU5MEMKUldRTTZjYkFxRnlZRzhuOU9IdFh3RkZub0NEUGxqbmdZcElmZ1p2cDR1L0xxSmtURDhBMk4xNnMK';
 
-export const READEST_OPDS_USER_AGENT = 'Readest/1.0 (OPDS Browser)';
+export const READEST_OPDS_USER_AGENT = 'BookRoom/1.0 (OPDS Browser)';
 
 export const SYNC_PROGRESS_INTERVAL_SEC = 3;
 export const SYNC_NOTES_INTERVAL_SEC = 5;

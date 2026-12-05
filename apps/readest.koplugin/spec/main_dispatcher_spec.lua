@@ -44,7 +44,7 @@ describe("ReadestSync dispatcher actions", function()
             -- The picker pools every plugin's actions into one flat list, so a
             -- bare "Full sync all annotations" is ambiguous next to KOSync's.
             local title = stubs.Dispatcher:find("readest_sync_full_annotations").title:lower()
-            assert.is_truthy(title:find("readest", 1, true))
+            assert.is_truthy(title:find("bookroom", 1, true))
             assert.is_truthy(title:find("annotation", 1, true))
         end)
 

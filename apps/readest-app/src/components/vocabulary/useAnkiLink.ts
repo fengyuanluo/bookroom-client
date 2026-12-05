@@ -174,7 +174,7 @@ export const useAnkiLink = () => {
       return false;
     }
     if (now.granted || (await ankiRequestPermission())) return true;
-    toast('warning', _('Allow Readest to access AnkiDroid in system settings.'));
+    toast('warning', _('Allow BookRoom to access AnkiDroid in system settings.'));
     return false;
   };
 
@@ -182,7 +182,7 @@ export const useAnkiLink = () => {
     if (err instanceof AnkiError && err.code === 'not_ready') {
       toast('warning', _('Open AnkiDroid once, then try again.'));
     } else if (err instanceof AnkiError) {
-      toast('warning', _('Allow Readest to access AnkiDroid in system settings.'));
+      toast('warning', _('Allow BookRoom to access AnkiDroid in system settings.'));
     } else {
       console.warn('[anki] AnkiDroid call failed', err);
       toast('error', _('Could not reach AnkiDroid.'));

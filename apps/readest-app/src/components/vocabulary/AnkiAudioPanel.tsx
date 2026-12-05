@@ -21,7 +21,7 @@ const AnkiAudioPanel: React.FC<AnkiAudioPanelProps> = ({ onAnswer }) => {
       <h3 className='text-base font-medium'>{_('Add Audio to Anki Cards')}</h3>
       <p className='text-sm'>
         {_(
-          "Each card can read its word aloud with your device's text-to-speech. Readest adds new fields to its note type and fills them on the cards it already added.",
+          "Each card can read its word aloud with your device's text-to-speech. BookRoom adds new fields to its note type and fills them on the cards it already added.",
         )}
       </p>
       <p className='not-eink:opacity-60 text-xs'>

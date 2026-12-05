@@ -4,7 +4,7 @@
 #
 msgid ""
 msgstr ""
-"Project-Id-Version: Readest calibre plugin\n"
+"Project-Id-Version: BookRoom calibre plugin\n"
 "Report-Msgid-Bugs-To: \n"
 "POT-Creation-Date: 2026-10-13 11:32+0000\n"
 "PO-Revision-Date: 2026-10-13 11:32+0000\n"
@@ -17,8 +17,8 @@ msgstr ""
 "Plural-Forms: nplurals=1; plural=0;\n"
 
 #: __init__.py:16
-msgid "Push selected books and their metadata into your Readest cloud library. Re-pushing a book updates its existing entry instead of creating a duplicate."
-msgstr "선택한 책과 메타데이터를 Readest 클라우드 라이브러리로 푸시합니다. 같은 책을 다시 푸시하면 중복 항목을 만들지 않고 기존 항목을 업데이트합니다."
+msgid "Push selected books and their metadata into your BookRoom cloud library. Re-pushing a book updates its existing entry instead of creating a duplicate."
+msgstr "선택한 책과 메타데이터를 BookRoom 클라우드 라이브러리로 푸시합니다. 같은 책을 다시 푸시하면 중복 항목을 만들지 않고 기존 항목을 업데이트합니다."
 
 #: config.py:36
 msgid "Not logged in."
@@ -29,8 +29,8 @@ msgid "Include custom columns in pushed metadata"
 msgstr "푸시하는 메타데이터에 사용자 지정 열 포함"
 
 #: config.py:51
-msgid "Only change this if you run a self-hosted Readest server."
-msgstr "자체 호스팅 Readest 서버를 운영하는 경우에만 변경하세요."
+msgid "Only change this if you run a self-hosted BookRoom server."
+msgstr "자체 호스팅 BookRoom 서버를 운영하는 경우에만 변경하세요."
 
 #: config.py:36 ui.py:136
 msgid "Logged in as %s."
@@ -41,28 +41,28 @@ msgid "API server:"
 msgstr "API 서버:"
 
 #: config.py:38
-msgid "Use the Readest toolbar menu to log in or out."
-msgstr "로그인하거나 로그아웃하려면 Readest 도구 모음 메뉴를 사용하세요."
+msgid "Use the BookRoom toolbar menu to log in or out."
+msgstr "로그인하거나 로그아웃하려면 BookRoom 도구 모음 메뉴를 사용하세요."
 
 #: dialogs.py:250
-msgid "Push to Readest"
-msgstr "Readest로 푸시"
+msgid "Push to BookRoom"
+msgstr "BookRoom로 푸시"
 
 #: dialogs.py:252
-msgid "Push to Readest failed"
-msgstr "Readest로 푸시 실패"
+msgid "Push to BookRoom failed"
+msgstr "BookRoom로 푸시 실패"
 
 #: dialogs.py:264
-msgid "Readest status"
-msgstr "Readest 상태"
+msgid "BookRoom status"
+msgstr "BookRoom 상태"
 
 #: dialogs.py:266
-msgid "Readest status check failed"
-msgstr "Readest 상태 확인 실패"
+msgid "BookRoom status check failed"
+msgstr "BookRoom 상태 확인 실패"
 
 #: dialogs.py:66
-msgid "Log in to Readest"
-msgstr "Readest에 로그인"
+msgid "Log in to BookRoom"
+msgstr "BookRoom에 로그인"
 
 #: dialogs.py:74
 msgid "Email:"
@@ -89,14 +89,14 @@ msgid "Unknown"
 msgstr "알 수 없음"
 
 #: dialogs.py:255
-msgid "Pushing %d book to your Readest library…"
-msgid_plural "Pushing %d books to your Readest library…"
-msgstr[0] "책 %d권을 Readest 라이브러리로 푸시하는 중…"
+msgid "Pushing %d book to your BookRoom library…"
+msgid_plural "Pushing %d books to your BookRoom library…"
+msgstr[0] "책 %d권을 BookRoom 라이브러리로 푸시하는 중…"
 
 #: dialogs.py:269
-msgid "Checking %d book against your Readest library…"
-msgid_plural "Checking %d books against your Readest library…"
-msgstr[0] "책 %d권을 Readest 라이브러리와 대조하는 중…"
+msgid "Checking %d book against your BookRoom library…"
+msgid_plural "Checking %d books against your BookRoom library…"
+msgstr[0] "책 %d권을 BookRoom 라이브러리와 대조하는 중…"
 
 #: dialogs.py:82
 msgid "Or sign in with your browser:"
@@ -135,8 +135,8 @@ msgid "Login failed: %s"
 msgstr "로그인 실패: %s"
 
 #: oauth.py:36 oauth.py:47
-msgid "Readest Login"
-msgstr "Readest 로그인"
+msgid "BookRoom Login"
+msgstr "BookRoom 로그인"
 
 #: oauth.py:37
 msgid "Completing login…"
@@ -147,36 +147,36 @@ msgid "Login complete. You can close this tab and return to calibre."
 msgstr "로그인이 완료되었습니다. 이 탭을 닫고 calibre으로 돌아가세요."
 
 #: ui.py:32 ui.py:135
-msgid "Readest"
-msgstr "Readest"
+msgid "BookRoom"
+msgstr "BookRoom"
 
 #: ui.py:34
-msgid "Push selected books and metadata to your Readest library"
-msgstr "선택한 책과 메타데이터를 Readest 라이브러리로 푸시"
+msgid "Push selected books and metadata to your BookRoom library"
+msgstr "선택한 책과 메타데이터를 BookRoom 라이브러리로 푸시"
 
 #: ui.py:94
-msgid "Select the books to push to Readest."
-msgstr "Readest로 푸시할 책을 선택하세요."
+msgid "Select the books to push to BookRoom."
+msgstr "BookRoom로 푸시할 책을 선택하세요."
 
 #: ui.py:97
-msgid "Select the books to check against Readest."
-msgstr "Readest 라이브러리와 대조할 책을 선택하세요."
+msgid "Select the books to check against BookRoom."
+msgstr "BookRoom 라이브러리와 대조할 책을 선택하세요."
 
 #: ui.py:103
 msgid "No books selected"
 msgstr "선택한 책이 없습니다"
 
 #: ui.py:40
-msgid "Push selected books to Readest"
-msgstr "선택한 책을 Readest로 푸시"
+msgid "Push selected books to BookRoom"
+msgstr "선택한 책을 BookRoom로 푸시"
 
 #: ui.py:46
-msgid "Check Readest status"
-msgstr "Readest 상태 확인"
+msgid "Check BookRoom status"
+msgstr "BookRoom 상태 확인"
 
 #: ui.py:52
-msgid "Log in to Readest…"
-msgstr "Readest에 로그인…"
+msgid "Log in to BookRoom…"
+msgstr "BookRoom에 로그인…"
 
 #: ui.py:57
 msgid "Log out"
@@ -191,8 +191,8 @@ msgid "Log out (%s)"
 msgstr "로그아웃(%s)"
 
 #: ui.py:136
-msgid "your Readest account"
-msgstr "Readest 계정"
+msgid "your BookRoom account"
+msgstr "BookRoom 계정"
 
 #: worker.py:46
 msgid "Uploaded"
@@ -215,8 +215,8 @@ msgid "Failed"
 msgstr "실패"
 
 #: worker.py:57
-msgid "In Readest"
-msgstr "Readest에 있음"
+msgid "In BookRoom"
+msgstr "BookRoom에 있음"
 
 #: worker.py:58
 msgid "Metadata differs"
@@ -227,12 +227,12 @@ msgid "Out of date"
 msgstr "오래됨"
 
 #: worker.py:60
-msgid "Not in Readest"
-msgstr "Readest에 없음"
+msgid "Not in BookRoom"
+msgstr "BookRoom에 없음"
 
 #: worker.py:210
-msgid "No Readest-supported format (EPUB, PDF, ...)"
-msgstr "Readest 지원 형식(EPUB, PDF 등)이 없습니다"
+msgid "No BookRoom-supported format (EPUB, PDF, ...)"
+msgstr "BookRoom 지원 형식(EPUB, PDF 등)이 없습니다"
 
 #: worker.py:213
 msgid "Book file is missing from the calibre library"
@@ -247,20 +247,20 @@ msgid "Nothing to check."
 msgstr "대조할 항목이 없습니다."
 
 #: worker.py:158
-msgid "Please log in to Readest first. (%s)"
-msgstr "먼저 Readest에 로그인하세요. (%s)"
+msgid "Please log in to BookRoom first. (%s)"
+msgstr "먼저 BookRoom에 로그인하세요. (%s)"
 
 #: worker.py:160
-msgid "Could not reach Readest: %s"
-msgstr "Readest에 연결할 수 없음: %s"
+msgid "Could not reach BookRoom: %s"
+msgstr "BookRoom에 연결할 수 없음: %s"
 
 #: worker.py:252 worker.py:390
 msgid "Canceled."
 msgstr "취소되었습니다."
 
 #: worker.py:258
-msgid "Readest storage quota exceeded — push stopped."
-msgstr "Readest 저장 공간 할당량을 초과했습니다—푸시를 중지합니다."
+msgid "BookRoom storage quota exceeded — push stopped."
+msgstr "BookRoom 저장 공간 할당량을 초과했습니다—푸시를 중지합니다."
 
 #: worker.py:262
 msgid "Session expired — please log in again."
@@ -316,9 +316,9 @@ msgid_plural "%d failed"
 msgstr[0] "실패 %d권"
 
 #: worker.py:76
-msgid "%d in Readest"
-msgid_plural "%d in Readest"
-msgstr[0] "Readest에 있음 %d권"
+msgid "%d in BookRoom"
+msgid_plural "%d in BookRoom"
+msgstr[0] "BookRoom에 있음 %d권"
 
 #: worker.py:77
 msgid "%d metadata differs"
@@ -331,6 +331,6 @@ msgid_plural "%d out of date"
 msgstr[0] "오래됨 %d권"
 
 #: worker.py:79
-msgid "%d not in Readest"
-msgid_plural "%d not in Readest"
-msgstr[0] "Readest에 없음 %d권"
+msgid "%d not in BookRoom"
+msgid_plural "%d not in BookRoom"
+msgstr[0] "BookRoom에 없음 %d권"

@@ -3,7 +3,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: readest.koplugin\n"
-"Last-Translator: Readest contributors\n"
+"Last-Translator: BookRoom contributors\n"
 "Language-Team: Chinese (Traditional)\n"
 "Language: zh-TW\n"
 "MIME-Version: 1.0\n"
@@ -11,11 +11,11 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 
-msgid "Readest"
-msgstr "Readest"
+msgid "BookRoom"
+msgstr "BookRoom"
 
-msgid "Keeps your KOReader and Readest devices in sync."
-msgstr "讓你的 KOReader 與 Readest 裝置保持同步。"
+msgid "Keeps your KOReader and BookRoom devices in sync."
+msgstr "讓你的 KOReader 與 BookRoom 裝置保持同步。"
 
 msgid "Downloading %1 of %2…"
 msgstr "正在下載第 %1 / %2 本…"
@@ -116,14 +116,14 @@ msgstr "下載資料夾…"
 msgid "Pick a folder for downloaded books"
 msgstr "選擇下載書籍的資料夾"
 
-msgid "Sign in to Readest to open the Library"
-msgstr "登入 Readest 以開啟書庫"
+msgid "Sign in to BookRoom to open the Library"
+msgstr "登入 BookRoom 以開啟書庫"
 
 msgid "Library"
 msgstr "書庫"
 
-msgid "Readest Library"
-msgstr "Readest 書庫"
+msgid "BookRoom Library"
+msgstr "BookRoom 書庫"
 
 msgid "Cancel"
 msgstr "取消"
@@ -152,14 +152,14 @@ msgstr "完整書庫渲染需要 Cover Browser 外掛程式，將回退到簡單
 msgid "File moved or deleted. Rescan library?"
 msgstr "檔案已移動或刪除。重新掃描書庫？"
 
-msgid "Download this book from Readest?"
-msgstr "從 Readest 下載這本書？"
+msgid "Download this book from BookRoom?"
+msgstr "從 BookRoom 下載這本書？"
 
 msgid "Download"
 msgstr "下載"
 
-msgid "No cover available on Readest."
-msgstr "Readest 上沒有可用的封面。"
+msgid "No cover available on BookRoom."
+msgstr "BookRoom 上沒有可用的封面。"
 
 msgid "Cover download failed."
 msgstr "封面下載失敗。"
@@ -215,8 +215,8 @@ msgstr "已超過儲存配額。"
 msgid "Upload failed."
 msgstr "上傳失敗。"
 
-msgid "Send to nearby Readest devices"
-msgstr "傳送到附近的 Readest 裝置"
+msgid "Send to nearby BookRoom devices"
+msgstr "傳送到附近的 BookRoom 裝置"
 
 msgid "Download Book"
 msgstr "下載書籍"
@@ -227,14 +227,14 @@ msgstr "下載封面"
 msgid "Download All"
 msgstr "全部下載"
 
-msgid "Open Readest Library"
-msgstr "開啟 Readest 書庫"
+msgid "Open BookRoom Library"
+msgstr "開啟 BookRoom 書庫"
 
-msgid "Push Readest book library"
-msgstr "推送 Readest 書庫"
+msgid "Push BookRoom book library"
+msgstr "推送 BookRoom 書庫"
 
-msgid "Pull Readest book library"
-msgstr "拉取 Readest 書庫"
+msgid "Pull BookRoom book library"
+msgstr "拉取 BookRoom 書庫"
 
 msgid "Set auto progress sync"
 msgstr "設定自動同步閱讀進度"
@@ -245,29 +245,29 @@ msgstr "開"
 msgid "off"
 msgstr "關"
 
-msgid "Toggle auto readest sync"
-msgstr "切換 Readest 自動同步"
+msgid "Toggle auto BookRoom sync"
+msgstr "切換 BookRoom 自動同步"
 
-msgid "Push readest progress from this device"
-msgstr "從此裝置推送 Readest 閱讀進度"
+msgid "Push BookRoom progress from this device"
+msgstr "從此裝置推送 BookRoom 閱讀進度"
 
-msgid "Pull readest progress from other devices"
-msgstr "從其他裝置拉取 Readest 閱讀進度"
+msgid "Pull BookRoom progress from other devices"
+msgstr "從其他裝置拉取 BookRoom 閱讀進度"
 
-msgid "Push readest annotations from this device"
-msgstr "從此裝置推送 Readest 註釋"
+msgid "Push BookRoom annotations from this device"
+msgstr "從此裝置推送 BookRoom 註釋"
 
-msgid "Pull readest annotations from other devices"
-msgstr "從其他裝置拉取 Readest 註釋"
+msgid "Pull BookRoom annotations from other devices"
+msgstr "從其他裝置拉取 BookRoom 註釋"
 
-msgid "Full sync all readest annotations"
-msgstr "完整同步所有 Readest 註釋"
+msgid "Full sync all BookRoom annotations"
+msgstr "完整同步所有 BookRoom 註釋"
 
-msgid "Add to Readest library"
-msgstr "加入 Readest 書庫"
+msgid "Add to BookRoom library"
+msgstr "加入 BookRoom 書庫"
 
-msgid "Sign in to Readest first."
-msgstr "請先登入 Readest。"
+msgid "Sign in to BookRoom first."
+msgstr "請先登入 BookRoom。"
 
 msgid "File not found."
 msgstr "找不到檔案。"
@@ -281,29 +281,29 @@ msgstr "正在計算書籍指紋…"
 msgid "Could not read file."
 msgstr "無法讀取檔案。"
 
-msgid "Already in your Readest library:"
-msgstr "已在您的 Readest 書庫中："
+msgid "Already in your BookRoom library:"
+msgstr "已在您的 BookRoom 書庫中："
 
-msgid "Added to Readest:"
-msgstr "已新增到 Readest："
+msgid "Added to BookRoom:"
+msgstr "已新增到 BookRoom："
 
 msgid "No book is open"
 msgstr "沒有開啟的書籍"
 
-msgid "Uploaded to Readest:"
-msgstr "已上傳到 Readest："
+msgid "Uploaded to BookRoom:"
+msgstr "已上傳到 BookRoom："
 
 msgid "Auto sync"
 msgstr "自動同步"
 
-msgid "Log in Readest Account"
-msgstr "登入 Readest 帳戶"
+msgid "Log in BookRoom Account"
+msgstr "登入 BookRoom 帳戶"
 
 msgid "Log out as %1"
 msgstr "登出（%1）"
 
-msgid "Readest library"
-msgstr "Readest 書庫"
+msgid "BookRoom library"
+msgstr "BookRoom 書庫"
 
 msgid "Push stats now"
 msgstr "立即推送統計"
@@ -317,8 +317,8 @@ msgstr "立即推送閱讀進度"
 msgid "Pull reading progress now"
 msgstr "立即拉取閱讀進度"
 
-msgid "Upload current book to Readest"
-msgstr "上傳目前書籍到 Readest"
+msgid "Upload current book to BookRoom"
+msgstr "上傳目前書籍到 BookRoom"
 
 msgid "Push annotations now"
 msgstr "立即推送註釋"
@@ -368,8 +368,8 @@ msgstr "同步資訊"
 msgid "Library not initialized"
 msgstr "書庫未初始化"
 
-msgid "Set a Readest download folder or a KOReader home folder first."
-msgstr "請先設定 Readest 下載資料夾或 KOReader 主資料夾。"
+msgid "Set a BookRoom download folder or a KOReader home folder first."
+msgstr "請先設定 BookRoom 下載資料夾或 KOReader 主資料夾。"
 
 msgid "Nearby BookDrop error: could not find a free port."
 msgstr "Nearby BookDrop 錯誤：找不到可用的連接埠。"
@@ -476,8 +476,8 @@ msgstr "正在下載更新…"
 msgid "Failed to download update. Please try again later."
 msgstr "下載更新失敗，請稍後再試。"
 
-msgid "Readest plugin updated to v%1.\n\nPlease restart KOReader to apply the update."
-msgstr "Readest 外掛已更新到 v%1。\n\n請重新啟動 KOReader 以套用更新。"
+msgid "BookRoom plugin updated to v%1.\n\nPlease restart KOReader to apply the update."
+msgstr "BookRoom 外掛已更新到 v%1。\n\n請重新啟動 KOReader 以套用更新。"
 
 msgid "Restart now"
 msgstr "立即重新啟動"
@@ -521,8 +521,8 @@ msgstr "未發現新註釋"
 msgid "%1 annotations pulled"
 msgstr "已拉取 %1 條註釋"
 
-msgid "Your Readest session has expired. Please log in again."
-msgstr "Readest 登入已過期，請重新登入。"
+msgid "Your BookRoom session has expired. Please log in again."
+msgstr "BookRoom 登入已過期，請重新登入。"
 
 msgid "Authentication failed, please login again"
 msgstr "驗證失敗，請重新登入"
@@ -545,17 +545,17 @@ msgstr "正在登入…"
 msgid "Login failed: %1"
 msgstr "登入失敗：%1"
 
-msgid "Successfully logged in to Readest"
-msgstr "已成功登入 Readest"
+msgid "Successfully logged in to BookRoom"
+msgstr "已成功登入 BookRoom"
 
-msgid "Scan the QR code with a phone signed in to Readest, or open %1 and enter this code:\n\n%2"
-msgstr "請用已登入 Readest 的手機掃描 QR 碼，或開啟 %1 並輸入以下驗證碼：\n\n%2"
+msgid "Scan the QR code with a phone signed in to BookRoom, or open %1 and enter this code:\n\n%2"
+msgstr "請用已登入 BookRoom 的手機掃描 QR 碼，或開啟 %1 並輸入以下驗證碼：\n\n%2"
 
 msgid "The code expired. Please try again."
 msgstr "驗證碼已過期，請再試一次。"
 
-msgid "Logged out from Readest"
-msgstr "已登出 Readest"
+msgid "Logged out from BookRoom"
+msgstr "已登出 BookRoom"
 
 msgid "Cannot identify the current book"
 msgstr "無法識別目前書籍"

@@ -2,7 +2,7 @@
 name = "Readest"
 version = "0.2.2"
 description = "Your online library"
-authors = ["Bilingify LLC"]
+authors = ["BookRoom"]
 license = ""
 repository = ""
 edition = "2021"

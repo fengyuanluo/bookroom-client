@@ -5,11 +5,11 @@ pub fn check_display(display: Option<&OsStr>) -> Result<(), &'static str> {
         return Ok(());
     }
 
-    Err("Readest's Linux CEF runtime requires an X11 display, but DISPLAY is unset or empty. \
+    Err("BookRoom's Linux CEF runtime requires an X11 display, but DISPLAY is unset or empty. \
          On Wayland, enable XWayland; on Niri, install xwayland-satellite and restart your session. \
-         Launch Readest from that session so it inherits DISPLAY. \
+         Launch BookRoom from that session so it inherits DISPLAY. \
          Flatpak also needs access to the X11 socket. \
-         See https://github.com/readest/readest#linux-fails-to-launch-on-wayland--niri")
+         See https://github.com/fengyuanluo/bookroom-client")
 }
 
 #[cfg(test)]

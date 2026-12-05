@@ -107,7 +107,7 @@ function LocalSend:startService(automatic)
     end
     local dir = self:downloadDir()
     if not dir then
-        fail(_("Set a Readest download folder or a KOReader home folder first."))
+        fail(_("Set a BookRoom download folder or a KOReader home folder first."))
         return
     end
     local port, port_err = Helper.pickPort()

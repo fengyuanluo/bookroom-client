@@ -36,12 +36,14 @@ const ImportAnnotationsDialog: React.FC<ImportAnnotationsDialogProps> = ({
     >
       <BoxedList
         title={_('Import From')}
-        description={_('Import highlights and notes exported from Readest or another reading app.')}
+        description={_(
+          'Import highlights and notes exported from BookRoom or another reading app.',
+        )}
       >
         <NavigationRow
           icon={MdDataObject}
-          title={_('Readest')}
-          status={_('Readest annotations file (.json)')}
+          title={_('BookRoom')}
+          status={_('BookRoom annotations file (.json)')}
           onClick={onImportReadest}
         />
         <NavigationRow

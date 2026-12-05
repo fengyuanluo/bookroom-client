@@ -64,19 +64,19 @@ PUSH_SUMMARY = {
 # A status check reports plan_push's actions verbatim, so its keys are the
 # plan names rather than the past-tense push outcomes.
 CHECK_LABELS = {
-    'skip': _('In Readest'),
+    'skip': _('In BookRoom'),
     'update': _('Metadata differs'),
     'replace': _('Out of date'),
-    'new': _('Not in Readest'),
+    'new': _('Not in BookRoom'),
     'failed': _('Failed'),
 }
 CHECK_ORDER = ('skip', 'update', 'replace', 'new', 'failed')
 
 CHECK_SUMMARY = {
-    'skip': lambda n: ngettext('%d in Readest', '%d in Readest', n) % n,
+    'skip': lambda n: ngettext('%d in BookRoom', '%d in BookRoom', n) % n,
     'update': lambda n: ngettext('%d metadata differs', '%d metadata differs', n) % n,
     'replace': lambda n: ngettext('%d out of date', '%d out of date', n) % n,
-    'new': lambda n: ngettext('%d not in Readest', '%d not in Readest', n) % n,
+    'new': lambda n: ngettext('%d not in BookRoom', '%d not in BookRoom', n) % n,
     'failed': PUSH_SUMMARY['failed'],
 }
 
@@ -173,9 +173,9 @@ class _CloudWorker(QThread):
         try:
             rows = [r for r in self.client.pull_books() if r.get('book_hash')]
         except AuthRequiredError as err:
-            return _('Please log in to Readest first. (%s)') % err
+            return _('Please log in to BookRoom first. (%s)') % err
         except Exception as err:
-            return _('Could not reach Readest: %s') % err
+            return _('Could not reach BookRoom: %s') % err
         self.by_hash = {r['book_hash']: r for r in rows}
         self.by_uuid = index_rows_by_uuid(rows)
         self.cloud_hashes = self._bulk_listing()
@@ -225,7 +225,7 @@ class _CloudWorker(QThread):
         mi = self.db.get_metadata(book_id)
         fmt = pick_format(self.db.formats(book_id))
         if fmt is None:
-            return None, _('No Readest-supported format (EPUB, PDF, ...)')
+            return None, _('No BookRoom-supported format (EPUB, PDF, ...)')
         path = self.db.format_abspath(book_id, fmt)
         if not path or not os.path.exists(path):
             return None, _('Book file is missing from the calibre library')
@@ -271,7 +271,7 @@ class PushWorker(_CloudWorker):
                 status, detail = self._push_one(book_id)
             except QuotaExceededError as err:
                 self.book_status.emit(book_id, 'failed', str(err))
-                self.done.emit(False, _('Readest storage quota exceeded — push stopped.'))
+                self.done.emit(False, _('BookRoom storage quota exceeded — push stopped.'))
                 return
             except AuthRequiredError as err:
                 self.book_status.emit(book_id, 'failed', str(err))

@@ -9,12 +9,10 @@ local _ = require("readest_i18n")
 local SelfUpdate = {}
 
 local UPDATE_URLS = {
-    "https://download.readest.com/releases/latest.json",
-    "https://github.com/readest/readest/releases/latest/download/latest.json",
+    "https://github.com/fengyuanluo/bookroom-client/releases/latest/download/latest.json",
 }
 local DOWNLOAD_URLS = {
-    "https://download.readest.com/releases/%s/Readest-%s-1.koplugin.zip",
-    "https://github.com/readest/readest/releases/download/%s/Readest-%s-1.koplugin.zip",
+    "https://github.com/fengyuanluo/bookroom-client/releases/download/%s/Readest-%s-1.koplugin.zip",
 }
 
 function SelfUpdate:compareVersions(v1, v2)
@@ -191,7 +189,7 @@ function SelfUpdate:downloadAndInstall(plugin_path, version)
 
     if ok then
         UIManager:show(ConfirmBox:new{
-            text = T(_("Readest plugin updated to v%1.\n\nPlease restart KOReader to apply the update."), version),
+            text = T(_("BookRoom plugin updated to v%1.\n\nPlease restart KOReader to apply the update."), version),
             ok_text = _("Restart now"),
             ok_callback = function()
                 UIManager:restartKOReader()

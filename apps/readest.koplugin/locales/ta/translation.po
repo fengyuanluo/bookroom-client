@@ -3,7 +3,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: readest.koplugin\n"
-"Last-Translator: Readest contributors\n"
+"Last-Translator: BookRoom contributors\n"
 "Language-Team: Tamil\n"
 "Language: ta\n"
 "MIME-Version: 1.0\n"
@@ -11,11 +11,11 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-msgid "Readest"
-msgstr "Readest"
+msgid "BookRoom"
+msgstr "BookRoom"
 
-msgid "Keeps your KOReader and Readest devices in sync."
-msgstr "உங்கள் KOReader மற்றும் Readest சாதனங்களை ஒத்திசைவில் வைத்திருக்கிறது."
+msgid "Keeps your KOReader and BookRoom devices in sync."
+msgstr "உங்கள் KOReader மற்றும் BookRoom சாதனங்களை ஒத்திசைவில் வைத்திருக்கிறது."
 
 msgid "Downloading %1 of %2…"
 msgstr "%2-இல் %1 பதிவிறக்கப்படுகிறது…"
@@ -116,14 +116,14 @@ msgstr "பதிவிறக்க கோப்புறை…"
 msgid "Pick a folder for downloaded books"
 msgstr "பதிவிறக்கிய புத்தகங்களுக்கு கோப்புறை தேர்ந்தெடுக்கவும்"
 
-msgid "Sign in to Readest to open the Library"
-msgstr "நூலகத்தைத் திறக்க Readest-இல் உள்நுழையவும்"
+msgid "Sign in to BookRoom to open the Library"
+msgstr "நூலகத்தைத் திறக்க BookRoom-இல் உள்நுழையவும்"
 
 msgid "Library"
 msgstr "நூலகம்"
 
-msgid "Readest Library"
-msgstr "Readest நூலகம்"
+msgid "BookRoom Library"
+msgstr "BookRoom நூலகம்"
 
 msgid "Cancel"
 msgstr "ரத்து செய்யவும்"
@@ -152,14 +152,14 @@ msgstr "முழு நூலக காட்சிக்கு Cover Browser �
 msgid "File moved or deleted. Rescan library?"
 msgstr "கோப்பு நகர்த்தப்பட்டது அல்லது நீக்கப்பட்டது. நூலகத்தை மீண்டும் ஸ்கேன் செய்யவா?"
 
-msgid "Download this book from Readest?"
-msgstr "இந்த புத்தகத்தை Readest-இலிருந்து பதிவிறக்கவா?"
+msgid "Download this book from BookRoom?"
+msgstr "இந்த புத்தகத்தை BookRoom-இலிருந்து பதிவிறக்கவா?"
 
 msgid "Download"
 msgstr "பதிவிறக்கு"
 
-msgid "No cover available on Readest."
-msgstr "Readest-இல் அட்டை கிடைக்கவில்லை."
+msgid "No cover available on BookRoom."
+msgstr "BookRoom-இல் அட்டை கிடைக்கவில்லை."
 
 msgid "Cover download failed."
 msgstr "அட்டை பதிவிறக்கம் தோல்வியடைந்தது."
@@ -215,8 +215,8 @@ msgstr "சேமிப்பக ஒதுக்கீடு மீறப்ப�
 msgid "Upload failed."
 msgstr "பதிவேற்றம் தோல்வியடைந்தது."
 
-msgid "Send to nearby Readest devices"
-msgstr "அருகிலுள்ள Readest சாதனங்களுக்கு அனுப்பு"
+msgid "Send to nearby BookRoom devices"
+msgstr "அருகிலுள்ள BookRoom சாதனங்களுக்கு அனுப்பு"
 
 msgid "Download Book"
 msgstr "புத்தகம் பதிவிறக்கு"
@@ -227,14 +227,14 @@ msgstr "அட்டை பதிவிறக்கு"
 msgid "Download All"
 msgstr "அனைத்தையும் பதிவிறக்கு"
 
-msgid "Open Readest Library"
-msgstr "Readest நூலகத்தைத் திற"
+msgid "Open BookRoom Library"
+msgstr "BookRoom நூலகத்தைத் திற"
 
-msgid "Push Readest book library"
-msgstr "Readest புத்தக நூலகத்தை அனுப்பு"
+msgid "Push BookRoom book library"
+msgstr "BookRoom புத்தக நூலகத்தை அனுப்பு"
 
-msgid "Pull Readest book library"
-msgstr "Readest புத்தக நூலகத்தை இழு"
+msgid "Pull BookRoom book library"
+msgstr "BookRoom புத்தக நூலகத்தை இழு"
 
 msgid "Set auto progress sync"
 msgstr "தானியங்கி முன்னேற்ற ஒத்திசைவை அமைக்கவும்"
@@ -245,29 +245,29 @@ msgstr "இயக்கு"
 msgid "off"
 msgstr "முடக்கு"
 
-msgid "Toggle auto readest sync"
-msgstr "தானியங்கி Readest ஒத்திசைவை மாற்றவும்"
+msgid "Toggle auto BookRoom sync"
+msgstr "தானியங்கி BookRoom ஒத்திசைவை மாற்றவும்"
 
-msgid "Push readest progress from this device"
-msgstr "இந்தச் சாதனத்திலிருந்து Readest முன்னேற்றத்தை அனுப்பு"
+msgid "Push BookRoom progress from this device"
+msgstr "இந்தச் சாதனத்திலிருந்து BookRoom முன்னேற்றத்தை அனுப்பு"
 
-msgid "Pull readest progress from other devices"
-msgstr "மற்ற சாதனங்களிலிருந்து Readest முன்னேற்றத்தைப் பெறு"
+msgid "Pull BookRoom progress from other devices"
+msgstr "மற்ற சாதனங்களிலிருந்து BookRoom முன்னேற்றத்தைப் பெறு"
 
-msgid "Push readest annotations from this device"
-msgstr "இந்தச் சாதனத்திலிருந்து Readest குறிப்புகளை அனுப்பு"
+msgid "Push BookRoom annotations from this device"
+msgstr "இந்தச் சாதனத்திலிருந்து BookRoom குறிப்புகளை அனுப்பு"
 
-msgid "Pull readest annotations from other devices"
-msgstr "மற்ற சாதனங்களிலிருந்து Readest குறிப்புகளைப் பெறு"
+msgid "Pull BookRoom annotations from other devices"
+msgstr "மற்ற சாதனங்களிலிருந்து BookRoom குறிப்புகளைப் பெறு"
 
-msgid "Full sync all readest annotations"
-msgstr "அனைத்து Readest குறிப்புகளின் முழு ஒத்திசைவு"
+msgid "Full sync all BookRoom annotations"
+msgstr "அனைத்து BookRoom குறிப்புகளின் முழு ஒத்திசைவு"
 
-msgid "Add to Readest library"
-msgstr "Readest நூலகத்தில் சேர்"
+msgid "Add to BookRoom library"
+msgstr "BookRoom நூலகத்தில் சேர்"
 
-msgid "Sign in to Readest first."
-msgstr "முதலில் Readest-இல் உள்நுழையவும்."
+msgid "Sign in to BookRoom first."
+msgstr "முதலில் BookRoom-இல் உள்நுழையவும்."
 
 msgid "File not found."
 msgstr "கோப்பு கிடைக்கவில்லை."
@@ -281,29 +281,29 @@ msgstr "புத்தகத்தின் ஹாஷ் கணக்கிட�
 msgid "Could not read file."
 msgstr "கோப்பை வாசிக்க முடியவில்லை."
 
-msgid "Already in your Readest library:"
-msgstr "உங்கள் Readest நூலகத்தில் ஏற்கனவே உள்ளது:"
+msgid "Already in your BookRoom library:"
+msgstr "உங்கள் BookRoom நூலகத்தில் ஏற்கனவே உள்ளது:"
 
-msgid "Added to Readest:"
-msgstr "Readest-இல் சேர்க்கப்பட்டது:"
+msgid "Added to BookRoom:"
+msgstr "BookRoom-இல் சேர்க்கப்பட்டது:"
 
 msgid "No book is open"
 msgstr "எந்த நூலும் திறக்கப்படவில்லை"
 
-msgid "Uploaded to Readest:"
-msgstr "Readest-இல் பதிவேற்றப்பட்டது:"
+msgid "Uploaded to BookRoom:"
+msgstr "BookRoom-இல் பதிவேற்றப்பட்டது:"
 
 msgid "Auto sync"
 msgstr "தானியங்கி ஒத்திசைவு"
 
-msgid "Log in Readest Account"
-msgstr "Readest கணக்கில் உள்நுழைக"
+msgid "Log in BookRoom Account"
+msgstr "BookRoom கணக்கில் உள்நுழைக"
 
 msgid "Log out as %1"
 msgstr "%1 ஆக வெளியேறு"
 
-msgid "Readest library"
-msgstr "Readest நூலகம்"
+msgid "BookRoom library"
+msgstr "BookRoom நூலகம்"
 
 msgid "Push stats now"
 msgstr "புள்ளிவிவரங்களை இப்போது அனுப்பு"
@@ -317,8 +317,8 @@ msgstr "வாசிப்பு முன்னேற்றத்தை இப�
 msgid "Pull reading progress now"
 msgstr "வாசிப்பு முன்னேற்றத்தை இப்போது பெறு"
 
-msgid "Upload current book to Readest"
-msgstr "தற்போதைய புத்தகத்தை Readest-இல் பதிவேற்று"
+msgid "Upload current book to BookRoom"
+msgstr "தற்போதைய புத்தகத்தை BookRoom-இல் பதிவேற்று"
 
 msgid "Push annotations now"
 msgstr "குறிப்புகளை இப்போது அனுப்பு"
@@ -368,8 +368,8 @@ msgstr "ஒத்திசைவு தகவல்"
 msgid "Library not initialized"
 msgstr "நூலகம் துவக்கப்படவில்லை"
 
-msgid "Set a Readest download folder or a KOReader home folder first."
-msgstr "முதலில் ஒரு Readest பதிவிறக்க கோப்புறை அல்லது KOReader முகப்பு கோப்புறையை அமைக்கவும்."
+msgid "Set a BookRoom download folder or a KOReader home folder first."
+msgstr "முதலில் ஒரு BookRoom பதிவிறக்க கோப்புறை அல்லது KOReader முகப்பு கோப்புறையை அமைக்கவும்."
 
 msgid "Nearby BookDrop error: could not find a free port."
 msgstr "Nearby BookDrop பிழை: காலி போர்ட் கிடைக்கவில்லை."
@@ -476,8 +476,8 @@ msgstr "புதுப்பிப்பைப் பதிவிறக்க�
 msgid "Failed to download update. Please try again later."
 msgstr "புதுப்பிப்பைப் பதிவிறக்குவதில் தோல்வி. பின்னர் முயற்சிக்கவும்."
 
-msgid "Readest plugin updated to v%1.\n\nPlease restart KOReader to apply the update."
-msgstr "Readest செருகுநிரல் v%1 ஆக புதுப்பிக்கப்பட்டது.\n\nபுதுப்பிப்பை செயல்படுத்த KOReader ஐ மீண்டும் தொடங்கவும்."
+msgid "BookRoom plugin updated to v%1.\n\nPlease restart KOReader to apply the update."
+msgstr "BookRoom செருகுநிரல் v%1 ஆக புதுப்பிக்கப்பட்டது.\n\nபுதுப்பிப்பை செயல்படுத்த KOReader ஐ மீண்டும் தொடங்கவும்."
 
 msgid "Restart now"
 msgstr "இப்போது மீண்டும் தொடங்கு"
@@ -521,8 +521,8 @@ msgstr "புதிய குறிப்புகள் காணப்பட�
 msgid "%1 annotations pulled"
 msgstr "%1 குறிப்புகள் பெறப்பட்டன"
 
-msgid "Your Readest session has expired. Please log in again."
-msgstr "உங்கள் Readest அமர்வு காலாவதியானது. மீண்டும் உள்நுழைக."
+msgid "Your BookRoom session has expired. Please log in again."
+msgstr "உங்கள் BookRoom அமர்வு காலாவதியானது. மீண்டும் உள்நுழைக."
 
 msgid "Authentication failed, please login again"
 msgstr "அங்கீகாரம் தோல்வி, மீண்டும் உள்நுழைக"
@@ -545,17 +545,17 @@ msgstr "உள்நுழைகிறது…"
 msgid "Login failed: %1"
 msgstr "உள்நுழைவில் தோல்வி: %1"
 
-msgid "Successfully logged in to Readest"
-msgstr "Readest இல் வெற்றிகரமாக உள்நுழைந்தீர்கள்"
+msgid "Successfully logged in to BookRoom"
+msgstr "BookRoom இல் வெற்றிகரமாக உள்நுழைந்தீர்கள்"
 
-msgid "Scan the QR code with a phone signed in to Readest, or open %1 and enter this code:\n\n%2"
-msgstr "Readest-இல் உள்நுழைந்த தொலைபேசியால் QR குறியீட்டை ஸ்கேன் செய்யவும், அல்லது %1 ஐத் திறந்து இந்தக் குறியீட்டை உள்ளிடவும்:\n\n%2"
+msgid "Scan the QR code with a phone signed in to BookRoom, or open %1 and enter this code:\n\n%2"
+msgstr "BookRoom-இல் உள்நுழைந்த தொலைபேசியால் QR குறியீட்டை ஸ்கேன் செய்யவும், அல்லது %1 ஐத் திறந்து இந்தக் குறியீட்டை உள்ளிடவும்:\n\n%2"
 
 msgid "The code expired. Please try again."
 msgstr "குறியீடு காலாவதியானது. மீண்டும் முயற்சிக்கவும்."
 
-msgid "Logged out from Readest"
-msgstr "Readest இலிருந்து வெளியேறினீர்கள்"
+msgid "Logged out from BookRoom"
+msgstr "BookRoom இலிருந்து வெளியேறினீர்கள்"
 
 msgid "Cannot identify the current book"
 msgstr "தற்போதைய நூலை அடையாளம் காண முடியவில்லை"

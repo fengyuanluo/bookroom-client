@@ -4,7 +4,7 @@
 #
 msgid ""
 msgstr ""
-"Project-Id-Version: Readest calibre plugin\n"
+"Project-Id-Version: BookRoom calibre plugin\n"
 "Report-Msgid-Bugs-To: \n"
 "POT-Creation-Date: 2026-10-13 11:32+0000\n"
 "PO-Revision-Date: 2026-10-13 11:32+0000\n"
@@ -17,8 +17,8 @@ msgstr ""
 "Plural-Forms: nplurals=1; plural=0;\n"
 
 #: __init__.py:16
-msgid "Push selected books and their metadata into your Readest cloud library. Re-pushing a book updates its existing entry instead of creating a duplicate."
-msgstr "將選取的書籍及其中繼資料推送至您的 Readest 雲端書庫。重新推送同一本書會更新現有條目，而非建立重複項目。"
+msgid "Push selected books and their metadata into your BookRoom cloud library. Re-pushing a book updates its existing entry instead of creating a duplicate."
+msgstr "將選取的書籍及其中繼資料推送至您的 BookRoom 雲端書庫。重新推送同一本書會更新現有條目，而非建立重複項目。"
 
 #: config.py:36
 msgid "Not logged in."
@@ -29,8 +29,8 @@ msgid "Include custom columns in pushed metadata"
 msgstr "在推送的中繼資料中包含自訂欄位"
 
 #: config.py:51
-msgid "Only change this if you run a self-hosted Readest server."
-msgstr "僅在您運行自架 Readest 伺服器時才修改此設定。"
+msgid "Only change this if you run a self-hosted BookRoom server."
+msgstr "僅在您運行自架 BookRoom 伺服器時才修改此設定。"
 
 #: config.py:36 ui.py:136
 msgid "Logged in as %s."
@@ -41,28 +41,28 @@ msgid "API server:"
 msgstr "API 伺服器："
 
 #: config.py:38
-msgid "Use the Readest toolbar menu to log in or out."
-msgstr "請使用 Readest 工具列選單登入或登出。"
+msgid "Use the BookRoom toolbar menu to log in or out."
+msgstr "請使用 BookRoom 工具列選單登入或登出。"
 
 #: dialogs.py:250
-msgid "Push to Readest"
-msgstr "推送至 Readest"
+msgid "Push to BookRoom"
+msgstr "推送至 BookRoom"
 
 #: dialogs.py:252
-msgid "Push to Readest failed"
-msgstr "推送至 Readest 失敗"
+msgid "Push to BookRoom failed"
+msgstr "推送至 BookRoom 失敗"
 
 #: dialogs.py:264
-msgid "Readest status"
-msgstr "Readest 狀態"
+msgid "BookRoom status"
+msgstr "BookRoom 狀態"
 
 #: dialogs.py:266
-msgid "Readest status check failed"
-msgstr "Readest 狀態檢查失敗"
+msgid "BookRoom status check failed"
+msgstr "BookRoom 狀態檢查失敗"
 
 #: dialogs.py:66
-msgid "Log in to Readest"
-msgstr "登入 Readest"
+msgid "Log in to BookRoom"
+msgstr "登入 BookRoom"
 
 #: dialogs.py:74
 msgid "Email:"
@@ -89,14 +89,14 @@ msgid "Unknown"
 msgstr "未知"
 
 #: dialogs.py:255
-msgid "Pushing %d book to your Readest library…"
-msgid_plural "Pushing %d books to your Readest library…"
-msgstr[0] "正在推送 %d 本書至 Readest 書庫…"
+msgid "Pushing %d book to your BookRoom library…"
+msgid_plural "Pushing %d books to your BookRoom library…"
+msgstr[0] "正在推送 %d 本書至 BookRoom 書庫…"
 
 #: dialogs.py:269
-msgid "Checking %d book against your Readest library…"
-msgid_plural "Checking %d books against your Readest library…"
-msgstr[0] "正在核對 %d 本書與 Readest 書庫…"
+msgid "Checking %d book against your BookRoom library…"
+msgid_plural "Checking %d books against your BookRoom library…"
+msgstr[0] "正在核對 %d 本書與 BookRoom 書庫…"
 
 #: dialogs.py:82
 msgid "Or sign in with your browser:"
@@ -135,8 +135,8 @@ msgid "Login failed: %s"
 msgstr "登入失敗：%s"
 
 #: oauth.py:36 oauth.py:47
-msgid "Readest Login"
-msgstr "Readest 登入"
+msgid "BookRoom Login"
+msgstr "BookRoom 登入"
 
 #: oauth.py:37
 msgid "Completing login…"
@@ -147,36 +147,36 @@ msgid "Login complete. You can close this tab and return to calibre."
 msgstr "登入完成，您可以關閉此分頁並返回 calibre。"
 
 #: ui.py:32 ui.py:135
-msgid "Readest"
-msgstr "Readest"
+msgid "BookRoom"
+msgstr "BookRoom"
 
 #: ui.py:34
-msgid "Push selected books and metadata to your Readest library"
-msgstr "推送選取的書籍及其中繼資料至 Readest 書庫"
+msgid "Push selected books and metadata to your BookRoom library"
+msgstr "推送選取的書籍及其中繼資料至 BookRoom 書庫"
 
 #: ui.py:94
-msgid "Select the books to push to Readest."
-msgstr "請選取要推送至 Readest 的書籍。"
+msgid "Select the books to push to BookRoom."
+msgstr "請選取要推送至 BookRoom 的書籍。"
 
 #: ui.py:97
-msgid "Select the books to check against Readest."
-msgstr "請選取要與 Readest 書庫核對的書籍。"
+msgid "Select the books to check against BookRoom."
+msgstr "請選取要與 BookRoom 書庫核對的書籍。"
 
 #: ui.py:103
 msgid "No books selected"
 msgstr "尚未選取任何書籍"
 
 #: ui.py:40
-msgid "Push selected books to Readest"
-msgstr "推送選取書籍至 Readest"
+msgid "Push selected books to BookRoom"
+msgstr "推送選取書籍至 BookRoom"
 
 #: ui.py:46
-msgid "Check Readest status"
-msgstr "檢查 Readest 狀態"
+msgid "Check BookRoom status"
+msgstr "檢查 BookRoom 狀態"
 
 #: ui.py:52
-msgid "Log in to Readest…"
-msgstr "登入 Readest…"
+msgid "Log in to BookRoom…"
+msgstr "登入 BookRoom…"
 
 #: ui.py:57
 msgid "Log out"
@@ -191,8 +191,8 @@ msgid "Log out (%s)"
 msgstr "登出（%s）"
 
 #: ui.py:136
-msgid "your Readest account"
-msgstr "您的 Readest 帳號"
+msgid "your BookRoom account"
+msgstr "您的 BookRoom 帳號"
 
 #: worker.py:46
 msgid "Uploaded"
@@ -215,8 +215,8 @@ msgid "Failed"
 msgstr "失敗"
 
 #: worker.py:57
-msgid "In Readest"
-msgstr "已在 Readest"
+msgid "In BookRoom"
+msgstr "已在 BookRoom"
 
 #: worker.py:58
 msgid "Metadata differs"
@@ -227,12 +227,12 @@ msgid "Out of date"
 msgstr "已過期"
 
 #: worker.py:60
-msgid "Not in Readest"
-msgstr "不在 Readest"
+msgid "Not in BookRoom"
+msgstr "不在 BookRoom"
 
 #: worker.py:210
-msgid "No Readest-supported format (EPUB, PDF, ...)"
-msgstr "沒有 Readest 支援的格式（EPUB、PDF 等）"
+msgid "No BookRoom-supported format (EPUB, PDF, ...)"
+msgstr "沒有 BookRoom 支援的格式（EPUB、PDF 等）"
 
 #: worker.py:213
 msgid "Book file is missing from the calibre library"
@@ -247,20 +247,20 @@ msgid "Nothing to check."
 msgstr "沒有可核對的內容。"
 
 #: worker.py:158
-msgid "Please log in to Readest first. (%s)"
-msgstr "請先登入 Readest。（%s）"
+msgid "Please log in to BookRoom first. (%s)"
+msgstr "請先登入 BookRoom。（%s）"
 
 #: worker.py:160
-msgid "Could not reach Readest: %s"
-msgstr "無法連線至 Readest：%s"
+msgid "Could not reach BookRoom: %s"
+msgstr "無法連線至 BookRoom：%s"
 
 #: worker.py:252 worker.py:390
 msgid "Canceled."
 msgstr "已取消。"
 
 #: worker.py:258
-msgid "Readest storage quota exceeded — push stopped."
-msgstr "Readest 儲存配額已用盡——推送已停止。"
+msgid "BookRoom storage quota exceeded — push stopped."
+msgstr "BookRoom 儲存配額已用盡——推送已停止。"
 
 #: worker.py:262
 msgid "Session expired — please log in again."
@@ -316,9 +316,9 @@ msgid_plural "%d failed"
 msgstr[0] "%d 本失敗"
 
 #: worker.py:76
-msgid "%d in Readest"
-msgid_plural "%d in Readest"
-msgstr[0] "%d 本已在 Readest"
+msgid "%d in BookRoom"
+msgid_plural "%d in BookRoom"
+msgstr[0] "%d 本已在 BookRoom"
 
 #: worker.py:77
 msgid "%d metadata differs"
@@ -331,6 +331,6 @@ msgid_plural "%d out of date"
 msgstr[0] "%d 本已過期"
 
 #: worker.py:79
-msgid "%d not in Readest"
-msgid_plural "%d not in Readest"
-msgstr[0] "%d 本不在 Readest"
+msgid "%d not in BookRoom"
+msgid_plural "%d not in BookRoom"
+msgstr[0] "%d 本不在 BookRoom"

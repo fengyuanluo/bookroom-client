@@ -234,7 +234,7 @@ describe('UpdaterContent — auto-translated changelog', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'DOWNLOAD & INSTALL' }));
 
     expect(await screen.findByText('Failed to download and install update')).toBeTruthy();
-    expect(screen.getByText('A new version of Readest is available!')).toBeTruthy();
+    expect(screen.getByText('A new version of BookRoom is available!')).toBeTruthy();
     expect(screen.queryByText(/Downloading/)).toBeNull();
     const button = screen.getByRole('button', { name: 'DOWNLOAD & INSTALL' });
     expect(button.className).not.toContain('btn-disabled');

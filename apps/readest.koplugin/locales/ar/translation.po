@@ -3,7 +3,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: readest.koplugin\n"
-"Last-Translator: Readest contributors\n"
+"Last-Translator: BookRoom contributors\n"
 "Language-Team: Arabic\n"
 "Language: ar\n"
 "MIME-Version: 1.0\n"
@@ -11,11 +11,11 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=6; plural=(n==0 ? 0 : n==1 ? 1 : n==2 ? 2 : n%100>=3 && n%100<=10 ? 3 : n%100>=11 ? 4 : 5);\n"
 
-msgid "Readest"
-msgstr "Readest"
+msgid "BookRoom"
+msgstr "BookRoom"
 
-msgid "Keeps your KOReader and Readest devices in sync."
-msgstr "يحافظ على مزامنة أجهزة KOReader و Readest الخاصة بك."
+msgid "Keeps your KOReader and BookRoom devices in sync."
+msgstr "يحافظ على مزامنة أجهزة KOReader و BookRoom الخاصة بك."
 
 msgid "Downloading %1 of %2…"
 msgstr "جارٍ تنزيل %1 من %2…"
@@ -116,14 +116,14 @@ msgstr "مجلد التنزيل…"
 msgid "Pick a folder for downloaded books"
 msgstr "اختر مجلداً للكتب المنزّلة"
 
-msgid "Sign in to Readest to open the Library"
-msgstr "سجّل دخولك إلى Readest لفتح المكتبة"
+msgid "Sign in to BookRoom to open the Library"
+msgstr "سجّل دخولك إلى BookRoom لفتح المكتبة"
 
 msgid "Library"
 msgstr "المكتبة"
 
-msgid "Readest Library"
-msgstr "مكتبة Readest"
+msgid "BookRoom Library"
+msgstr "مكتبة BookRoom"
 
 msgid "Cancel"
 msgstr "إلغاء"
@@ -152,14 +152,14 @@ msgstr "يتطلب عرض المكتبة الكامل إضافة Cover Browser. 
 msgid "File moved or deleted. Rescan library?"
 msgstr "تم نقل الملف أو حذفه. هل تريد إعادة فحص المكتبة؟"
 
-msgid "Download this book from Readest?"
-msgstr "تنزيل هذا الكتاب من Readest؟"
+msgid "Download this book from BookRoom?"
+msgstr "تنزيل هذا الكتاب من BookRoom؟"
 
 msgid "Download"
 msgstr "تنزيل"
 
-msgid "No cover available on Readest."
-msgstr "لا يوجد غلاف متوفر على Readest."
+msgid "No cover available on BookRoom."
+msgstr "لا يوجد غلاف متوفر على BookRoom."
 
 msgid "Cover download failed."
 msgstr "فشل تنزيل الغلاف."
@@ -215,8 +215,8 @@ msgstr "تم تجاوز حصة التخزين."
 msgid "Upload failed."
 msgstr "فشل الرفع."
 
-msgid "Send to nearby Readest devices"
-msgstr "إرسال إلى أجهزة Readest القريبة"
+msgid "Send to nearby BookRoom devices"
+msgstr "إرسال إلى أجهزة BookRoom القريبة"
 
 msgid "Download Book"
 msgstr "تنزيل الكتاب"
@@ -227,14 +227,14 @@ msgstr "تنزيل الغلاف"
 msgid "Download All"
 msgstr "تنزيل الكل"
 
-msgid "Open Readest Library"
-msgstr "فتح مكتبة Readest"
+msgid "Open BookRoom Library"
+msgstr "فتح مكتبة BookRoom"
 
-msgid "Push Readest book library"
-msgstr "إرسال مكتبة كتب Readest"
+msgid "Push BookRoom book library"
+msgstr "إرسال مكتبة كتب BookRoom"
 
-msgid "Pull Readest book library"
-msgstr "جلب مكتبة كتب Readest"
+msgid "Pull BookRoom book library"
+msgstr "جلب مكتبة كتب BookRoom"
 
 msgid "Set auto progress sync"
 msgstr "تعيين المزامنة التلقائية للتقدم"
@@ -245,29 +245,29 @@ msgstr "تشغيل"
 msgid "off"
 msgstr "إيقاف"
 
-msgid "Toggle auto readest sync"
-msgstr "تبديل المزامنة التلقائية لـ Readest"
+msgid "Toggle auto BookRoom sync"
+msgstr "تبديل المزامنة التلقائية لـ BookRoom"
 
-msgid "Push readest progress from this device"
-msgstr "إرسال تقدم Readest من هذا الجهاز"
+msgid "Push BookRoom progress from this device"
+msgstr "إرسال تقدم BookRoom من هذا الجهاز"
 
-msgid "Pull readest progress from other devices"
-msgstr "جلب تقدم Readest من الأجهزة الأخرى"
+msgid "Pull BookRoom progress from other devices"
+msgstr "جلب تقدم BookRoom من الأجهزة الأخرى"
 
-msgid "Push readest annotations from this device"
-msgstr "إرسال ملاحظات Readest من هذا الجهاز"
+msgid "Push BookRoom annotations from this device"
+msgstr "إرسال ملاحظات BookRoom من هذا الجهاز"
 
-msgid "Pull readest annotations from other devices"
-msgstr "جلب ملاحظات Readest من الأجهزة الأخرى"
+msgid "Pull BookRoom annotations from other devices"
+msgstr "جلب ملاحظات BookRoom من الأجهزة الأخرى"
 
-msgid "Full sync all readest annotations"
-msgstr "مزامنة كاملة لجميع ملاحظات Readest"
+msgid "Full sync all BookRoom annotations"
+msgstr "مزامنة كاملة لجميع ملاحظات BookRoom"
 
-msgid "Add to Readest library"
-msgstr "إضافة إلى مكتبة Readest"
+msgid "Add to BookRoom library"
+msgstr "إضافة إلى مكتبة BookRoom"
 
-msgid "Sign in to Readest first."
-msgstr "سجّل الدخول إلى Readest أولاً."
+msgid "Sign in to BookRoom first."
+msgstr "سجّل الدخول إلى BookRoom أولاً."
 
 msgid "File not found."
 msgstr "الملف غير موجود."
@@ -281,29 +281,29 @@ msgstr "جارٍ احتساب بصمة الكتاب…"
 msgid "Could not read file."
 msgstr "تعذّر قراءة الملف."
 
-msgid "Already in your Readest library:"
-msgstr "موجود بالفعل في مكتبة Readest الخاصة بك:"
+msgid "Already in your BookRoom library:"
+msgstr "موجود بالفعل في مكتبة BookRoom الخاصة بك:"
 
-msgid "Added to Readest:"
-msgstr "تمت الإضافة إلى Readest:"
+msgid "Added to BookRoom:"
+msgstr "تمت الإضافة إلى BookRoom:"
 
 msgid "No book is open"
 msgstr "لا يوجد كتاب مفتوح"
 
-msgid "Uploaded to Readest:"
-msgstr "تم الرفع إلى Readest:"
+msgid "Uploaded to BookRoom:"
+msgstr "تم الرفع إلى BookRoom:"
 
 msgid "Auto sync"
 msgstr "المزامنة التلقائية"
 
-msgid "Log in Readest Account"
-msgstr "تسجيل الدخول إلى حساب Readest"
+msgid "Log in BookRoom Account"
+msgstr "تسجيل الدخول إلى حساب BookRoom"
 
 msgid "Log out as %1"
 msgstr "تسجيل الخروج من %1"
 
-msgid "Readest library"
-msgstr "مكتبة Readest"
+msgid "BookRoom library"
+msgstr "مكتبة BookRoom"
 
 msgid "Push stats now"
 msgstr "إرسال الإحصائيات الآن"
@@ -317,8 +317,8 @@ msgstr "إرسال تقدم القراءة الآن"
 msgid "Pull reading progress now"
 msgstr "جلب تقدم القراءة الآن"
 
-msgid "Upload current book to Readest"
-msgstr "رفع الكتاب الحالي إلى Readest"
+msgid "Upload current book to BookRoom"
+msgstr "رفع الكتاب الحالي إلى BookRoom"
 
 msgid "Push annotations now"
 msgstr "إرسال الملاحظات الآن"
@@ -368,8 +368,8 @@ msgstr "معلومات المزامنة"
 msgid "Library not initialized"
 msgstr "المكتبة غير مهيّأة"
 
-msgid "Set a Readest download folder or a KOReader home folder first."
-msgstr "عيّن أولاً مجلد تنزيل لـ Readest أو مجلد KOReader الرئيسي."
+msgid "Set a BookRoom download folder or a KOReader home folder first."
+msgstr "عيّن أولاً مجلد تنزيل لـ BookRoom أو مجلد KOReader الرئيسي."
 
 msgid "Nearby BookDrop error: could not find a free port."
 msgstr "خطأ Nearby BookDrop: تعذّر العثور على منفذ متاح."
@@ -476,8 +476,8 @@ msgstr "تنزيل التحديث…"
 msgid "Failed to download update. Please try again later."
 msgstr "فشل تنزيل التحديث. يرجى المحاولة لاحقاً."
 
-msgid "Readest plugin updated to v%1.\n\nPlease restart KOReader to apply the update."
-msgstr "تم تحديث إضافة Readest إلى v%1.\n\nيرجى إعادة تشغيل KOReader لتطبيق التحديث."
+msgid "BookRoom plugin updated to v%1.\n\nPlease restart KOReader to apply the update."
+msgstr "تم تحديث إضافة BookRoom إلى v%1.\n\nيرجى إعادة تشغيل KOReader لتطبيق التحديث."
 
 msgid "Restart now"
 msgstr "إعادة التشغيل الآن"
@@ -521,8 +521,8 @@ msgstr "لم يتم العثور على ملاحظات جديدة"
 msgid "%1 annotations pulled"
 msgstr "تم جلب %1 ملاحظات"
 
-msgid "Your Readest session has expired. Please log in again."
-msgstr "انتهت صلاحية جلسة Readest. يرجى تسجيل الدخول مرة أخرى."
+msgid "Your BookRoom session has expired. Please log in again."
+msgstr "انتهت صلاحية جلسة BookRoom. يرجى تسجيل الدخول مرة أخرى."
 
 msgid "Authentication failed, please login again"
 msgstr "فشل المصادقة، يرجى تسجيل الدخول مرة أخرى"
@@ -545,17 +545,17 @@ msgstr "جارٍ تسجيل الدخول…"
 msgid "Login failed: %1"
 msgstr "فشل تسجيل الدخول: %1"
 
-msgid "Successfully logged in to Readest"
-msgstr "تم تسجيل الدخول إلى Readest بنجاح"
+msgid "Successfully logged in to BookRoom"
+msgstr "تم تسجيل الدخول إلى BookRoom بنجاح"
 
-msgid "Scan the QR code with a phone signed in to Readest, or open %1 and enter this code:\n\n%2"
-msgstr "امسح رمز QR بهاتف مسجّل الدخول إلى Readest، أو افتح %1 وأدخل هذا الرمز:\n\n%2"
+msgid "Scan the QR code with a phone signed in to BookRoom, or open %1 and enter this code:\n\n%2"
+msgstr "امسح رمز QR بهاتف مسجّل الدخول إلى BookRoom، أو افتح %1 وأدخل هذا الرمز:\n\n%2"
 
 msgid "The code expired. Please try again."
 msgstr "انتهت صلاحية الرمز. يُرجى المحاولة مرة أخرى."
 
-msgid "Logged out from Readest"
-msgstr "تم تسجيل الخروج من Readest"
+msgid "Logged out from BookRoom"
+msgstr "تم تسجيل الخروج من BookRoom"
 
 msgid "Cannot identify the current book"
 msgstr "تعذر التعرف على الكتاب الحالي"

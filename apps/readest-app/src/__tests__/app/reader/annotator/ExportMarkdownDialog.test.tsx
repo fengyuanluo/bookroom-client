@@ -223,7 +223,7 @@ describe('ExportMarkdownDialog export date', () => {
     vi.setSystemTime(localNov23);
     const onExport = renderDialog();
     fireEvent.click(screen.getByRole('button', { name: 'Export' }));
-    expect(onExport.mock.lastCall?.[0]).toContain('**Exported from Readest**: 2026-11-23');
+    expect(onExport.mock.lastCall?.[0]).toContain('**Exported from BookRoom**: 2026-11-23');
   });
 });
 

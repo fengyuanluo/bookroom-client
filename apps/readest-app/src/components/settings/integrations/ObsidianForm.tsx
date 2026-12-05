@@ -62,7 +62,7 @@ const ObsidianForm: React.FC<ObsidianFormProps> = ({ onBack }) => {
           />
         </BoxedList>
         <Tips>
-          <li>{_('Choose a folder inside your vault, such as Readest.')}</li>
+          <li>{_('Choose a folder inside your vault, such as BookRoom.')}</li>
           <li>{_('A book is synced when you open it and whenever its notes change.')}</li>
           <li>
             {_(

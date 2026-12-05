@@ -206,7 +206,7 @@ export async function createCollectionPack(
   const data = await blob.arrayBuffer();
 
   const sanitizedName = collectionName?.trim().replace(/\s+/g, '_');
-  const safeColName = sanitizedName ? makeSafeFilename(sanitizedName) : 'readest-collection';
+  const safeColName = sanitizedName ? makeSafeFilename(sanitizedName) : 'bookroom-collection';
   const filename = `${safeColName}.${READEST_PACK_EXT}`;
 
   return {

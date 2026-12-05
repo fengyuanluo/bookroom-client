@@ -22,9 +22,9 @@ const MAX_UNSPACED_LEN = 12;
 const MAX_HINT_LEN = 80;
 
 /** The deck Sync reads, with every subdeck under it. */
-export const ANKI_DECK = 'Readest Vocabulary';
-/** Readest's own note type, which Sync creates. */
-export const ANKI_NOTE_TYPE = 'Readest Vocabulary';
+export const ANKI_DECK = 'BookRoom Vocabulary';
+/** BookRoom's own note type, which Sync creates. */
+export const ANKI_NOTE_TYPE = 'BookRoom Vocabulary';
 
 const LANG_TAG_PREFIX = 'readest::lang::';
 // The mark tag Sync keeps on each note in step with the word (none for Looked Up).
@@ -401,7 +401,7 @@ const profileField = (source: AnkiFieldSource | undefined, e: VocabularyEntry, e
       return e.lang;
     case 'link':
       return occ?.bookHash
-        ? `<a href="${escapeHtml(buildBookAppLink(occ.bookHash, occ.cfi))}">${parts.book || 'Readest'}</a>`
+        ? `<a href="${escapeHtml(buildBookAppLink(occ.bookHash, occ.cfi))}">${parts.book || 'BookRoom'}</a>`
         : '';
     default:
       return '';

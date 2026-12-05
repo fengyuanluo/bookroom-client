@@ -523,7 +523,7 @@ const VocabularyView: React.FC<VocabularyViewProps> = ({ onOpenBook }) => {
             onChange={setProfileId}
             options={[
               { value: '', label: _('All Profiles') },
-              { value: READEST_CARDS, label: _('Readest Vocabulary') },
+              { value: READEST_CARDS, label: _('BookRoom Vocabulary') },
               ...profiles.map((p) => ({ value: p.id, label: p.name })),
             ]}
           />

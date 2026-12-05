@@ -37,10 +37,10 @@ nix = "0.20.2"
 glib = "0.20.0"
 
 [workspace.package]
-authors = ["Bilingify LLC"]
-homepage = "https://readest.com"
+authors = ["BookRoom"]
+homepage = "https://github.com/fengyuanluo/bookroom-client"
 license = "AGPL-3.0"
-repository = "https://github.com/readest/readest"
+repository = "https://github.com/fengyuanluo/bookroom-client"
 categories = []
 edition = "2021"
 rust-version = "1.90"

@@ -105,7 +105,7 @@ export const BackupWindow: React.FC<BackupWindowProps> = ({ onPullLibrary }) => 
     try {
       // The user's own date: in UTC an early-morning backup carried yesterday's.
       const timestamp = toDateKey(new Date());
-      const filename = `readest-backup-${timestamp}.zip`;
+      const filename = `bookroom-backup-${timestamp}.zip`;
       const saved = await saveBackupFile(
         appService,
         filename,

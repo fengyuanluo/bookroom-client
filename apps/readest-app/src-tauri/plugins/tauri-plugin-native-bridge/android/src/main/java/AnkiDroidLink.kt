@@ -15,7 +15,7 @@ import java.io.IOException
 object AnkiDroidLink {
     const val PACKAGE = "com.ichi2.anki"
     const val PERMISSION = "com.ichi2.anki.permission.READ_WRITE_DATABASE"
-    const val NOTE_TYPE_NAME = "Readest Vocabulary"
+    const val NOTE_TYPE_NAME = "BookRoom Vocabulary"
 
     /**
      * The note type's fields. Sync matches notes on Front and reads hints from

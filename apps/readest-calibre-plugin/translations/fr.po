@@ -4,7 +4,7 @@
 #
 msgid ""
 msgstr ""
-"Project-Id-Version: Readest calibre plugin\n"
+"Project-Id-Version: BookRoom calibre plugin\n"
 "Report-Msgid-Bugs-To: \n"
 "POT-Creation-Date: 2026-10-13 11:32+0000\n"
 "PO-Revision-Date: 2026-10-13 11:32+0000\n"
@@ -17,8 +17,8 @@ msgstr ""
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
 
 #: __init__.py:16
-msgid "Push selected books and their metadata into your Readest cloud library. Re-pushing a book updates its existing entry instead of creating a duplicate."
-msgstr "Envoyez les livres sélectionnés et leurs métadonnées dans votre bibliothèque cloud Readest. Renvoyer un livre met à jour son entrée existante au lieu de créer un doublon."
+msgid "Push selected books and their metadata into your BookRoom cloud library. Re-pushing a book updates its existing entry instead of creating a duplicate."
+msgstr "Envoyez les livres sélectionnés et leurs métadonnées dans votre bibliothèque cloud BookRoom. Renvoyer un livre met à jour son entrée existante au lieu de créer un doublon."
 
 #: config.py:36
 msgid "Not logged in."
@@ -29,8 +29,8 @@ msgid "Include custom columns in pushed metadata"
 msgstr "Inclure les colonnes personnalisées dans les métadonnées envoyées"
 
 #: config.py:51
-msgid "Only change this if you run a self-hosted Readest server."
-msgstr "Ne modifiez ceci que si vous utilisez un serveur Readest auto-hébergé."
+msgid "Only change this if you run a self-hosted BookRoom server."
+msgstr "Ne modifiez ceci que si vous utilisez un serveur BookRoom auto-hébergé."
 
 #: config.py:36 ui.py:136
 msgid "Logged in as %s."
@@ -41,28 +41,28 @@ msgid "API server:"
 msgstr "Serveur API :"
 
 #: config.py:38
-msgid "Use the Readest toolbar menu to log in or out."
-msgstr "Utilisez le menu Readest de la barre d’outils pour vous connecter ou vous déconnecter."
+msgid "Use the BookRoom toolbar menu to log in or out."
+msgstr "Utilisez le menu BookRoom de la barre d’outils pour vous connecter ou vous déconnecter."
 
 #: dialogs.py:250
-msgid "Push to Readest"
-msgstr "Envoyer vers Readest"
+msgid "Push to BookRoom"
+msgstr "Envoyer vers BookRoom"
 
 #: dialogs.py:252
-msgid "Push to Readest failed"
-msgstr "Échec de l’envoi vers Readest"
+msgid "Push to BookRoom failed"
+msgstr "Échec de l’envoi vers BookRoom"
 
 #: dialogs.py:264
-msgid "Readest status"
-msgstr "État Readest"
+msgid "BookRoom status"
+msgstr "État BookRoom"
 
 #: dialogs.py:266
-msgid "Readest status check failed"
-msgstr "Échec de la vérification de l’état Readest"
+msgid "BookRoom status check failed"
+msgstr "Échec de la vérification de l’état BookRoom"
 
 #: dialogs.py:66
-msgid "Log in to Readest"
-msgstr "Se connecter à Readest"
+msgid "Log in to BookRoom"
+msgstr "Se connecter à BookRoom"
 
 #: dialogs.py:74
 msgid "Email:"
@@ -89,16 +89,16 @@ msgid "Unknown"
 msgstr "Inconnu"
 
 #: dialogs.py:255
-msgid "Pushing %d book to your Readest library…"
-msgid_plural "Pushing %d books to your Readest library…"
-msgstr[0] "Envoi de %d livre vers votre bibliothèque Readest…"
-msgstr[1] "Envoi de %d livres vers votre bibliothèque Readest…"
+msgid "Pushing %d book to your BookRoom library…"
+msgid_plural "Pushing %d books to your BookRoom library…"
+msgstr[0] "Envoi de %d livre vers votre bibliothèque BookRoom…"
+msgstr[1] "Envoi de %d livres vers votre bibliothèque BookRoom…"
 
 #: dialogs.py:269
-msgid "Checking %d book against your Readest library…"
-msgid_plural "Checking %d books against your Readest library…"
-msgstr[0] "Vérification de %d livre par rapport à votre bibliothèque Readest…"
-msgstr[1] "Vérification de %d livres par rapport à votre bibliothèque Readest…"
+msgid "Checking %d book against your BookRoom library…"
+msgid_plural "Checking %d books against your BookRoom library…"
+msgstr[0] "Vérification de %d livre par rapport à votre bibliothèque BookRoom…"
+msgstr[1] "Vérification de %d livres par rapport à votre bibliothèque BookRoom…"
 
 #: dialogs.py:82
 msgid "Or sign in with your browser:"
@@ -137,8 +137,8 @@ msgid "Login failed: %s"
 msgstr "Échec de la connexion : %s"
 
 #: oauth.py:36 oauth.py:47
-msgid "Readest Login"
-msgstr "Connexion Readest"
+msgid "BookRoom Login"
+msgstr "Connexion BookRoom"
 
 #: oauth.py:37
 msgid "Completing login…"
@@ -149,36 +149,36 @@ msgid "Login complete. You can close this tab and return to calibre."
 msgstr "Connexion terminée. Vous pouvez fermer cet onglet et revenir à calibre."
 
 #: ui.py:32 ui.py:135
-msgid "Readest"
-msgstr "Readest"
+msgid "BookRoom"
+msgstr "BookRoom"
 
 #: ui.py:34
-msgid "Push selected books and metadata to your Readest library"
-msgstr "Envoyer les livres et métadonnées sélectionnés vers votre bibliothèque Readest"
+msgid "Push selected books and metadata to your BookRoom library"
+msgstr "Envoyer les livres et métadonnées sélectionnés vers votre bibliothèque BookRoom"
 
 #: ui.py:94
-msgid "Select the books to push to Readest."
-msgstr "Sélectionnez les livres à envoyer vers Readest."
+msgid "Select the books to push to BookRoom."
+msgstr "Sélectionnez les livres à envoyer vers BookRoom."
 
 #: ui.py:97
-msgid "Select the books to check against Readest."
-msgstr "Sélectionnez les livres à vérifier par rapport à Readest."
+msgid "Select the books to check against BookRoom."
+msgstr "Sélectionnez les livres à vérifier par rapport à BookRoom."
 
 #: ui.py:103
 msgid "No books selected"
 msgstr "Aucun livre sélectionné"
 
 #: ui.py:40
-msgid "Push selected books to Readest"
-msgstr "Envoyer les livres sélectionnés vers Readest"
+msgid "Push selected books to BookRoom"
+msgstr "Envoyer les livres sélectionnés vers BookRoom"
 
 #: ui.py:46
-msgid "Check Readest status"
-msgstr "Vérifier l’état Readest"
+msgid "Check BookRoom status"
+msgstr "Vérifier l’état BookRoom"
 
 #: ui.py:52
-msgid "Log in to Readest…"
-msgstr "Se connecter à Readest…"
+msgid "Log in to BookRoom…"
+msgstr "Se connecter à BookRoom…"
 
 #: ui.py:57
 msgid "Log out"
@@ -193,8 +193,8 @@ msgid "Log out (%s)"
 msgstr "Se déconnecter (%s)"
 
 #: ui.py:136
-msgid "your Readest account"
-msgstr "votre compte Readest"
+msgid "your BookRoom account"
+msgstr "votre compte BookRoom"
 
 #: worker.py:46
 msgid "Uploaded"
@@ -217,8 +217,8 @@ msgid "Failed"
 msgstr "Échec"
 
 #: worker.py:57
-msgid "In Readest"
-msgstr "Dans Readest"
+msgid "In BookRoom"
+msgstr "Dans BookRoom"
 
 #: worker.py:58
 msgid "Metadata differs"
@@ -229,12 +229,12 @@ msgid "Out of date"
 msgstr "Obsolète"
 
 #: worker.py:60
-msgid "Not in Readest"
-msgstr "Absent de Readest"
+msgid "Not in BookRoom"
+msgstr "Absent de BookRoom"
 
 #: worker.py:210
-msgid "No Readest-supported format (EPUB, PDF, ...)"
-msgstr "Aucun format pris en charge par Readest (EPUB, PDF, ...)"
+msgid "No BookRoom-supported format (EPUB, PDF, ...)"
+msgstr "Aucun format pris en charge par BookRoom (EPUB, PDF, ...)"
 
 #: worker.py:213
 msgid "Book file is missing from the calibre library"
@@ -249,20 +249,20 @@ msgid "Nothing to check."
 msgstr "Rien à vérifier."
 
 #: worker.py:158
-msgid "Please log in to Readest first. (%s)"
-msgstr "Veuillez d’abord vous connecter à Readest. (%s)"
+msgid "Please log in to BookRoom first. (%s)"
+msgstr "Veuillez d’abord vous connecter à BookRoom. (%s)"
 
 #: worker.py:160
-msgid "Could not reach Readest: %s"
-msgstr "Impossible de joindre Readest : %s"
+msgid "Could not reach BookRoom: %s"
+msgstr "Impossible de joindre BookRoom : %s"
 
 #: worker.py:252 worker.py:390
 msgid "Canceled."
 msgstr "Annulé."
 
 #: worker.py:258
-msgid "Readest storage quota exceeded — push stopped."
-msgstr "Quota de stockage Readest dépassé — envoi interrompu."
+msgid "BookRoom storage quota exceeded — push stopped."
+msgstr "Quota de stockage BookRoom dépassé — envoi interrompu."
 
 #: worker.py:262
 msgid "Session expired — please log in again."
@@ -323,10 +323,10 @@ msgstr[0] "%d en échec"
 msgstr[1] "%d en échec"
 
 #: worker.py:76
-msgid "%d in Readest"
-msgid_plural "%d in Readest"
-msgstr[0] "%d dans Readest"
-msgstr[1] "%d dans Readest"
+msgid "%d in BookRoom"
+msgid_plural "%d in BookRoom"
+msgstr[0] "%d dans BookRoom"
+msgstr[1] "%d dans BookRoom"
 
 #: worker.py:77
 msgid "%d metadata differs"
@@ -341,7 +341,7 @@ msgstr[0] "%d obsolète"
 msgstr[1] "%d obsolètes"
 
 #: worker.py:79
-msgid "%d not in Readest"
-msgid_plural "%d not in Readest"
-msgstr[0] "%d absent de Readest"
-msgstr[1] "%d absents de Readest"
+msgid "%d not in BookRoom"
+msgid_plural "%d not in BookRoom"
+msgstr[0] "%d absent de BookRoom"
+msgstr[1] "%d absents de BookRoom"

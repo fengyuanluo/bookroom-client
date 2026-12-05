@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         <p align="center">
-          <img src="https://github.com/readest/readest/blob/main/apps/readest-app/src-tauri/icons/icon.png?raw=true" alt="Readest Logo" width="20%" />
+          <img src="https://github.com/fengyuanluo/bookroom-client/blob/main/apps/readest-app/src-tauri/icons/icon.png?raw=true" alt="BookRoom Logo" width="20%" />
         </p>
 
         Please replace the **`BUG DESCRIPTION`** template above with a clear and concise description of what the current behavior is.
@@ -76,13 +76,13 @@ body:
     validations:
       required: true
   - type: "input"
-    id: "readest_version"
+    id: "bookroom_version"
     attributes:
-      label: "Readest Version"
+      label: "BookRoom Version"
       description: |
-        The Readest version you are running.
+        The BookRoom version you are running.
 
-        To find this, go to **☰ -> About Readest**.
+        To find this, go to **☰ -> About BookRoom**.
       placeholder: "Version x.xx.xx (WebView xxx.x.xx)"
     validations:
       required: true

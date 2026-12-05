@@ -27,39 +27,39 @@ def make_client():
 
 
 class ReadestInterfacePlugin(InterfaceAction):
-    name = 'Readest Sync'
+    name = 'BookRoom Sync'
     action_spec = (
-        _('Readest'),
+        _('BookRoom'),
         None,
-        _('Push selected books and metadata to your Readest library'),
+        _('Push selected books and metadata to your BookRoom library'),
         None,
     )
 
     def genesis(self):
         self.push_action = self.create_action(
-            spec=(_('Push selected books to Readest'), None, None, None),
-            attr='Push selected books to Readest',
+            spec=(_('Push selected books to BookRoom'), None, None, None),
+            attr='Push selected books to BookRoom',
         )
         self.push_action.triggered.connect(self.push_selected)
 
         self.check_action = self.create_action(
-            spec=(_('Check Readest status'), None, None, None),
-            attr='Check Readest status of selected books',
+            spec=(_('Check BookRoom status'), None, None, None),
+            attr='Check BookRoom status of selected books',
         )
         self.check_action.triggered.connect(self.check_selected)
 
         self.login_action = self.create_action(
-            spec=(_('Log in to Readest…'), None, None, None), attr='Log in to Readest'
+            spec=(_('Log in to BookRoom…'), None, None, None), attr='Log in to BookRoom'
         )
         self.login_action.triggered.connect(self.login)
 
         self.logout_action = self.create_action(
-            spec=(_('Log out'), None, None, None), attr='Log out from Readest'
+            spec=(_('Log out'), None, None, None), attr='Log out from BookRoom'
         )
         self.logout_action.triggered.connect(self.logout)
 
         self.config_action = self.create_action(
-            spec=(_('Customize plugin…'), None, None, None), attr='Customize Readest plugin'
+            spec=(_('Customize plugin…'), None, None, None), attr='Customize BookRoom plugin'
         )
         self.config_action.triggered.connect(self.show_config)
 
@@ -73,7 +73,7 @@ class ReadestInterfacePlugin(InterfaceAction):
         self.menu.aboutToShow.connect(self.update_menu)
 
         self.qaction.setMenu(self.menu)
-        self.qaction.setIcon(get_icons('images/icon.png', 'Readest Sync'))
+        self.qaction.setIcon(get_icons('images/icon.png', 'BookRoom Sync'))
         self.qaction.triggered.connect(self.push_selected)
 
     def update_menu(self):
@@ -91,10 +91,10 @@ class ReadestInterfacePlugin(InterfaceAction):
         return self.gui.library_view.get_selected_ids()
 
     def push_selected(self):
-        self.run_on_selection(PushDialog, _('Select the books to push to Readest.'))
+        self.run_on_selection(PushDialog, _('Select the books to push to BookRoom.'))
 
     def check_selected(self):
-        self.run_on_selection(StatusDialog, _('Select the books to check against Readest.'))
+        self.run_on_selection(StatusDialog, _('Select the books to check against BookRoom.'))
 
     def run_on_selection(self, dialog_class, no_selection_message):
         book_ids = self.selected_book_ids()
@@ -132,8 +132,8 @@ class ReadestInterfacePlugin(InterfaceAction):
         prefs['user_email'] = user.get('email')
         info_dialog(
             self.gui,
-            _('Readest'),
-            _('Logged in as %s.') % (user.get('email') or _('your Readest account')),
+            _('BookRoom'),
+            _('Logged in as %s.') % (user.get('email') or _('your BookRoom account')),
             show=True,
         )
         return True

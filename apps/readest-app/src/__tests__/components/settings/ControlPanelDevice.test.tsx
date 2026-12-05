@@ -144,7 +144,7 @@ const thumbnailSwitch = () =>
 describe('Windows Explorer thumbnail preference (#7206)', () => {
   it('is hidden outside the Windows app and does not query the registry', () => {
     render(<ControlPanel bookKey='test' onRegisterReset={() => {}} />);
-    expect(screen.queryByText('Use Readest for File Explorer thumbnails')).toBeNull();
+    expect(screen.queryByText('Use BookRoom for File Explorer thumbnails')).toBeNull();
     expect(invoke).not.toHaveBeenCalled();
   });
 

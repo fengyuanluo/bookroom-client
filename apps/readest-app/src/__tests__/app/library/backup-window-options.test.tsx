@@ -98,7 +98,7 @@ describe('BackupWindow backup file name', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Create Backup' }));
     });
-    expect(mocks.saveBackupFile.mock.lastCall?.[1]).toBe('readest-backup-2026-11-23.zip');
+    expect(mocks.saveBackupFile.mock.lastCall?.[1]).toBe('bookroom-backup-2026-11-23.zip');
   });
 });
 

@@ -34,7 +34,7 @@ class ConfigWidget(QWidget):
 
         account = prefs['user_email']
         status = (_('Logged in as %s.') % account) if account else _('Not logged in.')
-        layout.addWidget(QLabel(status + ' ' + _('Use the Readest toolbar menu to log in or out.')))
+        layout.addWidget(QLabel(status + ' ' + _('Use the BookRoom toolbar menu to log in or out.')))
 
         self.custom_columns_checkbox = QCheckBox(_('Include custom columns in pushed metadata'))
         self.custom_columns_checkbox.setChecked(bool(prefs['include_custom_columns']))
@@ -44,7 +44,7 @@ class ConfigWidget(QWidget):
         self.api_base_edit = QLineEdit(self)
         self.api_base_edit.setText(prefs['api_base'])
         self.api_base_edit.setToolTip(
-            _('Only change this if you run a self-hosted Readest server.')
+            _('Only change this if you run a self-hosted BookRoom server.')
         )
         layout.addWidget(self.api_base_edit)
 

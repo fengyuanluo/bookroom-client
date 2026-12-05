@@ -34,7 +34,7 @@ def _page(title, text, script=''):
 
 def landing_page():
     return _page(
-        _('Readest Login'),
+        _('BookRoom Login'),
         _('Completing login…'),
         '<script>\n'
         "  var hash = window.location.hash.replace(/^#/, '');\n"
@@ -45,7 +45,7 @@ def landing_page():
 
 def done_page():
     return _page(
-        _('Readest Login'),
+        _('BookRoom Login'),
         _('Login complete. You can close this tab and return to calibre.'),
     )
 

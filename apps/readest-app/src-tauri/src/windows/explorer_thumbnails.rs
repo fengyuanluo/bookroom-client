@@ -58,7 +58,7 @@ fn set_enabled(user: &RegKey, classes: &RegKey, enabled: bool) -> io::Result<()>
         if !dll.is_some_and(|path| Path::new(&path).is_file()) {
             return Err(io::Error::new(
                 io::ErrorKind::NotFound,
-                "Explorer thumbnails require an installed Readest thumbnail provider. Install or repair Readest using the Windows installer.",
+                "Explorer thumbnails require an installed BookRoom thumbnail provider. Install or repair BookRoom using the Windows installer.",
             ));
         }
     }

@@ -3,7 +3,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: readest.koplugin\n"
-"Last-Translator: Readest contributors\n"
+"Last-Translator: BookRoom contributors\n"
 "Language-Team: Hebrew\n"
 "Language: he\n"
 "MIME-Version: 1.0\n"
@@ -11,11 +11,11 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-msgid "Readest"
-msgstr "Readest"
+msgid "BookRoom"
+msgstr "BookRoom"
 
-msgid "Keeps your KOReader and Readest devices in sync."
-msgstr "שומר על סנכרון בין מכשירי KOReader ו-Readest שלך."
+msgid "Keeps your KOReader and BookRoom devices in sync."
+msgstr "שומר על סנכרון בין מכשירי KOReader ו-BookRoom שלך."
 
 msgid "Downloading %1 of %2…"
 msgstr "מוריד %1 מתוך %2…"
@@ -116,14 +116,14 @@ msgstr "תיקיית הורדה…"
 msgid "Pick a folder for downloaded books"
 msgstr "בחר תיקייה לספרים שהורדו"
 
-msgid "Sign in to Readest to open the Library"
-msgstr "התחבר ל-Readest כדי לפתוח את הספרייה"
+msgid "Sign in to BookRoom to open the Library"
+msgstr "התחבר ל-BookRoom כדי לפתוח את הספרייה"
 
 msgid "Library"
 msgstr "ספרייה"
 
-msgid "Readest Library"
-msgstr "ספריית Readest"
+msgid "BookRoom Library"
+msgstr "ספריית BookRoom"
 
 msgid "Cancel"
 msgstr "ביטול"
@@ -152,14 +152,14 @@ msgstr "ההרחבה Cover Browser נדרשת להצגת ספרייה מלאה. 
 msgid "File moved or deleted. Rescan library?"
 msgstr "הקובץ הוזז או נמחק. לסרוק את הספרייה מחדש?"
 
-msgid "Download this book from Readest?"
-msgstr "להוריד את הספר הזה מ-Readest?"
+msgid "Download this book from BookRoom?"
+msgstr "להוריד את הספר הזה מ-BookRoom?"
 
 msgid "Download"
 msgstr "הורדה"
 
-msgid "No cover available on Readest."
-msgstr "אין כריכה זמינה ב-Readest."
+msgid "No cover available on BookRoom."
+msgstr "אין כריכה זמינה ב-BookRoom."
 
 msgid "Cover download failed."
 msgstr "הורדת הכריכה נכשלה."
@@ -215,8 +215,8 @@ msgstr "מכסת האחסון חרגה."
 msgid "Upload failed."
 msgstr "ההעלאה נכשלה."
 
-msgid "Send to nearby Readest devices"
-msgstr "שליחה למכשירי Readest בקרבת מקום"
+msgid "Send to nearby BookRoom devices"
+msgstr "שליחה למכשירי BookRoom בקרבת מקום"
 
 msgid "Download Book"
 msgstr "הורד ספר"
@@ -227,14 +227,14 @@ msgstr "הורד כריכה"
 msgid "Download All"
 msgstr "הורד הכל"
 
-msgid "Open Readest Library"
-msgstr "פתח ספריית Readest"
+msgid "Open BookRoom Library"
+msgstr "פתח ספריית BookRoom"
 
-msgid "Push Readest book library"
-msgstr "דחוף את ספריית Readest"
+msgid "Push BookRoom book library"
+msgstr "דחוף את ספריית BookRoom"
 
-msgid "Pull Readest book library"
-msgstr "משוך את ספריית Readest"
+msgid "Pull BookRoom book library"
+msgstr "משוך את ספריית BookRoom"
 
 msgid "Set auto progress sync"
 msgstr "הגדר סנכרון התקדמות אוטומטי"
@@ -245,29 +245,29 @@ msgstr "פועל"
 msgid "off"
 msgstr "כבוי"
 
-msgid "Toggle auto readest sync"
-msgstr "החלף סנכרון Readest אוטומטי"
+msgid "Toggle auto BookRoom sync"
+msgstr "החלף סנכרון BookRoom אוטומטי"
 
-msgid "Push readest progress from this device"
-msgstr "שלח התקדמות Readest ממכשיר זה"
+msgid "Push BookRoom progress from this device"
+msgstr "שלח התקדמות BookRoom ממכשיר זה"
 
-msgid "Pull readest progress from other devices"
-msgstr "משוך התקדמות Readest ממכשירים אחרים"
+msgid "Pull BookRoom progress from other devices"
+msgstr "משוך התקדמות BookRoom ממכשירים אחרים"
 
-msgid "Push readest annotations from this device"
-msgstr "שלח הערות Readest ממכשיר זה"
+msgid "Push BookRoom annotations from this device"
+msgstr "שלח הערות BookRoom ממכשיר זה"
 
-msgid "Pull readest annotations from other devices"
-msgstr "משוך הערות Readest ממכשירים אחרים"
+msgid "Pull BookRoom annotations from other devices"
+msgstr "משוך הערות BookRoom ממכשירים אחרים"
 
-msgid "Full sync all readest annotations"
-msgstr "סנכרון מלא של כל הערות Readest"
+msgid "Full sync all BookRoom annotations"
+msgstr "סנכרון מלא של כל הערות BookRoom"
 
-msgid "Add to Readest library"
-msgstr "הוספה לספריית Readest"
+msgid "Add to BookRoom library"
+msgstr "הוספה לספריית BookRoom"
 
-msgid "Sign in to Readest first."
-msgstr "התחבר תחילה ל-Readest."
+msgid "Sign in to BookRoom first."
+msgstr "התחבר תחילה ל-BookRoom."
 
 msgid "File not found."
 msgstr "הקובץ לא נמצא."
@@ -281,29 +281,29 @@ msgstr "מחשב חתימה לספר…"
 msgid "Could not read file."
 msgstr "לא ניתן לקרוא את הקובץ."
 
-msgid "Already in your Readest library:"
-msgstr "כבר בספריית Readest שלך:"
+msgid "Already in your BookRoom library:"
+msgstr "כבר בספריית BookRoom שלך:"
 
-msgid "Added to Readest:"
-msgstr "נוסף ל-Readest:"
+msgid "Added to BookRoom:"
+msgstr "נוסף ל-BookRoom:"
 
 msgid "No book is open"
 msgstr "לא פתוח ספר"
 
-msgid "Uploaded to Readest:"
-msgstr "הועלה ל-Readest:"
+msgid "Uploaded to BookRoom:"
+msgstr "הועלה ל-BookRoom:"
 
 msgid "Auto sync"
 msgstr "סנכרון אוטומטי"
 
-msgid "Log in Readest Account"
-msgstr "התחבר לחשבון Readest"
+msgid "Log in BookRoom Account"
+msgstr "התחבר לחשבון BookRoom"
 
 msgid "Log out as %1"
 msgstr "התנתק מ-%1"
 
-msgid "Readest library"
-msgstr "ספריית Readest"
+msgid "BookRoom library"
+msgstr "ספריית BookRoom"
 
 msgid "Push stats now"
 msgstr "שלח סטטיסטיקות עכשיו"
@@ -317,8 +317,8 @@ msgstr "שלח התקדמות קריאה כעת"
 msgid "Pull reading progress now"
 msgstr "משוך התקדמות קריאה כעת"
 
-msgid "Upload current book to Readest"
-msgstr "העלה את הספר הנוכחי ל-Readest"
+msgid "Upload current book to BookRoom"
+msgstr "העלה את הספר הנוכחי ל-BookRoom"
 
 msgid "Push annotations now"
 msgstr "שלח הערות כעת"
@@ -368,8 +368,8 @@ msgstr "מידע סנכרון"
 msgid "Library not initialized"
 msgstr "הספרייה לא אותחלה"
 
-msgid "Set a Readest download folder or a KOReader home folder first."
-msgstr "תחילה הגדירו תיקיית הורדות של Readest או תיקיית בית של KOReader."
+msgid "Set a BookRoom download folder or a KOReader home folder first."
+msgstr "תחילה הגדירו תיקיית הורדות של BookRoom או תיקיית בית של KOReader."
 
 msgid "Nearby BookDrop error: could not find a free port."
 msgstr "שגיאת Nearby BookDrop: לא נמצאה יציאה פנויה."
@@ -476,8 +476,8 @@ msgstr "מוריד עדכון…"
 msgid "Failed to download update. Please try again later."
 msgstr "הורדת העדכון נכשלה. נסה שוב מאוחר יותר."
 
-msgid "Readest plugin updated to v%1.\n\nPlease restart KOReader to apply the update."
-msgstr "תוסף Readest עודכן ל-v%1.\n\nהפעל מחדש את KOReader כדי להחיל את העדכון."
+msgid "BookRoom plugin updated to v%1.\n\nPlease restart KOReader to apply the update."
+msgstr "תוסף BookRoom עודכן ל-v%1.\n\nהפעל מחדש את KOReader כדי להחיל את העדכון."
 
 msgid "Restart now"
 msgstr "הפעל מחדש כעת"
@@ -521,8 +521,8 @@ msgstr "לא נמצאו הערות חדשות"
 msgid "%1 annotations pulled"
 msgstr "נמשכו %1 הערות"
 
-msgid "Your Readest session has expired. Please log in again."
-msgstr "תוקף ההתחברות ל-Readest פג. התחבר שוב."
+msgid "Your BookRoom session has expired. Please log in again."
+msgstr "תוקף ההתחברות ל-BookRoom פג. התחבר שוב."
 
 msgid "Authentication failed, please login again"
 msgstr "האימות נכשל, התחבר שוב"
@@ -545,17 +545,17 @@ msgstr "מתחבר…"
 msgid "Login failed: %1"
 msgstr "ההתחברות נכשלה: %1"
 
-msgid "Successfully logged in to Readest"
-msgstr "התחברת ל-Readest בהצלחה"
+msgid "Successfully logged in to BookRoom"
+msgstr "התחברת ל-BookRoom בהצלחה"
 
-msgid "Scan the QR code with a phone signed in to Readest, or open %1 and enter this code:\n\n%2"
-msgstr "סרקו את קוד ה-QR בטלפון שמחובר ל-Readest, או פתחו את %1 והזינו את הקוד הזה:\n\n%2"
+msgid "Scan the QR code with a phone signed in to BookRoom, or open %1 and enter this code:\n\n%2"
+msgstr "סרקו את קוד ה-QR בטלפון שמחובר ל-BookRoom, או פתחו את %1 והזינו את הקוד הזה:\n\n%2"
 
 msgid "The code expired. Please try again."
 msgstr "תוקף הקוד פג. נסו שוב."
 
-msgid "Logged out from Readest"
-msgstr "התנתקת מ-Readest"
+msgid "Logged out from BookRoom"
+msgstr "התנתקת מ-BookRoom"
 
 msgid "Cannot identify the current book"
 msgstr "לא ניתן לזהות את הספר הנוכחי"

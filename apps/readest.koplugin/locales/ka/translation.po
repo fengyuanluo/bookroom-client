@@ -3,7 +3,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: readest.koplugin\n"
-"Last-Translator: Readest contributors\n"
+"Last-Translator: BookRoom contributors\n"
 "Language-Team: Georgian\n"
 "Language: ka\n"
 "MIME-Version: 1.0\n"
@@ -11,11 +11,11 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-msgid "Readest"
-msgstr "Readest"
+msgid "BookRoom"
+msgstr "BookRoom"
 
-msgid "Keeps your KOReader and Readest devices in sync."
-msgstr "თქვენს KOReader და Readest მოწყობილობებს სინქრონიზებულად ინარჩუნებს."
+msgid "Keeps your KOReader and BookRoom devices in sync."
+msgstr "თქვენს KOReader და BookRoom მოწყობილობებს სინქრონიზებულად ინარჩუნებს."
 
 msgid "Downloading %1 of %2…"
 msgstr "იტვირთება %1 / %2…"
@@ -116,14 +116,14 @@ msgstr "ჩამოტვირთვის საქაღალდე…"
 msgid "Pick a folder for downloaded books"
 msgstr "აირჩიეთ საქაღალდე ჩამოტვირთული წიგნებისთვის"
 
-msgid "Sign in to Readest to open the Library"
-msgstr "ბიბლიოთეკის გასახსნელად შედით Readest-ში"
+msgid "Sign in to BookRoom to open the Library"
+msgstr "ბიბლიოთეკის გასახსნელად შედით BookRoom-ში"
 
 msgid "Library"
 msgstr "ბიბლიოთეკა"
 
-msgid "Readest Library"
-msgstr "Readest-ის ბიბლიოთეკა"
+msgid "BookRoom Library"
+msgstr "BookRoom-ის ბიბლიოთეკა"
 
 msgid "Cancel"
 msgstr "გაუქმება"
@@ -152,14 +152,14 @@ msgstr "ბიბლიოთეკის სრულად საჩვენ�
 msgid "File moved or deleted. Rescan library?"
 msgstr "ფაილი გადატანილია ან წაშლილია. ხელახლა დავასკანიროთ ბიბლიოთეკა?"
 
-msgid "Download this book from Readest?"
-msgstr "ჩამოვტვირთოთ ეს წიგნი Readest-იდან?"
+msgid "Download this book from BookRoom?"
+msgstr "ჩამოვტვირთოთ ეს წიგნი BookRoom-იდან?"
 
 msgid "Download"
 msgstr "ჩამოტვირთვა"
 
-msgid "No cover available on Readest."
-msgstr "Readest-ზე ყდა არ არის ხელმისაწვდომი."
+msgid "No cover available on BookRoom."
+msgstr "BookRoom-ზე ყდა არ არის ხელმისაწვდომი."
 
 msgid "Cover download failed."
 msgstr "ყდის ჩამოტვირთვა ვერ მოხერხდა."
@@ -215,8 +215,8 @@ msgstr "საცავის ლიმიტი გადაჭარბებ�
 msgid "Upload failed."
 msgstr "ატვირთვა ვერ მოხერხდა."
 
-msgid "Send to nearby Readest devices"
-msgstr "ახლომდებარე Readest მოწყობილობებზე გაგზავნა"
+msgid "Send to nearby BookRoom devices"
+msgstr "ახლომდებარე BookRoom მოწყობილობებზე გაგზავნა"
 
 msgid "Download Book"
 msgstr "წიგნის ჩამოტვირთვა"
@@ -227,14 +227,14 @@ msgstr "ყდის ჩამოტვირთვა"
 msgid "Download All"
 msgstr "ყველას ჩამოტვირთვა"
 
-msgid "Open Readest Library"
-msgstr "Readest-ის ბიბლიოთეკის გახსნა"
+msgid "Open BookRoom Library"
+msgstr "BookRoom-ის ბიბლიოთეკის გახსნა"
 
-msgid "Push Readest book library"
-msgstr "Readest-ის წიგნების ბიბლიოთეკის ატვირთვა"
+msgid "Push BookRoom book library"
+msgstr "BookRoom-ის წიგნების ბიბლიოთეკის ატვირთვა"
 
-msgid "Pull Readest book library"
-msgstr "Readest-ის წიგნების ბიბლიოთეკის ჩამოტვირთვა"
+msgid "Pull BookRoom book library"
+msgstr "BookRoom-ის წიგნების ბიბლიოთეკის ჩამოტვირთვა"
 
 msgid "Set auto progress sync"
 msgstr "პროგრესის ავტომატური სინქრონიზაციის დაყენება"
@@ -245,29 +245,29 @@ msgstr "ჩართული"
 msgid "off"
 msgstr "გამორთული"
 
-msgid "Toggle auto readest sync"
-msgstr "Readest-ის ავტომატური სინქრონიზაციის გადართვა"
+msgid "Toggle auto BookRoom sync"
+msgstr "BookRoom-ის ავტომატური სინქრონიზაციის გადართვა"
 
-msgid "Push readest progress from this device"
-msgstr "Readest-ის პროგრესის ატვირთვა ამ მოწყობილობიდან"
+msgid "Push BookRoom progress from this device"
+msgstr "BookRoom-ის პროგრესის ატვირთვა ამ მოწყობილობიდან"
 
-msgid "Pull readest progress from other devices"
-msgstr "Readest-ის პროგრესის ჩამოტვირთვა სხვა მოწყობილობებიდან"
+msgid "Pull BookRoom progress from other devices"
+msgstr "BookRoom-ის პროგრესის ჩამოტვირთვა სხვა მოწყობილობებიდან"
 
-msgid "Push readest annotations from this device"
-msgstr "Readest-ის ანოტაციების ატვირთვა ამ მოწყობილობიდან"
+msgid "Push BookRoom annotations from this device"
+msgstr "BookRoom-ის ანოტაციების ატვირთვა ამ მოწყობილობიდან"
 
-msgid "Pull readest annotations from other devices"
-msgstr "Readest-ის ანოტაციების ჩამოტვირთვა სხვა მოწყობილობებიდან"
+msgid "Pull BookRoom annotations from other devices"
+msgstr "BookRoom-ის ანოტაციების ჩამოტვირთვა სხვა მოწყობილობებიდან"
 
-msgid "Full sync all readest annotations"
-msgstr "Readest-ის ყველა ანოტაციის სრული სინქრონიზაცია"
+msgid "Full sync all BookRoom annotations"
+msgstr "BookRoom-ის ყველა ანოტაციის სრული სინქრონიზაცია"
 
-msgid "Add to Readest library"
-msgstr "Readest-ის ბიბლიოთეკაში დამატება"
+msgid "Add to BookRoom library"
+msgstr "BookRoom-ის ბიბლიოთეკაში დამატება"
 
-msgid "Sign in to Readest first."
-msgstr "ჯერ შედით Readest-ში."
+msgid "Sign in to BookRoom first."
+msgstr "ჯერ შედით BookRoom-ში."
 
 msgid "File not found."
 msgstr "ფაილი ვერ მოიძებნა."
@@ -281,29 +281,29 @@ msgstr "წიგნის ჰეში გამოითვლება…"
 msgid "Could not read file."
 msgstr "ფაილის წაკითხვა ვერ მოხერხდა."
 
-msgid "Already in your Readest library:"
-msgstr "უკვე არის თქვენს Readest ბიბლიოთეკაში:"
+msgid "Already in your BookRoom library:"
+msgstr "უკვე არის თქვენს BookRoom ბიბლიოთეკაში:"
 
-msgid "Added to Readest:"
-msgstr "დაემატა Readest-ს:"
+msgid "Added to BookRoom:"
+msgstr "დაემატა BookRoom-ს:"
 
 msgid "No book is open"
 msgstr "არცერთი წიგნი არ არის გახსნილი"
 
-msgid "Uploaded to Readest:"
-msgstr "ატვირთულია Readest-ზე:"
+msgid "Uploaded to BookRoom:"
+msgstr "ატვირთულია BookRoom-ზე:"
 
 msgid "Auto sync"
 msgstr "ავტომატური სინქრონიზაცია"
 
-msgid "Log in Readest Account"
-msgstr "Readest-ის ანგარიშში შესვლა"
+msgid "Log in BookRoom Account"
+msgstr "BookRoom-ის ანგარიშში შესვლა"
 
 msgid "Log out as %1"
 msgstr "%1 ანგარიშიდან გამოსვლა"
 
-msgid "Readest library"
-msgstr "Readest-ის ბიბლიოთეკა"
+msgid "BookRoom library"
+msgstr "BookRoom-ის ბიბლიოთეკა"
 
 msgid "Push stats now"
 msgstr "სტატისტიკის ახლავე ატვირთვა"
@@ -317,8 +317,8 @@ msgstr "კითხვის პროგრესის ახლავე ა
 msgid "Pull reading progress now"
 msgstr "კითხვის პროგრესის ახლავე ჩამოტვირთვა"
 
-msgid "Upload current book to Readest"
-msgstr "მიმდინარე წიგნის Readest-ზე ატვირთვა"
+msgid "Upload current book to BookRoom"
+msgstr "მიმდინარე წიგნის BookRoom-ზე ატვირთვა"
 
 msgid "Push annotations now"
 msgstr "ანოტაციების ახლავე ატვირთვა"
@@ -368,8 +368,8 @@ msgstr "სინქრონიზაციის ინფორმაცი�
 msgid "Library not initialized"
 msgstr "ბიბლიოთეკა არ არის ინიციალიზებული"
 
-msgid "Set a Readest download folder or a KOReader home folder first."
-msgstr "ჯერ მიუთითეთ Readest-ის ჩამოტვირთვის საქაღალდე ან KOReader-ის მთავარი საქაღალდე."
+msgid "Set a BookRoom download folder or a KOReader home folder first."
+msgstr "ჯერ მიუთითეთ BookRoom-ის ჩამოტვირთვის საქაღალდე ან KOReader-ის მთავარი საქაღალდე."
 
 msgid "Nearby BookDrop error: could not find a free port."
 msgstr "Nearby BookDrop-ის შეცდომა: თავისუფალი პორტი ვერ მოიძებნა."
@@ -476,8 +476,8 @@ msgstr "განახლება იტვირთება…"
 msgid "Failed to download update. Please try again later."
 msgstr "განახლების ჩამოტვირთვა ვერ მოხერხდა. სცადეთ მოგვიანებით."
 
-msgid "Readest plugin updated to v%1.\n\nPlease restart KOReader to apply the update."
-msgstr "Readest-ის მოდული განახლდა v%1 ვერსიამდე.\n\nგანახლების გამოსაყენებლად გადატვირთეთ KOReader."
+msgid "BookRoom plugin updated to v%1.\n\nPlease restart KOReader to apply the update."
+msgstr "BookRoom-ის მოდული განახლდა v%1 ვერსიამდე.\n\nგანახლების გამოსაყენებლად გადატვირთეთ KOReader."
 
 msgid "Restart now"
 msgstr "ახლავე გადატვირთვა"
@@ -521,8 +521,8 @@ msgstr "ახალი ანოტაციები ვერ მოიძე
 msgid "%1 annotations pulled"
 msgstr "ჩამოიტვირთა %1 ანოტაცია"
 
-msgid "Your Readest session has expired. Please log in again."
-msgstr "Readest-ის სესიას ვადა გაუვიდა. ხელახლა შედით ანგარიშში."
+msgid "Your BookRoom session has expired. Please log in again."
+msgstr "BookRoom-ის სესიას ვადა გაუვიდა. ხელახლა შედით ანგარიშში."
 
 msgid "Authentication failed, please login again"
 msgstr "ავთენტიფიკაცია ვერ მოხერხდა, ხელახლა შედით ანგარიშში"
@@ -545,17 +545,17 @@ msgstr "მიმდინარეობს შესვლა..."
 msgid "Login failed: %1"
 msgstr "შესვლა ვერ მოხერხდა: %1"
 
-msgid "Successfully logged in to Readest"
-msgstr "წარმატებით შეხვედით Readest-ში"
+msgid "Successfully logged in to BookRoom"
+msgstr "წარმატებით შეხვედით BookRoom-ში"
 
-msgid "Scan the QR code with a phone signed in to Readest, or open %1 and enter this code:\n\n%2"
-msgstr "დაასკანერეთ QR კოდი Readest-ში შესული ტელეფონით, ან გახსენით %1 და შეიყვანეთ ეს კოდი:\n\n%2"
+msgid "Scan the QR code with a phone signed in to BookRoom, or open %1 and enter this code:\n\n%2"
+msgstr "დაასკანერეთ QR კოდი BookRoom-ში შესული ტელეფონით, ან გახსენით %1 და შეიყვანეთ ეს კოდი:\n\n%2"
 
 msgid "The code expired. Please try again."
 msgstr "კოდს ვადა გაუვიდა. გთხოვთ, სცადოთ ხელახლა."
 
-msgid "Logged out from Readest"
-msgstr "გამოხვედით Readest-იდან"
+msgid "Logged out from BookRoom"
+msgstr "გამოხვედით BookRoom-იდან"
 
 msgid "Cannot identify the current book"
 msgstr "მიმდინარე წიგნის ამოცნობა ვერ მოხერხდა"

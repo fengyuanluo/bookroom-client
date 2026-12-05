@@ -860,7 +860,7 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
         <div>
           <BoxedList title={_('File Explorer')}>
             <SettingsSwitchRow
-              label={_('Use Readest for File Explorer thumbnails')}
+              label={_('Use BookRoom for File Explorer thumbnails')}
               description={_('Existing thumbnail providers are preserved')}
               checked={explorerThumbnails}
               disabled={explorerThumbnailsBusy}

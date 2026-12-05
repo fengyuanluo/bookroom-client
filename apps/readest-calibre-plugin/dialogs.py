@@ -63,7 +63,7 @@ class LoginDialog(QDialog):
         self.oauth_server = None
         self.oauth_waiter = None
 
-        self.setWindowTitle(_('Log in to Readest'))
+        self.setWindowTitle(_('Log in to BookRoom'))
         layout = QVBoxLayout()
         self.setLayout(layout)
 
@@ -245,27 +245,27 @@ class _RunDialog(QDialog):
 
 class PushDialog(_RunDialog):
     worker_class = PushWorker
-    title = _('Push to Readest')
+    title = _('Push to BookRoom')
     labels = STATUS_LABELS
-    failure_title = _('Push to Readest failed')
+    failure_title = _('Push to BookRoom failed')
 
     def heading(self, count):
         return ngettext(
-            'Pushing %d book to your Readest library…',
-            'Pushing %d books to your Readest library…',
+            'Pushing %d book to your BookRoom library…',
+            'Pushing %d books to your BookRoom library…',
             count,
         ) % count
 
 
 class StatusDialog(_RunDialog):
     worker_class = StatusWorker
-    title = _('Readest status')
+    title = _('BookRoom status')
     labels = CHECK_LABELS
-    failure_title = _('Readest status check failed')
+    failure_title = _('BookRoom status check failed')
 
     def heading(self, count):
         return ngettext(
-            'Checking %d book against your Readest library…',
-            'Checking %d books against your Readest library…',
+            'Checking %d book against your BookRoom library…',
+            'Checking %d books against your BookRoom library…',
             count,
         ) % count

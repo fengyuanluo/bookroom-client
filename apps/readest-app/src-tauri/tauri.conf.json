@@ -184,10 +184,10 @@
         "rank": "Alternate"
       },
       {
-        "name": "Readest Book Package",
+        "name": "BookRoom Book Package",
         "ext": ["rbooks"],
         "contentTypes": ["com.readest.books"],
-        "description": "Readest Book Package",
+        "description": "BookRoom Book Package",
         "mimeType": "application/x-readest-books",
         "role": "Viewer",
         "rank": "Owner"
@@ -200,7 +200,7 @@
       "requireLiteralLeadingDot": false
     },
     "cli": {
-      "description": "Readest CLI",
+      "description": "BookRoom CLI",
       "args": [
         {
           "name": "file1",
