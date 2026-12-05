@@ -181,4 +181,52 @@ mod tests {
         // Manufacturer tokens must not match against model/device strings
         assert!(!is_eink_identity("qualcomm", "samsung", "sm-boox99", "r8q"));
     }
+
+    /// Guard against identifier migrations silently breaking Android launch:
+    /// `MainActivity.onCreate()` calls `MainActivity.isEinkDevice()` before
+    /// `super.onCreate()`, so `src/android/eink.rs` MUST export the exact JNI
+    /// symbol for the package configured in `tauri.conf.json` and `MainActivity.kt`.
+    #[test]
+    fn android_eink_jni_symbol_matches_tauri_identifier() {
+        use std::path::Path;
+
+        let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json"))
+            .expect("valid tauri.conf.json");
+        let identifier = conf["identifier"]
+            .as_str()
+            .expect("tauri.conf.json must declare identifier");
+
+        // JNI mangling: '_' -> "_1", '.' -> '_'
+        let mangled_pkg = identifier.replace('_', "_1").replace('.', "_");
+        let expected_fn =
+            format!("pub extern \"system\" fn Java_{mangled_pkg}_MainActivity_isEinkDevice(");
+        let eink_src = include_str!("android/eink.rs");
+        assert!(
+            eink_src.contains(&expected_fn),
+            "src/android/eink.rs must export `{expected_fn}` to match tauri.conf.json identifier `{identifier}`"
+        );
+
+        let main_activity_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("gen/android/app/src/main/java")
+            .join(identifier.replace('.', "/"))
+            .join("MainActivity.kt");
+        let main_activity_src = std::fs::read_to_string(&main_activity_path).unwrap_or_else(|e| {
+            panic!(
+                "MainActivity.kt missing at {}: {e}",
+                main_activity_path.display()
+            )
+        });
+        assert!(
+            main_activity_src
+                .lines()
+                .any(|line| line.trim() == format!("package {identifier}")),
+            "{} must declare `package {identifier}`",
+            main_activity_path.display()
+        );
+        assert!(
+            main_activity_src.contains("external fun isEinkDevice(): Boolean"),
+            "{} must declare `external fun isEinkDevice(): Boolean`",
+            main_activity_path.display()
+        );
+    }
 }

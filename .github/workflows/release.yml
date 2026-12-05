@@ -241,10 +241,11 @@ jobs:
             release: macos
             arch: aarch64
             rust_target: x86_64-apple-darwin,aarch64-apple-darwin
-            # --config layers the iCloud overlay (Developer ID provisioning
-            # profile + entitlements) onto the direct-distribution build; see
-            # src-tauri/tauri.macos-nonestore.conf.json.
-            args: '--target universal-apple-darwin --config src-tauri/tauri.macos-nonestore.conf.json'
+            # Do not pass upstream's tauri.macos-nonestore.conf.json: it bundles
+            # Bilingify LLC's ReadestDeveloperID.provisionprofile (com.bilingify.readest)
+            # and restricted iCloud entitlements, which mismatch com.bookroom.reader
+            # and trigger AMFI SIGKILL / Gatekeeper damage errors on Apple Silicon.
+            args: '--target universal-apple-darwin'
           - os: windows-latest
             release: windows
             arch: x86_64
@@ -410,6 +411,28 @@ jobs:
           pnpm tauri android build ${{ matrix.config.android_args }}
           cp src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk $apk
 
+          # Verify every packaged libreadestlib.so exports the JNI entry for
+          # com.bookroom.reader.MainActivity.isEinkDevice() before uploading.
+          llvm_readelf=$(find "$NDK_HOME/toolchains/llvm/prebuilt" -name llvm-readelf -type f | awk 'NR==1{print}')
+          [ -x "$llvm_readelf" ] || { echo "::error::llvm-readelf not found under $NDK_HOME"; exit 1; }
+          verify_dir=$(mktemp -d)
+          unzip -qo "$apk" 'lib/*/libreadestlib.so' -d "$verify_dir"
+          found_so=0
+          for so in "$verify_dir"/lib/*/libreadestlib.so; do
+            [ -f "$so" ] || continue
+            found_so=1
+            if ! "$llvm_readelf" --dyn-syms "$so" | grep -F 'Java_com_bookroom_reader_MainActivity_isEinkDevice' >/dev/null; then
+              echo "::error::$so is missing JNI export Java_com_bookroom_reader_MainActivity_isEinkDevice"
+              rm -rf "$verify_dir"
+              exit 1
+            fi
+          done
+          rm -rf "$verify_dir"
+          if [ "$found_so" -eq 0 ]; then
+            echo "::error::no libreadestlib.so found in $apk"
+            exit 1
+          fi
+
           echo "Uploading $apk to GitHub release"
           ../../.github/scripts/retry.sh gh release upload ${{ needs.get-release.outputs.release_tag }} $apk --clobber
           echo "Uploading signature to GitHub release"
@@ -422,12 +445,17 @@ jobs:
         with:
           subject-path: apps/readest-app/BookRoom_${{ needs.get-release.outputs.release_version }}_${{ matrix.config.arch }}.apk
 
-      # Apple signing is optional. A missing secret still reaches Tauri as an
-      # empty, set variable, and Tauri then tries to import an empty
-      # certificate; export only the Apple variables that have a value, so a
-      # repository without them builds an unsigned macOS bundle.
+      # Apple Developer ID signing is optional. A missing secret still reaches
+      # Tauri as an empty, set variable, and Tauri then tries to import an empty
+      # certificate; export only the Apple variables that have a value. When no
+      # Apple signing credentials are configured, fall back to ad-hoc signing
+      # (`APPLE_SIGNING_IDENTITY=-` with hardenedRuntime disabled) so macOS
+      # Apple Silicon ships with a valid bundle signature (_CodeSignature +
+      # signed universal slices) instead of an unsigned bundle.
       - name: export Apple signing variables (macOS, when configured)
+        id: macos_signing
         if: matrix.config.release == 'macos'
+        shell: bash
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -441,6 +469,12 @@ jobs:
               { echo "$v<<__APPLE_EOF__"; printf '%s\n' "${!v}"; echo "__APPLE_EOF__"; } >> "$GITHUB_ENV"
             fi
           done
+          if { [ -z "$APPLE_CERTIFICATE" ] || [ -z "$APPLE_CERTIFICATE_PASSWORD" ]; } && [ -z "$APPLE_SIGNING_IDENTITY" ]; then
+            echo "APPLE_SIGNING_IDENTITY=-" >> "$GITHUB_ENV"
+            echo "extra_args=--config src-tauri/tauri.macos-adhoc.conf.json" >> "$GITHUB_OUTPUT"
+          else
+            echo "extra_args=" >> "$GITHUB_OUTPUT"
+          fi
 
       - uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
         id: tauri
@@ -464,11 +498,29 @@ jobs:
           tauriScript: pnpm tauri
           releaseId: ${{ needs.get-release.outputs.release_id }}
           releaseBody: ${{ needs.get-release.outputs.release_note }}
-          args: ${{ matrix.config.args || '' }}
+          args: ${{ steps.macos_signing.outputs.extra_args != '' && format('{0} {1}', matrix.config.args, steps.macos_signing.outputs.extra_args) || matrix.config.args || '' }}
           # Retries each asset upload and the latest.json merge on a transient
           # GitHub error. It also reruns a failed build, which is incremental
           # and so fails again quickly when the failure is real.
           retryAttempts: 2
+
+      - name: verify the macOS app bundle signature (macOS only)
+        if: matrix.config.release == 'macos'
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="target/universal-apple-darwin/release/bundle/macos/BookRoom.app"
+          if [ -e "$app/Contents/embedded.provisionprofile" ]; then
+            echo "::error::unexpected embedded.provisionprofile in $app (upstream profile mismatches com.bookroom.reader)"
+            exit 1
+          fi
+          [ -f "$app/Contents/_CodeSignature/CodeResources" ] \
+            || { echo "::error::$app is missing Contents/_CodeSignature/CodeResources"; exit 1; }
+          codesign --verify --deep --strict --verbose=2 "$app"
+          sig_info=$(codesign -dv --verbose=2 "$app" 2>&1)
+          echo "$sig_info"
+          printf '%s\n' "$sig_info" | grep -Fx 'Identifier=com.bookroom.reader' >/dev/null \
+            || { echo "::error::$app code signature identifier is not com.bookroom.reader"; exit 1; }
 
       # quick-sharun skips what it cannot find without failing; catch that
       # before it ships.

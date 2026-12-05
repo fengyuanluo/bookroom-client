@@ -29,11 +29,16 @@ pub fn is_eink_device() -> bool {
     *IS_EINK.get_or_init(detect_eink_device)
 }
 
-/// JNI entry for `MainActivity.isEinkDevice()`. The activity picks its launch
-/// theme before the window draws, long before the Tauri runtime starts, so
-/// an e-ink launch can go white instead of through the dark splash (#7346).
+/// JNI entry for `com.bookroom.reader.MainActivity.isEinkDevice()`. The
+/// activity picks its launch theme before the window draws, long before the
+/// Tauri runtime starts, so an e-ink launch can go white instead of through
+/// the dark splash (#7346).
+///
+/// The symbol name MUST stay in sync with `identifier` in `tauri.conf.json`
+/// and the `package` declaration in `MainActivity.kt` (guarded by the unit
+/// test in `src/eink_identity.rs`).
 #[no_mangle]
-pub extern "system" fn Java_com_bilingify_readest_MainActivity_isEinkDevice(
+pub extern "system" fn Java_com_bookroom_reader_MainActivity_isEinkDevice(
     _env: *mut std::ffi::c_void,
     _class: *mut std::ffi::c_void,
 ) -> u8 {

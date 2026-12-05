@@ -93,10 +93,11 @@ jobs:
             release: macos
             arch: aarch64
             rust_target: x86_64-apple-darwin,aarch64-apple-darwin
-            # --config layers the iCloud overlay (Developer ID provisioning
-            # profile + entitlements) onto the direct-distribution build; see
-            # src-tauri/tauri.macos-nonestore.conf.json.
-            args: '--target universal-apple-darwin --config src-tauri/tauri.macos-nonestore.conf.json'
+            # Do not pass upstream's tauri.macos-nonestore.conf.json: it bundles
+            # Bilingify LLC's ReadestDeveloperID.provisionprofile (com.bilingify.readest)
+            # and restricted iCloud entitlements, which mismatch com.bookroom.reader
+            # and trigger AMFI SIGKILL / Gatekeeper damage errors on Apple Silicon.
+            args: '--target universal-apple-darwin'
           - os: windows-latest
             release: windows
             arch: x86_64
@@ -261,11 +262,38 @@ jobs:
           pnpm tauri android build ${{ matrix.config.android_args }}
           cp src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk $apk
 
+          # Verify every packaged libreadestlib.so exports the JNI entry for
+          # com.bookroom.reader.MainActivity.isEinkDevice() (called on line 1
+          # of MainActivity.onCreate; a symbol mismatch crashes on launch).
+          llvm_readelf=$(find "$NDK_HOME/toolchains/llvm/prebuilt" -name llvm-readelf -type f | awk 'NR==1{print}')
+          [ -x "$llvm_readelf" ] || { echo "::error::llvm-readelf not found under $NDK_HOME"; exit 1; }
+          verify_dir=$(mktemp -d)
+          unzip -qo "$apk" 'lib/*/libreadestlib.so' -d "$verify_dir"
+          found_so=0
+          for so in "$verify_dir"/lib/*/libreadestlib.so; do
+            [ -f "$so" ] || continue
+            found_so=1
+            if ! "$llvm_readelf" --dyn-syms "$so" | grep -F 'Java_com_bookroom_reader_MainActivity_isEinkDevice' >/dev/null; then
+              echo "::error::$so is missing JNI export Java_com_bookroom_reader_MainActivity_isEinkDevice"
+              rm -rf "$verify_dir"
+              exit 1
+            fi
+          done
+          rm -rf "$verify_dir"
+          if [ "$found_so" -eq 0 ]; then
+            echo "::error::no libreadestlib.so found in $apk"
+            exit 1
+          fi
+
           pnpm tauri signer sign $apk
 
-      # Apple signing is optional (mirrors release.yml): export only non-empty
-      # Apple variables so a repository without them builds an unsigned bundle.
+      # Apple Developer ID signing is optional (mirrors release.yml). When no
+      # Apple signing credentials are configured, fall back to ad-hoc signing
+      # (`APPLE_SIGNING_IDENTITY=-` with hardenedRuntime disabled) so macOS
+      # Apple Silicon ships with a valid bundle signature (_CodeSignature +
+      # signed universal slices) instead of an unsigned bundle.
       - name: export Apple signing variables (macOS, when configured)
+        id: macos_signing
         if: matrix.config.release == 'macos'
         shell: bash
         env:
@@ -281,6 +309,12 @@ jobs:
               { echo "$v<<__APPLE_EOF__"; printf '%s\n' "${!v}"; echo "__APPLE_EOF__"; } >> "$GITHUB_ENV"
             fi
           done
+          if { [ -z "$APPLE_CERTIFICATE" ] || [ -z "$APPLE_CERTIFICATE_PASSWORD" ]; } && [ -z "$APPLE_SIGNING_IDENTITY" ]; then
+            echo "APPLE_SIGNING_IDENTITY=-" >> "$GITHUB_ENV"
+            echo "extra_args=--config src-tauri/tauri.macos-adhoc.conf.json" >> "$GITHUB_OUTPUT"
+          else
+            echo "extra_args=" >> "$GITHUB_OUTPUT"
+          fi
 
       # ──────────────────────────── DESKTOP ────────────────────────────
       # Linux ships on the CEF runtime: `pnpm tauri` (mirrors release.yml; see
@@ -306,7 +340,25 @@ jobs:
           version="${{ needs.compute-version.outputs.nightly_version }}"
           node -e "const f='apps/readest-app/package.json';const j=require('./'+f);j.version='${version}';require('fs').writeFileSync(f, JSON.stringify(j,null,2)+'\n')"
           cd apps/readest-app
-          pnpm tauri build ${{ matrix.config.args }}
+          pnpm tauri build ${{ matrix.config.args }} ${{ steps.macos_signing.outputs.extra_args }}
+
+      - name: verify the macOS app bundle signature (macOS only)
+        if: matrix.config.release == 'macos'
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="target/universal-apple-darwin/release/bundle/macos/BookRoom.app"
+          if [ -e "$app/Contents/embedded.provisionprofile" ]; then
+            echo "::error::unexpected embedded.provisionprofile in $app (upstream profile mismatches com.bookroom.reader)"
+            exit 1
+          fi
+          [ -f "$app/Contents/_CodeSignature/CodeResources" ] \
+            || { echo "::error::$app is missing Contents/_CodeSignature/CodeResources"; exit 1; }
+          codesign --verify --deep --strict --verbose=2 "$app"
+          sig_info=$(codesign -dv --verbose=2 "$app" 2>&1)
+          echo "$sig_info"
+          printf '%s\n' "$sig_info" | grep -Fx 'Identifier=com.bookroom.reader' >/dev/null \
+            || { echo "::error::$app code signature identifier is not com.bookroom.reader"; exit 1; }
 
       # quick-sharun skips what it cannot find without failing; catch that
       # before it ships.

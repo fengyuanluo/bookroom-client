@@ -41,7 +41,8 @@ Entitlements*.plist
 
 # local confs
 tauri.*.conf.json
-# tracked exception: the direct-distribution iCloud overlay ships in the repo
+# tracked exceptions: macOS distribution overlays shipped in the repo
+!tauri.macos-adhoc.conf.json
 !tauri.macos-nonestore.conf.json
 
 # vercel
