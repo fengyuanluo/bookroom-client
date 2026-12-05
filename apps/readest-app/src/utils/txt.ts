@@ -135,7 +135,17 @@ const CJK_VOLUME_HEADING = new RegExp(
   `第[ 　]*[${CJK_NUMBER_CHARS}][ 　${CJK_NUMBER_CHARS}]*(卷|本|册|冊|部)`,
 );
 
-export const TXT_CONVERTER_VERSION = 1;
+export const TXT_CONVERTER_VERSION = 2;
+
+// A byte order mark names the encoding outright, so it is read before any
+// guessing. UTF-16 text that is mostly ASCII is also valid UTF-8 once the BOM
+// is skipped (every other byte is NUL), so the UTF-8 checks would claim it.
+const encodingFromBom = (bytes: Uint8Array): string | undefined => {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return 'utf-16le';
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return 'utf-16be';
+  if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return 'utf-8';
+  return undefined;
+};
 
 export class TxtToEpubConverter {
   public async convert(options: Txt2EpubOptions): Promise<ConversionResult> {
@@ -382,6 +392,8 @@ export class TxtToEpubConverter {
     const headSampleSize = Math.min(file.size, ENCODING_HEAD_SAMPLE_BYTES);
     const headBuffer = await file.slice(0, headSampleSize).arrayBuffer();
     const headSample = new Uint8Array(headBuffer);
+    const bomEncoding = encodingFromBom(headSample);
+    if (bomEncoding) return bomEncoding;
 
     try {
       this.assertStrictUtf8Sample(headSample);
@@ -416,18 +428,6 @@ export class TxtToEpubConverter {
         console.log('Treating as UTF-8 despite some invalid sequences');
         return 'utf-8';
       }
-    }
-
-    if (headSample[0] === 0xff && headSample[1] === 0xfe) {
-      return 'utf-16le';
-    }
-
-    if (headSample[0] === 0xfe && headSample[1] === 0xff) {
-      return 'utf-16be';
-    }
-
-    if (headSample[0] === 0xef && headSample[1] === 0xbb && headSample[2] === 0xbf) {
-      return 'utf-8';
     }
 
     const sample = headSample.slice(0, Math.min(1024, headSample.length));
@@ -980,6 +980,8 @@ export class TxtToEpubConverter {
   private detectEncoding(buffer: ArrayBuffer): string | undefined {
     const utf8HeadSampleSize = Math.min(buffer.byteLength, 64 * 1024);
     const utf8HeadSample = buffer.slice(0, utf8HeadSampleSize);
+    const bomEncoding = encodingFromBom(new Uint8Array(utf8HeadSample));
+    if (bomEncoding) return bomEncoding;
 
     try {
       this.assertStrictUtf8Sample(new Uint8Array(utf8HeadSample));
@@ -1017,20 +1019,6 @@ export class TxtToEpubConverter {
         return 'utf-8';
       }
       // If UTF-8 decoding fails, try to detect other encodings
-    }
-
-    const headerBytes = new Uint8Array(buffer.slice(0, 4));
-
-    if (headerBytes[0] === 0xff && headerBytes[1] === 0xfe) {
-      return 'utf-16le';
-    }
-
-    if (headerBytes[0] === 0xfe && headerBytes[1] === 0xff) {
-      return 'utf-16be';
-    }
-
-    if (headerBytes[0] === 0xef && headerBytes[1] === 0xbb && headerBytes[2] === 0xbf) {
-      return 'utf-8';
     }
 
     // Analyze a sample of the content to guess between common East Asian encodings
