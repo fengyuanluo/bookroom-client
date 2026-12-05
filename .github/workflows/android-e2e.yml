@@ -93,10 +93,11 @@ jobs:
           echo "NEXT_PUBLIC_APP_PLATFORM=tauri" >> .env.local
           cp .env.local apps/readest-app/.env.local
 
-      - name: build debug APK (x86_64)
+      - name: build release and debug APKs (x86_64)
         env:
           NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/28.2.13676358
         run: |
+          set -euo pipefail
           cd apps/readest-app
           # Only the customized files of gen/android are tracked — regenerate
           # the gradle scaffolding, then restore the tracked customizations
@@ -105,12 +106,28 @@ jobs:
           pnpm tauri android init
           pnpm tauri icon ../../data/icons/readest-book.png
           git checkout .
-          # Debug build: signed with the debug keystore, no release secrets
-          # needed (gradle only loads keystore.properties when it exists).
-          pnpm tauri android build --debug --target x86_64
+          # Generate a throwaway signing key so we can build & cold-launch the
+          # real R8-minified release APK on the emulator (catches R8 / ProGuard
+          # / ContentProvider crashes that debug builds hide).
+          keytool -genkeypair -v -keystore "$RUNNER_TEMP/e2e.jks" -storepass e2epass \
+            -keypass e2epass -alias e2e -keyalg RSA -keysize 2048 -validity 10 \
+            -dname "CN=BookRoom E2E, O=BookRoom"
+          cat > src-tauri/gen/android/keystore.properties <<EOF
+          keyAlias=e2e
+          password=e2epass
+          storeFile=$RUNNER_TEMP/e2e.jks
+          EOF
+          pnpm tauri android build --apk --target x86_64
+          RELEASE_APK=$(find src-tauri/gen/android/app/build/outputs/apk -name '*release*.apk' | head -n 1)
+          test -n "$RELEASE_APK"
+          cp "$RELEASE_APK" "$RUNNER_TEMP/bookroom-release.apk"
+          echo "RELEASE_APK=$RUNNER_TEMP/bookroom-release.apk" >> "$GITHUB_ENV"
+
+          # Debug build for WebView CDP inspection in pnpm test:android.
+          pnpm tauri android build --debug --apk --target x86_64
           APK=$(find src-tauri/gen/android/app/build/outputs/apk -name '*-debug.apk' | head -n 1)
-          echo "APK=$PWD/$APK" >> "$GITHUB_ENV"
           test -n "$APK"
+          echo "APK=$PWD/$APK" >> "$GITHUB_ENV"
 
       - name: cache AVD snapshot
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -143,5 +160,27 @@ jobs:
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: |
+            set -euo pipefail
+            echo "=== 1. Cold-launch smoke test on R8-minified RELEASE APK ==="
+            adb install -r "$RELEASE_APK"
+            adb logcat -c
+            adb shell am start -W -n com.bookroom.reader/.MainActivity
+            sleep 10
+            PID=$(adb shell pidof com.bookroom.reader 2>/dev/null | tr -d '\r' || true)
+            adb logcat -d -s AndroidRuntime:E DEBUG:E RustStdoutStderr:E tauri:E chromium:E > /tmp/release-launch.log || true
+            if [ -z "$PID" ]; then
+              echo "::error::Release APK crashed on cold launch!"
+              cat /tmp/release-launch.log
+              exit 1
+            fi
+            echo "Release APK alive after 10s with PID=$PID"
+            if grep -Fq "FATAL EXCEPTION" /tmp/release-launch.log; then
+              echo "::error::FATAL EXCEPTION detected in release APK logcat!"
+              cat /tmp/release-launch.log
+              exit 1
+            fi
+            adb uninstall com.bookroom.reader
+
+            echo "=== 2. Debug APK CDP E2E tests ==="
             adb install -r "$APK"
             cd apps/readest-app && pnpm test:android

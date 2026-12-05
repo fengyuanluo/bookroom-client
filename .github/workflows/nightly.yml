@@ -291,13 +291,24 @@ jobs:
           # applicationId + MainActivity.
           aapt2=$(find "$ANDROID_HOME/build-tools" -name aapt2 \( -type f -o -type l \) | sort -V | tail -n 1)
           [ -x "$aapt2" ] || { echo "::error::aapt2 not found under $ANDROID_HOME/build-tools"; exit 1; }
-          manifest_tree=$("$aapt2" dump xmltree "$apk" --file AndroidManifest.xml)
-          if printf '%s\n' "$manifest_tree" | grep -Fq 'SentryInitProvider'; then
+          manifest_file=$(mktemp)
+          "$aapt2" dump xmltree "$apk" --file AndroidManifest.xml > "$manifest_file"
+          if grep -Fq 'SentryInitProvider' "$manifest_file"; then
             echo "::error::$apk unexpectedly ships SentryInitProvider in AndroidManifest.xml"
+            rm -f "$manifest_file"
             exit 1
           fi
-          printf '%s\n' "$manifest_tree" | grep -Fq 'package="com.bookroom.reader"' || { echo "::error::$apk manifest missing package=com.bookroom.reader"; exit 1; }
-          printf '%s\n' "$manifest_tree" | grep -Fq 'com.bookroom.reader.MainActivity' || { echo "::error::$apk manifest missing com.bookroom.reader.MainActivity"; exit 1; }
+          if ! grep -Fq 'package="com.bookroom.reader"' "$manifest_file"; then
+            echo "::error::$apk manifest missing package=com.bookroom.reader"
+            rm -f "$manifest_file"
+            exit 1
+          fi
+          if ! grep -Fq 'com.bookroom.reader.MainActivity' "$manifest_file"; then
+            echo "::error::$apk manifest missing com.bookroom.reader.MainActivity"
+            rm -f "$manifest_file"
+            exit 1
+          fi
+          rm -f "$manifest_file"
 
           pnpm tauri signer sign $apk
 
