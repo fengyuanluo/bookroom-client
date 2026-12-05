@@ -1283,6 +1283,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     params.delete('shelf');
     params.delete('q');
     setShowDetailsBook(null);
+    setShowServerCatalog(false);
     navigateToLibrary(router, params.toString());
   };
 
@@ -2163,28 +2164,30 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
         </ModalPortal>
       )}
       {showDetailsBook && (
-        <BookDetailModal
-          isOpen={!!showDetailsBook}
-          book={showDetailsBook}
-          onClose={() => setShowDetailsBook(null)}
-          // A book uploads only to the remote it belongs to (ADR 0010).
-          handleBookUpload={
-            hasBookSyncTarget(settings, showDetailsBook) ? handleBookUpload : undefined
-          }
-          handleBookDownload={handleBookDownload}
-          handleBookDelete={handleBookDelete('both')}
-          // Only a BookRoom admin can take a book out of the shared library.
-          handleBookDeleteCloudBackup={
-            isOnBookRoom(showDetailsBook) && getSession()?.user.isAdmin
-              ? handleBookDelete('cloud')
-              : undefined
-          }
-          handleBookDeleteLocalCopy={handleBookDelete('local')}
-          handleBookPurge={handleBookDelete('purge')}
-          handleBookMetadataUpdate={handleUpdateMetadata}
-          onAddToShelf={handleAddToShelf}
-          onMetadataValueClick={handleMetadataValueClick}
-        />
+        <ModalPortal showOverlay={false}>
+          <BookDetailModal
+            isOpen={!!showDetailsBook}
+            book={showDetailsBook}
+            onClose={() => setShowDetailsBook(null)}
+            // A book uploads only to the remote it belongs to (ADR 0010).
+            handleBookUpload={
+              hasBookSyncTarget(settings, showDetailsBook) ? handleBookUpload : undefined
+            }
+            handleBookDownload={handleBookDownload}
+            handleBookDelete={handleBookDelete('both')}
+            // Only a BookRoom admin can take a book out of the shared library.
+            handleBookDeleteCloudBackup={
+              isOnBookRoom(showDetailsBook) && getSession()?.user.isAdmin
+                ? handleBookDelete('cloud')
+                : undefined
+            }
+            handleBookDeleteLocalCopy={handleBookDelete('local')}
+            handleBookPurge={handleBookDelete('purge')}
+            handleBookMetadataUpdate={handleUpdateMetadata}
+            onAddToShelf={handleAddToShelf}
+            onMetadataValueClick={handleMetadataValueClick}
+          />
+        </ModalPortal>
       )}
       {shelfBook && (
         <ModalPortal>
