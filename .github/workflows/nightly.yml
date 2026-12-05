@@ -265,7 +265,7 @@ jobs:
           # Verify every packaged libreadestlib.so exports the JNI entry for
           # com.bookroom.reader.MainActivity.isEinkDevice() (called on line 1
           # of MainActivity.onCreate; a symbol mismatch crashes on launch).
-          llvm_readelf=$(find "$NDK_HOME/toolchains/llvm/prebuilt" -name llvm-readelf -type f | awk 'NR==1{print}')
+          llvm_readelf=$(find "$NDK_HOME/toolchains/llvm/prebuilt" -name llvm-readelf \( -type f -o -type l \) | awk 'NR==1{print}')
           [ -x "$llvm_readelf" ] || { echo "::error::llvm-readelf not found under $NDK_HOME"; exit 1; }
           verify_dir=$(mktemp -d)
           unzip -qo "$apk" 'lib/*/libreadestlib.so' -d "$verify_dir"
@@ -273,7 +273,7 @@ jobs:
           for so in "$verify_dir"/lib/*/libreadestlib.so; do
             [ -f "$so" ] || continue
             found_so=1
-            if ! "$llvm_readelf" --dyn-syms "$so" | grep -F 'Java_com_bookroom_reader_MainActivity_isEinkDevice' >/dev/null; then
+            if ! "$llvm_readelf" --wide --dyn-syms "$so" | grep -Fw 'Java_com_bookroom_reader_MainActivity_isEinkDevice' >/dev/null; then
               echo "::error::$so is missing JNI export Java_com_bookroom_reader_MainActivity_isEinkDevice"
               rm -rf "$verify_dir"
               exit 1
