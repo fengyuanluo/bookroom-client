@@ -26,6 +26,7 @@ import {
   clearServerBookCoverCache,
   fetchServerBookCoverUrl,
   fetchServerSyncBook,
+  getServerBookSize,
   hasServerBookCover,
   hydrateServerBook,
   isSyntheticServerBook,
@@ -405,5 +406,15 @@ describe('searchLibraryBooks & serverBookToBook', () => {
     expect(revokeSpy).toHaveBeenCalledWith('blob:cover-1');
     createSpy.mockRestore();
     revokeSpy.mockRestore();
+  });
+
+  it('records and clears remote byte size from serverBookToBook without polluting local books', () => {
+    clearServerBookCoverCache();
+    const synth = serverBookToBook(serverItem('sized-book', { size: 9_654_321 }));
+    expect(getServerBookSize(synth)).toBe(9_654_321);
+    expect(getServerBookSize({ ...synth, remote: 'local' })).toBeNull();
+
+    clearServerBookCoverCache();
+    expect(getServerBookSize(synth)).toBeNull();
   });
 });

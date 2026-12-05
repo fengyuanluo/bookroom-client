@@ -11,6 +11,7 @@ import { useMetadataEdit } from './useMetadataEdit';
 import { DeleteAction } from '@/types/system';
 import { eventDispatcher } from '@/utils/event';
 import { isWebAppPlatform } from '@/services/environment';
+import { getServerBookSize } from '@/services/bookroom/api';
 import DeleteConfirmAlert from '@/components/DeleteConfirmAlert';
 import Dialog from '@/components/Dialog';
 import BookDetailView from './BookDetailView';
@@ -291,6 +292,7 @@ const BookDetailModal: React.FC<BookDetailModalProps> = ({
                 book={displayBook}
                 metadata={bookMeta}
                 fileSize={fileSize}
+                remoteFileSize={fileSize === null ? getServerBookSize(displayBook) : null}
                 onEdit={handleBookMetadataUpdate ? handleEditMetadata : undefined}
                 onRefreshMetadata={
                   handleBookMetadataUpdate && appService && !isLoading

@@ -1297,7 +1297,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
       aria-label={_('Bookshelf')}
       className='bookshelf flex min-h-0 grow flex-col focus:outline-hidden'
     >
-      {!contentSearch?.query.trim() && queryTerm && (
+      {!contentSearch?.query.trim() && queryTerm && contentSearchBooks.length > 0 && (
         <div className='flex shrink-0 justify-center px-4 pb-2'>
           <button
             type='button'

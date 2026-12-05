@@ -4,16 +4,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   push: vi.fn(),
+  replace: vi.fn(),
   back: vi.fn(),
   adoptSession: vi.fn(),
   login: vi.fn(),
   saveSettings: vi.fn(async () => {}),
   setSettings: vi.fn(),
-  loadSettings: vi.fn(async () => ({ keepLogin: true })),
+  loadSettings: vi.fn(async () => ({ keepLogin: true, currentRemote: 'bookroom' as string })),
+  settings: { keepLogin: true, currentRemote: 'bookroom' as string | undefined },
 }));
 
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: mocks.push, back: mocks.back }),
+  useRouter: () => ({ push: mocks.push, replace: mocks.replace, back: mocks.back }),
 }));
 vi.mock('next/image', () => ({
   default: ({ alt }: { alt: string }) => <span data-alt={alt} />,
@@ -41,7 +43,7 @@ vi.mock('@/store/themeStore', () => ({
 }));
 vi.mock('@/store/settingsStore', () => ({
   useSettingsStore: () => ({
-    settings: { keepLogin: true },
+    settings: mocks.settings,
     setSettings: mocks.setSettings,
     saveSettings: mocks.saveSettings,
   }),
@@ -63,6 +65,8 @@ import AuthPage from '@/app/auth/page';
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.settings = { keepLogin: true, currentRemote: 'bookroom' };
+  window.history.replaceState({}, '', '/auth');
 });
 
 afterEach(() => {
@@ -128,5 +132,43 @@ describe('AuthPage form validation and navigation', () => {
 
     resolveSave();
     await waitFor(() => expect(mocks.back).toHaveBeenCalledTimes(1));
+  });
+
+  it('switches currentRemote from local to bookroom on login and uses router.replace', async () => {
+    mocks.settings = { keepLogin: false, currentRemote: 'local' };
+    mocks.login.mockResolvedValueOnce({ accessToken: 'tok', user: { id: 'u1' } });
+    window.history.replaceState({}, '', '/auth?redirect=%2Flibrary');
+
+    render(<AuthPage />);
+    fireEvent.change(screen.getByLabelText('Remote Address'), {
+      target: { value: 'https://br.example.com' },
+    });
+    fireEvent.change(screen.getByLabelText('Username or email'), {
+      target: { value: 'admin' },
+    });
+    fireEvent.change(screen.getByLabelText('Password'), {
+      target: { value: 'secret' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/library'));
+    expect(mocks.push).not.toHaveBeenCalled();
+    expect(mocks.adoptSession).toHaveBeenCalledWith({ accessToken: 'tok', user: { id: 'u1' } });
+    expect(mocks.setSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ currentRemote: 'bookroom' }),
+    );
+    expect(mocks.saveSettings).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ currentRemote: 'bookroom' }),
+    );
+  });
+
+  it('uses router.replace when leaving via Go Back with a redirect query param', async () => {
+    window.history.replaceState({}, '', '/auth?redirect=%2Flibrary');
+    render(<AuthPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'Go Back' }));
+
+    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/library'));
+    expect(mocks.push).not.toHaveBeenCalled();
   });
 });

@@ -431,17 +431,19 @@ const GroupingModal: React.FC<GroupingModalProps> = ({
         )}
 
         {/* Groups list */}
-        <ul className='groups-list mt-4 grid grid-cols-2 gap-2 overflow-x-hidden'>
+        <ul className='groups-list mt-4 grid grid-cols-1 gap-2 overflow-x-hidden sm:grid-cols-2'>
           {currentGroupsList.map((group, index) => {
             const displayName = getDisplayName(group.name);
             const hasChildren = allGroups.some((g) => g.name.startsWith(group.name + '/'));
+            const isSelected = Boolean(selectedGroup && selectedGroup.id === group.id);
             return (
               <div key={index} className='flex min-w-0 gap-1'>
                 <button
                   className={clsx(
-                    'hover:bg-base-300 text-base-content flex min-w-0 max-w-[90%] flex-1',
+                    'hover:bg-base-300 text-base-content flex min-w-0 flex-1',
                     'items-center justify-between gap-2 rounded-md px-2 py-2',
                   )}
+                  title={displayName}
                   onClick={() => handleToggleSelectGroup(group)}
                 >
                   <div className='flex min-w-0 flex-1 items-center gap-2'>
@@ -450,11 +452,11 @@ const GroupingModal: React.FC<GroupingModalProps> = ({
                     </span>
                     <span className='min-w-0 truncate text-base sm:text-sm'>{displayName}</span>
                   </div>
-                  <span className='text-neutral-content flex shrink-0 text-sm'>
-                    {selectedGroup && selectedGroup.id === group.id && (
+                  {isSelected && (
+                    <span className='text-neutral-content flex shrink-0 text-sm'>
                       <MdCheck className='fill-blue-500' size={iconSize} />
-                    )}
-                  </span>
+                    </span>
+                  )}
                 </button>
                 {hasChildren && (
                   <button

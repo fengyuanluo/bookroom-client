@@ -308,3 +308,32 @@ describe('BookDetailView add to shelf', () => {
     expect(container.querySelector('button[title="Add to Shelf"]')).toBeNull();
   });
 });
+
+describe('BookDetailView remote file size fallback', () => {
+  it('displays remoteFileSize for cloud-only books while keeping Export disabled', () => {
+    const onExport = vi.fn();
+    const { container, getByText } = renderView({
+      fileSize: null,
+      remoteFileSize: 2 * 1024 * 1024,
+      onExport,
+    });
+    const label = getByText('File Size');
+    expect(label.parentElement!.textContent).toContain('2 MB');
+
+    const toggle = container.querySelector('button[aria-label="More Actions"]');
+    fireEvent.click(toggle!);
+    const exportButton = getByText('Export Book').closest('button');
+    expect(exportButton!.disabled).toBe(true);
+    fireEvent.click(exportButton!);
+    expect(onExport).not.toHaveBeenCalled();
+  });
+
+  it('prefers local fileSize over remoteFileSize when both are present', () => {
+    const { getByText } = renderView({
+      fileSize: 512 * 1024,
+      remoteFileSize: 2 * 1024 * 1024,
+    });
+    const label = getByText('File Size');
+    expect(label.parentElement!.textContent).toContain('512 kB');
+  });
+});

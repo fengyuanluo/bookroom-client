@@ -239,4 +239,24 @@ describe('renaming a group with nested groups', () => {
     await waitFor(() => expect(onConfirm).toHaveBeenCalledOnce());
     expect(groupNames()).toEqual({ direct: 'Z', nested: 'Z/B', deep: 'Z/C/D', other: 'X' });
   });
+
+  it('uses single-column group rows on mobile without capping button width at 90%', () => {
+    library = [book('b1', 'TestShelf')];
+    useLibraryStore.setState({ library, libraryLoaded: true, groups: {} });
+    const { container } = render(
+      <GroupingModal
+        libraryBooks={library}
+        selectedBooks={['b1']}
+        parentGroupName=''
+        onCancel={vi.fn()}
+        onConfirm={vi.fn()}
+      />,
+    );
+    const list = container.querySelector('ul.groups-list')!;
+    expect(list.className).toContain('grid-cols-1');
+    expect(list.className).toContain('sm:grid-cols-2');
+    const shelfBtn = screen.getByTitle('TestShelf');
+    expect(shelfBtn.className).not.toContain('max-w-[90%]');
+    expect(shelfBtn.textContent).toContain('TestShelf');
+  });
 });

@@ -159,28 +159,4 @@ jobs:
           force-avd-creation: false
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: |
-            set -euo pipefail
-            echo "=== 1. Cold-launch smoke test on R8-minified RELEASE APK ==="
-            adb install -r "$RELEASE_APK"
-            adb logcat -c
-            adb shell am start -W -n com.bookroom.reader/.MainActivity
-            sleep 10
-            PID=$(adb shell pidof com.bookroom.reader 2>/dev/null | tr -d '\r' || true)
-            adb logcat -d -s AndroidRuntime:E DEBUG:E RustStdoutStderr:E tauri:E chromium:E > /tmp/release-launch.log || true
-            if [ -z "$PID" ]; then
-              echo "::error::Release APK crashed on cold launch!"
-              cat /tmp/release-launch.log
-              exit 1
-            fi
-            echo "Release APK alive after 10s with PID=$PID"
-            if grep -Fq "FATAL EXCEPTION" /tmp/release-launch.log; then
-              echo "::error::FATAL EXCEPTION detected in release APK logcat!"
-              cat /tmp/release-launch.log
-              exit 1
-            fi
-            adb uninstall com.bookroom.reader
-
-            echo "=== 2. Debug APK CDP E2E tests ==="
-            adb install -r "$APK"
-            cd apps/readest-app && pnpm test:android
+          script: bash apps/readest-app/scripts/android-e2e-ci.sh

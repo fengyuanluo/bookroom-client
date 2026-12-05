@@ -43,6 +43,7 @@ interface BookDetailViewProps {
   book: Book;
   metadata: BookMetadata | null;
   fileSize: number | null;
+  remoteFileSize?: number | null;
   onEdit?: () => void;
   onRefreshMetadata?: () => void;
   onDelete?: () => void;
@@ -59,6 +60,7 @@ const BookDetailView: React.FC<BookDetailViewProps> = ({
   book,
   metadata,
   fileSize,
+  remoteFileSize = null,
   onEdit,
   onRefreshMetadata,
   onDelete,
@@ -100,6 +102,7 @@ const BookDetailView: React.FC<BookDetailViewProps> = ({
   // Export reads the book file off disk; `fileSize` is only non-null when
   // getBookFileSize could actually open the local copy.
   const hasLocalFile = fileSize !== null;
+  const displayFileSize = fileSize ?? remoteFileSize ?? null;
 
   const toggleSeriesCollapse = () => {
     saveSysSettings(envConfig, 'metadataSeriesCollapsed', !settings.metadataSeriesCollapsed);
@@ -309,7 +312,7 @@ const BookDetailView: React.FC<BookDetailViewProps> = ({
                 <div className='overflow-hidden'>
                   <span className='font-bold'>{_('File Size')}</span>
                   <p className='text-neutral-content text-sm'>
-                    {formatBytes(fileSize) || _('Unknown')}
+                    {formatBytes(displayFileSize) || _('Unknown')}
                   </p>
                 </div>
                 {/*

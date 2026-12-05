@@ -25,6 +25,7 @@ const VALID_READING_STATUSES = new Set<ReadingStatus>([
 // persisted Book schema.
 const syntheticServerBooks = new WeakSet<Book>();
 const serverCoverAvailability = new Map<string, boolean>();
+const serverBookSizes = new Map<string, number>();
 const MAX_COVER_META_ENTRIES = 10_000;
 
 const SERVER_COVER_CACHE_MAX = 200;
@@ -42,6 +43,11 @@ export function isSyntheticServerBook(book: Book): boolean {
 
 export function hasServerBookCover(book: Book): boolean {
   return (book.remote ?? 'local') === 'bookroom' && serverCoverAvailability.get(book.hash) === true;
+}
+
+export function getServerBookSize(book: Book): number | null {
+  if ((book.remote ?? 'local') !== 'bookroom') return null;
+  return serverBookSizes.get(book.hash) ?? null;
 }
 
 export function getCachedServerBookCoverUrl(hash: string): string | null {
@@ -121,6 +127,7 @@ export function clearServerBookCoverCache(): void {
   serverCoverCache.clear();
   serverCoverInFlight.clear();
   serverCoverAvailability.clear();
+  serverBookSizes.clear();
 }
 
 export interface ServerBookState {
@@ -536,6 +543,12 @@ export function serverBookToBook(item: ServerBook): Book {
     serverCoverAvailability.clear();
   }
   serverCoverAvailability.set(item.hash, Boolean(item.hasCover));
+  if (serverBookSizes.size >= MAX_COVER_META_ENTRIES) {
+    serverBookSizes.clear();
+  }
+  if (typeof item.size === 'number' && Number.isFinite(item.size) && item.size > 0) {
+    serverBookSizes.set(item.hash, item.size);
+  }
 
   return book;
 }
