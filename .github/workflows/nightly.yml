@@ -285,6 +285,20 @@ jobs:
             exit 1
           fi
 
+          # Verify merged AndroidManifest.xml does not ship an unconfigured
+          # SentryInitProvider (which throws IllegalArgumentException on cold
+          # launch when io.sentry.dsn is absent) and carries the expected
+          # applicationId + MainActivity.
+          aapt2=$(find "$ANDROID_HOME/build-tools" -name aapt2 \( -type f -o -type l \) | sort -V | tail -n 1)
+          [ -x "$aapt2" ] || { echo "::error::aapt2 not found under $ANDROID_HOME/build-tools"; exit 1; }
+          manifest_tree=$("$aapt2" dump xmltree "$apk" --file AndroidManifest.xml)
+          if printf '%s\n' "$manifest_tree" | grep -Fq 'SentryInitProvider'; then
+            echo "::error::$apk unexpectedly ships SentryInitProvider in AndroidManifest.xml"
+            exit 1
+          fi
+          printf '%s\n' "$manifest_tree" | grep -Fq 'package="com.bookroom.reader"' || { echo "::error::$apk manifest missing package=com.bookroom.reader"; exit 1; }
+          printf '%s\n' "$manifest_tree" | grep -Fq 'com.bookroom.reader.MainActivity' || { echo "::error::$apk manifest missing com.bookroom.reader.MainActivity"; exit 1; }
+
           pnpm tauri signer sign $apk
 
       # Apple Developer ID signing is optional (mirrors release.yml). When no

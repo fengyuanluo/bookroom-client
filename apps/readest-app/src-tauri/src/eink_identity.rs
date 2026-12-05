@@ -229,4 +229,27 @@ mod tests {
             main_activity_path.display()
         );
     }
+
+    /// Guard against shipping `io.sentry:sentry-android` without an explicit
+    /// `io.sentry.dsn` (or `io.sentry.auto-init=false`) in `AndroidManifest.xml`.
+    /// When the AAR's `SentryInitProvider` runs with a missing (`null`) DSN, it
+    /// throws an uncaught `IllegalArgumentException` before `MainActivity` even
+    /// starts, crashing every Android launch.
+    #[test]
+    fn android_gradle_does_not_ship_unconfigured_sentry_provider() {
+        use std::path::Path;
+
+        let android_app = Path::new(env!("CARGO_MANIFEST_DIR")).join("gen/android/app");
+        let gradle = std::fs::read_to_string(android_app.join("build.gradle.kts"))
+            .expect("read gen/android/app/build.gradle.kts");
+        let manifest = std::fs::read_to_string(android_app.join("src/main/AndroidManifest.xml"))
+            .expect("read gen/android/app/src/main/AndroidManifest.xml");
+
+        if gradle.contains("io.sentry:sentry-android") {
+            assert!(
+                manifest.contains("io.sentry.dsn") || manifest.contains("io.sentry.auto-init"),
+                "build.gradle.kts depends on io.sentry:sentry-android without io.sentry.dsn or io.sentry.auto-init in AndroidManifest.xml (crashes on cold launch)"
+            );
+        }
+    }
 }
