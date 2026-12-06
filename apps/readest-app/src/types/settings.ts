@@ -637,6 +637,10 @@ export interface SystemSettings {
   opdsCatalogs: OPDSCatalog[];
   /** Configured external BookRoom search sources; synced as `search_source`. */
   searchSources?: SearchSource[];
+  /** Include built-in popular online OPDS catalogs in unified library search (default ON). */
+  popularCatalogSearchEnabled?: boolean;
+  /** Optional subset of built-in popular OPDS catalog IDs; undefined or empty = all 5 enabled. */
+  selectedPopularCatalogIds?: string[];
   /** The remote whose books the library shows (ADR 0010). Defaults to BookRoom. */
   currentRemote?: BookRemote;
   /** How OPDS feeds lay out their entries: covers, or rows with whole titles (#8127). */

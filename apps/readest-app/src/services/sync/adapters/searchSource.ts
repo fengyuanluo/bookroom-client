@@ -16,11 +16,26 @@ interface UnwrappedSearchSourceFields {
   anonymous?: boolean;
   allowSelfSignedCert?: boolean;
   viaProxy?: boolean;
+  selectedSubSources?: string[];
   addedAt?: number;
   sortOrder?: number;
   username?: string;
   password?: string;
 }
+
+const normalizeSelectedSubSources = (raw: unknown): string[] | undefined => {
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const entry of raw) {
+    if (typeof entry !== 'string') continue;
+    const trimmed = entry.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    out.push(trimmed);
+  }
+  return out.length > 0 ? out : undefined;
+};
 
 export const normalizeSearchSourceUrl = (url: string): string => {
   const trimmed = url.trim();
@@ -47,6 +62,7 @@ const unwrapSearchSourceFields = (fields: FieldsObject): UnwrappedSearchSourceFi
   const anonymous = unwrap(fields['anonymous']);
   const allowSelfSignedCert = unwrap(fields['allowSelfSignedCert']);
   const viaProxy = unwrap(fields['viaProxy']);
+  const selectedSubSources = unwrap(fields['selectedSubSources']);
   const addedAt = unwrap(fields['addedAt']);
   const sortOrder = unwrap(fields['sortOrder']);
   const username = unwrap(fields['username']);
@@ -59,6 +75,7 @@ const unwrapSearchSourceFields = (fields: FieldsObject): UnwrappedSearchSourceFi
     anonymous: typeof anonymous === 'boolean' ? anonymous : undefined,
     allowSelfSignedCert: typeof allowSelfSignedCert === 'boolean' ? allowSelfSignedCert : undefined,
     viaProxy: typeof viaProxy === 'boolean' ? viaProxy : undefined,
+    selectedSubSources: normalizeSelectedSubSources(selectedSubSources),
     addedAt: typeof addedAt === 'number' ? addedAt : undefined,
     sortOrder: typeof sortOrder === 'number' ? sortOrder : undefined,
     username: typeof username === 'string' && username.length > 0 ? username : undefined,
@@ -90,6 +107,7 @@ export const searchSourceAdapter: ReplicaAdapter<SearchSource> = {
     if (source.sortOrder !== undefined) {
       fields['sortOrder'] = source.sortOrder;
     }
+    fields['selectedSubSources'] = normalizeSelectedSubSources(source.selectedSubSources) ?? [];
     // Never emit empty strings for encrypted credentials so locked/unedited saves
     // never bypass replicaCryptoMiddleware or overwrite remote ciphertext with "".
     if (source.username !== undefined && source.username !== '') {
@@ -123,6 +141,7 @@ export const searchSourceAdapter: ReplicaAdapter<SearchSource> = {
           ? fields['allowSelfSignedCert']
           : undefined,
       viaProxy: typeof fields['viaProxy'] === 'boolean' ? fields['viaProxy'] : undefined,
+      selectedSubSources: normalizeSelectedSubSources(fields['selectedSubSources']),
       addedAt: fields['addedAt'] !== undefined ? Number(fields['addedAt']) : undefined,
       sortOrder: fields['sortOrder'] !== undefined ? Number(fields['sortOrder']) : undefined,
       username,
@@ -149,6 +168,9 @@ export const searchSourceAdapter: ReplicaAdapter<SearchSource> = {
     }
     if (fields.viaProxy !== undefined) {
       source.viaProxy = fields.viaProxy;
+    }
+    if (fields.selectedSubSources !== undefined) {
+      source.selectedSubSources = fields.selectedSubSources;
     }
     if (fields.addedAt !== undefined) source.addedAt = fields.addedAt;
     if (fields.sortOrder !== undefined) source.sortOrder = fields.sortOrder;

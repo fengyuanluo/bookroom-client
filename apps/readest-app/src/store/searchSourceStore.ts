@@ -29,6 +29,20 @@ const publishSearchSourceDelete = (contentId: string): void => {
   void publishReplicaDelete(SEARCH_SOURCE_KIND, contentId);
 };
 
+const normalizeSelectedSubSources = (raw: unknown): string[] | undefined => {
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    out.push(trimmed);
+  }
+  return out.length > 0 ? out : undefined;
+};
+
 const backfillSyncFields = (sources: SearchSource[]): SearchSource[] => {
   let mutated = false;
   const baseTime = Date.now();
@@ -145,6 +159,7 @@ export const useSearchSourceStore = create<SearchSourceStoreState>((set, get) =>
       allowSelfSignedCert: input.allowSelfSignedCert ?? true,
       username,
       password,
+      selectedSubSources: normalizeSelectedSubSources(input.selectedSubSources),
       addedAt: input.addedAt ?? existing?.addedAt ?? Date.now(),
       deletedAt: undefined,
       reincarnation,
@@ -192,6 +207,9 @@ export const useSearchSourceStore = create<SearchSourceStoreState>((set, get) =>
       }
       if (patch.url && nextUrl !== old.url) {
         merged.contentId = computeSearchSourceContentId(nextUrl);
+      }
+      if ('selectedSubSources' in patch) {
+        merged.selectedSubSources = normalizeSelectedSubSources(patch.selectedSubSources);
       }
       updated = merged;
       return {
@@ -254,6 +272,7 @@ export const useSearchSourceStore = create<SearchSourceStoreState>((set, get) =>
           id: old.id || source.id,
           username: source.username ?? old.username,
           password: source.password ?? old.password,
+          selectedSubSources: normalizeSelectedSubSources(source.selectedSubSources),
           lastSeenCipher: source.lastSeenCipher ?? old.lastSeenCipher,
           deletedAt: undefined,
         };

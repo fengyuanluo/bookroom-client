@@ -60,6 +60,7 @@ export interface SearchCandidate {
   quality?: string;
   filePath?: string;
   coverPath?: string;
+  detailUrl?: string;
   hasCover: boolean;
   directDownload?: boolean;
   tier?: 'cached' | 'file' | 'online';

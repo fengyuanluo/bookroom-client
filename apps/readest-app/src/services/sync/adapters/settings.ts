@@ -110,6 +110,8 @@ export const SETTINGS_WHITELIST = [
   's3.bucket',
   's3.accessKeyId',
   's3.secretAccessKey',
+  'popularCatalogSearchEnabled',
+  'selectedPopularCatalogIds',
 ] as const;
 
 /**

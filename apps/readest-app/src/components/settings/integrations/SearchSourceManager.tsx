@@ -10,6 +10,7 @@ import {
   MdDownload,
   MdEdit,
   MdNetworkCheck,
+  MdTune,
   MdUpload,
 } from 'react-icons/md';
 import { useEnv } from '@/context/EnvContext';
@@ -18,6 +19,10 @@ import {
   testExternalSourceConnection,
   type ExternalConnectionTestResult,
 } from '@/services/bookroom/externalClient';
+import {
+  POPULAR_CATALOG_DEFINITIONS,
+  POPULAR_CATALOG_SUB_SOURCES,
+} from '@/services/opds/popularCatalogs';
 import { normalizeServerUrl } from '@/services/bookroom/session';
 import { isTauriAppPlatform } from '@/services/environment';
 import {
@@ -35,6 +40,7 @@ import { eventDispatcher } from '@/utils/event';
 import { allowsSelfSignedCert } from '@/utils/tls';
 import SubPageHeader from '../SubPageHeader';
 import SelfSignedCertSwitch from './SelfSignedCertSwitch';
+import SubSourcePickerModal from './SubSourcePickerModal';
 import { BoxedList, SettingsSwitchRow, Tips } from '../primitives';
 
 interface SearchSourceManagerProps {
@@ -152,16 +158,27 @@ export function buildSearchSourceImportPreview(
     const viaProxy = typeof rec['viaProxy'] === 'boolean' ? rec['viaProxy'] : undefined;
     const anonymous =
       typeof rec['anonymous'] === 'boolean' ? rec['anonymous'] : !username && !password;
+    const rawSubSources = Array.isArray(rec['selectedSubSources'])
+      ? rec['selectedSubSources']
+          .filter((v): v is string => typeof v === 'string')
+          .map((v) => v.trim())
+          .filter(Boolean)
+      : [];
+    const selectedSubSources = rawSubSources.length > 0 ? [...new Set(rawSubSources)] : undefined;
 
     const existing = existingByContentId.get(contentId);
     let status: ImportPreviewItem['status'] = 'new';
     if (existing) {
+      const sameSubSources =
+        JSON.stringify(existing.selectedSubSources ?? []) ===
+        JSON.stringify(selectedSubSources ?? []);
       const sameFields =
         existing.name === rawName &&
         (existing.group ?? undefined) === group &&
         existing.enabled === enabled &&
         existing.anonymous === anonymous &&
         Boolean(existing.viaProxy) === Boolean(viaProxy) &&
+        sameSubSources &&
         (username === undefined || existing.username === username) &&
         (password === undefined || existing.password === password);
       status = sameFields ? 'existing' : 'update';
@@ -182,6 +199,7 @@ export function buildSearchSourceImportPreview(
         anonymous,
         allowSelfSignedCert,
         ...(viaProxy !== undefined ? { viaProxy } : {}),
+        ...(selectedSubSources ? { selectedSubSources } : {}),
         username,
         password,
       },
@@ -207,6 +225,9 @@ export function exportSearchSourcesToJson(
       };
       if (s.group) entry['group'] = s.group;
       if (s.viaProxy) entry['viaProxy'] = true;
+      if (s.selectedSubSources && s.selectedSubSources.length > 0) {
+        entry['selectedSubSources'] = s.selectedSubSources;
+      }
       if (includeCredentials) {
         if (s.username) entry['username'] = s.username;
         if (s.password) entry['password'] = s.password;
@@ -255,6 +276,17 @@ const SearchSourceManager: React.FC<SearchSourceManagerProps> = ({ onBack }) => 
   const [showImportPanel, setShowImportPanel] = useState(false);
   const [importText, setImportText] = useState('');
   const [includeCredsExport, setIncludeCredsExport] = useState(false);
+  const [subSourcePickerTarget, setSubSourcePickerTarget] = useState<
+    { kind: 'external'; source: SearchSource } | { kind: 'popular' } | null
+  >(null);
+
+  const popularCatalogSearchEnabled = settings.popularCatalogSearchEnabled !== false;
+  const selectedPopularCatalogIds = settings.selectedPopularCatalogIds;
+  const popularCatalogTotal = POPULAR_CATALOG_DEFINITIONS.length;
+  const popularCatalogSelectedCount =
+    selectedPopularCatalogIds && selectedPopularCatalogIds.length > 0
+      ? selectedPopularCatalogIds.length
+      : popularCatalogTotal;
 
   const credentialsSyncOn = isCredentialsSyncEnabled();
   const hasEnteredCredentials = Boolean(
@@ -285,6 +317,30 @@ const SearchSourceManager: React.FC<SearchSourceManagerProps> = ({ onBack }) => 
 
   const handleToggleEnabled = async (source: SearchSource) => {
     updateSource(source.id, { enabled: !source.enabled });
+    await saveSearchSources(envConfig);
+  };
+
+  const handleTogglePopularCatalogSearch = async () => {
+    const updated = {
+      ...settings,
+      popularCatalogSearchEnabled: !popularCatalogSearchEnabled,
+    };
+    setSettings(updated);
+    await saveSettings(envConfig, updated);
+  };
+
+  const handleSaveSelectedSubSources = async (nextSelectedIds: string[] | undefined) => {
+    if (!subSourcePickerTarget) return;
+    if (subSourcePickerTarget.kind === 'popular') {
+      const updated = {
+        ...settings,
+        selectedPopularCatalogIds: nextSelectedIds,
+      };
+      setSettings(updated);
+      await saveSettings(envConfig, updated);
+      return;
+    }
+    updateSource(subSourcePickerTarget.source.id, { selectedSubSources: nextSelectedIds });
     await saveSearchSources(envConfig);
   };
 
@@ -677,7 +733,21 @@ const SearchSourceManager: React.FC<SearchSourceManagerProps> = ({ onBack }) => 
                       </button>
                     </div>
 
-                    <div className='flex items-center gap-1'>
+                    <div className='flex flex-wrap items-center gap-1'>
+                      <button
+                        type='button'
+                        aria-label={_('Sub-sources')}
+                        onClick={() => setSubSourcePickerTarget({ kind: 'external', source })}
+                        className='btn btn-ghost btn-xs h-8 min-h-8 gap-1 px-2.5 text-xs'
+                      >
+                        <MdTune className='h-4 w-4' aria-hidden='true' />
+                        <span>{_('Sub-sources')}</span>
+                        <span className='badge badge-ghost badge-xs tabular-nums'>
+                          {source.selectedSubSources && source.selectedSubSources.length > 0
+                            ? _('{{count}} selected', { count: source.selectedSubSources.length })
+                            : _('All')}
+                        </span>
+                      </button>
                       <button
                         type='button'
                         aria-label={_('Test Connection')}
@@ -733,6 +803,51 @@ const SearchSourceManager: React.FC<SearchSourceManagerProps> = ({ onBack }) => 
           </div>
         )}
       </div>
+
+      {appService?.isOnlineCatalogsAccessible !== false && (
+        <div className='px-4'>
+          <div className='card eink-bordered border-base-200 bg-base-100 border px-4 py-3'>
+            <div className='flex items-start justify-between gap-3'>
+              <div className='min-w-0 flex-1'>
+                <div className='text-sm font-medium'>{_('Built-in Online Catalogs in Search')}</div>
+                <p className='text-base-content/65 mt-0.5 text-xs'>
+                  {_(
+                    'Include Project Gutenberg, Standard Ebooks, ManyBooks, Unglue.it, and Fireside Folio in unified library search.',
+                  )}
+                </p>
+              </div>
+              <input
+                type='checkbox'
+                role='switch'
+                aria-label={_('Built-in Online Catalogs in Search')}
+                aria-checked={popularCatalogSearchEnabled}
+                checked={popularCatalogSearchEnabled}
+                onChange={() => void handleTogglePopularCatalogSearch()}
+                className='toggle toggle-sm mt-0.5 shrink-0'
+              />
+            </div>
+            <div className='mt-2.5 flex items-center justify-between gap-2'>
+              <span className='text-base-content/60 text-xs tabular-nums'>
+                {selectedPopularCatalogIds && selectedPopularCatalogIds.length > 0
+                  ? _('{{selected}}/{{total}} catalogs selected', {
+                      selected: popularCatalogSelectedCount,
+                      total: popularCatalogTotal,
+                    })
+                  : _('All {{total}} catalogs selected', { total: popularCatalogTotal })}
+              </span>
+              <button
+                type='button'
+                disabled={!popularCatalogSearchEnabled}
+                onClick={() => setSubSourcePickerTarget({ kind: 'popular' })}
+                className='btn btn-outline btn-xs eink-bordered h-8 min-h-8 gap-1 rounded-lg px-2.5 text-xs disabled:opacity-50'
+              >
+                <MdTune className='h-4 w-4' aria-hidden='true' />
+                <span>{_('Choose Catalogs')}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* JSON Import / Export */}
       <div className='mx-4 flex flex-wrap items-center justify-between gap-2 pt-2'>
@@ -853,6 +968,39 @@ const SearchSourceManager: React.FC<SearchSourceManagerProps> = ({ onBack }) => 
           </li>
         </Tips>
       </div>
+
+      <SubSourcePickerModal
+        isOpen={subSourcePickerTarget !== null}
+        title={
+          subSourcePickerTarget?.kind === 'popular'
+            ? _('Built-in Online Catalogs')
+            : subSourcePickerTarget?.kind === 'external'
+              ? _('Sub-sources · {{name}}', { name: subSourcePickerTarget.source.name })
+              : _('Sub-sources')
+        }
+        subtitle={
+          subSourcePickerTarget?.kind === 'popular'
+            ? _('Select which built-in public OPDS catalogs to include in unified search.')
+            : _(
+                'Select which upstream sources on this server to query. Leave all selected to include newly added sources automatically.',
+              )
+        }
+        source={
+          subSourcePickerTarget?.kind === 'external' ? subSourcePickerTarget.source : undefined
+        }
+        staticSubSources={
+          subSourcePickerTarget?.kind === 'popular' ? POPULAR_CATALOG_SUB_SOURCES : undefined
+        }
+        initialSelectedIds={
+          subSourcePickerTarget?.kind === 'popular'
+            ? selectedPopularCatalogIds
+            : subSourcePickerTarget?.kind === 'external'
+              ? subSourcePickerTarget.source.selectedSubSources
+              : undefined
+        }
+        onSave={(ids) => void handleSaveSelectedSubSources(ids)}
+        onClose={() => setSubSourcePickerTarget(null)}
+      />
     </div>
   );
 };

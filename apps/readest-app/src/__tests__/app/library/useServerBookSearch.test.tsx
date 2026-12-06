@@ -10,8 +10,24 @@ const h = vi.hoisted(() => ({
   fetch: vi.fn(),
 }));
 
-vi.mock('@/services/environment', () => ({ getBaseUrl: () => h.base }));
-vi.mock('@/services/bookroom/session', () => ({ getValidAccessToken: async () => h.token }));
+vi.mock('@/services/environment', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/services/environment')>();
+  return {
+    ...actual,
+    getBaseUrl: () => h.base,
+    isWebAppPlatform: () => true,
+    isTauriAppPlatform: () => false,
+  };
+});
+vi.mock('@/services/bookroom/session', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/services/bookroom/session')>();
+  return {
+    ...actual,
+    getValidAccessToken: async () => h.token,
+    getCurrentAccessToken: () => h.token,
+    getSession: () => (h.token ? { accessToken: h.token } : null),
+  };
+});
 vi.mock('@/store/libraryStore', () => ({
   useLibraryStore: {
     getState: () => ({
@@ -487,5 +503,296 @@ describe('searchLibraryBooks & serverBookToBook', () => {
     await waitFor(() => expect(result.current.truncated).toBe(false));
     expect(result.current.loadMoreError).toBe(false);
     expect(result.current.loadingMore).toBe(false);
+  });
+
+  it('integrates popular OPDS catalogs when enabled and re-searches immediately when selectedPopularCatalogIds changes', async () => {
+    const seenUrls: string[] = [];
+    h.fetch.mockImplementation(async (input: unknown) => {
+      const url = String(input instanceof Request ? input.url : input);
+      seenUrls.push(url);
+      const decoded = decodeURIComponent(url);
+      if (url.includes('gutenberg.org') || decoded.includes('gutenberg.org')) {
+        return new Response(
+          `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <id>urn:gutenberg</id>
+  <title>Project Gutenberg</title>
+  <entry>
+    <id>https://www.gutenberg.org/ebooks/11</id>
+    <title>Alice in Wonderland</title>
+    <author><name>Lewis Carroll</name></author>
+    <link rel="http://opds-spec.org/acquisition" href="https://www.gutenberg.org/ebooks/11.epub3.images" type="application/epub+zip" />
+  </entry>
+</feed>`,
+          { status: 200, headers: { 'content-type': 'application/atom+xml' } },
+        );
+      }
+      if (url.includes('unglue.it') || decoded.includes('unglue.it')) {
+        return new Response(
+          `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <id>urn:unglue</id>
+  <title>Unglue.it</title>
+  <entry>
+    <id>https://unglue.it/work/99</id>
+    <title>Alice Annotated</title>
+    <author><name>Lewis Carroll</name></author>
+    <link rel="http://opds-spec.org/acquisition/open-access" href="https://unglue.it/99.epub" type="application/epub+zip" />
+  </entry>
+</feed>`,
+          { status: 200, headers: { 'content-type': 'application/atom+xml' } },
+        );
+      }
+      return page({ items: [serverItem('primary-alice', { title: 'Alice Primary' })], total: 1 });
+    });
+
+    const { result, rerender } = renderHook(
+      ({ selectedIds }: { selectedIds: string[] }) =>
+        useServerBookSearch('alice', true, [], {
+          immediateNonce: 1,
+          popularCatalogsEnabled: true,
+          selectedPopularCatalogIds: selectedIds,
+        }),
+      { initialProps: { selectedIds: ['gutenberg'] } },
+    );
+
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(
+      seenUrls.some((u) => u.includes('gutenberg') || decodeURIComponent(u).includes('gutenberg')),
+    ).toBe(true);
+    expect(result.current.books.map((b) => b.title)).toContain('Alice in Wonderland');
+    expect(result.current.books.map((b) => b.title)).not.toContain('Alice Annotated');
+
+    // Switching selectedPopularCatalogIds must trigger immediate re-search for the new subset.
+    rerender({ selectedIds: ['unglue.it'] });
+
+    await waitFor(() => {
+      expect(result.current.books.map((b) => b.title)).toContain('Alice Annotated');
+    });
+    expect(result.current.books.map((b) => b.title)).not.toContain('Alice in Wonderland');
+  });
+
+  it('triggers immediate re-search when SearchSource.selectedSubSources changes', async () => {
+    const externalPaths: string[] = [];
+    h.fetch.mockImplementation(async (input: unknown, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url.includes('/search-source/proxy') && typeof init?.body === 'string') {
+        const proxyPayload = JSON.parse(init.body) as { serverUrl: string; path: string };
+        externalPaths.push(`${proxyPayload.serverUrl}${proxyPayload.path}`);
+        if (proxyPayload.path.includes('sub%3Ab')) {
+          return new Response(
+            JSON.stringify({
+              items: [serverItem('ext-b', { title: 'Book From Sub B' })],
+              total: 1,
+              truncated: false,
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            items: [serverItem('ext-a', { title: 'Book From Sub A' })],
+            total: 1,
+            truncated: false,
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (url.includes('hub.example.com')) {
+        externalPaths.push(url);
+        if (url.includes('sub%3Ab')) {
+          return new Response(
+            JSON.stringify({
+              items: [serverItem('ext-b', { title: 'Book From Sub B' })],
+              total: 1,
+              truncated: false,
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            items: [serverItem('ext-a', { title: 'Book From Sub A' })],
+            total: 1,
+            truncated: false,
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return page({ items: [], total: 0 });
+    });
+
+    const baseExt = {
+      id: 'ext-sub',
+      name: 'Hub',
+      url: 'https://hub.example.com',
+      enabled: true,
+      anonymous: true,
+    };
+
+    const { result, rerender } = renderHook(
+      ({ subSources }: { subSources: string[] }) =>
+        useServerBookSearch('dune', true, [], {
+          immediateNonce: 1,
+          externalSources: [{ ...baseExt, selectedSubSources: subSources }],
+        }),
+      { initialProps: { subSources: ['sub:a'] } },
+    );
+
+    await waitFor(() => {
+      expect(result.current.books.map((b) => b.hash)).toContain('ext-a');
+    });
+
+    rerender({ subSources: ['sub:b'] });
+
+    await waitFor(() => {
+      expect(result.current.books.map((b) => b.hash)).toContain('ext-b');
+    });
+    expect(externalPaths.some((u) => u.includes('sources=sub%3Aa'))).toBe(true);
+    expect(externalPaths.some((u) => u.includes('sources=sub%3Ab'))).toBe(true);
+  });
+
+  it('paginates round-robin across primary, external, and popular OPDS providers until all cursors are exhausted', async () => {
+    let primaryCalls = 0;
+    const priFiller = Array.from({ length: 1000 }, (_, i) =>
+      serverItem(`pri-1-${i}`, { title: `Primary Filler ${i}` }),
+    );
+    h.fetch.mockImplementation(async (input: unknown, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      const decoded = decodeURIComponent(url);
+      if (url.includes('/search-source/proxy') && typeof init?.body === 'string') {
+        const proxyPayload = JSON.parse(init.body) as { serverUrl: string; path: string };
+        if (proxyPayload.path.includes('cursor=ext-c2')) {
+          return new Response(
+            JSON.stringify({
+              items: [serverItem('ext-2', { title: 'External Page 2' })],
+              total: 2,
+              truncated: false,
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            items: [serverItem('ext-1', { title: 'External Page 1' })],
+            total: 2,
+            truncated: true,
+            nextCursor: 'ext-c2',
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (url.includes('hub.example.com')) {
+        if (url.includes('cursor=ext-c2')) {
+          return new Response(
+            JSON.stringify({
+              items: [serverItem('ext-2', { title: 'External Page 2' })],
+              total: 2,
+              truncated: false,
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            items: [serverItem('ext-1', { title: 'External Page 1' })],
+            total: 2,
+            truncated: true,
+            nextCursor: 'ext-c2',
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (url.includes('firesidefolio.com') || decoded.includes('firesidefolio.com')) {
+        if (url.includes('page=2') || decoded.includes('page=2')) {
+          return new Response(
+            `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <id>urn:ff:2</id>
+  <title>Fireside Page 2</title>
+  <entry>
+    <id>urn:ff:book2</id>
+    <title>Fireside Page 2 Book</title>
+    <author><name>Author Two</name></author>
+    <link rel="http://opds-spec.org/acquisition" href="https://firesidefolio.com/2.epub" type="application/epub+zip" />
+  </entry>
+</feed>`,
+            { status: 200, headers: { 'content-type': 'application/atom+xml' } },
+          );
+        }
+        return new Response(
+          `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <id>urn:ff:1</id>
+  <title>Fireside Page 1</title>
+  <link rel="next" href="https://firesidefolio.com/opds/catalog/list?q=sherlock&amp;page=2" type="application/atom+xml" />
+  <entry>
+    <id>urn:ff:book1</id>
+    <title>Fireside Page 1 Book</title>
+    <author><name>Author One</name></author>
+    <link rel="http://opds-spec.org/acquisition" href="https://firesidefolio.com/1.epub" type="application/epub+zip" />
+  </entry>
+</feed>`,
+          { status: 200, headers: { 'content-type': 'application/atom+xml' } },
+        );
+      }
+
+      primaryCalls += 1;
+      if (primaryCalls === 1) {
+        return page({
+          items: [serverItem('pri-1', { title: 'Primary Page 1' }), ...priFiller.slice(1)],
+          total: 1001,
+          nextCursor: 'pri-c2',
+        });
+      }
+      return page({
+        items: [serverItem('pri-2', { title: 'Primary Page 2' })],
+        total: 1001,
+      });
+    });
+
+    const extSource = {
+      id: 'ext-multi',
+      name: 'Hub',
+      url: 'https://hub.example.com',
+      enabled: true,
+      anonymous: true,
+    };
+
+    const { result } = renderHook(() =>
+      useServerBookSearch('sherlock', true, [], {
+        immediateNonce: 1,
+        externalSources: [extSource],
+        popularCatalogsEnabled: true,
+        selectedPopularCatalogIds: ['firesidefolio'],
+      }),
+    );
+
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(result.current.books.map((b) => b.title)).toEqual(
+      expect.arrayContaining(['Primary Page 1', 'External Page 1', 'Fireside Page 1 Book']),
+    );
+    expect(result.current.truncated).toBe(true);
+
+    // Trigger loadMore until all 3 providers exhaust their cursors.
+    for (let i = 0; i < 3; i += 1) {
+      if (!result.current.truncated) break;
+      act(() => {
+        result.current.loadMore();
+      });
+      await waitFor(() => expect(result.current.loadingMore).toBe(false));
+    }
+
+    expect(result.current.truncated).toBe(false);
+    expect(result.current.books.map((b) => b.title)).toEqual(
+      expect.arrayContaining([
+        'Primary Page 1',
+        'Primary Page 2',
+        'External Page 1',
+        'External Page 2',
+        'Fireside Page 1 Book',
+        'Fireside Page 2 Book',
+      ]),
+    );
   });
 });

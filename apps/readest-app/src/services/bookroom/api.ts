@@ -250,6 +250,7 @@ export interface BookAlternate {
   quality?: string;
   filePath?: string;
   coverPath?: string;
+  detailUrl?: string;
   directDownload?: boolean;
   tier?: 'cached' | 'file' | 'online';
   cached?: boolean;
@@ -280,6 +281,9 @@ export interface ServerBook {
   pageCount?: number;
   workType?: string;
   hasCover: boolean;
+  filePath?: string;
+  coverPath?: string;
+  detailUrl?: string;
   state?: ServerBookState;
   source?: ServerBookSource;
   alternates?: BookAlternate[];

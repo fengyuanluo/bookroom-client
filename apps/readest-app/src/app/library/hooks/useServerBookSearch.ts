@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { Book } from '@/types/book';
+import type { OPDSCatalog } from '@/types/opds';
 import type { SearchSource } from '@/types/searchSource';
 import { useLibraryStore } from '@/store/libraryStore';
 import { SERVER_BOOK_SEARCH_DEBOUNCE_MS } from '@/services/constants';
@@ -13,6 +14,7 @@ import {
 import { isAbortError } from '@/services/bookroom/externalTransport';
 import { createPrimaryBookRoomProvider } from '@/services/search/providers/primaryBookRoomProvider';
 import { createExternalBookRoomProvider } from '@/services/search/providers/externalBookRoomProvider';
+import { createPopularOPDSSearchProvider } from '@/services/search/providers/opdsSearchProvider';
 import { rankWorksByRelevance } from '@/services/search/relevance';
 import { useSearchWorksStore } from '@/services/search/searchWorksStore';
 import {
@@ -38,6 +40,9 @@ export type ServerBookSearchStatus = 'idle' | 'loading' | 'ready' | 'fallback';
 export interface UseServerBookSearchOptions {
   primaryEnabled?: boolean;
   externalSources?: SearchSource[];
+  popularCatalogsEnabled?: boolean;
+  selectedPopularCatalogIds?: string[];
+  getSavedOpdsCatalogs?: () => OPDSCatalog[];
   activeSourceId?: string;
   immediateNonce?: number;
   localFallbackMatches?: Book[];
@@ -116,8 +121,13 @@ export function useServerBookSearch(
 ): ServerBookSearchState {
   const primaryEnabled = options?.primaryEnabled ?? true;
   const externalSources = options?.externalSources ?? [];
+  const popularCatalogsEnabled = options?.popularCatalogsEnabled ?? false;
+  const selectedPopularCatalogIds = options?.selectedPopularCatalogIds;
   const immediateNonce = options?.immediateNonce ?? 0;
   const localFallbackMatches = options?.localFallbackMatches;
+
+  const getSavedOpdsCatalogsRef = useRef(options?.getSavedOpdsCatalogs);
+  getSavedOpdsCatalogsRef.current = options?.getSavedOpdsCatalogs;
 
   const [internalActiveSourceId, setInternalActiveSourceId] = useState<string>(
     options?.activeSourceId ?? 'all',
@@ -134,6 +144,9 @@ export function useServerBookSearch(
 
   const retryRequestedRef = useRef(false);
   const prevImmediateNonceRef = useRef(immediateNonce);
+  const prevQueryRef = useRef<string>('');
+  const prevProvidersKeyRef = useRef<string>('');
+  const lastPaginatedSourceIdRef = useRef<string | null>(null);
   const loadMoreControllerRef = useRef<AbortController | null>(null);
   const activeQueryRef = useRef<string>('');
   const searchEpochRef = useRef(0);
@@ -150,7 +163,7 @@ export function useServerBookSearch(
 
   const trimmed = query?.trim() ?? '';
 
-  // Stable provider key covering all connection/auth/proxy fields (B8) so edits trigger clean re-search
+  // Stable provider key covering all connection/auth/proxy/sub-source fields so edits trigger clean re-search
   // while unrelated object references don't cancel in-flight searches.
   const externalKey = externalSources
     .map((s) =>
@@ -164,9 +177,15 @@ export function useServerBookSearch(
         s.password ?? '',
         s.allowSelfSignedCert === false ? '0' : '1',
         s.viaProxy ? '1' : '0',
+        (s.selectedSubSources ?? []).join(','),
       ].join('\0'),
     )
     .join('|');
+
+  const popularKey = popularCatalogsEnabled
+    ? `1:${(selectedPopularCatalogIds ?? []).join(',')}`
+    : '0';
+  const providersKey = `${primaryEnabled ? '1' : '0'}|${externalKey}|${popularKey}`;
 
   const providers = useMemo<SearchSourceProvider[]>(() => {
     const list: SearchSourceProvider[] = [];
@@ -178,9 +197,17 @@ export function useServerBookSearch(
         list.push(createExternalBookRoomProvider(src));
       }
     }
+    if (popularCatalogsEnabled) {
+      list.push(
+        createPopularOPDSSearchProvider({
+          selectedCatalogIds: selectedPopularCatalogIds,
+          getSavedCatalogs: () => getSavedOpdsCatalogsRef.current?.() ?? [],
+        }),
+      );
+    }
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [primaryEnabled, externalKey]);
+  }, [providersKey]);
 
   const providersRef = useRef(providers);
   providersRef.current = providers;
@@ -453,6 +480,7 @@ export function useServerBookSearch(
   useEffect(() => {
     loadMoreControllerRef.current?.abort();
     loadMoreControllerRef.current = null;
+    lastPaginatedSourceIdRef.current = null;
     loadingMoreRef.current = false;
     setLoadingMore(false);
     setLoadMoreError(false);
@@ -461,6 +489,12 @@ export function useServerBookSearch(
 
     const immediateTriggered = prevImmediateNonceRef.current !== immediateNonce;
     prevImmediateNonceRef.current = immediateNonce;
+    const onlyProvidersChanged =
+      trimmed.length > 0 &&
+      trimmed === prevQueryRef.current &&
+      providersKey !== prevProvidersKeyRef.current;
+    prevQueryRef.current = trimmed;
+    prevProvidersKeyRef.current = providersKey;
 
     if (!enabled || !trimmed || providers.length === 0) {
       activeQueryRef.current = '';
@@ -491,7 +525,8 @@ export function useServerBookSearch(
       providerStatuses: initialStatuses,
     }));
 
-    const delay = isRetry || immediateTriggered ? 0 : SERVER_BOOK_SEARCH_DEBOUNCE_MS;
+    const delay =
+      isRetry || immediateTriggered || onlyProvidersChanged ? 0 : SERVER_BOOK_SEARCH_DEBOUNCE_MS;
     const timer = setTimeout(() => {
       if (searchEpochRef.current !== epoch) return;
       // Clear previous query's works once the debounced search actually fires.
@@ -513,7 +548,16 @@ export function useServerBookSearch(
       clearTimeout(timer);
       abortAllSources();
     };
-  }, [trimmed, enabled, retryNonce, immediateNonce, providers, abortAllSources, runProviderSearch]);
+  }, [
+    trimmed,
+    enabled,
+    retryNonce,
+    immediateNonce,
+    providers,
+    providersKey,
+    abortAllSources,
+    runProviderSearch,
+  ]);
 
   useEffect(() => {
     setLoadMoreError(false);
@@ -571,15 +615,36 @@ export function useServerBookSearch(
       const activeQuery = activeQueryRef.current;
       if (!enabled || !activeQuery || loadingMoreRef.current) return;
 
-      const candidateStatus = targetSourceId
-        ? currentRaw.providerStatuses.find((s) => s.sourceId === targetSourceId && s.nextCursor)
-        : activeSourceId !== 'all'
-          ? currentRaw.providerStatuses.find((s) => s.sourceId === activeSourceId && s.nextCursor)
-          : (currentRaw.providerStatuses.find(
-              (s) => s.sourceId === PRIMARY_SOURCE_ID && s.nextCursor,
-            ) ?? currentRaw.providerStatuses.find((s) => Boolean(s.nextCursor)));
+      let candidateStatus: ProviderStatusEntry | undefined;
+      if (targetSourceId) {
+        candidateStatus = currentRaw.providerStatuses.find(
+          (s) => s.sourceId === targetSourceId && Boolean(s.nextCursor),
+        );
+      } else if (activeSourceId !== 'all') {
+        candidateStatus = currentRaw.providerStatuses.find(
+          (s) => s.sourceId === activeSourceId && Boolean(s.nextCursor),
+        );
+      } else {
+        const statuses = currentRaw.providerStatuses;
+        const lastId = lastPaginatedSourceIdRef.current;
+        if (!lastId) {
+          candidateStatus =
+            statuses.find((s) => s.sourceId === PRIMARY_SOURCE_ID && Boolean(s.nextCursor)) ??
+            statuses.find((s) => Boolean(s.nextCursor));
+        } else {
+          const lastIdx = statuses.findIndex((s) => s.sourceId === lastId);
+          for (let offset = 1; offset <= statuses.length; offset++) {
+            const candidate = statuses[(Math.max(0, lastIdx) + offset) % statuses.length];
+            if (candidate?.nextCursor) {
+              candidateStatus = candidate;
+              break;
+            }
+          }
+        }
+      }
 
       if (!candidateStatus?.nextCursor) return;
+      lastPaginatedSourceIdRef.current = candidateStatus.sourceId;
       const sentCursor = candidateStatus.nextCursor;
       const provider = providersRef.current.find((p) => p.id === candidateStatus.sourceId);
       if (!provider) return;
@@ -597,6 +662,28 @@ export function useServerBookSearch(
           const result = await provider.search(activeQuery, {
             signal: controller.signal,
             cursor: sentCursor,
+            onWarning: (w) => {
+              if (controller.signal.aborted || searchEpochRef.current !== epoch) return;
+              setRaw((prev) => {
+                const warning: SearchStreamWarning = {
+                  sourceId: provider.id,
+                  sourceName: provider.name,
+                  provider: w.provider,
+                  providerName: w.providerName,
+                  code: w.code,
+                  message: w.message,
+                };
+                const dup = prev.warnings.some(
+                  (existing) =>
+                    existing.sourceId === warning.sourceId &&
+                    existing.provider === warning.provider &&
+                    existing.code === warning.code &&
+                    existing.message === warning.message,
+                );
+                if (dup) return prev;
+                return { ...prev, warnings: [...prev.warnings, warning] };
+              });
+            },
           });
           if (
             controller.signal.aborted ||
