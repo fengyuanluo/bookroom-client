@@ -272,11 +272,31 @@ const deserializeObjectValuedPaths = (patch: Record<string, unknown>): void => {
   }
 };
 
+const normalizeSelectedPopularCatalogIds = (raw: unknown): string[] | undefined => {
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const entry of raw) {
+    if (typeof entry !== 'string') continue;
+    const trimmed = entry.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    out.push(trimmed);
+  }
+  return out;
+};
+
 const unwrapSettingsFields = (fields: FieldsObject): Record<string, unknown> => {
   const out: Record<string, unknown> = {};
   for (const path of SETTINGS_WHITELIST) {
     const v = unwrap(fields[path]);
-    if (v !== undefined) out[path] = v;
+    if (v === undefined) continue;
+    if (path === 'selectedPopularCatalogIds') {
+      const normalized = normalizeSelectedPopularCatalogIds(v);
+      if (normalized !== undefined) out[path] = normalized;
+    } else {
+      out[path] = v;
+    }
   }
   return out;
 };
@@ -308,7 +328,13 @@ export const settingsAdapter: ReplicaAdapter<SettingsRemoteRecord> = {
     const patch: Record<string, unknown> = {};
     for (const path of SETTINGS_WHITELIST) {
       const v = fields[path];
-      if (v !== undefined) writePath(patch, path, v);
+      if (v === undefined) continue;
+      if (path === 'selectedPopularCatalogIds') {
+        const normalized = normalizeSelectedPopularCatalogIds(v);
+        if (normalized !== undefined) writePath(patch, path, normalized);
+      } else {
+        writePath(patch, path, v);
+      }
     }
     deserializeObjectValuedPaths(patch);
     return { name: 'singleton', patch: patch as Partial<SystemSettings> };

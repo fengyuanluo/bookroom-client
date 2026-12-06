@@ -85,6 +85,11 @@ vi.mock('@/services/environment', () => ({
 }));
 
 import {
+  applySearchSourceImportItems,
+  buildSearchSourceImportPreview,
+  exportSearchSourcesToJson,
+} from '@/components/settings/integrations/SearchSourceManager';
+import {
   computeSearchSourceContentId,
   SEARCH_SOURCE_KIND,
   searchSourceAdapter,
@@ -240,6 +245,185 @@ describe('useSearchSourceStore', () => {
 
     expect(h.settings.searchSources).toEqual([]);
     expect(h.publishDelete).toHaveBeenCalledWith('search_source', added.contentId);
+  });
+
+  test('applyRemoteSource clears credentials when remote sends empty strings and preserves selectedSubSources when omitted (CLI-P1-09)', () => {
+    const store = useSearchSourceStore.getState();
+    const added = store.addSource({
+      name: 'Private',
+      url: 'https://priv.example.com',
+      username: 'bob',
+      password: 'pw',
+      anonymous: false,
+      selectedSubSources: ['sub:1', 'sub:2'],
+    });
+
+    // Simulate unpacking a remote row where username/password were explicitly cleared to ""
+    // and selectedSubSources was omitted (partial edit from another device).
+    const row: ReplicaRow = {
+      user_id: 'u1',
+      kind: 'search_source',
+      replica_id: added.contentId!,
+      fields_jsonb: {
+        name: { v: 'Public Now', t: HLC_A, s: 'dev-a' },
+        url: { v: 'https://priv.example.com', t: HLC_A, s: 'dev-a' },
+        enabled: { v: true, t: HLC_A, s: 'dev-a' },
+        anonymous: { v: true, t: HLC_A, s: 'dev-a' },
+        username: { v: '', t: HLC_A, s: 'dev-a' },
+        password: { v: '', t: HLC_A, s: 'dev-a' },
+      },
+      manifest_jsonb: null,
+      deleted_at_ts: null,
+      reincarnation: null,
+      updated_at_ts: HLC_A,
+      schema_version: 1,
+    };
+    const unpacked = searchSourceAdapter.unpackRow(row, '')!;
+    store.applyRemoteSource(unpacked);
+
+    const updated = useSearchSourceStore.getState().findByContentId(added.contentId!);
+    expect(updated?.username).toBeUndefined();
+    expect(updated?.password).toBeUndefined();
+    expect(updated?.selectedSubSources).toEqual(['sub:1', 'sub:2']);
+
+    // Remote row explicitly sending selectedSubSources: [] clears local selectedSubSources.
+    const clearSubRow: ReplicaRow = {
+      ...row,
+      fields_jsonb: {
+        ...row.fields_jsonb,
+        selectedSubSources: { v: [], t: HLC_A, s: 'dev-a' },
+      },
+    };
+    store.applyRemoteSource(searchSourceAdapter.unpackRow(clearSubRow, '')!);
+    expect(
+      useSearchSourceStore.getState().findByContentId(added.contentId!)?.selectedSubSources,
+    ).toBeUndefined();
+  });
+
+  test('unrelated updateSource/reorderSources omit selectedSubSources when undefined (CLI-P1-09)', () => {
+    const store = useSearchSourceStore.getState();
+    const s1 = store.addSource({ name: 'S1', url: 'https://s1.example.com' });
+    const s2 = store.addSource({ name: 'S2', url: 'https://s2.example.com' });
+    h.publishUpsert.mockClear();
+
+    store.updateSource(s1.id, { enabled: false });
+    expect(h.publishUpsert).toHaveBeenLastCalledWith(
+      'search_source',
+      expect.objectContaining({ id: s1.id, enabled: false }),
+      s1.contentId,
+      s1.reincarnation,
+      [],
+      ['selectedSubSources'],
+    );
+
+    h.publishUpsert.mockClear();
+    store.reorderSources([s2.id, s1.id]);
+    expect(h.publishUpsert).toHaveBeenCalledTimes(2);
+    for (const call of h.publishUpsert.mock.calls) {
+      expect(call[5]).toEqual(['selectedSubSources']);
+    }
+  });
+
+  test('URL change tombstones old contentId and remote delete/credential-change clears extSession (CLI-P1-10)', () => {
+    const store = useSearchSourceStore.getState();
+    const added = store.addSource({
+      name: 'Ext',
+      url: 'https://old.example.com',
+      username: 'alice',
+      password: 'pw',
+      anonymous: false,
+    });
+    const oldContentId = added.contentId!;
+    localStorage.setItem(
+      `bookroom:extSession:${added.id}`,
+      JSON.stringify({ accessToken: 'tok-1', refreshToken: 'ref-1', expiresAt: 9999999999999 }),
+    );
+
+    // Changing URL tombstones old contentId and clears extSession.
+    h.publishDelete.mockClear();
+    const updated = store.updateSource(added.id, { url: 'https://new.example.com' });
+    expect(updated?.contentId).not.toBe(oldContentId);
+    expect(h.publishDelete).toHaveBeenCalledWith('search_source', oldContentId);
+    expect(localStorage.getItem(`bookroom:extSession:${added.id}`)).toBeNull();
+
+    // Remote credential rotation clears extSession; name-only remote update keeps it.
+    localStorage.setItem(
+      `bookroom:extSession:${added.id}`,
+      JSON.stringify({ accessToken: 'tok-2', refreshToken: 'ref-2', expiresAt: 9999999999999 }),
+    );
+    store.applyRemoteSource({
+      ...updated!,
+      name: 'Renamed Only',
+    });
+    expect(localStorage.getItem(`bookroom:extSession:${added.id}`)).not.toBeNull();
+
+    store.applyRemoteSource({
+      ...updated!,
+      password: 'new-password',
+    });
+    expect(localStorage.getItem(`bookroom:extSession:${added.id}`)).toBeNull();
+
+    // Remote soft delete clears extSession.
+    localStorage.setItem(
+      `bookroom:extSession:${added.id}`,
+      JSON.stringify({ accessToken: 'tok-3', refreshToken: 'ref-3', expiresAt: 9999999999999 }),
+    );
+    store.softDeleteByContentId(updated!.contentId!);
+    expect(localStorage.getItem(`bookroom:extSession:${added.id}`)).toBeNull();
+  });
+
+  test('JSON import update preserves credentials & sortOrder when omitted and clears only on explicit anonymous=true (CLI-P1-06)', () => {
+    const store = useSearchSourceStore.getState();
+    const added = store.addSource({
+      name: 'Auth Hub',
+      url: 'https://hub.example.com',
+      username: 'alice',
+      password: 'secret',
+      anonymous: false,
+      sortOrder: 3,
+      selectedSubSources: ['sub:a'],
+    });
+
+    // Export without credentials, rename in JSON, re-import -> credentials and sortOrder survive.
+    const exported = JSON.parse(exportSearchSourcesToJson([added], false)) as Array<
+      Record<string, unknown>
+    >;
+    exported[0]!['name'] = 'Auth Hub Renamed';
+    const preview = buildSearchSourceImportPreview(
+      JSON.stringify(exported),
+      useSearchSourceStore.getState().sources,
+    );
+    expect(preview.items[0]?.status).toBe('update');
+    applySearchSourceImportItems(preview.items);
+
+    const afterUpdate = useSearchSourceStore.getState().findByContentId(added.contentId!);
+    expect(afterUpdate?.name).toBe('Auth Hub Renamed');
+    expect(afterUpdate?.username).toBe('alice');
+    expect(afterUpdate?.password).toBe('secret');
+    expect(afterUpdate?.anonymous).toBe(false);
+    expect(afterUpdate?.sortOrder).toBe(3);
+
+    // Explicit anonymous: true clears local credentials AND emits clearedFields on replica publish.
+    h.publishUpsert.mockClear();
+    const previewAnon = buildSearchSourceImportPreview(
+      JSON.stringify([{ name: 'Public Hub', url: 'https://hub.example.com', anonymous: true }]),
+      useSearchSourceStore.getState().sources,
+    );
+    expect(previewAnon.items[0]?.status).toBe('update');
+    applySearchSourceImportItems(previewAnon.items);
+
+    const afterAnon = useSearchSourceStore.getState().findByContentId(added.contentId!);
+    expect(afterAnon?.anonymous).toBe(true);
+    expect(afterAnon?.username).toBeUndefined();
+    expect(afterAnon?.password).toBeUndefined();
+    expect(h.publishUpsert).toHaveBeenLastCalledWith(
+      'search_source',
+      expect.objectContaining({ anonymous: true }),
+      added.contentId,
+      added.reincarnation,
+      ['username', 'password'],
+      expect.any(Array),
+    );
   });
 });
 

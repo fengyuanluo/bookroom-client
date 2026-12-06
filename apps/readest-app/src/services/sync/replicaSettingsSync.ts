@@ -334,8 +334,18 @@ const runPublishPass = async (settings: SystemSettings): Promise<void> => {
   const dictionarySync = isSyncCategoryEnabled('dictionary');
 
   for (const path of SETTINGS_WHITELIST) {
-    const current = readPath(settings, path);
-    if (current === undefined) continue;
+    let current = readPath(settings, path);
+    if (current === undefined) {
+      if (
+        path === 'selectedPopularCatalogIds' &&
+        Array.isArray(lastPublishedFields.get(path)) &&
+        (lastPublishedFields.get(path) as unknown[]).length > 0
+      ) {
+        current = [];
+      } else {
+        continue;
+      }
+    }
     if (!dictionarySync && DICTIONARY_PATHS.has(path)) continue;
 
     if (ENCRYPTED_PATHS.has(path)) {
@@ -578,6 +588,12 @@ const mergeSettings = (current: SystemSettings, patch: Partial<SystemSettings>):
     // whitelist, so the remote patch never sends it. Spread-with-current
     // preserves it when the remote updates the synced sub-fields.
     out.dictionarySettings = { ...current.dictionarySettings, ...patch.dictionarySettings };
+  }
+  if (
+    Array.isArray(patch.selectedPopularCatalogIds) &&
+    patch.selectedPopularCatalogIds.length === 0
+  ) {
+    out.selectedPopularCatalogIds = undefined;
   }
   return out;
 };

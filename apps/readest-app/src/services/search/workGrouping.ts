@@ -406,7 +406,8 @@ export function serverBookToCandidates(
   let primaryDetailUrl = item.detailUrl;
   let primaryDirectDownload: boolean | undefined;
 
-  if (isSupportedServerFormat(item.format)) {
+  const normFormat = (item.format ?? '').toUpperCase();
+  if (isSupportedServerFormat(normFormat)) {
     const subSourceId = item.source?.id;
     const subSourceName = item.source?.name;
     const upstreamSourceName =
@@ -416,7 +417,7 @@ export function serverBookToCandidates(
       ? item.alternates.find(
           (alt) =>
             (alt.sourceId || undefined) === subSourceId &&
-            (alt.format ?? item.format).toUpperCase() === item.format,
+            (alt.format ?? normFormat).toUpperCase() === normFormat,
         )
       : undefined;
     primaryFilePath = primaryFilePath ?? matchingAlt?.filePath;
@@ -427,7 +428,7 @@ export function serverBookToCandidates(
     primaryDetailUrl = primaryDetailUrl ?? matchingAlt?.detailUrl;
     primaryDirectDownload = matchingAlt?.directDownload;
 
-    const candidateId = [opts.topSourceId, subSourceId ?? '', item.hash, item.format].join(':');
+    const candidateId = [opts.topSourceId, subSourceId ?? '', item.hash, normFormat].join(':');
 
     candidates.push({
       candidateId,
@@ -439,7 +440,7 @@ export function serverBookToCandidates(
       upstreamSourceName,
       bookId: item.hash,
       hash: item.hash,
-      format: item.format,
+      format: normFormat,
       size: item.size,
       title: item.title,
       authors: item.authors,
@@ -468,11 +469,11 @@ export function serverBookToCandidates(
   if (Array.isArray(item.alternates)) {
     const primarySubSourceId = item.source?.id;
     for (const alt of item.alternates) {
-      const altFormat = (alt.format ?? item.format ?? '').toUpperCase();
+      const altFormat = (alt.format ?? normFormat).toUpperCase();
       if (
-        isSupportedServerFormat(item.format) &&
+        isSupportedServerFormat(normFormat) &&
         (alt.sourceId || undefined) === primarySubSourceId &&
-        altFormat === item.format &&
+        altFormat === normFormat &&
         alt.filePath === primaryFilePath &&
         alt.detailUrl === primaryDetailUrl
       ) {

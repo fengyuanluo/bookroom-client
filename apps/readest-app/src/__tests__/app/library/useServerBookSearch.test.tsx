@@ -795,4 +795,62 @@ describe('searchLibraryBooks & serverBookToBook', () => {
       ]),
     );
   });
+
+  it('keeps cumulative total >= loaded count across OPDS loadMore pages (CLI-P2-04)', async () => {
+    h.fetch.mockImplementation(async (input: unknown) => {
+      const url = String(input instanceof Request ? input.url : input);
+      const decoded = decodeURIComponent(url);
+      if (decoded.includes('page=2')) {
+        return new Response(
+          `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <id>urn:ff:2</id>
+  <title>Fireside Page 2</title>
+  <entry>
+    <id>urn:ff:b2</id>
+    <title>Fireside Book 2</title>
+    <author><name>Author Two</name></author>
+    <link rel="http://opds-spec.org/acquisition" href="https://firesidefolio.com/2.epub" type="application/epub+zip" />
+  </entry>
+</feed>`,
+          { status: 200, headers: { 'content-type': 'application/atom+xml' } },
+        );
+      }
+      return new Response(
+        `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <id>urn:ff:1</id>
+  <title>Fireside Page 1</title>
+  <link rel="next" href="https://firesidefolio.com/opds/catalog/list?q=sherlock&amp;page=2" type="application/atom+xml" />
+  <entry>
+    <id>urn:ff:b1</id>
+    <title>Fireside Book 1</title>
+    <author><name>Author One</name></author>
+    <link rel="http://opds-spec.org/acquisition" href="https://firesidefolio.com/1.epub" type="application/epub+zip" />
+  </entry>
+</feed>`,
+        { status: 200, headers: { 'content-type': 'application/atom+xml' } },
+      );
+    });
+
+    const { result } = renderHook(() =>
+      useServerBookSearch('sherlock', true, [], {
+        immediateNonce: 1,
+        primaryEnabled: false,
+        popularCatalogsEnabled: true,
+        selectedPopularCatalogIds: ['firesidefolio'],
+      }),
+    );
+
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(result.current.total).toBe(1);
+    expect(result.current.truncated).toBe(true);
+
+    act(() => {
+      result.current.loadMore();
+    });
+    await waitFor(() => expect(result.current.loadingMore).toBe(false));
+    expect(result.current.books).toHaveLength(2);
+    expect(result.current.total).toBe(2);
+  });
 });

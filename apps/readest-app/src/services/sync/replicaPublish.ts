@@ -27,6 +27,7 @@ export const publishReplicaUpsert = async <T>(
   contentId: string,
   reincarnation?: string,
   clearedFields: readonly string[] = [],
+  omitFields: readonly string[] = [],
 ): Promise<void> => {
   if (!isSyncCategoryEnabled(kind)) return;
   const ctx = getReplicaSync();
@@ -37,6 +38,9 @@ export const publishReplicaUpsert = async <T>(
   if (!userId) return;
 
   const packed = adapter.pack(record);
+  for (const field of omitFields) {
+    delete packed[field];
+  }
   // Credentials meta-toggle (default OFF): when the user hasn't opted
   // into syncing sensitive fields, drop adapter.encryptedFields from
   // the packed object before the crypto middleware ever sees them. No

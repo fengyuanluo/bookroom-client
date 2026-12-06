@@ -75,6 +75,7 @@ export interface ImportPreviewItem {
   normalizedUrl?: string;
   contentId?: string;
   source?: Omit<SearchSource, 'id'>;
+  explicitAnonymous?: boolean;
   error?: string;
 }
 
@@ -156,8 +157,8 @@ export function buildSearchSourceImportPreview(
     const allowSelfSignedCert =
       typeof rec['allowSelfSignedCert'] === 'boolean' ? rec['allowSelfSignedCert'] : true;
     const viaProxy = typeof rec['viaProxy'] === 'boolean' ? rec['viaProxy'] : undefined;
-    const anonymous =
-      typeof rec['anonymous'] === 'boolean' ? rec['anonymous'] : !username && !password;
+    const hasExplicitAnonymous = typeof rec['anonymous'] === 'boolean';
+    const anonymous = hasExplicitAnonymous ? (rec['anonymous'] as boolean) : !username && !password;
     const rawSubSources = Array.isArray(rec['selectedSubSources'])
       ? rec['selectedSubSources']
           .filter((v): v is string => typeof v === 'string')
@@ -172,11 +173,12 @@ export function buildSearchSourceImportPreview(
       const sameSubSources =
         JSON.stringify(existing.selectedSubSources ?? []) ===
         JSON.stringify(selectedSubSources ?? []);
+      const effectiveAnonymous = hasExplicitAnonymous ? anonymous : existing.anonymous;
       const sameFields =
         existing.name === rawName &&
         (existing.group ?? undefined) === group &&
         existing.enabled === enabled &&
-        existing.anonymous === anonymous &&
+        existing.anonymous === effectiveAnonymous &&
         Boolean(existing.viaProxy) === Boolean(viaProxy) &&
         sameSubSources &&
         (username === undefined || existing.username === username) &&
@@ -190,6 +192,7 @@ export function buildSearchSourceImportPreview(
       rawUrl,
       normalizedUrl,
       contentId,
+      explicitAnonymous: hasExplicitAnonymous,
       source: {
         contentId,
         name: rawName,
@@ -207,6 +210,45 @@ export function buildSearchSourceImportPreview(
   }
 
   return { items };
+}
+
+export function applySearchSourceImportItems(items: ImportPreviewItem[]): number {
+  const { findByContentId, addSource, updateSource } = useSearchSourceStore.getState();
+  let importedCount = 0;
+  for (const item of items) {
+    if (item.status === 'invalid' || item.status === 'existing' || !item.source) continue;
+    const normalizedUrl = normalizeSearchSourceUrl(item.source.url) || item.source.url;
+    const existing = item.contentId ? findByContentId(item.contentId) : undefined;
+    if (item.status === 'update' && existing && !existing.deletedAt) {
+      const switchedToAnonymous = Boolean(item.explicitAnonymous && item.source.anonymous);
+      const subSourcesTouched =
+        item.source.selectedSubSources !== undefined || existing.selectedSubSources !== undefined;
+      updateSource(existing.id, {
+        name: item.source.name,
+        url: normalizedUrl,
+        group: item.source.group,
+        enabled: item.source.enabled,
+        anonymous: switchedToAnonymous
+          ? true
+          : item.explicitAnonymous
+            ? item.source.anonymous
+            : existing.anonymous,
+        allowSelfSignedCert: item.source.allowSelfSignedCert,
+        viaProxy: item.source.viaProxy,
+        ...(subSourcesTouched ? { selectedSubSources: item.source.selectedSubSources } : {}),
+        username: switchedToAnonymous ? '' : (item.source.username ?? existing.username),
+        password: switchedToAnonymous ? '' : (item.source.password ?? existing.password),
+        sortOrder: existing.sortOrder,
+      });
+    } else {
+      addSource({
+        ...item.source,
+        url: normalizedUrl,
+      });
+    }
+    importedCount += 1;
+  }
+  return importedCount;
 }
 
 export function exportSearchSourcesToJson(
@@ -334,7 +376,8 @@ const SearchSourceManager: React.FC<SearchSourceManagerProps> = ({ onBack }) => 
     if (subSourcePickerTarget.kind === 'popular') {
       const updated = {
         ...settings,
-        selectedPopularCatalogIds: nextSelectedIds,
+        selectedPopularCatalogIds:
+          nextSelectedIds && nextSelectedIds.length > 0 ? nextSelectedIds : [],
       };
       setSettings(updated);
       await saveSettings(envConfig, updated);
@@ -481,15 +524,7 @@ const SearchSourceManager: React.FC<SearchSourceManagerProps> = ({ onBack }) => 
 
   const handleConfirmImport = async () => {
     if (!importPreview || importPreview.parseError) return;
-    let importedCount = 0;
-    for (const item of importPreview.items) {
-      if (item.status === 'invalid' || item.status === 'existing' || !item.source) continue;
-      addSource({
-        ...item.source,
-        url: normalizeSearchSourceUrl(item.source.url) || item.source.url,
-      });
-      importedCount += 1;
-    }
+    const importedCount = applySearchSourceImportItems(importPreview.items);
     await saveSearchSources(envConfig);
     setShowImportPanel(false);
     setImportText('');

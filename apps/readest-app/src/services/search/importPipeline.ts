@@ -16,6 +16,7 @@ import {
   fetchExternalBookCoverBlob,
   resolveExternalFullUrl,
 } from '@/services/bookroom/externalClient';
+import { ExternalSourceError } from '@/services/bookroom/externalTransport';
 import {
   getValidExternalAccessToken,
   isAnonymousSearchSource,
@@ -89,9 +90,10 @@ export interface ImportCandidateResult {
   via: 'server-import' | 'client-upload' | 'local-ingest';
 }
 
-export const shouldFallbackImport = (status?: number, _problemType?: string): boolean => {
+export const shouldFallbackImport = (status?: number, problemType?: string): boolean => {
   if (!status || status === 0) return true;
-  if (status === 404) return true;
+  if (status === 404 || status === 502 || status === 504) return true;
+  if (status === 422 && problemType?.includes('ssrf-blocked')) return true;
   return false;
 };
 
@@ -137,7 +139,7 @@ const extractDirectDownloadFromHtml = (
       /\.(?:epub3?|azw3?|mobi|fb2(?:\.zip)?|fbz|pdf|cbz|txt)(?:[?#]|$)/i.test(resolved) ||
       /[?&]format=/i.test(resolved) ||
       a.hasAttribute('download') ||
-      /\/(?:download|get|ebooks)\//i.test(resolved);
+      /\/(?:download|get|ebooks)(?:\/|$|[?#])/i.test(resolved);
     if (!looksLikeFileOrDownload) continue;
 
     candidates.push({ url: resolved, format: fmt, rank: rankMap[fmt] ?? 99 });
@@ -182,8 +184,11 @@ async function resolvePopularOPDSCandidate(
 
   const text = await res.text();
   const baseURL = resolveResponseBaseUrl(res, detailUrl);
+  const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
+  const looksLikeHtmlDoc =
+    contentType.includes('text/html') || /^\s*(?:<!doctype\s+html|<html[\s>])/i.test(text);
 
-  if (looksLikeXMLContent(text)) {
+  if (!looksLikeHtmlDoc && looksLikeXMLContent(text)) {
     const parsed = parseOPDSSearchFeed(text, baseURL, {
       id: candidate.subSourceId || 'opds',
       name: candidate.subSourceName || candidate.topSourceName,
@@ -210,17 +215,17 @@ async function resolvePopularOPDSCandidate(
         detailUrl: undefined,
       };
     }
-  } else {
-    const direct = extractDirectDownloadFromHtml(text, baseURL);
-    if (direct) {
-      return {
-        ...candidate,
-        format: direct.format,
-        filePath: direct.url,
-        directDownload: true,
-        detailUrl: undefined,
-      };
-    }
+  }
+
+  const direct = extractDirectDownloadFromHtml(text, baseURL);
+  if (direct) {
+    return {
+      ...candidate,
+      format: direct.format,
+      filePath: direct.url,
+      directDownload: true,
+      detailUrl: undefined,
+    };
   }
 
   throw new BookImportError(
@@ -293,6 +298,14 @@ const buildCandidateFilename = (
   return `${base}.${ext}`;
 };
 
+const isSameUrlOrigin = (a: string, b: string): boolean => {
+  try {
+    return new URL(a).origin === new URL(b).origin;
+  } catch {
+    return false;
+  }
+};
+
 async function postPrimaryBookImport(
   candidate: SearchCandidate,
   opts: {
@@ -323,6 +336,7 @@ async function postPrimaryBookImport(
         candidate.coverPath ?? `/api/v1/books/${encodeURIComponent(candidate.bookId)}/cover`,
       )
     : undefined;
+  const sameFileOrigin = isSameUrlOrigin(fileUrl, source.url);
 
   let usedExtToken: string | null = null;
   let extHeaders: Record<string, string> | undefined;
@@ -335,7 +349,7 @@ async function postPrimaryBookImport(
     if (Object.keys(merged).length > 0) {
       extHeaders = merged;
     }
-  } else if (!isAnonymousSearchSource(source)) {
+  } else if (!isAnonymousSearchSource(source) && sameFileOrigin) {
     usedExtToken = await getValidExternalAccessToken(source);
     if (usedExtToken) {
       extHeaders = { Authorization: `Bearer ${usedExtToken}` };
@@ -398,6 +412,7 @@ async function postPrimaryBookImport(
     const msgText = `${problem?.detail ?? ''} ${problem?.title ?? ''}`;
     const isUpstream401 =
       !isAnonymousSearchSource(source) &&
+      sameFileOrigin &&
       (response.headers.get('X-Proxy-Upstream-Status') === '401' ||
         ((response.status === 502 || response.status === 401) &&
           (/\b401\b/.test(msgText) || problem?.type?.includes('upstream-auth'))));
@@ -721,6 +736,9 @@ export async function importExternalCandidate(
       return { book, via: 'server-import' };
     } catch (err) {
       if (signal?.aborted) throw err;
+      if (err instanceof ExternalSourceError) {
+        throw err;
+      }
       if (err instanceof BookImportError) {
         const allowFallback =
           candidate.topSourceId === POPULAR_OPDS_SOURCE_ID

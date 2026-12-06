@@ -240,4 +240,28 @@ describe('exploreClient', () => {
     );
     expect(serverSpanRows.map((r) => r.map((x) => x.span))).toEqual([[4, 2]]);
   });
+
+  it('treats proxy 400 "Invalid endpoint" as null only for /explore/catalog, surfacing errors on kinds/action (CLI-P1-11)', async () => {
+    h.fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ detail: 'Invalid endpoint' }), { status: 400 }),
+    );
+    expect(await getExploreCatalog({ kind: 'primary' })).toBeNull();
+
+    h.fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ detail: 'Invalid endpoint' }), { status: 400 }),
+    );
+    await expect(getExploreKinds({ kind: 'primary' }, 'legado:123')).rejects.toThrow(
+      'Invalid endpoint',
+    );
+
+    h.tauriFetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ detail: 'Invalid endpoint' }), { status: 400 }),
+    );
+    await expect(
+      runExploreAction({ kind: 'external', source: extSource }, 'legado:123', {
+        kindId: 'k1',
+        value: 'x',
+      }),
+    ).rejects.toThrow(ExternalSourceError);
+  });
 });

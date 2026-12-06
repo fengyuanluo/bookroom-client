@@ -1249,3 +1249,60 @@ describe('Forget a WebDAV / S3 connection (#7799)', () => {
     expect(useSettingsStore.getState().settings[kind]).toMatchObject(connections[kind].forgotten);
   });
 });
+
+describe('selectedPopularCatalogIds sync reset (CLI-P1-03)', () => {
+  const makeCleanSettings = (overrides: Partial<SystemSettings> = {}): SystemSettings =>
+    makeSettings({
+      webdav: {
+        serverUrl: '',
+        username: '',
+        password: '',
+        rootPath: '',
+      } as SystemSettings['webdav'],
+      ...overrides,
+    });
+
+  test('clearing selectedPopularCatalogIds to undefined or [] after selecting a subset publishes [] and clears remote peers', async () => {
+    // 1. Fresh boot with undefined must NOT spuriously publish [].
+    const initial = makeCleanSettings();
+    initSettingsSync(initial);
+    await publishSettingsIfChanged(initial);
+    expect(publishMock).not.toHaveBeenCalled();
+
+    // 2. Selecting a subset publishes ['gutenberg'].
+    const subset = makeCleanSettings({ selectedPopularCatalogIds: ['gutenberg'] });
+    await publishSettingsIfChanged(subset);
+    expect(publishMock).toHaveBeenCalledTimes(1);
+    expect(publishMock.mock.calls[0]![1].patch.selectedPopularCatalogIds).toEqual(['gutenberg']);
+    publishMock.mockClear();
+
+    // 3. Clearing back to All (undefined) must publish [] instead of skipping!
+    const clearedUndefined = makeCleanSettings({ selectedPopularCatalogIds: undefined });
+    await publishSettingsIfChanged(clearedUndefined);
+    expect(publishMock).toHaveBeenCalledTimes(1);
+    expect(publishMock.mock.calls[0]![1].patch.selectedPopularCatalogIds).toEqual([]);
+    publishMock.mockClear();
+
+    // 4. Subsequent saves with undefined or [] are no-ops.
+    await publishSettingsIfChanged(makeCleanSettings({ selectedPopularCatalogIds: undefined }));
+    await publishSettingsIfChanged(makeCleanSettings({ selectedPopularCatalogIds: [] }));
+    expect(publishMock).not.toHaveBeenCalled();
+
+    // 5. Device B receiving [] clears its local subset to undefined and does not echo back.
+    await __resetSettingsSyncForTests();
+    const deviceBSettings = makeCleanSettings({ selectedPopularCatalogIds: ['gutenberg'] });
+    useSettingsStore.setState({
+      ...useSettingsStore.getState(),
+      settings: deviceBSettings,
+    });
+    initSettingsSync(deviceBSettings);
+    publishMock.mockClear();
+    applyRemoteSettings(makeEnvConfig(), {
+      name: 'singleton',
+      patch: { selectedPopularCatalogIds: [] },
+    });
+    expect(useSettingsStore.getState().settings.selectedPopularCatalogIds).toBeUndefined();
+    await publishSettingsIfChanged(useSettingsStore.getState().settings);
+    expect(publishMock).not.toHaveBeenCalled();
+  });
+});

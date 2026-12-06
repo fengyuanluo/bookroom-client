@@ -156,6 +156,7 @@ export function useServerBookSearch(
     [],
   );
   const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const rawRef = useRef<RawSearchState>(raw);
   rawRef.current = raw;
   const loadingMoreRef = useRef(loadingMore);
@@ -172,6 +173,7 @@ export function useServerBookSearch(
         s.name,
         s.url,
         s.enabled ? '1' : '0',
+        s.deletedAt ? '1' : '0',
         s.anonymous ? '1' : '0',
         s.username ?? '',
         s.password ?? '',
@@ -220,6 +222,13 @@ export function useServerBookSearch(
     }
   }, [activeSourceId, providers]);
 
+  const clearDebounceTimer = useCallback(() => {
+    if (debounceTimerRef.current !== null) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+  }, []);
+
   const clearFlushTimer = useCallback(() => {
     if (flushTimerRef.current !== null) {
       clearTimeout(flushTimerRef.current);
@@ -228,12 +237,13 @@ export function useServerBookSearch(
   }, []);
 
   const abortAllSources = useCallback(() => {
+    clearDebounceTimer();
     clearFlushTimer();
     for (const ctrl of sourceControllersRef.current.values()) {
       ctrl.abort();
     }
     sourceControllersRef.current.clear();
-  }, [clearFlushTimer]);
+  }, [clearDebounceTimer, clearFlushTimer]);
 
   const flushPendingItems = useCallback(
     (expectedEpoch: number) => {
@@ -244,7 +254,7 @@ export function useServerBookSearch(
       pendingItemsRef.current = [];
 
       const storeState = useLibraryStore.getState();
-      const nextSynth = new Map(rawRef.current.synthByKey);
+      const batchSynth = new Map<string, Book>();
       const groupedItems: RawCandidateGroupItem[] = [];
 
       for (const { provider, items } of chunks) {
@@ -254,7 +264,9 @@ export function useServerBookSearch(
             item.alternates.some((alt) =>
               isSupportedServerFormat((alt.format ?? item.format ?? '').toUpperCase()),
             );
-          if (!isSupportedServerFormat(item.format) && !hasSupportedAlt) continue;
+          if (!isSupportedServerFormat((item.format ?? '').toUpperCase()) && !hasSupportedAlt) {
+            continue;
+          }
 
           const localBook = provider.isPrimary ? storeState.getBookByHash(item.hash) : undefined;
           const candidates = serverBookToCandidates(item, {
@@ -269,8 +281,8 @@ export function useServerBookSearch(
           for (const candidate of candidates) {
             if (candidate.origin === 'primary_server' && candidate.serverBook) {
               const key = `${PRIMARY_SOURCE_ID}:${candidate.hash}`;
-              if (!nextSynth.has(key)) {
-                nextSynth.set(key, serverBookToBook(candidate.serverBook));
+              if (!rawRef.current.synthByKey.has(key) && !batchSynth.has(key)) {
+                batchSynth.set(key, serverBookToBook(candidate.serverBook));
               }
             }
           }
@@ -291,6 +303,12 @@ export function useServerBookSearch(
       if (groupedItems.length === 0) return;
 
       setRaw((prev) => {
+        const nextSynth = new Map(prev.synthByKey);
+        for (const [key, book] of batchSynth) {
+          if (!nextSynth.has(key)) {
+            nextSynth.set(key, book);
+          }
+        }
         const mergedWorks = mergeCandidatesIntoWorks(prev.works, groupedItems, (candidate) => {
           if (candidate.origin === 'primary_server') {
             const key = `${PRIMARY_SOURCE_ID}:${candidate.hash}`;
@@ -333,7 +351,9 @@ export function useServerBookSearch(
             if (s.sourceId !== provider.id) return s;
             const mergedSubSourcesDone =
               typeof patch.subSourcesDone === 'number'
-                ? Math.max(s.subSourcesDone ?? 0, patch.subSourcesDone)
+                ? patch.status === 'streaming'
+                  ? patch.subSourcesDone
+                  : Math.max(s.subSourcesDone ?? 0, patch.subSourcesDone)
                 : s.subSourcesDone;
             return { ...s, ...patch, subSourcesDone: mergedSubSourcesDone };
           });
@@ -345,7 +365,7 @@ export function useServerBookSearch(
             const allFailed =
               nextStatuses.length > 0 && nextStatuses.every((s) => s.status === 'error');
             nextStatus = allFailed && prev.works.length === 0 ? 'fallback' : 'ready';
-            if (nextStatus === 'ready') {
+            if (nextStatus === 'ready' && lastPaginatedSourceIdRef.current === null) {
               nextWorks = rankWorksByRelevance(activeQueryRef.current, prev.works);
             }
           } else {
@@ -362,7 +382,16 @@ export function useServerBookSearch(
         });
       };
 
-      updateProviderStatus({ status: 'streaming', error: undefined });
+      updateProviderStatus({
+        status: 'streaming',
+        error: undefined,
+        count: 0,
+        total: undefined,
+        nextCursor: undefined,
+        truncated: false,
+        subSourcesDone: 0,
+        subSourcesTotal: undefined,
+      });
 
       let streamedCount = 0;
       try {
@@ -527,7 +556,8 @@ export function useServerBookSearch(
 
     const delay =
       isRetry || immediateTriggered || onlyProvidersChanged ? 0 : SERVER_BOOK_SEARCH_DEBOUNCE_MS;
-    const timer = setTimeout(() => {
+    debounceTimerRef.current = setTimeout(() => {
+      debounceTimerRef.current = null;
       if (searchEpochRef.current !== epoch) return;
       // Clear previous query's works once the debounced search actually fires.
       setRaw({
@@ -545,7 +575,6 @@ export function useServerBookSearch(
     }, delay);
 
     return () => {
-      clearTimeout(timer);
       abortAllSources();
     };
   }, [
@@ -560,6 +589,10 @@ export function useServerBookSearch(
   ]);
 
   useEffect(() => {
+    loadMoreControllerRef.current?.abort();
+    loadMoreControllerRef.current = null;
+    loadingMoreRef.current = false;
+    setLoadingMore(false);
     setLoadMoreError(false);
   }, [activeSourceId]);
 
@@ -579,6 +612,7 @@ export function useServerBookSearch(
   const stop = useCallback(() => {
     const epoch = searchEpochRef.current;
     flushPendingItems(epoch);
+    searchEpochRef.current += 1;
     abortAllSources();
     setRaw((prev) => {
       const nextStatuses = prev.providerStatuses.map((s) =>
@@ -644,7 +678,6 @@ export function useServerBookSearch(
       }
 
       if (!candidateStatus?.nextCursor) return;
-      lastPaginatedSourceIdRef.current = candidateStatus.sourceId;
       const sentCursor = candidateStatus.nextCursor;
       const provider = providersRef.current.find((p) => p.id === candidateStatus.sourceId);
       if (!provider) return;
@@ -696,6 +729,7 @@ export function useServerBookSearch(
             setLoadMoreError(true);
             return;
           }
+          lastPaginatedSourceIdRef.current = provider.id;
           if (result.items.length > 0) {
             pendingItemsRef.current.push({ provider, items: result.items });
             flushPendingItems(epoch);
@@ -703,17 +737,17 @@ export function useServerBookSearch(
           const repeatedCursor = result.nextCursor === sentCursor;
           const nextCursor = repeatedCursor ? undefined : result.nextCursor;
           setRaw((prev) => {
-            const nextStatuses = prev.providerStatuses.map((s) =>
-              s.sourceId === provider.id
-                ? {
-                    ...s,
-                    count: s.count + result.items.length,
-                    total: result.total,
-                    nextCursor,
-                    truncated: Boolean(result.truncated && nextCursor),
-                  }
-                : s,
-            );
+            const nextStatuses = prev.providerStatuses.map((s) => {
+              if (s.sourceId !== provider.id) return s;
+              const nextCount = s.count + result.items.length;
+              return {
+                ...s,
+                count: nextCount,
+                total: Math.max(s.total ?? 0, nextCount, result.total ?? 0),
+                nextCursor,
+                truncated: Boolean(result.truncated && nextCursor),
+              };
+            });
             const { total, truncated } = computeAggregateMeta(nextStatuses);
             return {
               ...prev,

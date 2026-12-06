@@ -255,4 +255,16 @@ describe('workGrouping', () => {
     expect(step3[0]!.candidates[2]!.availableFormats).toEqual(['txt', 'epub']);
     expect(step3[0]!.candidates[2]!.chapterCount).toBe(2446);
   });
+
+  test('normalizes lowercase ServerBook.format without alternates (CLI-P2-06)', () => {
+    const item = makeItem({ hash: 'lower-1', format: 'epub', alternates: undefined });
+    const candidates = serverBookToCandidates(item, {
+      topSourceId: srcA.id,
+      topSourceName: srcA.name,
+      isPrimary: false,
+      source: srcA,
+    });
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0]!.format).toBe('EPUB');
+  });
 });

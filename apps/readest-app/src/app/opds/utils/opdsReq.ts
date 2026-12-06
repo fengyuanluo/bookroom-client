@@ -1,6 +1,10 @@
 import { md5 } from 'js-md5';
 import { getAPIBaseUrl, isTauriAppPlatform, isWebAppPlatform } from '@/services/environment';
-import { getCurrentAccessToken } from '@/services/bookroom/session';
+import {
+  getCurrentAccessToken,
+  getValidAccessToken,
+  refreshSession,
+} from '@/services/bookroom/session';
 import { fetch as tauriFetch } from '@tauri-apps/plugin-http';
 import { READEST_OPDS_USER_AGENT } from '@/services/constants';
 import {
@@ -121,6 +125,7 @@ export const getProxiedURL = (
   url: string,
   stream = false,
   customHeaders: CustomHeaders = {},
+  includeAccessTokenQuery = true,
 ): string => {
   if (url.startsWith('http')) {
     const { url: cleanUrl } = extractCredentialsFromURL(url);
@@ -132,6 +137,9 @@ export const getProxiedURL = (
       params.append('headers', serializedHeaders);
     }
     const proxyUrl = `${getAPIBaseUrl()}/opds/proxy?${params.toString()}`;
+    if (!includeAccessTokenQuery) {
+      return proxyUrl;
+    }
     // The token rides in the query so the URL also works as an <img> source.
     const token = getCurrentAccessToken();
     return token ? `${proxyUrl}&access_token=${encodeURIComponent(token)}` : proxyUrl;
@@ -276,16 +284,31 @@ export const probeAuth = async (
   }
 
   const proxied = useProxy && needsProxy(cleanUrl);
-  const fetchURL = proxied ? getProxiedURL(cleanUrl, false, normalizedCustomHeaders) : cleanUrl;
+  const fetchURL = proxied
+    ? getProxiedURL(cleanUrl, false, normalizedCustomHeaders, false)
+    : cleanUrl;
+  let bookroomToken = proxied ? await getValidAccessToken() : null;
   const headers: Record<string, string> = withOriginSuppressed({
     'User-Agent': READEST_OPDS_USER_AGENT,
     Accept: 'application/atom+xml, application/xml, text/xml, */*',
     ...(!proxied ? normalizedCustomHeaders : {}),
+    ...(bookroomToken ? { Authorization: `Bearer ${bookroomToken}` } : {}),
   });
 
   // Probe with HEAD request
   const fetch = isTauriAppPlatform() ? tauriFetch : window.fetch;
-  const res = await tlsFetch(fetch, fetchURL, { method: 'HEAD', headers }, allowSelfSignedCert);
+  let res = await tlsFetch(fetch, fetchURL, { method: 'HEAD', headers }, allowSelfSignedCert);
+  if (proxied && res.status === 401) {
+    const refreshed = await refreshSession();
+    if (refreshed) {
+      const nextToken = await getValidAccessToken();
+      if (nextToken && nextToken !== bookroomToken) {
+        bookroomToken = nextToken;
+        headers['Authorization'] = `Bearer ${nextToken}`;
+        res = await tlsFetch(fetch, fetchURL, { method: 'HEAD', headers }, allowSelfSignedCert);
+      }
+    }
+  }
 
   // Check if authentication is required
   if (res.status === 401 || res.status === 403) {
@@ -389,7 +412,10 @@ export const fetchWithAuth = async (
     finalUsername && finalPassword ? createBasicAuth(finalUsername, finalPassword) : null;
 
   const proxied = useProxy && needsProxy(cleanUrl);
-  const fetchURL = proxied ? getProxiedURL(cleanUrl, false, normalizedCustomHeaders) : cleanUrl;
+  const fetchURL = proxied
+    ? getProxiedURL(cleanUrl, false, normalizedCustomHeaders, false)
+    : cleanUrl;
+  let bookroomToken = proxied ? await getValidAccessToken() : null;
   // Fetched directly, a same-origin feed would land in the service worker's
   // offline cache, which answers with the stored copy when the server is slow.
   const init: RequestInit = {
@@ -402,6 +428,7 @@ export const fetchWithAuth = async (
     Accept: 'application/atom+xml, application/xml, text/xml, */*',
     ...(!proxied ? normalizedCustomHeaders : {}),
     ...(options.headers as Record<string, string>),
+    ...(bookroomToken ? { Authorization: `Bearer ${bookroomToken}` } : {}),
   });
   const authHeaderName = upstreamAuthHeader(proxied);
   const headers: Record<string, string> = {
@@ -411,6 +438,20 @@ export const fetchWithAuth = async (
 
   const fetch = isTauriAppPlatform() ? tauriFetch : window.fetch;
   let res = await tlsFetch(fetch, fetchURL, { ...init, headers }, allowSelfSignedCert);
+
+  // Proxy 401 always belongs to the main BookRoom session (upstream 401 is mapped to 403 by proxy.go).
+  if (proxied && res.status === 401) {
+    const refreshed = await refreshSession();
+    if (refreshed) {
+      const nextToken = await getValidAccessToken();
+      if (nextToken && nextToken !== bookroomToken) {
+        bookroomToken = nextToken;
+        baseHeaders['Authorization'] = `Bearer ${nextToken}`;
+        headers['Authorization'] = `Bearer ${nextToken}`;
+        res = await tlsFetch(fetch, fetchURL, { ...init, headers }, allowSelfSignedCert);
+      }
+    }
+  }
 
   // Calibre in 'digest' (or 'auto' over http) mode rejects a Basic
   // Authorization header outright with 400 "Unsupported authentication

@@ -37,14 +37,18 @@ vi.mock('@tauri-apps/plugin-http', () => ({
   fetch: (...args: unknown[]) => h.tauriFetchMock(...args),
 }));
 
+import { clearServerBookCoverCache, fetchServerBookCoverUrl } from '@/services/bookroom/api';
 import {
   __resetExternalSessionsForTests,
   getExternalSession,
+  getValidExternalAccessToken,
 } from '@/services/bookroom/externalSession';
 import {
   clearExternalCoverNegativeCache,
+  downloadExternalBookResponse,
   enqueueExternalCoverTask,
   fetchExternalBookCoverBlob,
+  fetchExternalBookCoverUrl,
   getExternalBookSources,
   resolveExternalPath,
   searchExternalBooksStream,
@@ -487,5 +491,214 @@ describe('SearchSourceManager JSON import/export helpers', () => {
     expect(preview.parseError).toBeUndefined();
     expect(preview.items.map((i) => i.status)).toEqual(['existing', 'update', 'new', 'invalid']);
     expect(preview.items[2]?.normalizedUrl).toBe('https://fresh.example.com');
+  });
+
+  test('routes Web cross-origin external downloads/covers via /api/opds/proxy when signed in (CLI-P2-11)', async () => {
+    h.isWeb = true;
+    h.isTauri = false;
+    clearExternalCoverNegativeCache();
+
+    h.fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      expect(url).toContain('/api/opds/proxy');
+      expect(url).toContain(encodeURIComponent('https://cdn.other.example/cover.jpg'));
+      expect((init?.headers as Record<string, string>)['Authorization']).toBe('Bearer main-tok');
+      return new Response(new Blob(['img-bytes'], { type: 'image/jpeg' }), { status: 200 });
+    });
+
+    const blob = await fetchExternalBookCoverBlob(authedSource, 'b1', {
+      coverPath: 'https://cdn.other.example/cover.jpg',
+    });
+    expect(blob).not.toBeNull();
+    expect(h.fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  test('handles short-TTL tokens, server Date skew, and 400/422 refresh errors without storming or wedging (CLI-P2-12)', async () => {
+    // 1. Short-TTL token (30s < 60s) should still be treated as fresh immediately after login.
+    let loginCalls = 0;
+    h.tauriFetchMock.mockImplementation(async (url: string) => {
+      if (url.endsWith('/api/v1/auth/login')) {
+        loginCalls += 1;
+        return new Response(
+          JSON.stringify({
+            accessToken: 'short-tok',
+            refreshToken: 'short-ref',
+            expiresAt: new Date(Date.now() + 30_000).toISOString(),
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response('unexpected', { status: 500 });
+    });
+
+    const t1 = await getValidExternalAccessToken(authedSource);
+    const t2 = await getValidExternalAccessToken(authedSource);
+    expect(t1).toBe('short-tok');
+    expect(t2).toBe('short-tok');
+    expect(loginCalls).toBe(1);
+
+    // 2. Clock skew adjusted by server Date header: 20 concurrent 401s on short-TTL refresh only once.
+    __resetExternalSessionsForTests();
+    localStorage.setItem(
+      'bookroom:extSession:ext-1',
+      JSON.stringify({
+        accessToken: 'skew-stale',
+        refreshToken: 'skew-ref-1',
+        expiresAt: Date.now() + 30_000,
+        issuedAt: Date.now(),
+      }),
+    );
+    let skewRefreshCalls = 0;
+    h.tauriFetchMock.mockImplementation(async (url: string, init: RequestInit) => {
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      if (url.endsWith('/api/v1/auth/refresh')) {
+        skewRefreshCalls += 1;
+        await new Promise((r) => setTimeout(r, 15));
+        const serverNow = Date.now() - 120_000; // server clock 2 min behind client
+        return new Response(
+          JSON.stringify({
+            accessToken: 'skew-fresh',
+            refreshToken: 'skew-ref-2',
+            expiresAt: new Date(serverNow + 30_000).toISOString(),
+          }),
+          {
+            status: 200,
+            headers: { Date: new Date(serverNow).toUTCString() },
+          },
+        );
+      }
+      if (headers['Authorization'] === 'Bearer skew-stale') {
+        return new Response('expired', { status: 401 });
+      }
+      return new Response('ok', { status: 200 });
+    });
+
+    const skewResponses = await Promise.all(
+      Array.from({ length: 20 }, (_, i) =>
+        sendExternalAuthedRequest(authedSource, `/api/v1/books/s${i}/cover`),
+      ),
+    );
+    expect(skewRefreshCalls).toBe(1);
+    expect(skewResponses.every((r) => r.status === 200)).toBe(true);
+
+    // 3. Refresh returning 400 or 422 clears wedged refreshToken and falls through to /login.
+    for (const badStatus of [400, 422]) {
+      __resetExternalSessionsForTests();
+      localStorage.setItem(
+        'bookroom:extSession:ext-1',
+        JSON.stringify({
+          accessToken: 'dead-tok',
+          refreshToken: 'bad-ref',
+          expiresAt: Date.now() - 10_000,
+        }),
+      );
+      let sawLogin = false;
+      h.tauriFetchMock.mockImplementation(async (url: string) => {
+        if (url.endsWith('/api/v1/auth/refresh')) {
+          return new Response(JSON.stringify({ detail: 'invalid refresh' }), { status: badStatus });
+        }
+        if (url.endsWith('/api/v1/auth/login')) {
+          sawLogin = true;
+          return new Response(
+            JSON.stringify({
+              accessToken: `relogged-${badStatus}`,
+              refreshToken: 'new-ref',
+              expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response('unexpected', { status: 500 });
+      });
+
+      const tok = await getValidExternalAccessToken(authedSource);
+      expect(sawLogin).toBe(true);
+      expect(tok).toBe(`relogged-${badStatus}`);
+    }
+  });
+
+  test('sniffs application/octet-stream leading bytes and rejects HTML error pages with 415 (CLI-P2-13)', async () => {
+    h.tauriFetchMock.mockResolvedValueOnce(
+      new Response('<!DOCTYPE html><html><body>Cloudflare Challenge</body></html>', {
+        status: 200,
+        headers: { 'content-type': 'application/octet-stream' },
+      }),
+    );
+
+    await expect(
+      downloadExternalBookResponse(publicSource, { bookId: 'b1' }),
+    ).rejects.toMatchObject({ name: 'ExternalSourceError', status: 415 });
+
+    h.tauriFetchMock.mockResolvedValueOnce(
+      new Response('PK\u0003\u0004real-epub-zip-bytes', {
+        status: 200,
+        headers: { 'content-type': 'application/octet-stream' },
+      }),
+    );
+    const validResp = await downloadExternalBookResponse(publicSource, { bookId: 'b2' });
+    expect(validResp.status).toBe(200);
+    expect(await validResp.text()).toContain('real-epub-zip-bytes');
+  });
+
+  test('decouples shared serverCoverInFlight cancellation until all subscribers abort (CLI-P2-14)', async () => {
+    clearServerBookCoverCache();
+    clearExternalCoverNegativeCache();
+    const createSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:shared-cov');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+
+    let resolveFetch!: (res: Response) => void;
+    let underlyingAborted = false;
+    h.tauriFetchMock.mockImplementationOnce(
+      (_url: string, init: RequestInit) =>
+        new Promise<Response>((resolve, reject) => {
+          init.signal?.addEventListener('abort', () => {
+            underlyingAborted = true;
+            reject(new DOMException('Aborted', 'AbortError'));
+          });
+          resolveFetch = resolve;
+        }),
+    );
+
+    const ctrlA = new AbortController();
+    const ctrlB = new AbortController();
+
+    const reqA = fetchExternalBookCoverUrl(publicSource, 'cov-shared', {
+      signal: ctrlA.signal,
+    });
+    const reqB = fetchExternalBookCoverUrl(publicSource, 'cov-shared', {
+      signal: ctrlB.signal,
+    });
+
+    // Unmounting Card A must not abort Card B's shared fetch.
+    ctrlA.abort();
+    expect(await reqA).toBeNull();
+    expect(underlyingAborted).toBe(false);
+
+    resolveFetch(new Response(new Blob(['png'], { type: 'image/png' }), { status: 200 }));
+    expect(await reqB).toBe('blob:shared-cov');
+
+    // When all subscribers abort, underlying fetch aborts cleanly.
+    clearServerBookCoverCache();
+    h.fetchMock.mockClear();
+    let allAborted = false;
+    let coverCalls = 0;
+    h.fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (!String(url).includes('/api/v1/books/pri-cov/cover')) {
+        return Promise.resolve(new Response('', { status: 404 }));
+      }
+      coverCalls += 1;
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          allAborted = true;
+          reject(new DOMException('Aborted', 'AbortError'));
+        });
+      });
+    });
+    const ctrlC = new AbortController();
+    const reqC = fetchServerBookCoverUrl('pri-cov', 'primary', ctrlC.signal);
+    await vi.waitFor(() => expect(coverCalls).toBe(1));
+    ctrlC.abort();
+    expect(await reqC).toBeNull();
+    expect(allAborted).toBe(true);
+    createSpy.mockRestore();
   });
 });
