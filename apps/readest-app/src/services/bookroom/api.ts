@@ -6,7 +6,7 @@ import type { Book, BookFormat, ReadingStatus } from '@/types/book';
 import type { DBBook } from '@/types/records';
 import { EXTS, type BookMetadata } from '@/libs/document';
 import { getBaseUrl } from '@/services/environment';
-import { getValidAccessToken } from '@/services/bookroom/session';
+import * as bookroomSession from '@/services/bookroom/session';
 import { SERVER_BOOK_SEARCH_MAX_RESULTS, SERVER_BOOK_SEARCH_PAGE_SIZE } from '@/services/constants';
 import { getPrimaryLanguage } from '@/utils/book';
 import { md5Fingerprint } from '@/utils/md5';
@@ -191,7 +191,7 @@ export async function fetchServerBookCoverUrl(
   const epoch = coverCacheEpoch;
   return getOrCreateInFlightCoverFetch(hash, sourceId, async () => {
     const base = getBaseUrl();
-    const token = await getValidAccessToken();
+    const token = await bookroomSession.getValidAccessToken();
     if (!base || !token) return null;
 
     const response = await fetch(`${base}/api/v1/books/${encodeURIComponent(hash)}/cover`, {
@@ -333,6 +333,62 @@ export interface ServerSearchResult {
   nextCursor?: string;
 }
 
+export interface BookRoomRequestOptions {
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  headers?: Record<string, string>;
+  body?: unknown;
+  signal?: AbortSignal;
+}
+
+/**
+ * Send an authenticated request to the configured primary BookRoom server.
+ * Returns null when no server URL or active access token is available.
+ * Retries once on 401 when session refresh succeeds.
+ */
+export async function sendAuthedRequest(
+  path: string,
+  options: BookRoomRequestOptions = {},
+): Promise<Response | null> {
+  const base = getBaseUrl();
+  if (!base) return null;
+  const token = await bookroomSession.getValidAccessToken();
+  if (!token) return null;
+
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  const url = `${base.replace(/\/+$/, '')}${normalizedPath}`;
+
+  const sendOnce = async (bearer: string): Promise<Response> => {
+    const headers: Record<string, string> = {
+      ...(options.headers ?? {}),
+      Authorization: `Bearer ${bearer}`,
+    };
+    const init: RequestInit = {
+      method: options.method ?? 'GET',
+      headers,
+      signal: options.signal,
+    };
+    if (options.body !== undefined) {
+      if (!Object.keys(headers).some((k) => k.toLowerCase() === 'content-type')) {
+        headers['Content-Type'] = 'application/json';
+      }
+      init.body = typeof options.body === 'string' ? options.body : JSON.stringify(options.body);
+    }
+    return fetch(url, init);
+  };
+
+  let response = await sendOnce(token);
+  if (response.status === 401 && typeof bookroomSession.refreshSession === 'function') {
+    const refreshed = await bookroomSession.refreshSession();
+    if (refreshed) {
+      const nextToken = await bookroomSession.getValidAccessToken();
+      if (nextToken && nextToken !== token) {
+        response = await sendOnce(nextToken);
+      }
+    }
+  }
+  return response;
+}
+
 export const SERVER_CATALOG_PAGE_SIZE = 40;
 
 /**
@@ -342,7 +398,7 @@ export const SERVER_CATALOG_PAGE_SIZE = 40;
  */
 export async function listLibraryBooks(opts?: LibraryBooksQuery): Promise<ServerBookPage | null> {
   const base = getBaseUrl();
-  const token = await getValidAccessToken();
+  const token = await bookroomSession.getValidAccessToken();
   if (!base || !token) return null;
 
   const params = new URLSearchParams();
@@ -391,7 +447,7 @@ export async function listLibraryBooks(opts?: LibraryBooksQuery): Promise<Server
  */
 export async function listServerShelves(signal?: AbortSignal): Promise<ServerShelf[] | null> {
   const base = getBaseUrl();
-  const token = await getValidAccessToken();
+  const token = await bookroomSession.getValidAccessToken();
   if (!base || !token) return null;
 
   const response = await fetch(`${base}/api/v1/shelves`, {
@@ -419,7 +475,7 @@ export async function setServerBookState(
   opts?: { signal?: AbortSignal },
 ): Promise<ServerBook | null> {
   const base = getBaseUrl();
-  const token = await getValidAccessToken();
+  const token = await bookroomSession.getValidAccessToken();
   if (!base || !token) return null;
 
   const payload: { shelf?: string | null; readingStatus?: ReadingStatus | null } = {};
@@ -466,7 +522,7 @@ export async function searchLibraryBooks(
   },
 ): Promise<ServerSearchResult | null> {
   const base = getBaseUrl();
-  const token = await getValidAccessToken();
+  const token = await bookroomSession.getValidAccessToken();
   if (!base || !token) return null;
 
   const boundedQuery = query.slice(0, SERVER_BOOK_SEARCH_MAX_QUERY_LENGTH);
@@ -515,7 +571,7 @@ type ServerSyncBookFetchResult =
   | { status: 'error' };
 
 async function fetchServerSyncBookWithStatus(hash: string): Promise<ServerSyncBookFetchResult> {
-  const token = await getValidAccessToken();
+  const token = await bookroomSession.getValidAccessToken();
   const base = getBaseUrl();
   if (!base || !token) return { status: 'error' };
   const apiBase = `${base.replace(/\/+$/, '')}/api`;

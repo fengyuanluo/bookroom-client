@@ -49,6 +49,8 @@ import {
   upstreamAuthHeader,
 } from './utils/opdsReq';
 import { getPublicationDetailHref, parsePublicationDocument } from './utils/opdsPublication';
+import { getNextPageHref, mergeOPDSFeedPage, parseOPDSFeedText } from './utils/opdsPagination';
+import { isAbortError } from '@/services/bookroom/externalTransport';
 import { ImportError } from '@/services/errors';
 import { READEST_OPDS_USER_AGENT } from '@/services/constants';
 import { findBookByOPDSSources, upsertOPDSSourceMapping } from '@/services/opds/sourceMap';
@@ -113,6 +115,9 @@ export default function BrowserPage() {
   } | null>(null);
 
   const [error, setError] = useState<Error | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
+  const [nextExhausted, setNextExhausted] = useState(false);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [historyIndex, setHistoryIndex] = useState(-1);
   const [showAddCatalog, setShowAddCatalog] = useState(false);
@@ -146,6 +151,13 @@ export default function BrowserPage() {
   const certOwnerRef = useRef<SelfSignedCertOption & { url?: string }>({});
   const startURLRef = useRef<string | null | undefined>(undefined);
   const loadingOPDSRef = useRef(false);
+  const loadingMoreRef = useRef(false);
+  const loadMoreControllerRef = useRef<AbortController | null>(null);
+  const visitedNextUrlsRef = useRef<Set<string>>(new Set());
+  const consecutiveEmptyPagesRef = useRef(0);
+  const feedGenerationRef = useRef(0);
+  const stateRef = useRef(state);
+  stateRef.current = state;
   const historyIndexRef = useRef(-1);
   const isNavigatingHistoryRef = useRef(false);
   const searchTermRef = useRef('');
@@ -223,7 +235,15 @@ export default function BrowserPage() {
 
       if (loadingOPDSRef.current) return;
       loadingOPDSRef.current = true;
+      loadMoreControllerRef.current?.abort();
+      loadMoreControllerRef.current = null;
+      loadingMoreRef.current = false;
+      feedGenerationRef.current += 1;
+      consecutiveEmptyPagesRef.current = 0;
 
+      setLoadingMore(false);
+      setLoadMoreError(null);
+      setNextExhausted(false);
       setViewMode('loading');
       setError(null);
 
@@ -286,6 +306,7 @@ export default function BrowserPage() {
 
           if (localName === 'feed') {
             const feed = getFeed(doc) as OPDSFeed;
+            visitedNextUrlsRef.current = new Set([url, responseURL].filter(Boolean));
             const newState = {
               feed,
               baseURL: responseURL,
@@ -369,6 +390,7 @@ export default function BrowserPage() {
           } catch {
             throw new Error(_('Content is neither valid XML nor JSON'));
           }
+          visitedNextUrlsRef.current = new Set([url, responseURL].filter(Boolean));
           const newState = {
             feed,
             baseURL: responseURL,
@@ -852,12 +874,144 @@ export default function BrowserPage() {
     [appService],
   );
 
+  useEffect(() => {
+    return () => {
+      loadMoreControllerRef.current?.abort();
+      loadMoreControllerRef.current = null;
+    };
+  }, []);
+
+  const handleLoadMore = useCallback(async () => {
+    if (loadingMoreRef.current || loadingOPDSRef.current || !state.feed) return;
+    const nextHref = getNextPageHref(state.feed);
+    if (!nextHref) return;
+
+    const nextURL = resolveURL(nextHref, state.baseURL);
+    if (!nextURL || visitedNextUrlsRef.current.has(nextURL)) {
+      setNextExhausted(true);
+      return;
+    }
+
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+    setLoadMoreError(null);
+    loadMoreControllerRef.current?.abort();
+    const controller = new AbortController();
+    loadMoreControllerRef.current = controller;
+    const generation = feedGenerationRef.current;
+
+    try {
+      const useProxy = isWebAppPlatform();
+      const username = usernameRef.current || '';
+      const password = passwordRef.current || '';
+      const customHeaders = customHeadersRef.current;
+      const res = await fetchWithAuth(
+        nextURL,
+        username,
+        password,
+        useProxy,
+        { signal: controller.signal },
+        customHeaders,
+        allowsSelfSignedCertAt(certOwnerRef.current, nextURL),
+      );
+      if (controller.signal.aborted || feedGenerationRef.current !== generation) return;
+
+      if (!res.ok) {
+        throw new Error(
+          _('Failed to load OPDS feed: {{status}} {{statusText}}', {
+            status: res.status,
+            statusText: res.statusText,
+          }),
+        );
+      }
+
+      const responseURL = res.url || nextURL;
+      const text = await res.text();
+      if (controller.signal.aborted || feedGenerationRef.current !== generation) return;
+
+      const parsedNextFeed = parseOPDSFeedText(text);
+      if (!parsedNextFeed) {
+        throw new Error(_('Content is neither valid XML nor JSON'));
+      }
+
+      const current = stateRef.current;
+      if (!current.feed || feedGenerationRef.current !== generation) return;
+
+      visitedNextUrlsRef.current.add(nextURL);
+      if (responseURL) visitedNextUrlsRef.current.add(responseURL);
+
+      const mergedResult = mergeOPDSFeedPage(
+        current.feed,
+        current.baseURL,
+        parsedNextFeed,
+        responseURL,
+        visitedNextUrlsRef.current,
+      );
+      const nextState: OPDSState = {
+        ...current,
+        feed: mergedResult.feed,
+      };
+      setState(nextState);
+      setHistory((prev) =>
+        prev.map((entry, idx) =>
+          idx === historyIndexRef.current && entry.viewMode === 'feed'
+            ? { ...entry, state: nextState }
+            : entry,
+        ),
+      );
+
+      if (mergedResult.appendedCount === 0) {
+        consecutiveEmptyPagesRef.current += 1;
+      } else {
+        consecutiveEmptyPagesRef.current = 0;
+      }
+
+      const remainingNextHref = getNextPageHref(mergedResult.feed);
+      if (!remainingNextHref || consecutiveEmptyPagesRef.current >= 2) {
+        setNextExhausted(true);
+      }
+    } catch (err) {
+      if (
+        !controller.signal.aborted &&
+        feedGenerationRef.current === generation &&
+        !isAbortError(err, controller.signal)
+      ) {
+        setLoadMoreError(
+          err instanceof Error && err.message ? err.message : _('Unable to load more books.'),
+        );
+      }
+    } finally {
+      if (loadMoreControllerRef.current === controller) {
+        loadMoreControllerRef.current = null;
+      }
+      loadingMoreRef.current = false;
+      setLoadingMore(false);
+    }
+  }, [state.feed, state.baseURL, _]);
+
+  const nextPageHref = getNextPageHref(state.feed);
+  const resolvedNextPageUrl = nextPageHref ? resolveURL(nextPageHref, state.baseURL) : '';
+  const hasMorePages =
+    Boolean(resolvedNextPageUrl) &&
+    !nextExhausted &&
+    !visitedNextUrlsRef.current.has(resolvedNextPageUrl);
+
   const handleBack = useCallback(() => {
     if (historyIndex > 0) {
+      loadMoreControllerRef.current?.abort();
+      loadMoreControllerRef.current = null;
+      loadingMoreRef.current = false;
+      feedGenerationRef.current += 1;
+      consecutiveEmptyPagesRef.current = 0;
+      setLoadingMore(false);
+      setLoadMoreError(null);
+      setNextExhausted(false);
+
       const newIndex = historyIndex - 1;
       const entry = history[newIndex];
       if (!entry) return;
 
+      visitedNextUrlsRef.current = new Set([entry.url, entry.state.baseURL].filter(Boolean));
       isNavigatingHistoryRef.current = true;
       setHistoryIndex(newIndex);
       setState(entry.state);
@@ -883,10 +1037,20 @@ export default function BrowserPage() {
 
   const handleForward = useCallback(() => {
     if (historyIndex < history.length - 1) {
+      loadMoreControllerRef.current?.abort();
+      loadMoreControllerRef.current = null;
+      loadingMoreRef.current = false;
+      feedGenerationRef.current += 1;
+      consecutiveEmptyPagesRef.current = 0;
+      setLoadingMore(false);
+      setLoadMoreError(null);
+      setNextExhausted(false);
+
       const newIndex = historyIndex + 1;
       const entry = history[newIndex];
       if (!entry) return;
 
+      visitedNextUrlsRef.current = new Set([entry.url, entry.state.baseURL].filter(Boolean));
       isNavigatingHistoryRef.current = true;
       setHistoryIndex(newIndex);
       setState(entry.state);
@@ -1192,6 +1356,12 @@ export default function BrowserPage() {
             scrollKey={state.currentURL}
             onDownloadBatch={appService && libraryLoaded ? handleDownloadBatch : undefined}
             listView={listView}
+            onLoadMore={() => {
+              void handleLoadMore();
+            }}
+            hasMore={hasMorePages}
+            loadingMore={loadingMore}
+            loadMoreError={loadMoreError}
           />
         )}
 

@@ -1,6 +1,14 @@
 'use client';
 
-import { useMemo, useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import {
   Virtuoso,
   VirtuosoGrid,
@@ -42,6 +50,11 @@ interface FeedViewProps {
   scrollKey?: string;
   /** Shows the entries as full-width rows with whole titles instead of covers (#8127). */
   listView?: boolean;
+  /** Optional infinite-scroll callback triggered when `hasMore` is true and bottom is reached. */
+  onLoadMore?: () => void;
+  hasMore?: boolean;
+  loadingMore?: boolean;
+  loadMoreError?: string | null;
 }
 
 const gridClassName = 'grid grid-cols-3 gap-4 px-4 sm:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6';
@@ -52,14 +65,33 @@ const navigationClassName =
 // It is only restored onto the same entries it was saved from.
 const savedScrollTops = new Map<string, { entryKeys: string; scrollTop: number }>();
 
+interface FeedFooterContext {
+  footer?: ReactNode;
+}
+
+const VirtuosoFeedFooter = ({ context }: { context?: FeedFooterContext }) =>
+  context?.footer ? <>{context.footer}</> : null;
+
+const GRID_COMPONENTS = { Footer: VirtuosoFeedFooter };
+const LIST_COMPONENTS = { Footer: VirtuosoFeedFooter };
+
 interface PublicationsGridProps {
   publications: OPDSPublication[];
   scrollKey?: string;
   itemContent: (index: number) => ReactNode;
+  onEndReached?: () => void;
+  footer?: ReactNode;
 }
 
-function PublicationsGrid({ publications, scrollKey, itemContent }: PublicationsGridProps) {
+function PublicationsGrid({
+  publications,
+  scrollKey,
+  itemContent,
+  onEndReached,
+  footer,
+}: PublicationsGridProps) {
   const grid = useRef<VirtuosoGridHandle>(null);
+  const footerContext = useMemo<FeedFooterContext>(() => ({ footer }), [footer]);
   const entryKeys = useMemo(
     () => publications.map((pub) => pub.metadata.id ?? pub.metadata.title ?? '').join('\n'),
     [publications],
@@ -108,6 +140,9 @@ function PublicationsGrid({ publications, scrollKey, itemContent }: Publications
       totalCount={publications.length}
       listClassName={gridClassName}
       itemContent={itemContent}
+      endReached={onEndReached}
+      context={footerContext}
+      components={GRID_COMPONENTS}
       readyStateChanged={handleReadyStateChanged}
       stateChanged={handleStateChanged}
     />
@@ -138,10 +173,13 @@ interface FeedListProps {
   feed: OPDSFeed;
   scrollKey?: string;
   renderEntry: (entry: ListEntry) => ReactNode;
+  onEndReached?: () => void;
+  footer?: ReactNode;
 }
 
-function FeedList({ feed, scrollKey, renderEntry }: FeedListProps) {
+function FeedList({ feed, scrollKey, renderEntry, onEndReached, footer }: FeedListProps) {
   const list = useRef<VirtuosoHandle>(null);
+  const footerContext = useMemo<FeedFooterContext>(() => ({ footer }), [footer]);
   const { entries, entryKeys } = useMemo(() => {
     const entries: ListEntry[] = [];
     const addSection = (section: OPDSFeed | OPDSGroup, groupIndex: number) => {
@@ -178,6 +216,9 @@ function FeedList({ feed, scrollKey, renderEntry }: FeedListProps) {
         style={{ height: '100%' }}
         totalCount={entries.length}
         restoreStateFrom={restoreState}
+        endReached={onEndReached}
+        context={footerContext}
+        components={LIST_COMPONENTS}
         itemContent={(index) => renderEntry(entries[index]!)}
       />
     </section>
@@ -195,13 +236,77 @@ export function FeedView({
   onDownloadBatch,
   scrollKey,
   listView = false,
+  onLoadMore,
+  hasMore,
+  loadingMore = false,
+  loadMoreError = null,
 }: FeedViewProps) {
   const _ = useTranslation();
+  const sentinelRef = useRef<HTMLDivElement>(null);
   const linksByRel = useMemo(() => groupByArray(feed.links, (link) => link.rel), [feed.links]);
 
   const pagination = useMemo(() => {
     return ['first', 'previous', 'next', 'last'].map((rel) => linksByRel.get(rel));
   }, [linksByRel]);
+
+  const canLoadMore = Boolean(onLoadMore) && (hasMore ?? Boolean(pagination[2]?.length));
+  const hasVirtualFeed = listView || Boolean(feed.publications && feed.publications.length > 0);
+
+  const handleEndReached = useCallback(() => {
+    if (canLoadMore && !loadingMore && !loadMoreError) {
+      onLoadMore?.();
+    }
+  }, [canLoadMore, loadingMore, loadMoreError, onLoadMore]);
+
+  useEffect(() => {
+    if (
+      hasVirtualFeed ||
+      !canLoadMore ||
+      loadingMore ||
+      loadMoreError ||
+      typeof IntersectionObserver === 'undefined'
+    ) {
+      return;
+    }
+    const sentinel = sentinelRef.current;
+    if (!sentinel) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          handleEndReached();
+        }
+      },
+      { rootMargin: '400px 0px' },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [hasVirtualFeed, canLoadMore, loadingMore, loadMoreError, handleEndReached]);
+
+  const loadMoreFooter = useMemo(() => {
+    if (loadingMore) {
+      return (
+        <div className='text-base-content/65 flex items-center justify-center gap-2 py-4 text-xs'>
+          <span className='loading loading-spinner loading-xs' aria-hidden='true' />
+          <span>{_('Loading more…')}</span>
+        </div>
+      );
+    }
+    if (loadMoreError && onLoadMore) {
+      return (
+        <div className='flex flex-wrap items-center justify-center gap-2 py-4 text-xs'>
+          <span className='text-error'>{loadMoreError}</span>
+          <button
+            type='button'
+            onClick={onLoadMore}
+            className='btn btn-outline btn-xs eink-bordered rounded-lg'
+          >
+            {_('Retry')}
+          </button>
+        </div>
+      );
+    }
+    return null;
+  }, [loadingMore, loadMoreError, onLoadMore, _]);
 
   const [selection, setSelection] = useState<{ feed: OPDSFeed; books: Set<OPDSPublication> }>();
   const [showBatchFor, setShowBatchFor] = useState<OPDSFeed>();
@@ -441,6 +546,8 @@ export function FeedView({
               feed={feed}
               scrollKey={scrollKey}
               renderEntry={renderListEntry}
+              onEndReached={canLoadMore ? handleEndReached : undefined}
+              footer={loadMoreFooter}
             />
           )}
 
@@ -469,6 +576,8 @@ export function FeedView({
                 publications={feed.publications}
                 scrollKey={scrollKey}
                 itemContent={itemContent}
+                onEndReached={canLoadMore ? handleEndReached : undefined}
+                footer={loadMoreFooter}
               />
             </section>
           )}
@@ -535,8 +644,16 @@ export function FeedView({
               </section>
             ))}
 
-          {/* Pagination */}
-          {pagination.some((links) => links && links.length > 0) && (
+          {/* Non-virtualized multi-group infinite scroll sentinel & status */}
+          {!hasVirtualFeed && onLoadMore && (
+            <>
+              <div ref={sentinelRef} aria-hidden='true' className='h-4 w-full shrink-0' />
+              {loadMoreFooter}
+            </>
+          )}
+
+          {/* Pagination (fallback when infinite scroll handler is not provided) */}
+          {!onLoadMore && pagination.some((links) => links && links.length > 0) && (
             <nav className='flex shrink-0 justify-center gap-2 py-4'>
               <button
                 onClick={() => handlePaginationClick(pagination[0])}
