@@ -19,6 +19,11 @@ export const useKeyDownActions = ({
   elementRef: providedRef,
 }: UseKeyDownOptions) => {
   const { appService } = useEnv();
+  const { acquireBackKeyInterception, releaseBackKeyInterception } = useDeviceControlStore();
+  const acquireBackKeyRef = useRef(acquireBackKeyInterception);
+  acquireBackKeyRef.current = acquireBackKeyInterception;
+  const releaseBackKeyRef = useRef(releaseBackKeyInterception);
+  releaseBackKeyRef.current = releaseBackKeyInterception;
   const internalRef = useRef<HTMLDivElement | null>(null);
   const elementRef = providedRef || internalRef;
   // The listener is registered once per `enabled`; read the callbacks through
@@ -87,7 +92,7 @@ export const useKeyDownActions = ({
     element?.addEventListener('keydown', handleKeyDown);
 
     if (appService?.isAndroidApp) {
-      useDeviceControlStore.getState().acquireBackKeyInterception?.();
+      acquireBackKeyRef.current?.();
       eventDispatcher.onSync('native-key-down', handleKeyDown);
     }
 
@@ -97,7 +102,7 @@ export const useKeyDownActions = ({
       element?.removeEventListener('keydown', handleKeyDown);
 
       if (appService?.isAndroidApp) {
-        useDeviceControlStore.getState().releaseBackKeyInterception?.();
+        releaseBackKeyRef.current?.();
         eventDispatcher.offSync('native-key-down', handleKeyDown);
       }
     };
