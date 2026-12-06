@@ -85,16 +85,24 @@ describe('useServerBookSearch', () => {
     h.local['local'] = {
       hash: 'local',
       format: 'EPUB',
-      title: 'LOCAL',
+      title: 'Local Book',
       author: 'A',
       createdAt: 1,
       updatedAt: 1,
     };
     h.fetch
-      .mockResolvedValueOnce(page({ items: [serverItem('local')], total: 2, nextCursor: 'c1' }))
-      .mockResolvedValueOnce(page({ items: [serverItem('remote')], total: 2 }));
+      .mockResolvedValueOnce(
+        page({
+          items: [serverItem('local', { title: 'Local Book' })],
+          total: 2,
+          nextCursor: 'c1',
+        }),
+      )
+      .mockResolvedValueOnce(
+        page({ items: [serverItem('remote', { title: 'Remote Book' })], total: 2 }),
+      );
 
-    const { result } = renderHook(() => useServerBookSearch('q', true));
+    const { result } = renderHook(() => useServerBookSearch('book', true));
     await waitFor(() => expect(result.current.status).toBe('ready'), { timeout: 2000 });
 
     expect(result.current.total).toBe(2);
@@ -110,24 +118,35 @@ describe('useServerBookSearch', () => {
   it('filters out formats Readest cannot open (ADR 0012, e.g. CBR)', async () => {
     h.fetch.mockResolvedValueOnce(
       page({
-        items: [serverItem('epub1', { format: 'EPUB' }), serverItem('cbr1', { format: 'CBR' })],
+        items: [
+          serverItem('epub1', { format: 'EPUB', title: 'Book EPUB' }),
+          serverItem('cbr1', { format: 'CBR', title: 'Book CBR' }),
+        ],
         total: 2,
       }),
     );
 
-    const { result } = renderHook(() => useServerBookSearch('q', true));
+    const { result } = renderHook(() => useServerBookSearch('book', true));
     await waitFor(() => expect(result.current.status).toBe('ready'), { timeout: 2000 });
 
     expect(result.current.books.map((b) => b.hash)).toEqual(['epub1']);
   });
 
   it('reacts to libraryBooks updates without refetching and keeps locally deleted books discoverable as server results (ADR 0014)', async () => {
-    h.fetch.mockResolvedValueOnce(page({ items: [serverItem('h1'), serverItem('h2')], total: 2 }));
+    h.fetch.mockResolvedValueOnce(
+      page({
+        items: [serverItem('h1', { title: 'Book H1' }), serverItem('h2', { title: 'Book H2' })],
+        total: 2,
+      }),
+    );
     const initialLibrary: Book[] = [];
 
-    const { result, rerender } = renderHook(({ books }) => useServerBookSearch('q', true, books), {
-      initialProps: { books: initialLibrary },
-    });
+    const { result, rerender } = renderHook(
+      ({ books }) => useServerBookSearch('book', true, books),
+      {
+        initialProps: { books: initialLibrary },
+      },
+    );
     await waitFor(() => expect(result.current.status).toBe('ready'), { timeout: 2000 });
     expect(result.current.books.map((b) => b.hash)).toEqual(['h1', 'h2']);
     expect(result.current.books[0]!.coverHash).toBeNull();
@@ -363,7 +382,9 @@ describe('searchLibraryBooks & serverBookToBook', () => {
 
     await waitFor(() => expect(result.current.status).toBe('fallback'));
 
-    const firstChunk = Array.from({ length: 1000 }, (_, i) => serverItem(`p${i}`));
+    const firstChunk = Array.from({ length: 1000 }, (_, i) =>
+      serverItem(`p${i}`, { title: `Dune ${i}` }),
+    );
     h.fetch.mockResolvedValueOnce(page({ items: firstChunk, total: 1001, nextCursor: 'c2' }));
     act(() => {
       result.current.retry();
@@ -373,7 +394,9 @@ describe('searchLibraryBooks & serverBookToBook', () => {
     expect(result.current.truncated).toBe(true);
 
     // Load more appends page 2 using cursor=c2.
-    h.fetch.mockResolvedValueOnce(page({ items: [serverItem('p1000')], total: 1001 }));
+    h.fetch.mockResolvedValueOnce(
+      page({ items: [serverItem('p1000', { title: 'Dune 1000' })], total: 1001 }),
+    );
     await act(async () => {
       await result.current.loadMore();
     });
@@ -395,7 +418,7 @@ describe('searchLibraryBooks & serverBookToBook', () => {
     await waitFor(() => expect(result.current.status).toBe('loading'));
     expect(result.current.books).toHaveLength(1001);
     await waitFor(() => expect(resolveNext).toBeTypeOf('function'));
-    resolveNext!(page({ items: [serverItem('p-next')], total: 1 }));
+    resolveNext!(page({ items: [serverItem('p-next', { title: 'Dune Messiah' })], total: 1 }));
     await waitFor(() => expect(result.current.status).toBe('ready'));
     expect(result.current.books.map((b) => b.hash)).toEqual(['p-next']);
   });
@@ -466,8 +489,8 @@ describe('searchLibraryBooks & serverBookToBook', () => {
       () => {},
     );
     if (result.current.isStreaming) {
-      // While still streaming, order stays in arrival order (no jump).
-      expect(result.current.books.map((b) => b.hash)).toEqual(['noisy', 'exact']);
+      // Near top of page, live streaming reranks exact match to top immediately.
+      expect(result.current.books.map((b) => b.hash)).toEqual(['exact', 'noisy']);
     }
 
     await waitFor(() => expect(result.current.status).toBe('ready'), { timeout: 2000 });
@@ -582,7 +605,7 @@ describe('searchLibraryBooks & serverBookToBook', () => {
         if (proxyPayload.path.includes('sub%3Ab')) {
           return new Response(
             JSON.stringify({
-              items: [serverItem('ext-b', { title: 'Book From Sub B' })],
+              items: [serverItem('ext-b', { title: 'Dune Book From Sub B' })],
               total: 1,
               truncated: false,
             }),
@@ -591,7 +614,7 @@ describe('searchLibraryBooks & serverBookToBook', () => {
         }
         return new Response(
           JSON.stringify({
-            items: [serverItem('ext-a', { title: 'Book From Sub A' })],
+            items: [serverItem('ext-a', { title: 'Dune Book From Sub A' })],
             total: 1,
             truncated: false,
           }),
@@ -603,7 +626,7 @@ describe('searchLibraryBooks & serverBookToBook', () => {
         if (url.includes('sub%3Ab')) {
           return new Response(
             JSON.stringify({
-              items: [serverItem('ext-b', { title: 'Book From Sub B' })],
+              items: [serverItem('ext-b', { title: 'Dune Book From Sub B' })],
               total: 1,
               truncated: false,
             }),
@@ -612,7 +635,7 @@ describe('searchLibraryBooks & serverBookToBook', () => {
         }
         return new Response(
           JSON.stringify({
-            items: [serverItem('ext-a', { title: 'Book From Sub A' })],
+            items: [serverItem('ext-a', { title: 'Dune Book From Sub A' })],
             total: 1,
             truncated: false,
           }),
@@ -655,7 +678,7 @@ describe('searchLibraryBooks & serverBookToBook', () => {
   it('paginates round-robin across primary, external, and popular OPDS providers until all cursors are exhausted', async () => {
     let primaryCalls = 0;
     const priFiller = Array.from({ length: 1000 }, (_, i) =>
-      serverItem(`pri-1-${i}`, { title: `Primary Filler ${i}` }),
+      serverItem(`pri-1-${i}`, { title: `Sherlock Primary Filler ${i}` }),
     );
     h.fetch.mockImplementation(async (input: unknown, init?: RequestInit) => {
       const url = String(input instanceof Request ? input.url : input);
@@ -665,7 +688,7 @@ describe('searchLibraryBooks & serverBookToBook', () => {
         if (proxyPayload.path.includes('cursor=ext-c2')) {
           return new Response(
             JSON.stringify({
-              items: [serverItem('ext-2', { title: 'External Page 2' })],
+              items: [serverItem('ext-2', { title: 'Sherlock External Page 2' })],
               total: 2,
               truncated: false,
             }),
@@ -674,7 +697,7 @@ describe('searchLibraryBooks & serverBookToBook', () => {
         }
         return new Response(
           JSON.stringify({
-            items: [serverItem('ext-1', { title: 'External Page 1' })],
+            items: [serverItem('ext-1', { title: 'Sherlock External Page 1' })],
             total: 2,
             truncated: true,
             nextCursor: 'ext-c2',
@@ -686,7 +709,7 @@ describe('searchLibraryBooks & serverBookToBook', () => {
         if (url.includes('cursor=ext-c2')) {
           return new Response(
             JSON.stringify({
-              items: [serverItem('ext-2', { title: 'External Page 2' })],
+              items: [serverItem('ext-2', { title: 'Sherlock External Page 2' })],
               total: 2,
               truncated: false,
             }),
@@ -695,7 +718,7 @@ describe('searchLibraryBooks & serverBookToBook', () => {
         }
         return new Response(
           JSON.stringify({
-            items: [serverItem('ext-1', { title: 'External Page 1' })],
+            items: [serverItem('ext-1', { title: 'Sherlock External Page 1' })],
             total: 2,
             truncated: true,
             nextCursor: 'ext-c2',
@@ -712,7 +735,7 @@ describe('searchLibraryBooks & serverBookToBook', () => {
   <title>Fireside Page 2</title>
   <entry>
     <id>urn:ff:book2</id>
-    <title>Fireside Page 2 Book</title>
+    <title>Sherlock Fireside Page 2 Book</title>
     <author><name>Author Two</name></author>
     <link rel="http://opds-spec.org/acquisition" href="https://firesidefolio.com/2.epub" type="application/epub+zip" />
   </entry>
@@ -728,7 +751,7 @@ describe('searchLibraryBooks & serverBookToBook', () => {
   <link rel="next" href="https://firesidefolio.com/opds/catalog/list?q=sherlock&amp;page=2" type="application/atom+xml" />
   <entry>
     <id>urn:ff:book1</id>
-    <title>Fireside Page 1 Book</title>
+    <title>Sherlock Fireside Page 1 Book</title>
     <author><name>Author One</name></author>
     <link rel="http://opds-spec.org/acquisition" href="https://firesidefolio.com/1.epub" type="application/epub+zip" />
   </entry>
@@ -740,13 +763,13 @@ describe('searchLibraryBooks & serverBookToBook', () => {
       primaryCalls += 1;
       if (primaryCalls === 1) {
         return page({
-          items: [serverItem('pri-1', { title: 'Primary Page 1' }), ...priFiller.slice(1)],
+          items: [serverItem('pri-1', { title: 'Sherlock Primary Page 1' }), ...priFiller.slice(1)],
           total: 1001,
           nextCursor: 'pri-c2',
         });
       }
       return page({
-        items: [serverItem('pri-2', { title: 'Primary Page 2' })],
+        items: [serverItem('pri-2', { title: 'Sherlock Primary Page 2' })],
         total: 1001,
       });
     });
@@ -770,7 +793,11 @@ describe('searchLibraryBooks & serverBookToBook', () => {
 
     await waitFor(() => expect(result.current.status).toBe('ready'));
     expect(result.current.books.map((b) => b.title)).toEqual(
-      expect.arrayContaining(['Primary Page 1', 'External Page 1', 'Fireside Page 1 Book']),
+      expect.arrayContaining([
+        'Sherlock Primary Page 1',
+        'Sherlock External Page 1',
+        'Sherlock Fireside Page 1 Book',
+      ]),
     );
     expect(result.current.truncated).toBe(true);
 
@@ -786,12 +813,12 @@ describe('searchLibraryBooks & serverBookToBook', () => {
     expect(result.current.truncated).toBe(false);
     expect(result.current.books.map((b) => b.title)).toEqual(
       expect.arrayContaining([
-        'Primary Page 1',
-        'Primary Page 2',
-        'External Page 1',
-        'External Page 2',
-        'Fireside Page 1 Book',
-        'Fireside Page 2 Book',
+        'Sherlock Primary Page 1',
+        'Sherlock Primary Page 2',
+        'Sherlock External Page 1',
+        'Sherlock External Page 2',
+        'Sherlock Fireside Page 1 Book',
+        'Sherlock Fireside Page 2 Book',
       ]),
     );
   });
@@ -808,7 +835,7 @@ describe('searchLibraryBooks & serverBookToBook', () => {
   <title>Fireside Page 2</title>
   <entry>
     <id>urn:ff:b2</id>
-    <title>Fireside Book 2</title>
+    <title>Sherlock Fireside Book 2</title>
     <author><name>Author Two</name></author>
     <link rel="http://opds-spec.org/acquisition" href="https://firesidefolio.com/2.epub" type="application/epub+zip" />
   </entry>
@@ -824,7 +851,7 @@ describe('searchLibraryBooks & serverBookToBook', () => {
   <link rel="next" href="https://firesidefolio.com/opds/catalog/list?q=sherlock&amp;page=2" type="application/atom+xml" />
   <entry>
     <id>urn:ff:b1</id>
-    <title>Fireside Book 1</title>
+    <title>Sherlock Fireside Book 1</title>
     <author><name>Author One</name></author>
     <link rel="http://opds-spec.org/acquisition" href="https://firesidefolio.com/1.epub" type="application/epub+zip" />
   </entry>

@@ -2,7 +2,14 @@
 import { describe, expect, test } from 'vitest';
 import type { Book } from '@/types/book';
 import type { AggregatedSearchWork, SearchCandidate } from '@/services/search/types';
-import { rankWorksByRelevance, scoreWorkRelevance } from '@/services/search/relevance';
+import {
+  hasDerivativeMarker,
+  isPrecisionMatch,
+  MatchBucket,
+  rankWorksByRelevance,
+  scoreWorkRelevance,
+  scoreWorkRelevanceDetail,
+} from '@/services/search/relevance';
 
 const makeWork = (
   key: string,
@@ -13,8 +20,12 @@ const makeWork = (
     tier?: SearchCandidate['tier'];
     hasCover?: boolean;
     candidateCount?: number;
+    uniqueProviderCount?: number;
+    subSourceIdPrefix?: string;
     description?: string;
     series?: string;
+    tags?: string[];
+    isbn?: string;
   } = {},
 ): AggregatedSearchWork => {
   const origin = opts.origin ?? 'external';
@@ -30,17 +41,20 @@ const makeWork = (
     authors: author ? [author] : [],
     hasCover: opts.hasCover ?? false,
     tier: opts.tier,
+    tags: opts.tags,
   };
   const candidates = Array.from({ length: opts.candidateCount ?? 1 }, (_, i) => ({
     ...candidate,
     candidateId: `${key}-c${i}`,
-    topSourceId: `src-${i}`,
+    topSourceId: opts.subSourceIdPrefix ? 'same-top' : `src-${i}`,
+    subSourceId: opts.subSourceIdPrefix ? `${opts.subSourceIdPrefix}` : undefined,
   }));
   const displayBook: Book = {
     hash: key,
     format: 'EPUB',
     title,
     author,
+    tags: opts.tags ?? [],
     createdAt: 0,
     updatedAt: 0,
     metadata: {
@@ -49,6 +63,7 @@ const makeWork = (
       language: 'en',
       description: opts.description,
       series: opts.series,
+      isbn: opts.isbn,
     },
   };
   return {
@@ -60,6 +75,7 @@ const makeWork = (
     formats: ['EPUB'],
     topSourceIds: candidates.map((c) => c.topSourceId),
     sourceCount: candidates.length,
+    uniqueProviderCount: opts.uniqueProviderCount,
     inPrimaryLibrary: origin === 'primary_library',
   };
 };
@@ -129,7 +145,11 @@ describe('search relevance scorer', () => {
 
     const tie1 = makeWork('tie-1', 'Unrelated One', 'Someone');
     const tie2 = makeWork('tie-2', 'Unrelated Two', 'Someone');
-    expect(rankWorksByRelevance('missing', [tie1, tie2]).map((w) => w.workKey)).toEqual([
+    expect(
+      rankWorksByRelevance('missing', [tie1, tie2], { precision: false }).map((w) => w.workKey),
+    ).toEqual(['tie-1', 'tie-2']);
+    expect(rankWorksByRelevance('missing', [tie1, tie2])).toEqual([]);
+    expect(rankWorksByRelevance('Unrelated', [tie1, tie2]).map((w) => w.workKey)).toEqual([
       'tie-1',
       'tie-2',
     ]);
@@ -179,5 +199,88 @@ describe('search relevance scorer', () => {
       candidateCount: 5,
     });
     expect(scoreWorkRelevance('missing query', zeroPrimary)).toBe(0);
+  });
+
+  test('matches Traditional <-> Simplified CJK seamlessly and uses uniqueProviderCount consensus', () => {
+    const tradWork = makeWork('trad', '《三體》', '劉慈欣');
+    const simpWork = makeWork('simp', '《三体》', '刘慈欣');
+    expect(scoreWorkRelevanceDetail('三体', tradWork).bucket).toBe(MatchBucket.Exact);
+    expect(scoreWorkRelevanceDetail('三體', simpWork).bucket).toBe(MatchBucket.Exact);
+    expect(scoreWorkRelevanceDetail('劉慈欣', simpWork).bucket).toBe(MatchBucket.Exact);
+
+    // 5 candidates from the SAME source/subSource must not beat 2 distinct independent providers
+    const sameSourceFiveFormats = makeWork('same5', '三体', '刘慈欣', {
+      candidateCount: 5,
+      subSourceIdPrefix: 'only-sub',
+    });
+    const twoIndependentSources = makeWork('two-indep', '三体', '刘慈欣', {
+      candidateCount: 2,
+    });
+    expect(scoreWorkRelevance('三体', twoIndependentSources)).toBeGreaterThan(
+      scoreWorkRelevance('三体', sameSourceFiveFormats),
+    );
+  });
+
+  test('demotes derivative/fanfic/commentary titles unless query asks for them', () => {
+    expect(hasDerivativeMarker('三体同人小说')).toBe(true);
+    expect(hasDerivativeMarker('三體深度解讀')).toBe(true);
+    expect(hasDerivativeMarker('Dune Study Guide')).toBe(true);
+    expect(hasDerivativeMarker('Dune')).toBe(false);
+
+    const canonical = makeWork('canon', '三体', '刘慈欣');
+    const fanfic = makeWork('fanfic', '三体同人', '某作者');
+    const guide = makeWork('guide', '三體深度解讀', '某学者');
+    const summary = makeWork('summary', '三体导读与书评', '某编者');
+
+    const ranked = rankWorksByRelevance('三体', [fanfic, guide, summary, canonical]);
+    expect(ranked[0]!.workKey).toBe('canon');
+    expect(scoreWorkRelevanceDetail('三体', fanfic).bucket).toBeLessThanOrEqual(
+      MatchBucket.Contains,
+    );
+    expect(scoreWorkRelevanceDetail('三体', guide).derivativePenalty).toBe(280);
+
+    // When user explicitly queries derivative marker, no demotion applies
+    const explicit = rankWorksByRelevance('三体同人', [canonical, fanfic]);
+    expect(explicit[0]!.workKey).toBe('fanfic');
+    expect(scoreWorkRelevanceDetail('三体同人', fanfic).derivativePenalty).toBe(0);
+  });
+
+  test('supports precision filtering ON vs OFF, tag/ISBN precision, and short ASCII word boundaries', () => {
+    const exact = makeWork('exact', 'Dune', 'Frank Herbert');
+    const tagHit = makeWork('tag', 'Arrakis Atlas', 'Scholar', { tags: ['Dune'] });
+    const isbnHit = makeWork('isbn', 'Hidden Title', 'Unknown', { isbn: '978-0-441-17271-9' });
+    const descOnly = makeWork('desc', 'Random Essay', 'Writer', {
+      description: 'An essay referencing Dune.',
+    });
+    const spamZero = makeWork('spam', 'Unrelated Romance', 'Someone');
+
+    expect(isPrecisionMatch('dune', exact)).toBe(true);
+    expect(isPrecisionMatch('dune', tagHit)).toBe(true);
+    expect(isPrecisionMatch('9780441172719', isbnHit)).toBe(true);
+    expect(isPrecisionMatch('dune', descOnly)).toBe(false);
+    expect(isPrecisionMatch('dune', spamZero)).toBe(false);
+
+    // Precision ON (default): drops Bucket 0 spam, keeps Bucket 1 below Bucket >= 2
+    const precisionOn = rankWorksByRelevance('dune', [spamZero, descOnly, tagHit, exact], {
+      precision: true,
+    });
+    expect(precisionOn.map((w) => w.workKey)).toEqual(['exact', 'tag', 'desc']);
+
+    // Precision OFF: pushes Bucket 0 strictly to the bottom tail bucket
+    const precisionOff = rankWorksByRelevance('dune', [spamZero, descOnly, tagHit, exact], {
+      precision: false,
+    });
+    expect(precisionOff.map((w) => w.workKey)).toEqual(['exact', 'tag', 'desc', 'spam']);
+
+    // Short ASCII token boundaries & tech tokens
+    const goBook = makeWork('go', 'Go Book', 'Writer');
+    const djangoBook = makeWork('django', 'Django Book', 'Writer');
+    expect(scoreWorkRelevance('go book', goBook)).toBeGreaterThan(
+      scoreWorkRelevance('go book', djangoBook),
+    );
+    const cpp = makeWork('cpp', 'C++ Primer', 'Lippman');
+    const cProg = makeWork('c', 'C Programming', 'K&R');
+    expect(scoreWorkRelevanceDetail('C++', cpp).bucket).toBe(MatchBucket.Strong);
+    expect(scoreWorkRelevanceDetail('C++', cProg).bucket).toBe(MatchBucket.None);
   });
 });

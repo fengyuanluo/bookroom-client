@@ -22,6 +22,8 @@ import {
   type PopularCatalogDefinition,
 } from '@/services/opds/popularCatalogs';
 import type { SearchProviderPage, SearchSourceProvider } from '@/services/search/types';
+import { toSimplifiedCJK } from '@/services/search/cjkNormalize';
+import { MatchBucket, scoreWorkRelevanceDetail } from '@/services/search/relevance';
 import type { BookFormat } from '@/types/book';
 import {
   REL,
@@ -535,18 +537,72 @@ export function parseOPDSSearchFeed(
 }
 
 const matchesFallbackQuery = (book: ServerBook, query: string): boolean => {
-  const tokens = query.normalize('NFKC').toLowerCase().trim().split(/\s+/).filter(Boolean);
+  const normQuery = toSimplifiedCJK(query.normalize('NFKC')).toLowerCase().trim();
+  const tokens = normQuery.split(/\s+/).filter(Boolean);
   if (tokens.length === 0) return true;
-  const haystack = [
-    book.title,
-    book.authors.join(' '),
-    book.description ?? '',
-    (book.tags ?? []).join(' '),
-  ]
-    .join(' ')
-    .normalize('NFKC')
-    .toLowerCase();
+  const haystack = toSimplifiedCJK(
+    [book.title, book.authors.join(' '), book.description ?? '', (book.tags ?? []).join(' ')]
+      .join(' ')
+      .normalize('NFKC'),
+  ).toLowerCase();
   return tokens.every((token) => haystack.includes(token));
+};
+
+const filterOpdsPrecisionItems = (
+  items: ServerBook[],
+  query: string,
+  precision?: boolean,
+): ServerBook[] => {
+  if (precision !== true || !query.trim() || items.length === 0) return items;
+  return items.filter((book) => {
+    const candidate = {
+      candidateId: `${POPULAR_OPDS_SOURCE_ID}:${book.hash}`,
+      origin: 'external' as const,
+      topSourceId: POPULAR_OPDS_SOURCE_ID,
+      topSourceName: 'Online Catalogs',
+      subSourceId: book.source?.id,
+      subSourceName: book.source?.name,
+      bookId: book.hash,
+      hash: book.hash,
+      format: (book.format || 'EPUB').toUpperCase() as BookFormat,
+      title: book.title,
+      authors: book.authors,
+      hasCover: book.hasCover,
+      serverBook: book,
+      tags: book.tags,
+    };
+    const work = {
+      workKey: book.hash,
+      displayBook: {
+        hash: book.hash,
+        format: candidate.format,
+        title: book.title,
+        author: book.authors.join(', '),
+        tags: book.tags ?? [],
+        createdAt: 0,
+        updatedAt: 0,
+        metadata: {
+          title: book.title,
+          author: book.authors.join(', '),
+          language: book.language ?? '',
+          description: book.description,
+          series: book.series,
+          publisher: book.publisher,
+          isbn: book.isbn,
+          subject: book.tags,
+        },
+      },
+      origin: 'external' as const,
+      primaryCandidate: candidate,
+      candidates: [candidate],
+      formats: [candidate.format],
+      topSourceIds: [POPULAR_OPDS_SOURCE_ID],
+      sourceCount: 1,
+      uniqueProviderCount: 1,
+      inPrimaryLibrary: false,
+    };
+    return scoreWorkRelevanceDetail(query, work).bucket !== MatchBucket.None;
+  });
 };
 
 interface OPDSCursorPayload {
@@ -740,7 +796,7 @@ export function createPopularOPDSSearchProvider(
               const text = await response.text();
               const baseURL = resolveResponseBaseUrl(response, nextUrl);
               const parsed = parseOPDSSearchFeed(text, baseURL, catalog);
-              allItems.push(...parsed.items);
+              allItems.push(...filterOpdsPrecisionItems(parsed.items, query, opts.precision));
               if (parsed.nextUrl && !visited.has(parsed.nextUrl)) {
                 nextByCatalog[catalog.id] = parsed.nextUrl;
               }
@@ -885,7 +941,7 @@ export function createPopularOPDSSearchProvider(
             if (opts.signal?.aborted) return;
             const baseURL = resolveResponseBaseUrl(response, searchUrl);
             const parsed = parseOPDSSearchFeed(text, baseURL, catalog);
-            catItems = parsed.items;
+            catItems = filterOpdsPrecisionItems(parsed.items, query, opts.precision);
             if (parsed.nextUrl && !visited.has(parsed.nextUrl)) {
               nextByCatalog[catalog.id] = parsed.nextUrl;
             }

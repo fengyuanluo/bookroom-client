@@ -15,7 +15,11 @@ import { isAbortError } from '@/services/bookroom/externalTransport';
 import { createPrimaryBookRoomProvider } from '@/services/search/providers/primaryBookRoomProvider';
 import { createExternalBookRoomProvider } from '@/services/search/providers/externalBookRoomProvider';
 import { createPopularOPDSSearchProvider } from '@/services/search/providers/opdsSearchProvider';
-import { rankWorksByRelevance } from '@/services/search/relevance';
+import {
+  MatchBucket,
+  rankWorksByRelevance,
+  scoreWorkRelevanceDetail,
+} from '@/services/search/relevance';
 import { useSearchWorksStore } from '@/services/search/searchWorksStore';
 import {
   setSearchBookRuntimeData,
@@ -46,6 +50,7 @@ export interface UseServerBookSearchOptions {
   activeSourceId?: string;
   immediateNonce?: number;
   localFallbackMatches?: Book[];
+  precision?: boolean;
 }
 
 export interface ServerBookSearchState {
@@ -60,6 +65,8 @@ export interface ServerBookSearchState {
   streamProgress: SearchStreamProgress;
   providerStatuses: ProviderStatusEntry[];
   activeSourceId: string;
+  precisionSearch: boolean;
+  setPrecisionSearch: (enabled: boolean) => void;
   setActiveSourceId: (sourceId: string) => void;
   loadMore: (sourceId?: string) => void;
   retry: () => void;
@@ -76,9 +83,11 @@ interface RawSearchState {
   warnings: SearchStreamWarning[];
   total: number;
   truncated: boolean;
+  pendingRerank: boolean;
 }
 
 const CONFLATE_FLUSH_MS = 250;
+const DEEP_SCROLL_THRESHOLD_PX = 120;
 const EMPTY_SYNTH = new Map<string, Book>();
 const IDLE_RAW: RawSearchState = {
   status: 'idle',
@@ -88,7 +97,12 @@ const IDLE_RAW: RawSearchState = {
   warnings: [],
   total: 0,
   truncated: false,
+  pendingRerank: false,
 };
+
+const isViewportScrolledDeep = (): boolean =>
+  (typeof window !== 'undefined' && window.scrollY >= DEEP_SCROLL_THRESHOLD_PX) ||
+  useSearchWorksStore.getState().scrollerScrolledDeep;
 
 const isProviderActive = (s: ProviderStatusEntry): boolean =>
   s.status === 'pending' || s.status === 'streaming';
@@ -125,6 +139,14 @@ export function useServerBookSearch(
   const selectedPopularCatalogIds = options?.selectedPopularCatalogIds;
   const immediateNonce = options?.immediateNonce ?? 0;
   const localFallbackMatches = options?.localFallbackMatches;
+  const storePrecision = useSearchWorksStore((s) => s.precisionSearch);
+  const setPrecisionSearch = useSearchWorksStore((s) => s.setPrecisionSearch);
+  const scrollerScrolledDeep = useSearchWorksStore((s) => s.scrollerScrolledDeep);
+  const rerankNonce = useSearchWorksStore((s) => s.rerankNonce);
+  const precision = options?.precision ?? storePrecision;
+  const precisionRef = useRef(precision);
+  precisionRef.current = precision;
+  const prevRerankNonceRef = useRef(rerankNonce);
 
   const getSavedOpdsCatalogsRef = useRef(options?.getSavedOpdsCatalogs);
   getSavedOpdsCatalogsRef.current = options?.getSavedOpdsCatalogs;
@@ -187,7 +209,7 @@ export function useServerBookSearch(
   const popularKey = popularCatalogsEnabled
     ? `1:${(selectedPopularCatalogIds ?? []).join(',')}`
     : '0';
-  const providersKey = `${primaryEnabled ? '1' : '0'}|${externalKey}|${popularKey}`;
+  const providersKey = `${primaryEnabled ? '1' : '0'}|p:${precision ? '1' : '0'}|${externalKey}|${popularKey}`;
 
   const providers = useMemo<SearchSourceProvider[]>(() => {
     const list: SearchSourceProvider[] = [];
@@ -296,7 +318,13 @@ export function useServerBookSearch(
             seriesIndex: item.seriesIndex,
             topSourceId: provider.id,
           });
-          groupedItems.push({ workKey, candidates });
+          groupedItems.push({
+            workKey,
+            candidates,
+            isbn: item.isbn,
+            title: item.title,
+            seriesIndex: item.seriesIndex,
+          });
         }
       }
 
@@ -309,17 +337,49 @@ export function useServerBookSearch(
             nextSynth.set(key, book);
           }
         }
-        const mergedWorks = mergeCandidatesIntoWorks(prev.works, groupedItems, (candidate) => {
-          if (candidate.origin === 'primary_server') {
-            const key = `${PRIMARY_SOURCE_ID}:${candidate.hash}`;
-            return nextSynth.get(key) ?? buildCandidateBookSnapshot(candidate);
+        const scrolledDeep = isViewportScrolledDeep();
+        const isPaginated = lastPaginatedSourceIdRef.current !== null;
+        const preserveExistingOrder = scrolledDeep || isPaginated;
+        const frozenWorkKeys = preserveExistingOrder
+          ? new Set(prev.works.map((w) => w.workKey))
+          : undefined;
+        const mergedWorks = mergeCandidatesIntoWorks(
+          prev.works,
+          groupedItems,
+          (candidate) => {
+            if (candidate.origin === 'primary_server') {
+              const key = `${PRIMARY_SOURCE_ID}:${candidate.hash}`;
+              return nextSynth.get(key) ?? buildCandidateBookSnapshot(candidate);
+            }
+            return buildCandidateBookSnapshot(candidate);
+          },
+          frozenWorkKeys ? { frozenWorkKeys } : undefined,
+        );
+        let nextWorks = mergedWorks;
+        let nextPendingRerank = prev.pendingRerank;
+        if (!preserveExistingOrder) {
+          nextWorks = rankWorksByRelevance(activeQueryRef.current, mergedWorks, {
+            precision: precisionRef.current,
+          });
+          nextPendingRerank = false;
+        } else {
+          if (precisionRef.current && activeQueryRef.current) {
+            const prevKeys = new Set(prev.works.map((w) => w.workKey));
+            nextWorks = mergedWorks.filter(
+              (w) =>
+                prevKeys.has(w.workKey) ||
+                scoreWorkRelevanceDetail(activeQueryRef.current, w).bucket !== MatchBucket.None,
+            );
           }
-          return buildCandidateBookSnapshot(candidate);
-        });
+          if (scrolledDeep && !isPaginated) {
+            nextPendingRerank = true;
+          }
+        }
         return {
           ...prev,
-          works: mergedWorks,
+          works: nextWorks,
           synthByKey: nextSynth,
+          pendingRerank: nextPendingRerank,
         };
       });
     },
@@ -361,12 +421,20 @@ export function useServerBookSearch(
           const { total, truncated } = computeAggregateMeta(nextStatuses);
           let nextStatus = prev.status;
           let nextWorks = prev.works;
+          let nextPendingRerank = prev.pendingRerank;
           if (!anyActive) {
             const allFailed =
               nextStatuses.length > 0 && nextStatuses.every((s) => s.status === 'error');
             nextStatus = allFailed && prev.works.length === 0 ? 'fallback' : 'ready';
             if (nextStatus === 'ready' && lastPaginatedSourceIdRef.current === null) {
-              nextWorks = rankWorksByRelevance(activeQueryRef.current, prev.works);
+              if (!isViewportScrolledDeep()) {
+                nextWorks = rankWorksByRelevance(activeQueryRef.current, prev.works, {
+                  precision: precisionRef.current,
+                });
+                nextPendingRerank = false;
+              } else {
+                nextPendingRerank = true;
+              }
             }
           } else {
             nextStatus = 'loading';
@@ -378,6 +446,7 @@ export function useServerBookSearch(
             providerStatuses: nextStatuses,
             total,
             truncated,
+            pendingRerank: nextPendingRerank,
           };
         });
       };
@@ -397,6 +466,7 @@ export function useServerBookSearch(
       try {
         const result = await provider.search(searchQuery, {
           signal: ctrl.signal,
+          precision: precisionRef.current,
           onStart: (info) => {
             if (ctrl.signal.aborted || searchEpochRef.current !== epoch) return;
             if (typeof info.sourcesTotal === 'number' && info.sourcesTotal > 0) {
@@ -529,6 +599,8 @@ export function useServerBookSearch(
       activeQueryRef.current = '';
       hasFlushedFirstBatchRef.current = false;
       searchEpochRef.current += 1;
+      useSearchWorksStore.getState().setSearchActive(false);
+      useSearchWorksStore.getState().setPendingRerankCount(0);
       setRaw(IDLE_RAW);
       return;
     }
@@ -536,6 +608,7 @@ export function useServerBookSearch(
     const epoch = ++searchEpochRef.current;
     activeQueryRef.current = trimmed;
     hasFlushedFirstBatchRef.current = false;
+    useSearchWorksStore.getState().setSearchActive(true);
     const isRetry = retryRequestedRef.current;
     retryRequestedRef.current = false;
 
@@ -568,6 +641,7 @@ export function useServerBookSearch(
         warnings: [],
         total: 0,
         truncated: false,
+        pendingRerank: false,
       });
       for (const provider of providers) {
         void runProviderSearch(provider, trimmed, epoch);
@@ -601,10 +675,36 @@ export function useServerBookSearch(
   }, [raw.works]);
 
   useEffect(() => {
+    useSearchWorksStore.getState().setPendingRerankCount(raw.pendingRerank ? 1 : 0);
+  }, [raw.pendingRerank]);
+
+  useEffect(() => {
+    const explicitRerank = rerankNonce !== prevRerankNonceRef.current;
+    prevRerankNonceRef.current = rerankNonce;
+    if (!explicitRerank && scrollerScrolledDeep) return;
+    if (!rawRef.current.pendingRerank && !explicitRerank) return;
+    if (lastPaginatedSourceIdRef.current !== null && !explicitRerank) return;
+    setRaw((prev) => {
+      if (!activeQueryRef.current || prev.works.length === 0) {
+        return prev.pendingRerank ? { ...prev, pendingRerank: false } : prev;
+      }
+      return {
+        ...prev,
+        works: rankWorksByRelevance(activeQueryRef.current, prev.works, {
+          precision: precisionRef.current,
+        }),
+        pendingRerank: false,
+      };
+    });
+  }, [rerankNonce, scrollerScrolledDeep]);
+
+  useEffect(() => {
     return () => {
       loadMoreControllerRef.current?.abort();
       loadMoreControllerRef.current = null;
       abortAllSources();
+      useSearchWorksStore.getState().setSearchActive(false);
+      useSearchWorksStore.getState().setPendingRerankCount(0);
       useSearchWorksStore.getState().clearWorks();
     };
   }, [abortAllSources]);
@@ -695,6 +795,7 @@ export function useServerBookSearch(
           const result = await provider.search(activeQuery, {
             signal: controller.signal,
             cursor: sentCursor,
+            precision: precisionRef.current,
             onWarning: (w) => {
               if (controller.signal.aborted || searchEpochRef.current !== epoch) return;
               setRaw((prev) => {
@@ -928,6 +1029,8 @@ export function useServerBookSearch(
       streamProgress,
       providerStatuses: raw.providerStatuses,
       activeSourceId,
+      precisionSearch: precision,
+      setPrecisionSearch,
       setActiveSourceId,
       loadMore,
       retry,
@@ -947,6 +1050,8 @@ export function useServerBookSearch(
       streamProgress,
       raw.providerStatuses,
       activeSourceId,
+      precision,
+      setPrecisionSearch,
       setActiveSourceId,
       loadMore,
       retry,

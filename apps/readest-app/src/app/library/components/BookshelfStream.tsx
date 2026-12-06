@@ -21,6 +21,7 @@ import { MdChevronLeft, MdChevronRight } from 'react-icons/md';
 import type { Book, BooksGroup } from '@/types/book';
 import type { BookshelfDefinition } from '@/types/bookshelf';
 import { getBookAggregatedWork } from '@/services/search/types';
+import { useSearchWorksStore } from '@/services/search/searchWorksStore';
 import { bookshelfName } from '@/services/bookshelves/definitions';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useLibraryPagination } from '../hooks/useLibraryPagination';
@@ -458,6 +459,27 @@ export default function BookshelfStream({
   const [start, setStart] = useState(true);
   const [end, setEnd] = useState(true);
   const turnPage = useLibraryPagination(scroller, pageNavigation);
+  const searchActive = useSearchWorksStore((s) => s.searchActive);
+  const precisionSearch = useSearchWorksStore((s) => s.precisionSearch);
+  const togglePrecisionSearch = useSearchWorksStore((s) => s.togglePrecisionSearch);
+  const pendingRerankCount = useSearchWorksStore((s) => s.pendingRerankCount);
+  const requestImmediateRerank = useSearchWorksStore((s) => s.requestImmediateRerank);
+  const setScrollerScrolledDeep = useSearchWorksStore((s) => s.setScrollerScrolledDeep);
+
+  useEffect(() => {
+    if (!searchActive || scale !== 1 || !scroller) {
+      setScrollerScrolledDeep(false);
+      return;
+    }
+    const syncScrollDepth = () => {
+      setScrollerScrolledDeep(scroller.scrollTop >= 120);
+    };
+    syncScrollDepth();
+    scroller.addEventListener('scroll', syncScrollDepth, { passive: true });
+    return () => {
+      scroller.removeEventListener('scroll', syncScrollDepth);
+    };
+  }, [scroller, searchActive, scale, setScrollerScrolledDeep]);
   useEffect(() => {
     const element = root.current;
     if (!element) return;
@@ -547,6 +569,42 @@ export default function BookshelfStream({
         className='flex h-full min-h-0 w-full flex-col'
         data-testid='bookshelf-stream'
       >
+        {searchActive && scale === 1 && (
+          <div
+            data-testid='bookshelf-search-controls'
+            className='flex shrink-0 flex-wrap items-center justify-between gap-2 px-4 pb-1.5 sm:px-6'
+          >
+            <button
+              type='button'
+              aria-pressed={precisionSearch}
+              data-testid='search-precision-toggle'
+              title={_('Filter out unrelated matches and boost exact titles')}
+              onClick={togglePrecisionSearch}
+              className={clsx(
+                'inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
+                precisionSearch
+                  ? 'border-primary not-eink:bg-primary not-eink:text-primary-content eink-contrast'
+                  : 'eink-bordered border-base-300 bg-base-100 text-base-content/80 hover:bg-base-200',
+              )}
+            >
+              <span>{_('Precision')}</span>
+            </button>
+            {pendingRerankCount > 0 && (
+              <button
+                type='button'
+                data-testid='search-rerank-banner'
+                onClick={() => {
+                  scroller?.scrollTo({ top: 0 });
+                  setScrollerScrolledDeep(false);
+                  requestImmediateRerank();
+                }}
+                className='eink-bordered border-primary/40 bg-primary/10 text-primary hover:bg-primary/15 inline-flex shrink-0 items-center rounded-full border px-2.5 py-1 text-xs font-medium transition-colors'
+              >
+                {_('Update order')}
+              </button>
+            )}
+          </div>
+        )}
         <VirtuosoShelf
           key={navigationKey ?? scrollKey ?? '__default__'}
           scrollKey={scrollKey}

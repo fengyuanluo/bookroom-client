@@ -1,143 +1,123 @@
-import { isLastNameFirst } from '@/utils/book';
+import { toSimplifiedCJK } from './cjkNormalize';
 import type { AggregatedSearchWork } from './types';
-import { getCandidateTier, normalizeSingleAuthor } from './workGrouping';
+import {
+  computeUniqueProviderCount,
+  getCandidateTier,
+  isJunkPlaceholder,
+  normalizeIsbn,
+  normalizeSearchText,
+  normalizeSingleAuthor,
+  normalizeWorkTitle,
+  splitAuthorSegments,
+} from './workGrouping';
 
-const PUNCTUATION_RE =
-  /[《》「」『』【】[\]()（）{}<>〈〉:：\-—_.,·!！?？'"“”‘’/\\|、;；~～@#$%^&*+=`]+/g;
-const BOOK_MARK_RE = /[《》〈〉「」『』]/g;
-const BRACKET_BLOCK_RE = /[【\[（(]([^】\]）)]*)[】\]）)]/g;
-const CJK_VOL_RE = /第\s*[0-9一二三四五六七八九十百千万两]+\s*[部卷册集回季]/;
-const EN_VOL_RE = /\b(?:vol\.?|volume|book|part|pt\.?)\s*([0-9]+|[ivxlcdm]+)\b/i;
-const EDITION_TAIL_RE =
-  /(?:精校版?|校对版?|全本|完结版?|完本|未删节版?|实体版?|出版版?|珍藏版?|典藏版?|插图版?|修订版?|文字版?|排版版?|手打版?|合集|epub|txt|pdf|mobi|azw3?)$/i;
-const AUTHOR_LABEL_PREFIX_RE = /^(?:作\s*者|author)\s*[:：]\s*/i;
-const AUTHOR_TAG_RE = /^[【\[（(][^】\]）)]{1,8}[】\]）)]\s*/;
-const AUTHOR_ROLE_RE = /\s*(?:著|编著|编|译|整理|绘|原著)$/;
+export const MatchBucket = {
+  None: 0,
+  Metadata: 1,
+  Contains: 2,
+  Strong: 3,
+  Exact: 4,
+} as const;
 
-const UNKNOWN_AUTHORS = new Set([
-  '',
-  '未知',
-  '未知作者',
-  '佚名',
-  '匿名',
-  '无名',
-  '無名',
-  '网络作者',
-  '網路作者',
-  '暂无',
-  '暫無',
-  '暂无简介',
-  '暫無簡介',
-  '暂无介绍',
-  '暫無介紹',
-  '无',
-  '無',
-  '无简介',
-  '無簡介',
-  'n/a',
-  'na',
-  'null',
-  'none',
-  'nil',
-  'unknown',
-  'unknown author',
-  'anonymous',
-  'anon',
-  '-',
-  '--',
-  '---',
-]);
+export type MatchBucket = (typeof MatchBucket)[keyof typeof MatchBucket];
+
+export interface ScoreWorkRelevanceDetail {
+  bucket: MatchBucket;
+  score: number;
+  titleScore: number;
+  authorScore: number;
+  tagScore: number;
+  metadataScore: number;
+  qualityBonus: number;
+  noisePenalty: number;
+  derivativePenalty: number;
+  isDerivative: boolean;
+  precisionMatch: boolean;
+}
+
+const CJK_DERIVATIVE_MARKERS = [
+  '同人',
+  '解读',
+  '解析',
+  '攻略',
+  '剧透',
+  '导读',
+  '书评',
+  '番外合集',
+  '资料集',
+  '设定集',
+  '读书笔记',
+];
+
+const ASCII_DERIVATIVE_RE =
+  /(?:^|[^a-z0-9])(?:fanfics?|fan[\s_-]*fiction|summary|summaries|study[\s_-]+guides?|companion|analysis|reviews?|workbooks?)(?:$|[^a-z0-9])/i;
 
 const TIER_BOOST: Record<ReturnType<typeof getCandidateTier>, number> = {
-  primary_library: 40,
-  primary_server: 35,
+  primary_library: 80,
+  primary_server: 65,
   cached: 30,
   file: 20,
   online: 0,
 };
 
-const normalizeText = (value: string | undefined | null): string => {
-  if (!value) return '';
-  return value
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(PUNCTUATION_RE, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-};
-
-const normalizeTitleForMatch = (value: string | undefined | null): string => {
-  if (!value) return '';
-  const nfkc = value.normalize('NFKC').trim();
-  if (!nfkc) return '';
-
-  const strippedMarks = nfkc.replace(BOOK_MARK_RE, ' ');
-  const withoutBrackets = strippedMarks.replace(
-    BRACKET_BLOCK_RE,
-    (_block: string, innerRaw: string) => {
-      const inner = innerRaw.trim();
-      if (!inner) return ' ';
-      if (
-        CJK_VOL_RE.test(inner) ||
-        EN_VOL_RE.test(inner) ||
-        inner === '上' ||
-        inner === '中' ||
-        inner === '下'
-      ) {
-        return ` ${inner} `;
-      }
-      return ' ';
-    },
-  );
-
-  let candidate = withoutBrackets.trim();
-  if (!candidate) {
-    candidate = strippedMarks.replace(BRACKET_BLOCK_RE, ' $1 ').trim();
-  }
-
-  for (let i = 0; i < 2; i++) {
-    const trimmed = candidate
-      .replace(EDITION_TAIL_RE, '')
-      .replace(/[-_.:·\s]+$/, '')
-      .trim();
-    if (!trimmed || trimmed === candidate) break;
-    candidate = trimmed;
-  }
-
-  return normalizeText(candidate);
-};
-
 const toCompact = (normalized: string): string => normalized.replace(/\s+/g, '');
 
-const isJunkAuthorPlaceholder = (raw: string): boolean =>
-  UNKNOWN_AUTHORS.has(raw.normalize('NFKC').trim().toLowerCase());
-
-const cleanSingleAuthorSegment = (raw: string, language?: string): string => {
-  let step = raw.normalize('NFKC').trim();
-  if (!step || isJunkAuthorPlaceholder(step)) return '';
-  step = step.replace(AUTHOR_LABEL_PREFIX_RE, '').trim();
-  step = step.replace(AUTHOR_TAG_RE, '').trim();
-  step = step.replace(AUTHOR_ROLE_RE, '').trim();
-  if (!step || isJunkAuthorPlaceholder(step)) return '';
-  const flipped = normalizeSingleAuthor(step, language);
-  if (!flipped || isJunkAuthorPlaceholder(flipped)) return '';
-  const norm = normalizeText(flipped);
-  if (!norm || norm.length > 40 || isJunkAuthorPlaceholder(norm)) return '';
-  return norm;
+const isAsciiTokenChar = (ch: string): boolean => {
+  const code = ch.charCodeAt(0);
+  return (
+    (code >= 97 && code <= 122) ||
+    (code >= 65 && code <= 90) ||
+    (code >= 48 && code <= 57) ||
+    ch === '+' ||
+    ch === '#'
+  );
 };
 
-const splitAuthorSegments = (raw: string, language?: string): string[] =>
-  raw
-    .split(/[;；、&/]+/)
-    .flatMap((part) => {
-      const trimmed = part.trim();
-      if (!trimmed) return [];
-      // Preserve "Last, First" forms (e.g. "Austen, Jane") while still splitting
-      // comma-separated multi-author strings (e.g. "Brian Herbert, Frank Herbert").
-      return isLastNameFirst(trimmed, language) ? [trimmed] : trimmed.split(',');
-    })
-    .map((s) => s.trim())
-    .filter(Boolean);
+const isAsciiToken = (s: string): boolean => {
+  if (!s) return false;
+  for (let i = 0; i < s.length; i++) {
+    if (!isAsciiTokenChar(s[i]!)) return false;
+  }
+  return true;
+};
+
+const containsBoundedAsciiToken = (haystack: string, token: string): boolean => {
+  if (!haystack || !token) return false;
+  let start = 0;
+  while (start <= haystack.length - token.length) {
+    const pos = haystack.indexOf(token, start);
+    if (pos < 0) return false;
+    const leftOk = pos === 0 || !isAsciiTokenChar(haystack[pos - 1]!);
+    const rightPos = pos + token.length;
+    const rightOk = rightPos === haystack.length || !isAsciiTokenChar(haystack[rightPos]!);
+    if (leftOk && rightOk) return true;
+    start = pos + 1;
+  }
+  return false;
+};
+
+const containsToken = (norm: string, compact: string, token: string): boolean => {
+  if (!token) return false;
+  if (isAsciiToken(token) && token.length <= 2) {
+    return containsBoundedAsciiToken(norm, token);
+  }
+  return compact.includes(token) || norm.includes(token);
+};
+
+/**
+ * Detect whether a book title contains derivative, fanfic, commentary, summary,
+ * or study-guide markers (CJK + Latin, Traditional + Simplified).
+ * Uses no regex lookbehind assertions for full Safari/WebKit compatibility.
+ */
+export function hasDerivativeMarker(title: string | null | undefined): boolean {
+  if (!title) return false;
+  const normalized = toSimplifiedCJK(title.normalize('NFKC')).trim();
+  if (!normalized) return false;
+  for (const marker of CJK_DERIVATIVE_MARKERS) {
+    if (normalized.includes(marker)) return true;
+  }
+  return ASCII_DERIVATIVE_RE.test(normalized);
+}
 
 const extractNormalizedAuthors = (
   work: AggregatedSearchWork,
@@ -169,13 +149,13 @@ const extractNormalizedAuthors = (
     if (
       !trimmedRaw ||
       /[\r\n]/.test(trimmedRaw) ||
-      trimmedRaw.length > 60 ||
-      isJunkAuthorPlaceholder(trimmedRaw)
+      trimmedRaw.length > 80 ||
+      isJunkPlaceholder(trimmedRaw)
     ) {
       continue;
     }
     for (const segment of splitAuthorSegments(trimmedRaw, language)) {
-      const norm = cleanSingleAuthorSegment(segment, language);
+      const norm = normalizeSingleAuthor(segment, language);
       if (norm && !seen.has(norm)) {
         seen.add(norm);
         authors.push(norm);
@@ -185,18 +165,77 @@ const extractNormalizedAuthors = (
   }
 
   const fullAuthor = authors.join(' ');
-  const hasKnownAuthor = authors.length > 0;
-
   return {
     fullAuthor,
     compactAuthor: toCompact(fullAuthor),
     authors,
     compactAuthors,
-    hasKnownAuthor,
+    hasKnownAuthor: authors.length > 0,
   };
 };
 
-const computeTitleAuthorSplitScore = (
+const extractNormalizedTags = (
+  work: AggregatedSearchWork,
+): { normTags: string[]; compactTags: string[] } => {
+  const rawTags: string[] = [];
+  if (work.displayBook.tags?.length) rawTags.push(...work.displayBook.tags);
+  if (work.primaryCandidate.tags?.length) rawTags.push(...work.primaryCandidate.tags);
+  if (work.primaryCandidate.serverBook?.tags?.length) {
+    rawTags.push(...work.primaryCandidate.serverBook.tags);
+  }
+  const subj = work.displayBook.metadata?.subject;
+  if (Array.isArray(subj)) {
+    for (const s of subj) {
+      if (typeof s === 'string') rawTags.push(s);
+    }
+  } else if (typeof subj === 'string') {
+    rawTags.push(subj);
+  }
+
+  const normTags: string[] = [];
+  const compactTags: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of rawTags) {
+    if (!raw || isJunkPlaceholder(raw)) continue;
+    const nt = normalizeSearchText(raw);
+    if (!nt || seen.has(nt)) continue;
+    seen.add(nt);
+    normTags.push(nt);
+    compactTags.push(toCompact(nt));
+  }
+  return { normTags, compactTags };
+};
+
+const extractNormalizedMetadata = (
+  work: AggregatedSearchWork,
+): { text: string; compact: string; isbns: string[] } => {
+  const rawParts: Array<string | undefined> = [
+    work.displayBook.metadata?.description,
+    work.displayBook.metadata?.series,
+    work.displayBook.metadata?.publisher,
+    work.primaryCandidate.serverBook?.description,
+    work.primaryCandidate.serverBook?.series,
+    work.primaryCandidate.serverBook?.publisher,
+  ];
+  const cleanParts = rawParts.filter((p): p is string => Boolean(p && !isJunkPlaceholder(p)));
+  const text = normalizeSearchText(cleanParts.join(' '));
+
+  const isbns: string[] = [];
+  for (const rawIsbn of [
+    work.displayBook.metadata?.isbn,
+    typeof work.displayBook.metadata?.identifier === 'string'
+      ? work.displayBook.metadata.identifier
+      : undefined,
+    work.primaryCandidate.serverBook?.isbn,
+  ]) {
+    const norm = normalizeIsbn(rawIsbn);
+    if (norm && !isbns.includes(norm)) isbns.push(norm);
+  }
+
+  return { text, compact: toCompact(text), isbns };
+};
+
+const computeTitleAuthorSplit = (
   tokens: string[],
   normTitle: string,
   compactTitle: string,
@@ -205,10 +244,15 @@ const computeTitleAuthorSplitScore = (
   authors: string[],
   compactAuthors: string[],
   hasKnownAuthor: boolean,
-): number => {
-  if (tokens.length < 2 || !hasKnownAuthor) return 0;
+): { score: number; isExact: boolean; isStrong: boolean } => {
+  if (tokens.length < 2 || !hasKnownAuthor) {
+    return { score: 0, isExact: false, isStrong: false };
+  }
 
   let best = 0;
+  let isExact = false;
+  let isStrong = false;
+
   for (let i = 1; i < tokens.length; i++) {
     const left = tokens.slice(0, i).join(' ');
     const right = tokens.slice(i).join(' ');
@@ -223,13 +267,14 @@ const computeTitleAuthorSplitScore = (
 
       const authorExact =
         (fullAuthor !== '' &&
-          fullAuthor.length <= 40 &&
+          fullAuthor.length <= 50 &&
           (fullAuthor === authorPart || compactAuthor === compactAuthorPart)) ||
         authors.some((a, idx) => a === authorPart || compactAuthors[idx] === compactAuthorPart);
       const authorContains =
         !authorExact &&
         fullAuthor.length <= 60 &&
-        (fullAuthor.includes(authorPart) || compactAuthor.includes(compactAuthorPart));
+        (containsToken(fullAuthor, compactAuthor, authorPart) ||
+          containsToken(fullAuthor, compactAuthor, compactAuthorPart));
       if (!authorExact && !authorContains) continue;
 
       const titleExact =
@@ -242,102 +287,130 @@ const computeTitleAuthorSplitScore = (
       const titleContains =
         !titleExact &&
         !titlePrefix &&
-        ((normTitle !== '' && normTitle.includes(titlePart)) ||
+        ((normTitle !== '' && containsToken(normTitle, compactTitle, titlePart)) ||
           (compactTitle !== '' && compactTitle.includes(compactTitlePart)));
 
       let candidateScore = 0;
+      let candidateExact = false;
+      let candidateStrong = false;
       if (titleExact && authorExact) {
         candidateScore = 920;
+        candidateExact = true;
       } else if (titleExact && authorContains) {
         candidateScore = 780;
+        candidateStrong = true;
       } else if (titlePrefix && authorExact) {
         candidateScore = 760;
+        candidateStrong = true;
       } else if (titleContains && authorExact) {
         candidateScore = 740;
+        candidateStrong = true;
       } else if ((titlePrefix || titleContains) && authorContains) {
         candidateScore = 600;
+        candidateStrong = true;
       }
       if (candidateScore > best) {
         best = candidateScore;
+        isExact = candidateExact;
+        isStrong = candidateStrong;
       }
     }
   }
-  return best;
-};
 
-const extractNormalizedMetadata = (
-  work: AggregatedSearchWork,
-): { text: string; compact: string } => {
-  const parts: Array<string | undefined> = [
-    work.displayBook.metadata?.description,
-    work.displayBook.metadata?.series,
-    work.displayBook.metadata?.publisher,
-    work.primaryCandidate.serverBook?.description,
-    work.primaryCandidate.serverBook?.series,
-    work.primaryCandidate.serverBook?.publisher,
-    work.primaryCandidate.tags?.join(' '),
-    work.primaryCandidate.serverBook?.tags?.join(' '),
-  ];
-  const text = normalizeText(parts.filter(Boolean).join(' '));
-  return { text, compact: toCompact(text) };
+  return { score: best, isExact, isStrong };
 };
 
 /**
- * Compute a CJK + Latin relevance score for an aggregated search work against a query.
+ * Evaluate full Legado-inspired match bucket, score breakdown, derivative penalty,
+ * and distinct-source consensus for an aggregated work against a query.
  * Pure, deterministic, and uses no lookbehind regular expressions.
  */
-export function scoreWorkRelevance(query: string, work: AggregatedSearchWork): number {
-  const normQuery = normalizeTitleForMatch(query);
+export function scoreWorkRelevanceDetail(
+  query: string,
+  work: AggregatedSearchWork,
+): ScoreWorkRelevanceDetail {
+  const isDerivative = hasDerivativeMarker(work.displayBook.title);
+  const rawNormQuery = normalizeWorkTitle(query);
+  const normQuery = rawNormQuery || normalizeSearchText(query);
   const compactQuery = toCompact(normQuery);
-  if (!normQuery || !compactQuery) return 0;
+  if (!normQuery || !compactQuery) {
+    return {
+      bucket: MatchBucket.None,
+      score: 0,
+      titleScore: 0,
+      authorScore: 0,
+      tagScore: 0,
+      metadataScore: 0,
+      qualityBonus: 0,
+      noisePenalty: 0,
+      derivativePenalty: 0,
+      isDerivative,
+      precisionMatch: false,
+    };
+  }
 
-  const normQueryAuthor = cleanSingleAuthorSegment(query);
+  const normQueryAuthor = normalizeSingleAuthor(query);
   const compactQueryAuthor = toCompact(normQueryAuthor);
   const tokens = normQuery.split(' ').filter(Boolean);
-  const normTitle = normalizeTitleForMatch(work.displayBook.title);
+  const normTitle = normalizeWorkTitle(work.displayBook.title);
   const compactTitle = toCompact(normTitle);
   const { fullAuthor, compactAuthor, authors, compactAuthors, hasKnownAuthor } =
     extractNormalizedAuthors(work);
 
   let titleScore = 0;
+  let isExactTitle = false;
+  let isTitlePrefix = false;
+  let allTokensInTitle = false;
+  let isStrongTitleAuthorCombined = false;
 
-  // Title & multi-token match tiers
-  if (normTitle === normQuery || compactTitle === compactQuery) {
+  if (
+    (normTitle !== '' && normTitle === normQuery) ||
+    (compactTitle !== '' && compactTitle === compactQuery)
+  ) {
+    isExactTitle = true;
     titleScore = 1000;
-  } else if (normTitle.startsWith(normQuery) || compactTitle.startsWith(compactQuery)) {
+  } else if (
+    (normTitle !== '' && normTitle.startsWith(normQuery)) ||
+    (compactTitle !== '' && compactTitle.startsWith(compactQuery))
+  ) {
+    isTitlePrefix = true;
     const extraLen = Math.max(0, compactTitle.length - compactQuery.length);
     titleScore = 700 - Math.min(120, extraLen * 3);
-  } else if (normTitle.includes(normQuery) || compactTitle.includes(compactQuery)) {
+  } else if (
+    containsToken(normTitle, compactTitle, normQuery) ||
+    (compactQuery !== normQuery && containsToken(normTitle, compactTitle, compactQuery))
+  ) {
     const extraLen = Math.max(0, compactTitle.length - compactQuery.length);
     titleScore = 500 - Math.min(120, extraLen * 2);
   } else if (tokens.length > 1) {
-    const allTokensInTitle = tokens.every(
-      (token) => normTitle.includes(token) || compactTitle.includes(token),
-    );
-    if (allTokensInTitle) {
+    let inTitle = 0;
+    let inCombined = 0;
+    for (const token of tokens) {
+      if (containsToken(normTitle, compactTitle, token)) {
+        inTitle += 1;
+        inCombined += 1;
+        continue;
+      }
+      if (authors.some((a, idx) => containsToken(a, compactAuthors[idx]!, token))) {
+        inCombined += 1;
+      }
+    }
+    if (inTitle === tokens.length) {
+      allTokensInTitle = true;
       titleScore = 420;
-    } else {
-      const combined = `${normTitle} ${fullAuthor}`.trim();
-      const compactCombined = `${compactTitle}${compactAuthor}`;
-      let matchedCount = 0;
-      for (const token of tokens) {
-        if (combined.includes(token) || compactCombined.includes(token)) {
-          matchedCount += 1;
-        }
-      }
-      if (matchedCount === tokens.length) {
-        titleScore = 340;
-      } else if (matchedCount > 0) {
-        titleScore = Math.round((matchedCount / tokens.length) * 220);
-      }
+    } else if (inTitle > 0 && inCombined === tokens.length) {
+      isStrongTitleAuthorCombined = true;
+      titleScore = 340;
+    } else if (inTitle > 0) {
+      titleScore = Math.round((inTitle / tokens.length) * 220);
     }
   }
 
-  // Author match tiers
   let authorScore = 0;
-  const isExactAuthor =
+  let isExactAuthor = false;
+  const isExactAuthorMatch =
     (fullAuthor !== '' &&
-      fullAuthor.length <= 40 &&
+      fullAuthor.length <= 50 &&
       (fullAuthor === normQuery ||
         compactAuthor === compactQuery ||
         (normQueryAuthor !== '' &&
@@ -346,20 +419,38 @@ export function scoreWorkRelevance(query: string, work: AggregatedSearchWork): n
     compactAuthors.includes(compactQuery) ||
     (normQueryAuthor !== '' &&
       (authors.includes(normQueryAuthor) || compactAuthors.includes(compactQueryAuthor)));
-  if (isExactAuthor) {
+
+  if (isExactAuthorMatch) {
+    isExactAuthor = true;
     authorScore = 850;
   } else if (
     hasKnownAuthor &&
     fullAuthor.length <= 60 &&
-    (fullAuthor.includes(normQuery) ||
-      compactAuthor.includes(compactQuery) ||
+    (containsToken(fullAuthor, compactAuthor, normQuery) ||
+      (compactQuery !== normQuery && containsToken(fullAuthor, compactAuthor, compactQuery)) ||
       (normQueryAuthor !== '' &&
-        (fullAuthor.includes(normQueryAuthor) || compactAuthor.includes(compactQueryAuthor))))
+        (containsToken(fullAuthor, compactAuthor, normQueryAuthor) ||
+          containsToken(fullAuthor, compactAuthor, compactQueryAuthor))))
   ) {
     authorScore = 300;
+  } else if (tokens.length > 1 && hasKnownAuthor) {
+    for (const tok of tokens) {
+      for (let i = 0; i < authors.length; i++) {
+        const a = authors[i]!;
+        const ca = compactAuthors[i]!;
+        if (a === tok || ca === tok) {
+          authorScore = 300;
+          break;
+        }
+        if (containsToken(a, ca, tok) && authorScore < 200) {
+          authorScore = 200;
+        }
+      }
+      if (authorScore >= 300) break;
+    }
   }
 
-  const splitScore = computeTitleAuthorSplitScore(
+  const split = computeTitleAuthorSplit(
     tokens,
     normTitle,
     compactTitle,
@@ -369,66 +460,232 @@ export function scoreWorkRelevance(query: string, work: AggregatedSearchWork): n
     compactAuthors,
     hasKnownAuthor,
   );
+  let isExactTitleAuthorSplit = split.isExact;
+  if (split.isStrong) {
+    isStrongTitleAuthorCombined = true;
+  }
 
-  let primaryMatch = Math.max(titleScore, authorScore, splitScore);
+  // Support single-token spaceless CJK "<title><author>" queries like "三体刘慈欣".
+  if (
+    tokens.length <= 1 &&
+    titleScore === 0 &&
+    authorScore === 0 &&
+    compactTitle.length >= 2 &&
+    compactQuery.includes(compactTitle)
+  ) {
+    const restQuery = compactQuery.replace(compactTitle, '\0');
+    for (const ca of compactAuthors) {
+      if (ca.length >= 2 && restQuery.includes(ca)) {
+        authorScore = 300;
+        if (compactQuery.length === compactTitle.length + ca.length) {
+          isExactTitleAuthorSplit = true;
+          titleScore = Math.max(titleScore, 920);
+        } else {
+          isStrongTitleAuthorCombined = true;
+          titleScore = Math.max(titleScore, 600);
+        }
+        break;
+      }
+    }
+  }
+
+  // Tag match tiers
+  let tagScore = 0;
+  const { normTags, compactTags } = extractNormalizedTags(work);
+  if (normTags.length > 0) {
+    for (let i = 0; i < normTags.length; i++) {
+      const nt = normTags[i]!;
+      const ct = compactTags[i]!;
+      if (
+        nt === normQuery ||
+        ct === compactQuery ||
+        (normQueryAuthor !== '' && nt === normQueryAuthor)
+      ) {
+        tagScore = 240;
+        break;
+      }
+      if (containsToken(nt, ct, normQuery) || containsToken(nt, ct, compactQuery)) {
+        if (tagScore < 160) tagScore = 160;
+      }
+    }
+    if (tagScore === 0 && tokens.length > 1) {
+      let matched = 0;
+      for (const tok of tokens) {
+        if (normTags.some((nt, idx) => containsToken(nt, compactTags[idx]!, tok))) {
+          matched += 1;
+        }
+      }
+      if (matched === tokens.length) {
+        tagScore = 180;
+      } else if (matched > 0) {
+        tagScore = Math.round((matched / tokens.length) * 120);
+      }
+    }
+  }
+
+  // Description / series / publisher / ISBN metadata match
+  let metadataScore = 0;
+  let isExactIsbn = false;
+  const metadata = extractNormalizedMetadata(work);
+  const queryIsbn = normalizeIsbn(query);
+  if (queryIsbn && metadata.isbns.includes(queryIsbn)) {
+    isExactIsbn = true;
+    metadataScore = 900;
+  } else if (
+    metadata.text &&
+    (containsToken(metadata.text, metadata.compact, normQuery) ||
+      (compactQuery !== normQuery &&
+        containsToken(metadata.text, metadata.compact, compactQuery)) ||
+      (tokens.length > 1 &&
+        tokens.every((token) => containsToken(metadata.text, metadata.compact, token))))
+  ) {
+    metadataScore = 50;
+  }
+
+  let bucket: MatchBucket;
+  if (isExactTitle || isExactAuthor || isExactTitleAuthorSplit || isExactIsbn) {
+    bucket = MatchBucket.Exact;
+  } else if (isTitlePrefix || allTokensInTitle || isStrongTitleAuthorCombined) {
+    bucket = MatchBucket.Strong;
+  } else if (titleScore > 0 || authorScore > 0 || tagScore > 0) {
+    bucket = MatchBucket.Contains;
+  } else if (metadataScore > 0) {
+    bucket = MatchBucket.Metadata;
+  } else {
+    return {
+      bucket: MatchBucket.None,
+      score: 0,
+      titleScore: 0,
+      authorScore: 0,
+      tagScore: 0,
+      metadataScore: 0,
+      qualityBonus: 0,
+      noisePenalty: 0,
+      derivativePenalty: 0,
+      isDerivative,
+      precisionMatch: false,
+    };
+  }
+
+  // Derivative / fanfic / commentary / guide demotion when absent from query
+  const queryHasDerivative = hasDerivativeMarker(query);
+  let derivativePenalty = 0;
+  if (isDerivative && !queryHasDerivative) {
+    derivativePenalty = 280;
+    if (bucket > MatchBucket.Contains) {
+      bucket = MatchBucket.Contains;
+    }
+    if (titleScore > 700) {
+      titleScore = 680;
+    }
+  }
+
+  // Penalize polluted scraped-intro titles or noisy bracketed forum threads
+  let noisePenalty = 0;
+  const rawTitle = (work.displayBook.title ?? '').trim();
+  const excessBeyondQuery = Math.max(0, rawTitle.length - normQuery.length);
+  if (
+    /[\r\n]/.test(rawTitle) ||
+    (!isExactTitle && rawTitle.length > 60 && excessBeyondQuery > 30)
+  ) {
+    noisePenalty += 400;
+    if (bucket > MatchBucket.Contains) {
+      bucket = MatchBucket.Contains;
+    }
+  } else if (rawTitle.length - normTitle.length > 12) {
+    noisePenalty += Math.min(120, (rawTitle.length - normTitle.length - 12) * 3);
+  }
+
+  let primaryMatch = Math.max(titleScore, authorScore, split.score, tagScore);
   if (titleScore > 0 && authorScore > 0 && authors.length <= 4) {
     primaryMatch += 40;
   }
 
-  // Description / metadata match
-  let descScore = 0;
-  const metadata = extractNormalizedMetadata(work);
-  if (
-    metadata.text &&
-    (metadata.text.includes(normQuery) ||
-      metadata.compact.includes(compactQuery) ||
-      (tokens.length > 1 &&
-        tokens.every((token) => metadata.text.includes(token) || metadata.compact.includes(token))))
-  ) {
-    descScore = 50;
+  // Distinct independent source consensus + tier + metadata quality tie-breakers
+  const uniqueProviders =
+    typeof work.uniqueProviderCount === 'number' && Number.isFinite(work.uniqueProviderCount)
+      ? work.uniqueProviderCount
+      : computeUniqueProviderCount(work.candidates);
+  let qualityBonus = Math.min(120, Math.max(0, uniqueProviders - 1) * 20);
+  qualityBonus += TIER_BOOST[getCandidateTier(work.primaryCandidate)];
+  if (work.primaryCandidate.hasCover || work.displayBook.coverImageUrl) {
+    qualityBonus += 10;
+  }
+  if (hasKnownAuthor) {
+    qualityBonus += 8;
   }
 
-  let score = primaryMatch + descScore;
+  const score = primaryMatch + metadataScore + qualityBonus - noisePenalty - derivativePenalty;
 
-  // Penalize polluted scraped-intro titles or noisy bracketed forum threads
-  const rawTitle = (work.displayBook.title ?? '').trim();
-  if (/[\r\n]/.test(rawTitle) || (rawTitle.length > 60 && titleScore < 700)) {
-    score -= 400;
-  } else if (rawTitle.length - normTitle.length > 12) {
-    score -= Math.min(120, (rawTitle.length - normTitle.length - 12) * 3);
-  }
-
-  // Multi-source consensus, tier boost, and metadata quality tie-breakers
-  // Only apply consensus/quality tie-breakers when there is at least a minimal query match.
-  if (primaryMatch > 0 || descScore > 0) {
-    score += Math.min(90, Math.max(0, work.candidates.length - 1) * 15);
-    score += TIER_BOOST[getCandidateTier(work.primaryCandidate)];
-
-    if (work.primaryCandidate.hasCover || work.displayBook.coverImageUrl) {
-      score += 10;
-    }
-    if (hasKnownAuthor) {
-      score += 8;
-    }
-  }
-
-  return score;
+  return {
+    bucket,
+    score,
+    titleScore,
+    authorScore,
+    tagScore,
+    metadataScore,
+    qualityBonus,
+    noisePenalty,
+    derivativePenalty,
+    isDerivative,
+    precisionMatch: bucket >= MatchBucket.Contains,
+  };
 }
 
 /**
- * Stably rank works by descending relevance score, preserving original order on ties.
+ * Return true iff the work matches precision criteria (Bucket >= Contains: title, author,
+ * tag, or exact ISBN match — excluding description-only or zero-match candidates).
+ */
+export function isPrecisionMatch(query: string, work: AggregatedSearchWork): boolean {
+  return scoreWorkRelevanceDetail(query, work).precisionMatch;
+}
+
+/**
+ * Compute a CJK + Latin relevance score for an aggregated search work against a query.
+ * Pure, deterministic, and uses no lookbehind regular expressions.
+ */
+export function scoreWorkRelevance(query: string, work: AggregatedSearchWork): number {
+  return scoreWorkRelevanceDetail(query, work).score;
+}
+
+/**
+ * Stably rank works by descending MatchBucket, then descending relevance score,
+ * preserving original order on ties.
+ * - `precision` (default `true`): drops zero-match noise (`bucket === 0`) while keeping
+ *   `bucket >= 2` strictly ahead of `bucket === 1`.
+ * - `precision: false`: keeps all items, pushing `bucket === 0` strictly to the bottom tail bucket.
  */
 export function rankWorksByRelevance(
   query: string,
   works: AggregatedSearchWork[],
+  opts?: { precision?: boolean },
 ): AggregatedSearchWork[] {
-  if (!normalizeText(query) || works.length <= 1) return works;
-  return works
-    .map((work, index) => ({
-      work,
-      index,
-      score: scoreWorkRelevance(query, work),
-    }))
-    .sort((a, b) => (b.score !== a.score ? b.score - a.score : a.index - b.index))
+  if (!normalizeSearchText(query) || works.length === 0) return works;
+  const precision = opts?.precision ?? true;
+
+  const entries = works.map((work, index) => ({
+    work,
+    index,
+    detail: scoreWorkRelevanceDetail(query, work),
+  }));
+
+  const filtered = precision
+    ? entries.filter((entry) => entry.detail.bucket !== MatchBucket.None)
+    : entries;
+
+  if (filtered.length <= 1) {
+    return filtered.map((entry) => entry.work);
+  }
+
+  return filtered
+    .sort((a, b) => {
+      if (b.detail.bucket !== a.detail.bucket) {
+        return b.detail.bucket - a.detail.bucket;
+      }
+      if (b.detail.score !== a.detail.score) {
+        return b.detail.score - a.detail.score;
+      }
+      return a.index - b.index;
+    })
     .map((entry) => entry.work);
 }

@@ -129,7 +129,7 @@ describe('useServerBookSearch multi-source coordination', () => {
           JSON.stringify({
             items: [
               serverItem('ext-a-1', '三体', { format: 'TXT' }),
-              serverItem('ext-a-2', '流浪地球', { format: 'EPUB' }),
+              serverItem('ext-a-2', '三体Ⅱ黑暗森林', { format: 'EPUB' }),
             ],
             total: 2,
           }),
@@ -163,13 +163,13 @@ describe('useServerBookSearch multi-source coordination', () => {
       result.current.setActiveSourceId('ext-a');
     });
     expect(result.current.books).toHaveLength(2);
-    expect(result.current.books.map((b) => b.title)).toEqual(['三体', '流浪地球']);
+    expect(result.current.books.map((b) => b.title)).toEqual(['三体', '三体Ⅱ黑暗森林']);
 
     // Retry only failed ext-b
     h.extFetchMock.mockResolvedValueOnce(
       new Response(
         JSON.stringify({
-          items: [serverItem('ext-b-1', '超新星纪元', { format: 'EPUB' })],
+          items: [serverItem('ext-b-1', '三体Ⅲ死神永生', { format: 'EPUB' })],
           total: 1,
         }),
         { status: 200 },
@@ -462,7 +462,7 @@ describe('useServerBookSearch multi-source coordination', () => {
       if (url.startsWith('https://a.example.com')) {
         if (!cursor) {
           return new Response(
-            JSON.stringify({ items: [serverItem('a-1', 'A1')], total: 2, nextCursor: 'a-c2' }),
+            JSON.stringify({ items: [serverItem('a-1', 'Book A1')], total: 2, nextCursor: 'a-c2' }),
             { status: 200 },
           );
         }
@@ -470,18 +470,18 @@ describe('useServerBookSearch multi-source coordination', () => {
         if (aPage2Calls === 1) {
           return new Response('boom', { status: 500 });
         }
-        return new Response(JSON.stringify({ items: [serverItem('a-2', 'A2')], total: 2 }), {
+        return new Response(JSON.stringify({ items: [serverItem('a-2', 'Book A2')], total: 2 }), {
           status: 200,
         });
       }
       if (url.startsWith('https://b.example.com')) {
         if (!cursor) {
           return new Response(
-            JSON.stringify({ items: [serverItem('b-1', 'B1')], total: 2, nextCursor: 'b-c2' }),
+            JSON.stringify({ items: [serverItem('b-1', 'Book B1')], total: 2, nextCursor: 'b-c2' }),
             { status: 200 },
           );
         }
-        return new Response(JSON.stringify({ items: [serverItem('b-2', 'B2')], total: 2 }), {
+        return new Response(JSON.stringify({ items: [serverItem('b-2', 'Book B2')], total: 2 }), {
           status: 200,
         });
       }

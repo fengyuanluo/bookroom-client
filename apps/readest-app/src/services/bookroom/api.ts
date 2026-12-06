@@ -297,6 +297,7 @@ export interface BookAlternate {
   id?: string;
   sourceId?: string;
   sourceName?: string;
+  upstreamSourceName?: string;
   hash?: string;
   format?: string;
   size?: number;
@@ -312,6 +313,7 @@ export interface BookAlternate {
   sourceKind?: 'text' | 'manga' | 'file' | 'catalog';
   quota?: BookAlternateQuota;
   availableFormats?: string[];
+  score?: number;
   chapterCount?: number;
   latestChapter?: string;
   wordCount?: number;
@@ -321,6 +323,7 @@ export interface BookAlternate {
 // One item of GET /api/v1/books (api/openapi.yaml schema `Book`).
 export interface ServerBook {
   hash: string;
+  workKey?: string;
   format: string;
   size: number;
   title: string;
@@ -347,6 +350,7 @@ export interface ServerBook {
   sourceKind?: 'text' | 'manga' | 'file' | 'catalog';
   quota?: BookAlternateQuota;
   availableFormats?: string[];
+  score?: number;
   chapterCount?: number;
   latestChapter?: string;
   wordCount?: number;
@@ -368,6 +372,7 @@ export type ServerLibraryOrder = 'asc' | 'desc';
 
 export interface LibraryBooksQuery {
   q?: string;
+  precision?: boolean;
   shelf?: string;
   recursive?: boolean;
   tag?: string;
@@ -464,6 +469,9 @@ export async function listLibraryBooks(opts?: LibraryBooksQuery): Promise<Server
   const trimmedQ = opts?.q?.trim();
   if (trimmedQ) {
     params.set('q', trimmedQ.slice(0, SERVER_BOOK_SEARCH_MAX_QUERY_LENGTH));
+  }
+  if (typeof opts?.precision === 'boolean') {
+    params.set('precision', String(opts.precision));
   }
   if (opts?.shelf !== undefined) {
     params.set('shelf', opts.shelf);
@@ -577,6 +585,7 @@ export async function searchLibraryBooks(
     pageSize?: number;
     maxResults?: number;
     cursor?: string;
+    precision?: boolean;
     onPage?: (page: ServerBookPage) => void;
   },
 ): Promise<ServerSearchResult | null> {
@@ -595,6 +604,9 @@ export async function searchLibraryBooks(
     const remaining = maxResults - items.length;
     const limit = Math.max(1, Math.min(pageSize, remaining));
     let url = `${base}/api/v1/books?q=${encodeURIComponent(boundedQuery)}&limit=${limit}`;
+    if (typeof opts?.precision === 'boolean') {
+      url += `&precision=${opts.precision ? 'true' : 'false'}`;
+    }
     if (cursor) url += `&cursor=${encodeURIComponent(cursor)}`;
     const response = await fetch(url, {
       method: 'GET',
