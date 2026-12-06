@@ -194,4 +194,65 @@ describe('workGrouping', () => {
     expect(step2[0]!.candidates).toHaveLength(3);
     expect(step2[0]!.topSourceIds).toEqual(['src-a', 'src-b']);
   });
+
+  test('orders candidates deterministically across tiers (primary > cached > file > online) and enriches metadata in place', () => {
+    const workKey = computeWorkKey({ title: '凡人修仙传', authors: ['忘语'] });
+    const onlineItem = makeItem({
+      hash: 'a_online',
+      title: '凡人修仙传',
+      authors: ['忘语'],
+      format: 'TXT',
+      tier: 'online',
+      sourceKind: 'text',
+      chapterCount: 2446,
+      latestChapter: '第2446章 飞升仙界',
+      availableFormats: ['txt', 'epub'],
+    });
+    const cachedItem = makeItem({
+      hash: 'a_cached',
+      title: '凡人修仙传',
+      authors: ['忘语'],
+      format: 'EPUB',
+      tier: 'cached',
+      cached: true,
+      description: '一个普通的山村穷小子，偶然之下，跨入到一个江湖小门派。',
+    });
+    const fileItem = makeItem({
+      hash: 'a_file',
+      title: '凡人修仙传',
+      authors: ['忘语'],
+      format: 'EPUB',
+      tier: 'file',
+    });
+
+    const onlineCands = serverBookToCandidates(onlineItem, {
+      topSourceId: srcA.id,
+      topSourceName: srcA.name,
+      isPrimary: false,
+      source: srcA,
+    });
+    const fileCands = serverBookToCandidates(fileItem, {
+      topSourceId: srcB.id,
+      topSourceName: srcB.name,
+      isPrimary: false,
+      source: srcB,
+    });
+    const cachedCands = serverBookToCandidates(cachedItem, {
+      topSourceId: srcA.id,
+      topSourceName: srcA.name,
+      isPrimary: false,
+      source: srcA,
+    });
+
+    const step1 = mergeCandidatesIntoWorks([], [{ workKey, candidates: onlineCands }]);
+    const step2 = mergeCandidatesIntoWorks(step1, [{ workKey, candidates: fileCands }]);
+    const step3 = mergeCandidatesIntoWorks(step2, [{ workKey, candidates: cachedCands }]);
+
+    expect(step3).toHaveLength(1);
+    expect(step3[0]!.candidates.map((c) => c.hash)).toEqual(['a_cached', 'a_file', 'a_online']);
+    expect(step3[0]!.primaryCandidate.hash).toBe('a_cached');
+    expect(step3[0]!.displayBook.metadata?.description).toContain('山村穷小子');
+    expect(step3[0]!.candidates[2]!.availableFormats).toEqual(['txt', 'epub']);
+    expect(step3[0]!.candidates[2]!.chapterCount).toBe(2446);
+  });
 });

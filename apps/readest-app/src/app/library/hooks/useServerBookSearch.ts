@@ -10,14 +10,18 @@ import {
   serverBookToBook,
   type ServerBook,
 } from '@/services/bookroom/api';
+import { isAbortError } from '@/services/bookroom/externalTransport';
 import { createPrimaryBookRoomProvider } from '@/services/search/providers/primaryBookRoomProvider';
 import { createExternalBookRoomProvider } from '@/services/search/providers/externalBookRoomProvider';
+import { useSearchWorksStore } from '@/services/search/searchWorksStore';
 import {
   setSearchBookRuntimeData,
   type AggregatedSearchWork,
   type ProviderStatusEntry,
   type SearchCandidate,
   type SearchSourceProvider,
+  type SearchStreamProgress,
+  type SearchStreamWarning,
 } from '@/services/search/types';
 import {
   buildCandidateBookSnapshot,
@@ -46,6 +50,7 @@ export interface ServerBookSearchState {
   truncated: boolean;
   loadingMore: boolean;
   isStreaming: boolean;
+  streamProgress: SearchStreamProgress;
   providerStatuses: ProviderStatusEntry[];
   activeSourceId: string;
   setActiveSourceId: (sourceId: string) => void;
@@ -53,6 +58,7 @@ export interface ServerBookSearchState {
   retry: () => void;
   retrySource: (sourceId: string) => void;
   stop: () => void;
+  cancelActiveSearch: () => void;
 }
 
 interface RawSearchState {
@@ -60,17 +66,19 @@ interface RawSearchState {
   works: AggregatedSearchWork[];
   synthByKey: Map<string, Book>;
   providerStatuses: ProviderStatusEntry[];
+  warnings: SearchStreamWarning[];
   total: number;
   truncated: boolean;
 }
 
-const CONFLATE_FLUSH_MS = 350;
+const CONFLATE_FLUSH_MS = 250;
 const EMPTY_SYNTH = new Map<string, Book>();
 const IDLE_RAW: RawSearchState = {
   status: 'idle',
   works: [],
   synthByKey: EMPTY_SYNTH,
   providerStatuses: [],
+  warnings: [],
   total: 0,
   truncated: false,
 };
@@ -126,6 +134,7 @@ export function useServerBookSearch(
   const loadMoreControllerRef = useRef<AbortController | null>(null);
   const activeQueryRef = useRef<string>('');
   const searchEpochRef = useRef(0);
+  const hasFlushedFirstBatchRef = useRef(false);
   const sourceControllersRef = useRef<Map<string, AbortController>>(new Map());
   const pendingItemsRef = useRef<Array<{ provider: SearchSourceProvider; items: ServerBook[] }>>(
     [],
@@ -138,8 +147,23 @@ export function useServerBookSearch(
 
   const trimmed = query?.trim() ?? '';
 
-  // Stable provider key so unrelated object references don't cancel in-flight searches.
-  const externalKey = externalSources.map((s) => `${s.id}:${s.url}:${s.enabled}`).join('|');
+  // Stable provider key covering all connection/auth/proxy fields (B8) so edits trigger clean re-search
+  // while unrelated object references don't cancel in-flight searches.
+  const externalKey = externalSources
+    .map((s) =>
+      [
+        s.id,
+        s.name,
+        s.url,
+        s.enabled ? '1' : '0',
+        s.anonymous ? '1' : '0',
+        s.username ?? '',
+        s.password ?? '',
+        s.allowSelfSignedCert === false ? '0' : '1',
+        s.viaProxy ? '1' : '0',
+      ].join('\0'),
+    )
+    .join('|');
 
   const providers = useMemo<SearchSourceProvider[]>(() => {
     const list: SearchSourceProvider[] = [];
@@ -304,11 +328,60 @@ export function useServerBookSearch(
       try {
         const result = await provider.search(searchQuery, {
           signal: ctrl.signal,
+          onStart: (info) => {
+            if (ctrl.signal.aborted || searchEpochRef.current !== epoch) return;
+            if (typeof info.sourcesTotal === 'number' && info.sourcesTotal > 0) {
+              updateProviderStatus({
+                subSourcesTotal: info.sourcesTotal,
+                subSourcesDone: 0,
+              });
+            }
+          },
+          onProgress: (info) => {
+            if (ctrl.signal.aborted || searchEpochRef.current !== epoch) return;
+            const patch: Partial<ProviderStatusEntry> = {};
+            if (typeof info.sourcesDone === 'number') patch.subSourcesDone = info.sourcesDone;
+            if (typeof info.sourcesTotal === 'number' && info.sourcesTotal > 0) {
+              patch.subSourcesTotal = info.sourcesTotal;
+            }
+            if (Object.keys(patch).length > 0) {
+              updateProviderStatus(patch);
+            }
+          },
+          onWarning: (w) => {
+            if (ctrl.signal.aborted || searchEpochRef.current !== epoch) return;
+            setRaw((prev) => {
+              const warning: SearchStreamWarning = {
+                sourceId: provider.id,
+                sourceName: provider.name,
+                provider: w.provider,
+                providerName: w.providerName,
+                code: w.code,
+                message: w.message,
+              };
+              const dup = prev.warnings.some(
+                (existing) =>
+                  existing.sourceId === warning.sourceId &&
+                  existing.provider === warning.provider &&
+                  existing.code === warning.code &&
+                  existing.message === warning.message,
+              );
+              if (dup) return prev;
+              return { ...prev, warnings: [...prev.warnings, warning] };
+            });
+          },
           onPage: (page) => {
             if (ctrl.signal.aborted || searchEpochRef.current !== epoch) return;
             streamedCount += page.items.length;
-            pendingItemsRef.current.push({ provider, items: page.items });
-            scheduleFlush(epoch);
+            if (page.items.length > 0) {
+              pendingItemsRef.current.push({ provider, items: page.items });
+              if (!hasFlushedFirstBatchRef.current) {
+                hasFlushedFirstBatchRef.current = true;
+                flushPendingItems(epoch);
+              } else {
+                scheduleFlush(epoch);
+              }
+            }
             updateProviderStatus({
               status: 'streaming',
               count: streamedCount,
@@ -337,6 +410,7 @@ export function useServerBookSearch(
         if (streamedCount === 0 && result.items.length > 0) {
           streamedCount = result.items.length;
           pendingItemsRef.current.push({ provider, items: result.items });
+          hasFlushedFirstBatchRef.current = true;
           flushPendingItems(epoch);
         }
 
@@ -348,7 +422,7 @@ export function useServerBookSearch(
           truncated: result.truncated,
         });
       } catch (err) {
-        if (ctrl.signal.aborted || searchEpochRef.current !== epoch) return;
+        if (isAbortError(err, ctrl.signal) || searchEpochRef.current !== epoch) return;
         flushPendingItems(epoch);
         updateProviderStatus({
           status: 'error',
@@ -375,6 +449,7 @@ export function useServerBookSearch(
 
     if (!enabled || !trimmed || providers.length === 0) {
       activeQueryRef.current = '';
+      hasFlushedFirstBatchRef.current = false;
       searchEpochRef.current += 1;
       setRaw(IDLE_RAW);
       return;
@@ -382,6 +457,7 @@ export function useServerBookSearch(
 
     const epoch = ++searchEpochRef.current;
     activeQueryRef.current = trimmed;
+    hasFlushedFirstBatchRef.current = false;
     const isRetry = retryRequestedRef.current;
     retryRequestedRef.current = false;
 
@@ -409,6 +485,7 @@ export function useServerBookSearch(
         works: [],
         synthByKey: new Map(),
         providerStatuses: initialStatuses,
+        warnings: [],
         total: 0,
         truncated: false,
       });
@@ -424,10 +501,15 @@ export function useServerBookSearch(
   }, [trimmed, enabled, retryNonce, immediateNonce, providers, abortAllSources, runProviderSearch]);
 
   useEffect(() => {
+    useSearchWorksStore.getState().setWorks(raw.works);
+  }, [raw.works]);
+
+  useEffect(() => {
     return () => {
       loadMoreControllerRef.current?.abort();
       loadMoreControllerRef.current = null;
       abortAllSources();
+      useSearchWorksStore.getState().clearWorks();
     };
   }, [abortAllSources]);
 
@@ -642,6 +724,32 @@ export function useServerBookSearch(
 
   const isStreaming = raw.providerStatuses.some(isProviderActive);
 
+  const streamProgress = useMemo<SearchStreamProgress>(() => {
+    let sourcesDone = 0;
+    let sourcesTotal = 0;
+    for (const ps of raw.providerStatuses) {
+      if (typeof ps.subSourcesTotal === 'number' && ps.subSourcesTotal > 0) {
+        sourcesTotal += ps.subSourcesTotal;
+        if (ps.status === 'done' || ps.status === 'error' || ps.status === 'stopped') {
+          sourcesDone += Math.max(ps.subSourcesDone ?? ps.subSourcesTotal, ps.subSourcesTotal);
+        } else {
+          sourcesDone += Math.min(ps.subSourcesDone ?? 0, ps.subSourcesTotal);
+        }
+      } else {
+        sourcesTotal += 1;
+        if (ps.status === 'done' || ps.status === 'error' || ps.status === 'stopped') {
+          sourcesDone += 1;
+        }
+      }
+    }
+    return {
+      active: isStreaming,
+      sourcesDone,
+      sourcesTotal,
+      warnings: raw.warnings,
+    };
+  }, [isStreaming, raw.providerStatuses, raw.warnings]);
+
   return useMemo<ServerBookSearchState>(
     () => ({
       status: raw.status,
@@ -651,6 +759,7 @@ export function useServerBookSearch(
       truncated: raw.truncated,
       loadingMore,
       isStreaming,
+      streamProgress,
       providerStatuses: raw.providerStatuses,
       activeSourceId,
       setActiveSourceId,
@@ -658,6 +767,7 @@ export function useServerBookSearch(
       retry,
       retrySource,
       stop,
+      cancelActiveSearch: stop,
     }),
     [
       raw.status,
@@ -667,6 +777,7 @@ export function useServerBookSearch(
       raw.truncated,
       loadingMore,
       isStreaming,
+      streamProgress,
       raw.providerStatuses,
       activeSourceId,
       setActiveSourceId,

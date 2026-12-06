@@ -42,11 +42,19 @@ import {
   getExternalSession,
 } from '@/services/bookroom/externalSession';
 import {
+  clearExternalCoverNegativeCache,
   enqueueExternalCoverTask,
+  fetchExternalBookCoverBlob,
   getExternalBookSources,
+  resolveExternalPath,
+  searchExternalBooksStream,
   sendExternalAuthedRequest,
 } from '@/services/bookroom/externalClient';
-import { ExternalSourceError } from '@/services/bookroom/externalTransport';
+import {
+  ExternalSourceError,
+  isAbortError,
+  shouldUseSearchSourceProxy,
+} from '@/services/bookroom/externalTransport';
 import {
   buildSearchSourceImportPreview,
   exportSearchSourcesToJson,
@@ -249,6 +257,185 @@ describe('externalSession & externalClient', () => {
     const err = new ExternalSourceError('bad', 401, true);
     expect(err.status).toBe(401);
     expect(err.isUpstreamAuthError).toBe(true);
+  });
+
+  test('isAbortError handles DOMException, AbortSignal, and Tauri "Request cancelled"', () => {
+    expect(isAbortError(new DOMException('Aborted', 'AbortError'))).toBe(true);
+    expect(isAbortError('Request cancelled')).toBe(true);
+    expect(isAbortError(new Error('Request cancelled'))).toBe(true);
+    const ctrl = new AbortController();
+    ctrl.abort();
+    expect(isAbortError(new Error('anything'), ctrl.signal)).toBe(true);
+    expect(isAbortError(new Error('network timeout'))).toBe(false);
+  });
+
+  test('viaProxy routes Tauri requests through BookRoom server proxy when enabled and signed in', async () => {
+    h.isTauri = true;
+    h.isWeb = false;
+    expect(shouldUseSearchSourceProxy({ ...publicSource, viaProxy: false })).toBe(false);
+    expect(shouldUseSearchSourceProxy({ ...publicSource, viaProxy: true })).toBe(true);
+
+    h.fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ items: [], total: 0 }), { status: 200 }),
+    );
+    const res = await sendExternalAuthedRequest(
+      { ...publicSource, viaProxy: true },
+      '/api/v1/books?q=dune',
+    );
+    expect(res.status).toBe(200);
+    expect(h.fetchMock).toHaveBeenCalledTimes(1);
+    expect(h.fetchMock.mock.calls[0]![0]).toBe('https://main.example.com/api/search-source/proxy');
+    expect(h.tauriFetchMock).not.toHaveBeenCalled();
+  });
+
+  test('resolveExternalPath strips baseObj.pathname on same-origin subpath URLs (B11)', () => {
+    expect(
+      resolveExternalPath(
+        'https://ext.example.com/subpath',
+        'https://ext.example.com/subpath/api/v1/books/1/cover?v=2',
+      ),
+    ).toBe('/api/v1/books/1/cover?v=2');
+    expect(
+      resolveExternalPath('https://ext.example.com/subpath/', '/subpath/api/v1/books/1/file'),
+    ).toBe('/api/v1/books/1/file');
+    expect(
+      resolveExternalPath('https://ext.example.com/subpath', 'https://cdn.other.com/cover.jpg'),
+    ).toBeNull();
+  });
+
+  test('negative cover cache suppresses repeated 404 requests for 5 minutes (B12)', async () => {
+    clearExternalCoverNegativeCache();
+    h.tauriFetchMock.mockResolvedValueOnce(new Response('not found', { status: 404 }));
+
+    const first = await fetchExternalBookCoverBlob(publicSource, 'b404', {
+      coverPath: '/api/v1/books/b404/cover',
+    });
+    const second = await fetchExternalBookCoverBlob(publicSource, 'b404', {
+      coverPath: '/api/v1/books/b404/cover',
+    });
+    expect(first).toBeNull();
+    expect(second).toBeNull();
+    expect(h.tauriFetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  test('searchExternalBooksStream parses chunked UTF-8 NDJSON frames, emits interrupted warning without done, and falls back to JSON', async () => {
+    const encoder = new TextEncoder();
+    const lines =
+      [
+        JSON.stringify({ type: 'start', protocolVersion: 1, query: '三体', sourcesTotal: 2 }),
+        JSON.stringify({
+          type: 'batch',
+          phase: 'fast',
+          provider: 'p1',
+          providerName: 'P1',
+          sourcesDone: 1,
+          sourcesTotal: 2,
+          items: [
+            {
+              hash: 'a_12345678',
+              format: 'TXT',
+              size: 100,
+              title: '三体',
+              authors: ['刘慈欣'],
+              hasCover: false,
+              addedAt: '2026-01-01T00:00:00Z',
+              updatedAt: '2026-01-01T00:00:00Z',
+            },
+          ],
+        }),
+        JSON.stringify({ type: 'ping', ts: 1 }),
+        JSON.stringify({
+          type: 'warning',
+          provider: 'p2',
+          providerName: 'P2',
+          code: 'timeout',
+          message: 'slow source timed out',
+          sourcesDone: 2,
+          sourcesTotal: 2,
+        }),
+        JSON.stringify({
+          type: 'done',
+          sourcesDone: 2,
+          sourcesTotal: 2,
+          totalItems: 1,
+          elapsedMs: 50,
+          nextCursor: null,
+        }),
+      ].join('\n') + '\n';
+    const rawBytes = encoder.encode(lines);
+    // Split mid-UTF-8 character to verify { stream: true } decoding!
+    const splitAt = Math.floor(rawBytes.length / 2);
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(rawBytes.slice(0, splitAt));
+        controller.enqueue(rawBytes.slice(splitAt));
+        controller.close();
+      },
+    });
+
+    h.tauriFetchMock.mockResolvedValueOnce(
+      new Response(stream, {
+        status: 200,
+        headers: { 'Content-Type': 'application/x-ndjson; charset=utf-8' },
+      }),
+    );
+
+    const events: string[] = [];
+    const warnings: string[] = [];
+    const page = await searchExternalBooksStream(
+      publicSource,
+      { q: '三体' },
+      {
+        onStart: () => events.push('start'),
+        onBatch: (b) => events.push(`batch:${b.items.length}`),
+        onWarning: (w) => warnings.push(w.code),
+        onDone: () => events.push('done'),
+      },
+    );
+
+    expect(events).toEqual(['start', 'batch:1', 'done']);
+    expect(warnings).toEqual(['timeout']);
+    expect(page.items).toHaveLength(1);
+    expect(page.items[0]!.title).toBe('三体');
+
+    // EOF without terminal done frame emits interrupted warning
+    const truncatedStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode('{"type":"start","sourcesTotal":1}\n'));
+        controller.close();
+      },
+    });
+    h.tauriFetchMock.mockResolvedValueOnce(
+      new Response(truncatedStream, {
+        status: 200,
+        headers: { 'Content-Type': 'application/x-ndjson' },
+      }),
+    );
+    const truncatedWarnings: string[] = [];
+    await searchExternalBooksStream(
+      publicSource,
+      { q: 'test' },
+      { onWarning: (w) => truncatedWarnings.push(w.code) },
+    );
+    expect(truncatedWarnings).toEqual(['stream_interrupted']);
+
+    // Backward-compatible application/json fallback
+    h.tauriFetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ items: [], total: 0 }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+    const jsonEvents: string[] = [];
+    await searchExternalBooksStream(
+      publicSource,
+      { q: 'json' },
+      {
+        onBatch: (b) => jsonEvents.push(`batch:${b.items.length}`),
+        onDone: () => jsonEvents.push('done'),
+      },
+    );
+    expect(jsonEvents).toEqual(['batch:0', 'done']);
   });
 });
 

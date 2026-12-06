@@ -5,12 +5,29 @@ import {
   isSyntheticServerBook,
   PRIMARY_SOURCE_ID,
   type BookAlternate,
+  type BookAlternateQuota,
   type ServerBook,
 } from '@/services/bookroom/api';
 
 export type SearchBookOrigin = 'primary_library' | 'primary_server' | 'external';
 
 export type ProviderSearchStatus = 'pending' | 'streaming' | 'done' | 'stopped' | 'error';
+
+export interface SearchStreamWarning {
+  sourceId: string;
+  sourceName: string;
+  provider?: string;
+  providerName?: string;
+  code: string;
+  message: string;
+}
+
+export interface SearchStreamProgress {
+  active: boolean;
+  sourcesDone: number;
+  sourcesTotal: number;
+  warnings: SearchStreamWarning[];
+}
 
 export interface ProviderStatusEntry {
   sourceId: string;
@@ -22,6 +39,8 @@ export interface ProviderStatusEntry {
   nextCursor?: string;
   truncated?: boolean;
   error?: string;
+  subSourcesDone?: number;
+  subSourcesTotal?: number;
 }
 
 export interface SearchCandidate {
@@ -42,6 +61,16 @@ export interface SearchCandidate {
   coverPath?: string;
   hasCover: boolean;
   directDownload?: boolean;
+  tier?: 'cached' | 'file' | 'online';
+  cached?: boolean;
+  sourceKind?: 'text' | 'manga' | 'file' | 'catalog';
+  quota?: BookAlternateQuota;
+  availableFormats?: string[];
+  chapterCount?: number;
+  latestChapter?: string;
+  wordCount?: number;
+  verifiedPartialMd5?: string;
+  formatOverride?: 'txt' | 'epub';
   serverBook?: ServerBook;
   localBook?: Book;
   metadata?: BookMetadata;
@@ -88,6 +117,16 @@ export interface SearchSourceProvider {
       pageSize?: number;
       maxResults?: number;
       onPage?: (page: SearchProviderPage) => void;
+      onStart?: (info: { sourcesTotal?: number }) => void;
+      onProgress?: (info: { sourcesDone?: number; sourcesTotal?: number }) => void;
+      onWarning?: (warning: {
+        provider?: string;
+        providerName?: string;
+        code: string;
+        message: string;
+        sourcesDone?: number;
+        sourcesTotal?: number;
+      }) => void;
     },
   ): Promise<SearchProviderPage | null>;
   fetchBookSources?(bookId: string, signal?: AbortSignal): Promise<BookAlternate[]>;

@@ -489,13 +489,21 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     handleLibraryNavigation(parentGroupId);
   };
 
-  const handleBackUpOneGroupLevelRef = useRef(handleBackUpOneGroupLevel);
-  handleBackUpOneGroupLevelRef.current = handleBackUpOneGroupLevel;
-  const triggerBackUpOneGroupLevel = useCallback(() => handleBackUpOneGroupLevelRef.current(), []);
+  const handleLibraryBack = () => {
+    if (librarySearchQuery) {
+      handleSearchQueryApply('');
+      return;
+    }
+    handleBackUpOneGroupLevel();
+  };
+
+  const handleLibraryBackRef = useRef(handleLibraryBack);
+  handleLibraryBackRef.current = handleLibraryBack;
+  const triggerLibraryBack = useCallback(() => handleLibraryBackRef.current(), []);
 
   useKeyDownActions({
-    onCancel: triggerBackUpOneGroupLevel,
-    enabled: !!appService?.isAndroidApp && !!currentGroupPath,
+    onCancel: triggerLibraryBack,
+    enabled: !!appService?.isAndroidApp && (!!currentGroupPath || !!librarySearchQuery),
   });
 
   useEffect(() => {

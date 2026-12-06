@@ -16,6 +16,7 @@ import {
 import { Book } from '@/types/book';
 import { BookMetadata } from '@/libs/document';
 import { getCandidateDisplaySourceLabel, type SearchCandidate } from '@/services/search/types';
+import { getCandidateTier } from '@/services/search/workGrouping';
 import { openExternalUrl } from '@/utils/open';
 import { sanitizeHtml } from '@/utils/sanitize';
 import { getBookGoodreadsQuery, getGoodreadsSearchUrl } from '@/utils/goodreads';
@@ -63,6 +64,7 @@ interface BookDetailViewProps {
   onSelectCandidate?: (candidate: SearchCandidate) => void;
   hideStats?: boolean;
   sourceActionMode?: 'in_shelf' | 'primary_server' | 'external' | null;
+  pendingSourceAction?: 'primary' | 'secondary' | null;
   onPrimarySourceAction?: () => void;
   onSecondarySourceAction?: () => void;
 }
@@ -88,6 +90,7 @@ const BookDetailView: React.FC<BookDetailViewProps> = ({
   onSelectCandidate,
   hideStats = false,
   sourceActionMode = null,
+  pendingSourceAction = null,
   onPrimarySourceAction,
   onSecondarySourceAction,
 }) => {
@@ -124,7 +127,145 @@ const BookDetailView: React.FC<BookDetailViewProps> = ({
   const hasLocalFile = fileSize !== null;
   const displayFileSize = fileSize ?? remoteFileSize ?? null;
   const primaryCandidates = candidates.filter((c) => c.origin !== 'external');
-  const externalCandidates = candidates.filter((c) => c.origin === 'external');
+  const cachedOrFileCandidates = candidates.filter(
+    (c) => c.origin === 'external' && getCandidateTier(c) !== 'online',
+  );
+  const onlineCandidates = candidates.filter(
+    (c) => c.origin === 'external' && getCandidateTier(c) === 'online',
+  );
+  const showTopBarAddToShelf = Boolean(
+    onAddToShelf && !(sourceActionMode && onSecondarySourceAction),
+  );
+
+  const supportsTxtEpubToggle = (c: SearchCandidate): boolean => {
+    if (!Array.isArray(c.availableFormats) || c.availableFormats.length < 2) return false;
+    const lowered = new Set(c.availableFormats.map((f) => f.trim().toLowerCase()));
+    return lowered.has('txt') && lowered.has('epub');
+  };
+
+  const getCandidateDisplayedFormat = (c: SearchCandidate): string =>
+    c.formatOverride ? c.formatOverride.toUpperCase() : c.format;
+
+  const formatQuotaBadge = (c: SearchCandidate): string | null => {
+    if (!c.quota) return null;
+    if (c.quota.label) return c.quota.label;
+    if (typeof c.quota.remaining === 'number' && typeof c.quota.limit === 'number') {
+      return `${c.quota.remaining}/${c.quota.limit}`;
+    }
+    if (typeof c.quota.cost === 'number') {
+      return `-${c.quota.cost}`;
+    }
+    return null;
+  };
+
+  const renderCandidateCard = (c: SearchCandidate) => {
+    const isActive = activeCandidate?.candidateId === c.candidateId;
+    const effectiveFormatOverride =
+      isActive && activeCandidate?.formatOverride
+        ? activeCandidate.formatOverride
+        : c.formatOverride;
+    const displayFormat = effectiveFormatOverride
+      ? effectiveFormatOverride.toUpperCase()
+      : c.format;
+    const selectedToggleFmt: 'txt' | 'epub' =
+      (effectiveFormatOverride ?? c.format.toLowerCase()) === 'epub' ? 'epub' : 'txt';
+    const isCached = c.cached === true || c.tier === 'cached';
+    const quotaBadge = formatQuotaBadge(c);
+    const hasToggle = supportsTxtEpubToggle(c);
+
+    return (
+      <div
+        key={c.candidateId}
+        className={clsx(
+          'eink-bordered flex flex-col gap-1.5 rounded-lg border px-3 py-2 text-xs transition-colors',
+          isActive
+            ? 'border-primary bg-primary/10 text-base-content'
+            : 'border-base-300 bg-base-100 hover:bg-base-200/70',
+        )}
+      >
+        {/* Row 1: source label & badges + optional TXT/EPUB pill (>=36px tall) */}
+        <div className='flex items-center justify-between gap-2'>
+          <button
+            type='button'
+            onClick={() => onSelectCandidate?.(c)}
+            className='flex min-w-0 flex-1 items-center gap-1.5 text-left'
+          >
+            <span className={clsx('truncate', isActive ? 'font-semibold' : 'font-medium')}>
+              {getCandidateDisplaySourceLabel(c)}
+            </span>
+            {isCached && (
+              <span className='badge badge-success badge-xs shrink-0'>{_('Cached')}</span>
+            )}
+            {quotaBadge && (
+              <span className='badge badge-warning badge-xs shrink-0 tabular-nums'>
+                {quotaBadge}
+              </span>
+            )}
+            {c.tier === 'online' && !quotaBadge && (
+              <span className='badge badge-ghost badge-xs shrink-0'>{_('Free')}</span>
+            )}
+          </button>
+
+          <div className='flex shrink-0 items-center gap-1.5'>
+            {hasToggle && (
+              <div
+                role='group'
+                aria-label={_('Format')}
+                className='border-base-300 bg-base-200/70 inline-flex h-9 min-h-9 shrink-0 items-center rounded-lg border p-0.5'
+              >
+                <button
+                  type='button'
+                  aria-pressed={selectedToggleFmt === 'txt'}
+                  onClick={() => onSelectCandidate?.({ ...c, formatOverride: 'txt' })}
+                  className={clsx(
+                    'h-8 min-h-8 rounded-md px-2 text-[11px] font-semibold transition-colors',
+                    selectedToggleFmt === 'txt'
+                      ? 'bg-primary text-primary-content'
+                      : 'text-base-content/70 hover:text-base-content',
+                  )}
+                >
+                  TXT
+                </button>
+                <button
+                  type='button'
+                  aria-pressed={selectedToggleFmt === 'epub'}
+                  onClick={() => onSelectCandidate?.({ ...c, formatOverride: 'epub' })}
+                  className={clsx(
+                    'h-8 min-h-8 rounded-md px-2 text-[11px] font-semibold transition-colors',
+                    selectedToggleFmt === 'epub'
+                      ? 'bg-primary text-primary-content'
+                      : 'text-base-content/70 hover:text-base-content',
+                  )}
+                >
+                  EPUB
+                </button>
+              </div>
+            )}
+            {isActive && <MdCheck className='text-primary h-4 w-4 shrink-0' />}
+          </div>
+        </div>
+
+        {/* Row 2: format, size, quality, chapter info */}
+        <button
+          type='button'
+          onClick={() => onSelectCandidate?.(c)}
+          className='text-base-content/70 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-left text-[11px]'
+        >
+          <span className='font-medium'>{displayFormat}</span>
+          {c.size ? <span className='tabular-nums'>{formatBytes(c.size)}</span> : null}
+          {c.quality ? <span>{c.quality}</span> : null}
+          {typeof c.chapterCount === 'number' && c.chapterCount > 0 ? (
+            <span className='tabular-nums'>{_('{{count}} ch', { count: c.chapterCount })}</span>
+          ) : null}
+          {c.latestChapter ? (
+            <span className='max-w-48 truncate' title={c.latestChapter}>
+              {c.latestChapter}
+            </span>
+          ) : null}
+        </button>
+      </div>
+    );
+  };
 
   const toggleSeriesCollapse = () => {
     saveSysSettings(envConfig, 'metadataSeriesCollapsed', !settings.metadataSeriesCollapsed);
@@ -173,7 +314,7 @@ const BookDetailView: React.FC<BookDetailViewProps> = ({
                 <MdOutlineEdit className='hover:fill-blue-500' />
               </button>
             )}
-            {onAddToShelf && (
+            {showTopBarAddToShelf && (
               <button
                 type='button'
                 aria-label={_('Add to Shelf')}
@@ -289,9 +430,9 @@ const BookDetailView: React.FC<BookDetailViewProps> = ({
               </div>
               <div className='text-base-content truncate text-sm font-medium'>
                 {activeCandidate
-                  ? `${getCandidateDisplaySourceLabel(activeCandidate)} · ${activeCandidate.format}${
-                      activeCandidate.size ? ` · ${formatBytes(activeCandidate.size)}` : ''
-                    }`
+                  ? `${getCandidateDisplaySourceLabel(activeCandidate)} · ${getCandidateDisplayedFormat(
+                      activeCandidate,
+                    )}${activeCandidate.size ? ` · ${formatBytes(activeCandidate.size)}` : ''}`
                   : book.format}
               </div>
             </div>
@@ -309,74 +450,33 @@ const BookDetailView: React.FC<BookDetailViewProps> = ({
           </div>
 
           {sourcesPanelOpen && (
-            <div className='border-base-300/80 mt-3 max-h-64 space-y-3 overflow-y-auto border-t pt-3'>
+            <div className='border-base-300/80 mt-3 max-h-72 space-y-3 overflow-y-auto border-t pt-3'>
               {primaryCandidates.length > 0 && (
                 <div>
                   <div className='text-base-content/60 mb-1.5 text-xs font-semibold'>
                     {_('In Main Library')}
                   </div>
+                  <div className='space-y-1.5'>{primaryCandidates.map(renderCandidateCard)}</div>
+                </div>
+              )}
+
+              {cachedOrFileCandidates.length > 0 && (
+                <div>
+                  <div className='text-base-content/60 mb-1.5 text-xs font-semibold'>
+                    {_('Cached & Finished Files')}
+                  </div>
                   <div className='space-y-1.5'>
-                    {primaryCandidates.map((c) => {
-                      const isActive = activeCandidate?.candidateId === c.candidateId;
-                      return (
-                        <button
-                          key={c.candidateId}
-                          type='button'
-                          onClick={() => onSelectCandidate?.(c)}
-                          className={clsx(
-                            'eink-bordered flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-xs transition-colors',
-                            isActive
-                              ? 'border-primary bg-primary/10 text-base-content font-semibold'
-                              : 'border-base-300 bg-base-100 hover:bg-base-200/70',
-                          )}
-                        >
-                          <div className='min-w-0 flex-1'>
-                            <div className='truncate'>
-                              {getCandidateDisplaySourceLabel(c)} · {c.format}
-                              {c.size ? ` · ${formatBytes(c.size)}` : ''}
-                              {c.quality ? ` · ${c.quality}` : ''}
-                            </div>
-                          </div>
-                          {isActive && <MdCheck className='text-primary h-4 w-4 shrink-0' />}
-                        </button>
-                      );
-                    })}
+                    {cachedOrFileCandidates.map(renderCandidateCard)}
                   </div>
                 </div>
               )}
 
-              {externalCandidates.length > 0 && (
+              {onlineCandidates.length > 0 && (
                 <div>
                   <div className='text-base-content/60 mb-1.5 text-xs font-semibold'>
-                    {_('External Sources')}
+                    {_('Free Online Sources')}
                   </div>
-                  <div className='space-y-1.5'>
-                    {externalCandidates.map((c) => {
-                      const isActive = activeCandidate?.candidateId === c.candidateId;
-                      return (
-                        <button
-                          key={c.candidateId}
-                          type='button'
-                          onClick={() => onSelectCandidate?.(c)}
-                          className={clsx(
-                            'eink-bordered flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-xs transition-colors',
-                            isActive
-                              ? 'border-primary bg-primary/10 text-base-content font-semibold'
-                              : 'border-base-300 bg-base-100 hover:bg-base-200/70',
-                          )}
-                        >
-                          <div className='min-w-0 flex-1'>
-                            <div className='truncate'>
-                              {getCandidateDisplaySourceLabel(c)} · {c.format}
-                              {c.size ? ` · ${formatBytes(c.size)}` : ''}
-                              {c.quality ? ` · ${c.quality}` : ''}
-                            </div>
-                          </div>
-                          {isActive && <MdCheck className='text-primary h-4 w-4 shrink-0' />}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <div className='space-y-1.5'>{onlineCandidates.map(renderCandidateCard)}</div>
                 </div>
               )}
             </div>
@@ -433,7 +533,11 @@ const BookDetailView: React.FC<BookDetailViewProps> = ({
                 </div>
                 <div className='overflow-hidden pe-1 text-end sm:text-start'>
                   <span className='font-bold'>{_('Format')}</span>
-                  <p className='text-neutral-content text-sm'>{book.format || _('Unknown')}</p>
+                  <p className='text-neutral-content text-sm'>
+                    {(activeCandidate
+                      ? getCandidateDisplayedFormat(activeCandidate)
+                      : book.format) || _('Unknown')}
+                  </p>
                 </div>
                 <div className='overflow-hidden'>
                   <span className='font-bold'>{_('File Size')}</span>
@@ -605,23 +709,41 @@ const BookDetailView: React.FC<BookDetailViewProps> = ({
           {onPrimarySourceAction && (
             <button
               type='button'
+              disabled={pendingSourceAction !== null}
               onClick={onPrimarySourceAction}
-              className='btn btn-primary btn-sm h-10 min-h-10 flex-1 rounded-xl text-sm font-medium'
+              className='btn btn-primary btn-sm h-10 min-h-10 flex-1 gap-1.5 rounded-xl text-sm font-medium'
             >
-              {sourceActionMode === 'external' ? _('Import & Read') : _('Start Reading')}
+              {pendingSourceAction === 'primary' ? (
+                <>
+                  <span className='loading loading-spinner loading-xs' aria-hidden='true' />
+                  <span>{sourceActionMode === 'external' ? _('Importing…') : _('Opening…')}</span>
+                </>
+              ) : sourceActionMode === 'external' ? (
+                _('Import & Read')
+              ) : (
+                _('Start Reading')
+              )}
             </button>
           )}
           {onSecondarySourceAction && (
             <button
               type='button'
+              disabled={pendingSourceAction !== null}
               onClick={onSecondarySourceAction}
-              className='btn btn-outline eink-bordered btn-sm h-10 min-h-10 flex-1 rounded-xl text-sm font-medium'
+              className='btn btn-outline eink-bordered btn-sm h-10 min-h-10 flex-1 gap-1.5 rounded-xl text-sm font-medium'
             >
-              {sourceActionMode === 'in_shelf'
-                ? _('Change Shelf')
-                : sourceActionMode === 'external'
-                  ? _('Add to Library')
-                  : _('Add to Shelf')}
+              {pendingSourceAction === 'secondary' ? (
+                <>
+                  <span className='loading loading-spinner loading-xs' aria-hidden='true' />
+                  <span>{_('Adding…')}</span>
+                </>
+              ) : sourceActionMode === 'in_shelf' ? (
+                _('Change Shelf')
+              ) : sourceActionMode === 'external' ? (
+                _('Add to Library')
+              ) : (
+                _('Add to Shelf')
+              )}
             </button>
           )}
         </div>

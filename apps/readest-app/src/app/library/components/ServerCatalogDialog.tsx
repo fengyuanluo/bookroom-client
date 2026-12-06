@@ -8,10 +8,13 @@ import { PiBooks } from 'react-icons/pi';
 
 import type { Book } from '@/types/book';
 import { useOptionalAuth } from '@/context/AuthContext';
+import { useEnv } from '@/context/EnvContext';
 import { useTranslation } from '@/hooks/useTranslation';
+import { useDeviceControlStore } from '@/store/deviceStore';
 import { useLibraryStore } from '@/store/libraryStore';
 import { useSearchSourceStore } from '@/store/searchSourceStore';
 import { useSettingsStore } from '@/store/settingsStore';
+import { eventDispatcher } from '@/utils/event';
 import {
   isSupportedServerFormat,
   listLibraryBooks,
@@ -69,6 +72,8 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
   const translateRef = useRef(_);
   translateRef.current = _;
   const titleId = useId();
+  const { appService } = useEnv();
+  const { acquireBackKeyInterception, releaseBackKeyInterception } = useDeviceControlStore();
   const auth = useOptionalAuth();
   const user = auth?.user ?? null;
   // Subscribe to library changes so shelf badges update immediately after adding a book to a shelf.
@@ -146,6 +151,31 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen, suspended, onClose]);
+
+  // Intercept Android hardware/gesture Back key while this dialog is topmost.
+  useEffect(() => {
+    if (!isOpen || suspended || !appService?.isAndroidApp) return;
+    const handleNativeKeyDown = (event: CustomEvent) => {
+      if (event.detail?.keyName === 'Back') {
+        onClose();
+        return true;
+      }
+      return false;
+    };
+    acquireBackKeyInterception();
+    eventDispatcher.onSync('native-key-down', handleNativeKeyDown);
+    return () => {
+      releaseBackKeyInterception();
+      eventDispatcher.offSync('native-key-down', handleNativeKeyDown);
+    };
+  }, [
+    isOpen,
+    suspended,
+    appService?.isAndroidApp,
+    acquireBackKeyInterception,
+    releaseBackKeyInterception,
+    onClose,
+  ]);
 
   const buildExternalCatalogBook = useCallback(
     (item: ServerBook): Book => {
@@ -456,6 +486,12 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
                 if (e.nativeEvent.isComposing) return;
                 if (e.key === 'Enter') {
                   setAppliedQuery(queryInput.trim());
+                  if (
+                    appService?.isMobileApp ||
+                    (typeof window !== 'undefined' && window.innerWidth < 640)
+                  ) {
+                    searchInputRef.current?.blur();
+                  }
                 }
               }}
               placeholder={_('Search title, author, or series…')}

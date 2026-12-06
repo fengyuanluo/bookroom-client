@@ -154,9 +154,15 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
     return () => document.removeEventListener('pointerdown', dismiss);
   }, [historyOpen]);
 
-  const applySearch = (query: string) => {
+  const applySearch = (query: string, opts?: { blurOnMobile?: boolean }) => {
     if (searchTarget === 'books') addLibrarySearchHistory(query, searchTarget);
-    searchInputRef.current?.focus();
+    const isMobileViewport =
+      appService?.isMobileApp || (typeof window !== 'undefined' && window.innerWidth < 640);
+    if (opts?.blurOnMobile && isMobileViewport) {
+      searchInputRef.current?.blur();
+    } else {
+      searchInputRef.current?.focus();
+    }
     setHistoryOpen(false);
     onSearchQueryApply(query);
   };
@@ -244,7 +250,7 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
                 if (event.nativeEvent.isComposing) return;
                 if (event.key === 'Enter') {
                   event.preventDefault();
-                  applySearch(searchQuery);
+                  applySearch(searchQuery, { blurOnMobile: true });
                 } else if (event.key === 'ArrowDown') {
                   event.preventDefault();
                   if (showHistory) {

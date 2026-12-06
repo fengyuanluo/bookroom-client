@@ -15,6 +15,7 @@ interface UnwrappedSearchSourceFields {
   enabled?: boolean;
   anonymous?: boolean;
   allowSelfSignedCert?: boolean;
+  viaProxy?: boolean;
   addedAt?: number;
   sortOrder?: number;
   username?: string;
@@ -45,6 +46,7 @@ const unwrapSearchSourceFields = (fields: FieldsObject): UnwrappedSearchSourceFi
   const enabled = unwrap(fields['enabled']);
   const anonymous = unwrap(fields['anonymous']);
   const allowSelfSignedCert = unwrap(fields['allowSelfSignedCert']);
+  const viaProxy = unwrap(fields['viaProxy']);
   const addedAt = unwrap(fields['addedAt']);
   const sortOrder = unwrap(fields['sortOrder']);
   const username = unwrap(fields['username']);
@@ -56,6 +58,7 @@ const unwrapSearchSourceFields = (fields: FieldsObject): UnwrappedSearchSourceFi
     enabled: typeof enabled === 'boolean' ? enabled : undefined,
     anonymous: typeof anonymous === 'boolean' ? anonymous : undefined,
     allowSelfSignedCert: typeof allowSelfSignedCert === 'boolean' ? allowSelfSignedCert : undefined,
+    viaProxy: typeof viaProxy === 'boolean' ? viaProxy : undefined,
     addedAt: typeof addedAt === 'number' ? addedAt : undefined,
     sortOrder: typeof sortOrder === 'number' ? sortOrder : undefined,
     username: typeof username === 'string' && username.length > 0 ? username : undefined,
@@ -80,6 +83,9 @@ export const searchSourceAdapter: ReplicaAdapter<SearchSource> = {
     }
     if (source.allowSelfSignedCert !== undefined) {
       fields['allowSelfSignedCert'] = source.allowSelfSignedCert;
+    }
+    if (source.viaProxy !== undefined) {
+      fields['viaProxy'] = source.viaProxy;
     }
     if (source.sortOrder !== undefined) {
       fields['sortOrder'] = source.sortOrder;
@@ -116,6 +122,7 @@ export const searchSourceAdapter: ReplicaAdapter<SearchSource> = {
         typeof fields['allowSelfSignedCert'] === 'boolean'
           ? fields['allowSelfSignedCert']
           : undefined,
+      viaProxy: typeof fields['viaProxy'] === 'boolean' ? fields['viaProxy'] : undefined,
       addedAt: fields['addedAt'] !== undefined ? Number(fields['addedAt']) : undefined,
       sortOrder: fields['sortOrder'] !== undefined ? Number(fields['sortOrder']) : undefined,
       username,
@@ -139,6 +146,9 @@ export const searchSourceAdapter: ReplicaAdapter<SearchSource> = {
     if (fields.group !== undefined) source.group = fields.group;
     if (fields.allowSelfSignedCert !== undefined) {
       source.allowSelfSignedCert = fields.allowSelfSignedCert;
+    }
+    if (fields.viaProxy !== undefined) {
+      source.viaProxy = fields.viaProxy;
     }
     if (fields.addedAt !== undefined) source.addedAt = fields.addedAt;
     if (fields.sortOrder !== undefined) source.sortOrder = fields.sortOrder;

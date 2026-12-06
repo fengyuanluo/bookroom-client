@@ -33,11 +33,47 @@ const UNKNOWN_AUTHOR_VALUES = new Set([
   '无',
 ]);
 
-const ORIGIN_PRIORITY: Record<SearchBookOrigin, number> = {
-  primary_library: 3,
-  primary_server: 2,
-  external: 1,
+const TIER_RANK: Record<
+  'primary_library' | 'primary_server' | 'cached' | 'file' | 'online',
+  number
+> = {
+  primary_library: 4,
+  primary_server: 3,
+  cached: 2,
+  file: 1,
+  online: 0,
 };
+
+export function getCandidateTier(
+  c: SearchCandidate,
+): 'primary_library' | 'primary_server' | 'cached' | 'file' | 'online' {
+  if (c.origin === 'primary_library') return 'primary_library';
+  if (c.origin === 'primary_server') return 'primary_server';
+  if (c.cached === true || c.tier === 'cached') return 'cached';
+  if (c.tier === 'online' || (!c.tier && (c.sourceKind === 'text' || c.sourceKind === 'manga'))) {
+    return 'online';
+  }
+  return 'file';
+}
+
+const candidatePriorityScore = (c: SearchCandidate): number => {
+  const tierScore = TIER_RANK[getCandidateTier(c)] * 1000;
+  const coverScore = c.hasCover ? 20 : 0;
+  const formatScore = FORMAT_PRIORITY[c.format] ?? 0;
+  return tierScore + coverScore + formatScore;
+};
+
+/**
+ * Deterministic 3-tier candidate ordering inside each work:
+ * primary_library > primary_server > cached > file > online,
+ * preserving relative insertion order within the same tier.
+ */
+export function sortCandidatesByTier(candidates: SearchCandidate[]): SearchCandidate[] {
+  return candidates
+    .map((candidate, index) => ({ candidate, index, rank: TIER_RANK[getCandidateTier(candidate)] }))
+    .sort((a, b) => (b.rank !== a.rank ? b.rank - a.rank : a.index - b.index))
+    .map((entry) => entry.candidate);
+}
 
 const FORMAT_PRIORITY: Record<string, number> = {
   EPUB: 6,
@@ -185,13 +221,6 @@ export function computeWorkKey(input: WorkKeyInput): string {
     : `work:${normTitle}::${normAuthors}`;
 }
 
-const candidatePriorityScore = (c: SearchCandidate): number => {
-  const originScore = ORIGIN_PRIORITY[c.origin] * 100;
-  const coverScore = c.hasCover ? 10 : 0;
-  const formatScore = FORMAT_PRIORITY[c.format] ?? 0;
-  return originScore + coverScore + formatScore;
-};
-
 const pickPrimaryCandidate = (candidates: SearchCandidate[]): SearchCandidate => {
   let best = candidates[0]!;
   let bestScore = candidatePriorityScore(best);
@@ -334,6 +363,15 @@ export function alternateToSearchCandidate(
     coverPath: alt.coverPath,
     hasCover,
     directDownload: alt.directDownload,
+    tier: alt.tier,
+    cached: alt.cached,
+    sourceKind: alt.sourceKind,
+    quota: alt.quota,
+    availableFormats: alt.availableFormats,
+    chapterCount: alt.chapterCount,
+    latestChapter: alt.latestChapter,
+    wordCount: alt.wordCount,
+    verifiedPartialMd5: alt.verifiedPartialMd5,
     serverBook: opts.serverBook,
     metadata: opts.serverBook ? buildMetadataFromServerBook(opts.serverBook) : undefined,
     tags: opts.serverBook?.tags,
@@ -378,6 +416,15 @@ export function serverBookToCandidates(
       title: item.title,
       authors: item.authors,
       hasCover: Boolean(item.hasCover),
+      tier: item.tier,
+      cached: item.cached,
+      sourceKind: item.sourceKind,
+      quota: item.quota,
+      availableFormats: item.availableFormats,
+      chapterCount: item.chapterCount,
+      latestChapter: item.latestChapter,
+      wordCount: item.wordCount,
+      verifiedPartialMd5: item.verifiedPartialMd5,
       serverBook: item,
       localBook: liveLocal,
       metadata: liveLocal?.metadata ?? buildMetadataFromServerBook(item),
@@ -460,6 +507,109 @@ export interface RawCandidateGroupItem {
   candidates: SearchCandidate[];
 }
 
+function enrichCandidateRecord(
+  existing: SearchCandidate,
+  incoming: SearchCandidate,
+): SearchCandidate {
+  const mergedQuota = incoming.quota ?? existing.quota;
+  const mergedFormats = incoming.availableFormats?.length
+    ? incoming.availableFormats
+    : existing.availableFormats;
+  const mergedMeta =
+    existing.metadata || incoming.metadata
+      ? { ...(incoming.metadata ?? {}), ...(existing.metadata ?? {}) }
+      : undefined;
+  const mergedTags = existing.tags?.length ? existing.tags : incoming.tags;
+  return {
+    ...existing,
+    size: existing.size ?? incoming.size,
+    quality: existing.quality ?? incoming.quality,
+    filePath: existing.filePath ?? incoming.filePath,
+    coverPath: existing.coverPath ?? incoming.coverPath,
+    hasCover: existing.hasCover || incoming.hasCover,
+    directDownload: existing.directDownload ?? incoming.directDownload,
+    tier: incoming.tier ?? existing.tier,
+    cached: incoming.cached ?? existing.cached,
+    sourceKind: incoming.sourceKind ?? existing.sourceKind,
+    quota: mergedQuota,
+    availableFormats: mergedFormats,
+    chapterCount: incoming.chapterCount ?? existing.chapterCount,
+    latestChapter: incoming.latestChapter ?? existing.latestChapter,
+    wordCount: incoming.wordCount ?? existing.wordCount,
+    verifiedPartialMd5: incoming.verifiedPartialMd5 ?? existing.verifiedPartialMd5,
+    metadata: mergedMeta as BookMetadata | undefined,
+    tags: mergedTags,
+  };
+}
+
+function enrichSyntheticDisplayBook(
+  displayBook: Book,
+  candidates: SearchCandidate[],
+): { book: Book; changed: boolean } {
+  let changed = false;
+  const nextMeta: BookMetadata = {
+    ...(displayBook.metadata ?? {
+      title: displayBook.title,
+      author: displayBook.author,
+      language: '',
+    }),
+  };
+  const nextTags = displayBook.tags ? [...displayBook.tags] : [];
+
+  for (const c of candidates) {
+    const cm = c.metadata;
+    if (cm) {
+      if (!nextMeta.description && cm.description) {
+        nextMeta.description = cm.description;
+        changed = true;
+      }
+      if (!nextMeta.series && cm.series) {
+        nextMeta.series = cm.series;
+        changed = true;
+      }
+      if (nextMeta.seriesIndex == null && cm.seriesIndex != null) {
+        nextMeta.seriesIndex = cm.seriesIndex;
+        changed = true;
+      }
+      if (!nextMeta.publisher && cm.publisher) {
+        nextMeta.publisher = cm.publisher;
+        changed = true;
+      }
+      if (!nextMeta.published && cm.published) {
+        nextMeta.published = cm.published;
+        changed = true;
+      }
+      if (!nextMeta.language && cm.language) {
+        nextMeta.language = cm.language;
+        changed = true;
+      }
+      if (!nextMeta.isbn && cm.isbn) {
+        nextMeta.isbn = cm.isbn;
+        nextMeta.identifier = nextMeta.identifier || cm.isbn;
+        changed = true;
+      }
+    }
+    if (c.tags?.length) {
+      for (const t of c.tags) {
+        if (!nextTags.includes(t)) {
+          nextTags.push(t);
+          changed = true;
+        }
+      }
+    }
+  }
+
+  if (!changed) return { book: displayBook, changed: false };
+  return {
+    book: {
+      ...displayBook,
+      metadata: nextMeta,
+      tags: nextTags,
+    },
+    changed: true,
+  };
+}
+
 /**
  * Merge newly arrived candidates into an ordered list of AggregatedSearchWork items.
  * Preserves existing work order (in-place updates) so lists never jump while streaming.
@@ -479,11 +629,15 @@ export function mergeCandidatesIntoWorks(
     if (item.candidates.length === 0) continue;
     const existingIdx = indexByKey.get(item.workKey);
     if (existingIdx === undefined) {
-      const candidates = [...item.candidates];
+      const candidates = sortCandidatesByTier([...item.candidates]);
       const primaryCandidate = pickPrimaryCandidate(candidates);
-      const displayBook = resolveDisplayBook
+      const baseDisplayBook = resolveDisplayBook
         ? resolveDisplayBook(primaryCandidate)
         : buildDisplayBook(primaryCandidate);
+      const displayBook =
+        primaryCandidate.origin === 'primary_library'
+          ? baseDisplayBook
+          : enrichSyntheticDisplayBook(baseDisplayBook, candidates).book;
       const formats = [...new Set(candidates.map((c) => c.format))];
       const topSourceIds = [...new Set(candidates.map((c) => c.topSourceId))];
       const inPrimaryLibrary = candidates.some((c) => c.origin === 'primary_library');
@@ -498,53 +652,120 @@ export function mergeCandidatesIntoWorks(
         sourceCount: candidates.length,
         inPrimaryLibrary,
       };
+      if (primaryCandidate.origin !== 'primary_library' && displayBook !== baseDisplayBook) {
+        if (primaryCandidate.origin === 'primary_server') {
+          markSyntheticServerBook(displayBook);
+          registerBookSourceMeta(displayBook, {
+            sourceId: PRIMARY_SOURCE_ID,
+            hasCover: primaryCandidate.hasCover,
+            size: primaryCandidate.size ?? null,
+          });
+        } else if (primaryCandidate.source) {
+          markSyntheticServerBook(displayBook);
+          registerBookSourceMeta(displayBook, {
+            sourceId: primaryCandidate.source.id,
+            hasCover: primaryCandidate.hasCover,
+            size: primaryCandidate.size ?? null,
+          });
+        }
+      }
       setSearchBookRuntimeData(displayBook, {
         origin: work.origin,
         work,
         candidate: primaryCandidate,
+        externalCoverRef:
+          primaryCandidate.origin === 'external' &&
+          primaryCandidate.hasCover &&
+          primaryCandidate.source
+            ? {
+                source: primaryCandidate.source,
+                bookId: primaryCandidate.bookId,
+                cacheKeyId: displayBook.hash,
+                coverPath: primaryCandidate.coverPath,
+              }
+            : undefined,
       });
       indexByKey.set(item.workKey, nextWorks.length);
       nextWorks.push(work);
     } else {
       const current = nextWorks[existingIdx]!;
       const mergedCandidates = [...current.candidates];
-      const seenCandidateIds = new Set(mergedCandidates.map((c) => c.candidateId));
-      let added = false;
+      const idxByCandidateId = new Map<string, number>();
+      for (let i = 0; i < mergedCandidates.length; i++) {
+        idxByCandidateId.set(mergedCandidates[i]!.candidateId, i);
+      }
+
+      let changed = false;
       for (const c of item.candidates) {
-        if (!seenCandidateIds.has(c.candidateId)) {
-          seenCandidateIds.add(c.candidateId);
+        const idx = idxByCandidateId.get(c.candidateId);
+        if (idx === undefined) {
+          idxByCandidateId.set(c.candidateId, mergedCandidates.length);
           mergedCandidates.push(c);
-          added = true;
+          changed = true;
+        } else {
+          const enriched = enrichCandidateRecord(mergedCandidates[idx]!, c);
+          if (enriched !== mergedCandidates[idx]) {
+            mergedCandidates[idx] = enriched;
+            changed = true;
+          }
         }
       }
-      if (!added) continue;
+      if (!changed) continue;
 
-      const primaryCandidate = pickPrimaryCandidate(mergedCandidates);
+      const sortedCandidates = sortCandidatesByTier(mergedCandidates);
+      const primaryCandidate = pickPrimaryCandidate(sortedCandidates);
       const shouldReplaceDisplay =
         primaryCandidate.candidateId !== current.primaryCandidate.candidateId ||
         (primaryCandidate.origin === 'primary_library' &&
           primaryCandidate.localBook !== current.displayBook);
-      const displayBook = shouldReplaceDisplay
+      const baseDisplayBook = shouldReplaceDisplay
         ? resolveDisplayBook
           ? resolveDisplayBook(primaryCandidate)
           : buildDisplayBook(primaryCandidate)
         : current.displayBook;
+      const enrichedDisplay =
+        primaryCandidate.origin === 'primary_library'
+          ? { book: baseDisplayBook, changed: false }
+          : enrichSyntheticDisplayBook(baseDisplayBook, sortedCandidates);
+      const displayBook = enrichedDisplay.book;
 
       const updated: AggregatedSearchWork = {
         workKey: current.workKey,
         displayBook,
         origin: primaryCandidate.origin,
         primaryCandidate,
-        candidates: mergedCandidates,
-        formats: [...new Set(mergedCandidates.map((c) => c.format))],
-        topSourceIds: [...new Set(mergedCandidates.map((c) => c.topSourceId))],
-        sourceCount: mergedCandidates.length,
-        inPrimaryLibrary: mergedCandidates.some((c) => c.origin === 'primary_library'),
+        candidates: sortedCandidates,
+        formats: [...new Set(sortedCandidates.map((c) => c.format))],
+        topSourceIds: [...new Set(sortedCandidates.map((c) => c.topSourceId))],
+        sourceCount: sortedCandidates.length,
+        inPrimaryLibrary: sortedCandidates.some((c) => c.origin === 'primary_library'),
       };
+      if (primaryCandidate.origin !== 'primary_library' && enrichedDisplay.changed) {
+        markSyntheticServerBook(displayBook);
+        registerBookSourceMeta(displayBook, {
+          sourceId:
+            primaryCandidate.origin === 'primary_server'
+              ? PRIMARY_SOURCE_ID
+              : primaryCandidate.topSourceId,
+          hasCover: primaryCandidate.hasCover,
+          size: primaryCandidate.size ?? null,
+        });
+      }
       setSearchBookRuntimeData(displayBook, {
         origin: updated.origin,
         work: updated,
         candidate: primaryCandidate,
+        externalCoverRef:
+          primaryCandidate.origin === 'external' &&
+          primaryCandidate.hasCover &&
+          primaryCandidate.source
+            ? {
+                source: primaryCandidate.source,
+                bookId: primaryCandidate.bookId,
+                cacheKeyId: displayBook.hash,
+                coverPath: primaryCandidate.coverPath,
+              }
+            : undefined,
       });
       nextWorks[existingIdx] = updated;
     }

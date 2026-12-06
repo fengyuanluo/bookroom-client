@@ -33,6 +33,34 @@ export class ExternalSourceError extends Error {
 
 export const normalizeExternalBaseUrl = (url: string): string => url.trim().replace(/\/+$/, '');
 
+/**
+ * Detect cancellation errors uniformly across standard Fetch (`DOMException('AbortError')`),
+ * pre-aborted `AbortSignal`, and Tauri `@tauri-apps/plugin-http` (`'Request cancelled'`).
+ */
+export const isAbortError = (err: unknown, signal?: AbortSignal): boolean => {
+  if (signal?.aborted) return true;
+  if (!err) return false;
+  if (typeof err === 'string') {
+    const lower = err.toLowerCase();
+    return (
+      lower.includes('request cancelled') ||
+      lower.includes('request canceled') ||
+      lower === 'aborted'
+    );
+  }
+  if (typeof err === 'object') {
+    const record = err as { name?: unknown; message?: unknown };
+    if (record.name === 'AbortError') return true;
+    if (typeof record.message === 'string') {
+      const lower = record.message.toLowerCase();
+      if (lower.includes('request cancelled') || lower.includes('request canceled')) {
+        return true;
+      }
+    }
+  }
+  return false;
+};
+
 const isSameOriginAsApp = (url: string): boolean => {
   if (typeof window === 'undefined' || !window.location?.origin) return false;
   try {
@@ -42,11 +70,22 @@ const isSameOriginAsApp = (url: string): boolean => {
   }
 };
 
-export const shouldUseSearchSourceProxy = (serverUrl: string): boolean => {
-  if (!isWebAppPlatform()) return false;
+export const shouldUseSearchSourceProxy = (
+  sourceOrUrl: Pick<SearchSource, 'url' | 'viaProxy'> | string,
+): boolean => {
+  const serverUrl =
+    typeof sourceOrUrl === 'string'
+      ? normalizeExternalBaseUrl(sourceOrUrl)
+      : normalizeExternalBaseUrl(sourceOrUrl.url);
+  const viaProxy = typeof sourceOrUrl === 'string' ? false : Boolean(sourceOrUrl.viaProxy);
+
   if (isSameOriginAsApp(serverUrl)) return false;
-  // Use the main BookRoom proxy whenever signed in on web for cross-origin or HTTP targets.
-  return !!getSession();
+  if (isWebAppPlatform()) {
+    // Use the main BookRoom proxy whenever signed in on web for cross-origin or HTTP targets.
+    return !!getSession();
+  }
+  // On Tauri Desktop/Android, route through BookRoom proxy only when explicitly requested and signed in.
+  return viaProxy && !!getSession();
 };
 
 const parseUpstreamStatusHeader = (response: Response): number | null => {
@@ -58,13 +97,14 @@ const parseUpstreamStatusHeader = (response: Response): number | null => {
 
 /**
  * Low-level HTTP transport for external BookRoom-compatible search sources.
- * - Tauri: `tauriFetch` + `tlsFetch` (per-source `allowSelfSignedCert`) + `withOriginSuppressed`.
+ * - Tauri: `tauriFetch` + `tlsFetch` (per-source `allowSelfSignedCert`) + `withOriginSuppressed`,
+ *   or `POST /api/search-source/proxy` when `source.viaProxy === true` and BookRoom session exists.
  * - Web: same-origin direct `fetch`, or `POST /api/search-source/proxy` with main BookRoom Bearer.
  *   Distinguishes main BookRoom 401 (no `X-Proxy-Upstream-Status`) from external source 401
  *   (`X-Proxy-Upstream-Status: 401`) so external 401s never sign out the main account.
  */
 export async function sendExternalRawRequest(
-  source: Pick<SearchSource, 'url' | 'allowSelfSignedCert'>,
+  source: Pick<SearchSource, 'url' | 'allowSelfSignedCert' | 'viaProxy'>,
   path: string,
   options: ExternalRequestOptions = {},
 ): Promise<ExternalTransportResult> {
@@ -73,7 +113,7 @@ export async function sendExternalRawRequest(
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
   const headers: Record<string, string> = { ...(options.headers ?? {}) };
 
-  if (shouldUseSearchSourceProxy(serverUrl)) {
+  if (shouldUseSearchSourceProxy(source)) {
     const proxyUrl = `${getAPIBaseUrl()}/search-source/proxy`;
     const sendViaProxy = async (mainToken: string): Promise<Response> => {
       const payload: Record<string, unknown> = {

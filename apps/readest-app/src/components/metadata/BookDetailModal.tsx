@@ -1,7 +1,7 @@
 import clsx from 'clsx';
 import React, { useEffect, useRef, useState } from 'react';
 
-import { Book } from '@/types/book';
+import { Book, type BookFormat } from '@/types/book';
 import { getBookWithUpdatedMetadata } from '@/utils/book';
 import { BookMetadata } from '@/libs/document';
 import { useEnv } from '@/context/EnvContext';
@@ -13,6 +13,7 @@ import { eventDispatcher } from '@/utils/event';
 import { isWebAppPlatform } from '@/services/environment';
 import { getServerBookSize, isSyntheticServerBook } from '@/services/bookroom/api';
 import { getExternalBookSources } from '@/services/bookroom/externalClient';
+import { useSearchWorksStore } from '@/services/search/searchWorksStore';
 import {
   getBookAggregatedWork,
   getBookSearchCandidate,
@@ -23,6 +24,7 @@ import {
 import {
   alternateToSearchCandidate,
   buildCandidateBookSnapshot,
+  sortCandidatesByTier,
 } from '@/services/search/workGrouping';
 import { useLibraryStore } from '@/store/libraryStore';
 import DeleteConfirmAlert from '@/components/DeleteConfirmAlert';
@@ -47,8 +49,8 @@ interface BookDetailModalProps {
     updatedMetadata: BookMetadata,
     tags: string[],
   ) => void | Promise<void>;
-  onAddToShelf?: (book: Book, candidate?: SearchCandidate) => void;
-  onOpenBook?: (book: Book, candidate?: SearchCandidate) => void;
+  onAddToShelf?: (book: Book, candidate?: SearchCandidate) => void | Promise<void>;
+  onOpenBook?: (book: Book, candidate?: SearchCandidate) => void | Promise<void>;
   onMetadataValueClick?: (type: 'tag' | 'subject', value: string) => void;
 }
 
@@ -92,17 +94,25 @@ const BookDetailModal: React.FC<BookDetailModalProps> = ({
   // cover/title/author immediately (otherwise it shows the stale prop).
   const [displayBook, setDisplayBook] = useState<Book>(book);
   const bookHashRef = useRef(book.hash);
-  const detailEpochRef = useRef(0);
+  const detailsEpochRef = useRef(0);
+  const probeEpochRef = useRef(0);
+  const actionLockRef = useRef(false);
+  const [pendingAction, setPendingAction] = useState<'primary' | 'secondary' | null>(null);
+  const initialWork = getBookAggregatedWork(book);
+  const workKey = initialWork?.workKey;
+  const liveWork = useSearchWorksStore((s) =>
+    isOpen && workKey ? s.worksByKey.get(workKey) : undefined,
+  );
   const [candidates, setCandidates] = useState<SearchCandidate[]>(() => {
-    const work = getBookAggregatedWork(book);
-    if (work?.candidates.length) return work.candidates;
+    const work = initialWork;
+    if (work?.candidates.length) return sortCandidatesByTier(work.candidates);
     const single = getBookSearchCandidate(book);
     return single ? [single] : [];
   });
   const [activeCandidate, setActiveCandidate] = useState<SearchCandidate | null>(() => {
     const single = getBookSearchCandidate(book);
     if (single) return single;
-    return getBookAggregatedWork(book)?.primaryCandidate ?? null;
+    return initialWork?.primaryCandidate ?? null;
   });
   const [probingSources, setProbingSources] = useState(false);
 
@@ -146,17 +156,21 @@ const BookDetailModal: React.FC<BookDetailModalProps> = ({
   };
 
   useEffect(() => {
-    if (!isOpen) return;
-    const epoch = ++detailEpochRef.current;
+    if (!isOpen) {
+      probeEpochRef.current += 1;
+      setProbingSources(false);
+      return;
+    }
+    const detailsEpoch = ++detailsEpochRef.current;
+    const probeEpoch = ++probeEpochRef.current;
     const controller = new AbortController();
+    setProbingSources(false);
 
     const work = getBookAggregatedWork(book);
     const initialSingle = getBookSearchCandidate(book);
-    const initialCandidates = work?.candidates.length
-      ? work.candidates
-      : initialSingle
-        ? [initialSingle]
-        : [];
+    const initialCandidates = sortCandidatesByTier(
+      work?.candidates.length ? work.candidates : initialSingle ? [initialSingle] : [],
+    );
     const initialActive = initialSingle ?? work?.primaryCandidate ?? initialCandidates[0] ?? null;
 
     setCandidates(initialCandidates);
@@ -173,15 +187,15 @@ const BookDetailModal: React.FC<BookDetailModalProps> = ({
         return;
       }
       const service = await envConfig.getAppService();
-      if (controller.signal.aborted || detailEpochRef.current !== epoch) return;
+      if (controller.signal.aborted || detailsEpochRef.current !== detailsEpoch) return;
       let details = book.metadata || null;
       if (!details && book.downloadedAt) {
         details = await service.fetchBookDetails(book);
       }
-      if (controller.signal.aborted || detailEpochRef.current !== epoch) return;
+      if (controller.signal.aborted || detailsEpochRef.current !== detailsEpoch) return;
       setBookMeta(details);
       const size = await service.getBookFileSize(book);
-      if (controller.signal.aborted || detailEpochRef.current !== epoch) return;
+      if (controller.signal.aborted || detailsEpochRef.current !== detailsEpoch) return;
       setFileSize(size);
     };
 
@@ -191,13 +205,16 @@ const BookDetailModal: React.FC<BookDetailModalProps> = ({
       );
       if (targets.length === 0) return;
 
-      const seenRequests = new Set<string>();
-      const uniqueTargets = targets.filter((c) => {
-        const key = `${c.topSourceId}:${c.bookId}`;
-        if (seenRequests.has(key)) return false;
-        seenRequests.add(key);
-        return true;
-      });
+      // Probe /sources ONCE per top-source work (not once per inline alternate!).
+      const byTopSource = new Map<string, SearchCandidate>();
+      for (const c of targets) {
+        if (!byTopSource.has(c.topSourceId)) {
+          byTopSource.set(c.topSourceId, c);
+        } else if (initialActive && c.candidateId === initialActive.candidateId) {
+          byTopSource.set(c.topSourceId, c);
+        }
+      }
+      const uniqueTargets = [...byTopSource.values()];
 
       setProbingSources(true);
       try {
@@ -207,7 +224,7 @@ const BookDetailModal: React.FC<BookDetailModalProps> = ({
             items: await getExternalBookSources(c.source!, c.bookId, controller.signal),
           })),
         );
-        if (controller.signal.aborted || detailEpochRef.current !== epoch) return;
+        if (controller.signal.aborted || probeEpochRef.current !== probeEpoch) return;
 
         const extraCandidates: SearchCandidate[] = [];
         for (const r of results) {
@@ -239,11 +256,11 @@ const BookDetailModal: React.FC<BookDetailModalProps> = ({
                 merged.push(c);
               }
             }
-            return merged;
+            return sortCandidatesByTier(merged);
           });
         }
       } finally {
-        if (!controller.signal.aborted && detailEpochRef.current === epoch) {
+        if (probeEpochRef.current === probeEpoch) {
           setProbingSources(false);
         }
       }
@@ -254,21 +271,70 @@ const BookDetailModal: React.FC<BookDetailModalProps> = ({
 
     return () => {
       controller.abort();
+      if (probeEpochRef.current === probeEpoch) {
+        setProbingSources(false);
+      }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [book, isOpen]);
+
+  // Live subscription to streaming updates for the open workKey (B9) without resetting activeCandidate.
+  useEffect(() => {
+    if (!isOpen || !liveWork) return;
+    setCandidates((prev) => {
+      const byId = new Map<string, SearchCandidate>();
+      for (const c of prev) {
+        byId.set(c.candidateId, c);
+      }
+      for (const incoming of liveWork.candidates) {
+        const existing = byId.get(incoming.candidateId);
+        if (existing) {
+          byId.set(incoming.candidateId, {
+            ...incoming,
+            formatOverride: existing.formatOverride,
+          });
+        } else {
+          byId.set(incoming.candidateId, incoming);
+        }
+      }
+      return sortCandidatesByTier([...byId.values()]);
+    });
+    setActiveCandidate((prev) => {
+      if (!prev) return liveWork.primaryCandidate;
+      const updated = liveWork.candidates.find((c) => c.candidateId === prev.candidateId);
+      if (!updated) return prev;
+      return prev.formatOverride ? { ...updated, formatOverride: prev.formatOverride } : updated;
+    });
+  }, [isOpen, liveWork]);
 
   useEffect(() => {
     bookHashRef.current = book.hash;
     setDisplayBook(book);
     setBookTags(book.tags ?? []);
+    actionLockRef.current = false;
+    setPendingAction(null);
   }, [book]);
 
   const handleSelectCandidate = async (candidate: SearchCandidate) => {
-    const epoch = ++detailEpochRef.current;
+    const epoch = ++detailsEpochRef.current;
     setActiveCandidate(candidate);
-    const work = getBookAggregatedWork(book);
-    const nextBook = buildCandidateBookSnapshot(candidate, book);
+    if (candidate.formatOverride) {
+      setCandidates((prev) =>
+        prev.map((c) =>
+          c.candidateId === candidate.candidateId
+            ? { ...c, formatOverride: candidate.formatOverride }
+            : c,
+        ),
+      );
+    }
+    const work = liveWork ?? getBookAggregatedWork(book);
+    const nextBookBase = buildCandidateBookSnapshot(candidate, book);
+    const nextBook: Book = candidate.formatOverride
+      ? {
+          ...nextBookBase,
+          format: candidate.formatOverride.toUpperCase() as BookFormat,
+        }
+      : nextBookBase;
     setSearchBookRuntimeData(nextBook, {
       origin: candidate.origin,
       work,
@@ -293,19 +359,23 @@ const BookDetailModal: React.FC<BookDetailModalProps> = ({
       return;
     }
     const service = await envConfig.getAppService();
-    if (detailEpochRef.current !== epoch) return;
+    if (detailsEpochRef.current !== epoch) return;
     let details = nextBook.metadata || null;
     if (!details && nextBook.downloadedAt) {
       details = await service.fetchBookDetails(nextBook);
     }
-    if (detailEpochRef.current !== epoch) return;
+    if (detailsEpochRef.current !== epoch) return;
     setBookMeta(details);
     const size = await service.getBookFileSize(nextBook);
-    if (detailEpochRef.current !== epoch) return;
+    if (detailsEpochRef.current !== epoch) return;
     setFileSize(size);
   };
 
   const handleClose = () => {
+    probeEpochRef.current += 1;
+    setProbingSources(false);
+    actionLockRef.current = false;
+    setPendingAction(null);
     setBookMeta(null);
     setEditMode(false);
     setActiveDeleteAction(null);
@@ -330,8 +400,8 @@ const BookDetailModal: React.FC<BookDetailModalProps> = ({
       setBookTags(savedTags);
       // Capture the updated book before handleBookMetadataUpdate clears the
       // temporary cover fields on editedMeta, so the view refreshes its cover.
-      setDisplayBook(getBookWithUpdatedMetadata(book, editedMeta, savedTags));
-      handleBookMetadataUpdate(book, editedMeta, savedTags);
+      setDisplayBook(getBookWithUpdatedMetadata(displayBook, editedMeta, savedTags));
+      handleBookMetadataUpdate(displayBook, editedMeta, savedTags);
       setEditMode(false);
     }
   };
@@ -339,17 +409,18 @@ const BookDetailModal: React.FC<BookDetailModalProps> = ({
   const handleRefreshMetadata = async () => {
     if (!appService || !handleBookMetadataUpdate || fileSize === null || isLoading) return;
     setIsLoading(true);
+    const targetBook = displayBook;
     try {
-      const refreshed = { ...displayBook };
+      const refreshed = { ...targetBook };
       if (!(await appService.refreshBookMetadata(refreshed)) || !refreshed.metadata) {
         throw new Error('No metadata found in the book file');
       }
       const metadata = refreshed.metadata;
-      await handleBookMetadataUpdate(book, { ...metadata }, bookTags);
+      await handleBookMetadataUpdate(targetBook, { ...metadata }, bookTags);
       // The modal may have moved to another book while the file was read.
-      if (bookHashRef.current !== book.hash) return;
+      if (bookHashRef.current !== targetBook.hash) return;
       setBookMeta(metadata);
-      setDisplayBook(getBookWithUpdatedMetadata(displayBook, metadata, bookTags));
+      setDisplayBook(getBookWithUpdatedMetadata(targetBook, metadata, bookTags));
     } catch (error) {
       console.error('Failed to refresh metadata:', error);
       eventDispatcher.dispatch('toast', {
@@ -368,6 +439,7 @@ const BookDetailModal: React.FC<BookDetailModalProps> = ({
   const confirmDeleteAction = async (purgeData: boolean) => {
     if (!activeDeleteAction) return;
 
+    const targetBook = displayBook;
     const config = deleteConfigs[activeDeleteAction];
     handleClose();
 
@@ -375,9 +447,9 @@ const BookDetailModal: React.FC<BookDetailModalProps> = ({
     // user opts in via the confirmation toggle. The cloud-only / device-only
     // variants keep the library entry, so purging reading data does not apply.
     if (activeDeleteAction === 'both' && purgeData && handleBookPurge) {
-      handleBookPurge(book);
+      handleBookPurge(targetBook);
     } else if (config.handler) {
-      config.handler(book);
+      config.handler(targetBook);
     }
   };
 
@@ -390,9 +462,10 @@ const BookDetailModal: React.FC<BookDetailModalProps> = ({
   const handleDeleteLocalCopy = () => handleDeleteAction('local');
 
   const handleBookExport = async () => {
+    const targetBook = displayBook;
     setIsLoading(true);
     setTimeout(async () => {
-      const success = await appService?.exportBook(book);
+      const success = await appService?.exportBook(targetBook);
       setIsLoading(false);
       if (!isWebAppPlatform()) {
         eventDispatcher.dispatch('toast', {
@@ -404,16 +477,42 @@ const BookDetailModal: React.FC<BookDetailModalProps> = ({
   };
 
   const handleRedownload = async () => {
+    const targetBook = displayBook;
     handleClose();
     if (handleBookDownload) {
-      handleBookDownload(book, { redownload: true, queued: false });
+      handleBookDownload(targetBook, { redownload: true, queued: false });
     }
   };
 
   const handleReupload = async () => {
+    const targetBook = displayBook;
     handleClose();
     if (handleBookUpload) {
-      handleBookUpload(book);
+      handleBookUpload(targetBook);
+    }
+  };
+
+  const handlePrimarySourceAction = async () => {
+    if (!onOpenBook || actionLockRef.current) return;
+    actionLockRef.current = true;
+    setPendingAction('primary');
+    try {
+      await onOpenBook(displayBook, activeCandidate ?? undefined);
+    } finally {
+      actionLockRef.current = false;
+      setPendingAction(null);
+    }
+  };
+
+  const handleSecondarySourceAction = async () => {
+    if (!onAddToShelf || actionLockRef.current) return;
+    actionLockRef.current = true;
+    setPendingAction('secondary');
+    try {
+      await onAddToShelf(displayBook, activeCandidate ?? undefined);
+    } finally {
+      actionLockRef.current = false;
+      setPendingAction(null);
     }
   };
 
@@ -421,9 +520,9 @@ const BookDetailModal: React.FC<BookDetailModalProps> = ({
   const isExternalUnimported = activeCandidate
     ? activeCandidate.origin === 'external'
     : isExternalSearchBook(displayBook);
-  const liveLibraryBook = !isExternalUnimported
-    ? useLibraryStore.getState().getBookByHash(displayBook.hash)
-    : undefined;
+  const liveLibraryBook = useLibraryStore((s) =>
+    !isExternalUnimported ? s.library.find((b) => b.hash === displayBook.hash) : undefined,
+  );
   const isInShelf = Boolean(liveLibraryBook && !liveLibraryBook.deletedAt);
   const sourceActionMode = isExternalUnimported
     ? ('external' as const)
@@ -449,7 +548,7 @@ const BookDetailModal: React.FC<BookDetailModalProps> = ({
           <div className='flex w-full select-text items-start justify-center'>
             {editMode && bookMeta ? (
               <BookDetailEdit
-                book={book}
+                book={displayBook}
                 metadata={editedMeta}
                 tags={editedTags}
                 fieldSources={fieldSources}
@@ -501,7 +600,9 @@ const BookDetailModal: React.FC<BookDetailModalProps> = ({
                 onExport={!isExternalUnimported ? handleBookExport : undefined}
                 onAddToShelf={
                   onAddToShelf
-                    ? () => onAddToShelf(displayBook, activeCandidate ?? undefined)
+                    ? () => {
+                        void handleSecondarySourceAction();
+                      }
                     : undefined
                 }
                 onMetadataValueClick={onMetadataValueClick}
@@ -513,14 +614,19 @@ const BookDetailModal: React.FC<BookDetailModalProps> = ({
                 }}
                 hideStats={isExternalUnimported}
                 sourceActionMode={sourceActionMode}
+                pendingSourceAction={pendingAction}
                 onPrimarySourceAction={
                   onOpenBook
-                    ? () => onOpenBook(displayBook, activeCandidate ?? undefined)
+                    ? () => {
+                        void handlePrimarySourceAction();
+                      }
                     : undefined
                 }
                 onSecondarySourceAction={
                   onAddToShelf
-                    ? () => onAddToShelf(displayBook, activeCandidate ?? undefined)
+                    ? () => {
+                        void handleSecondarySourceAction();
+                      }
                     : undefined
                 }
               />

@@ -1,6 +1,10 @@
-import { getExternalBookSources, listExternalBooks } from '@/services/bookroom/externalClient';
+import {
+  getExternalBookSources,
+  searchExternalBooksStream,
+} from '@/services/bookroom/externalClient';
+import { ExternalSourceError } from '@/services/bookroom/externalTransport';
 import type { SearchSource } from '@/types/searchSource';
-import type { SearchProviderPage, SearchSourceProvider } from '@/services/search/types';
+import type { SearchSourceProvider } from '@/services/search/types';
 
 const EXTERNAL_SEARCH_PAGE_SIZE = 40;
 
@@ -11,20 +15,85 @@ export function createExternalBookRoomProvider(source: SearchSource): SearchSour
     isPrimary: false,
     source,
     async search(query, opts) {
-      const page = await listExternalBooks(source, {
-        q: query,
-        cursor: opts.cursor,
-        limit: opts.pageSize ?? EXTERNAL_SEARCH_PAGE_SIZE,
-        signal: opts.signal,
-      });
-      const result: SearchProviderPage = {
+      let totalFromDone: number | undefined;
+      let nextCursorFromDone: string | undefined;
+      let streamError: ExternalSourceError | null = null;
+
+      const page = await searchExternalBooksStream(
+        source,
+        {
+          q: query,
+          cursor: opts.cursor,
+          limit: opts.pageSize ?? EXTERNAL_SEARCH_PAGE_SIZE,
+          signal: opts.signal,
+        },
+        {
+          onStart: (frame) => {
+            opts.onStart?.({ sourcesTotal: frame.sourcesTotal });
+          },
+          onBatch: (frame) => {
+            if (frame.sourcesDone !== undefined || frame.sourcesTotal !== undefined) {
+              opts.onProgress?.({
+                sourcesDone: frame.sourcesDone,
+                sourcesTotal: frame.sourcesTotal,
+              });
+            }
+            if (frame.items.length > 0) {
+              opts.onPage?.({
+                items: frame.items,
+                total: frame.items.length,
+                truncated: false,
+              });
+            }
+          },
+          onProgress: (frame) => {
+            opts.onProgress?.({
+              sourcesDone: frame.sourcesDone,
+              sourcesTotal: frame.sourcesTotal,
+            });
+          },
+          onWarning: (frame) => {
+            opts.onWarning?.({
+              provider: frame.provider,
+              providerName: frame.providerName,
+              code: frame.code,
+              message: frame.message,
+              sourcesDone: frame.sourcesDone,
+              sourcesTotal: frame.sourcesTotal,
+            });
+          },
+          onDone: (frame) => {
+            if (typeof frame.totalItems === 'number') {
+              totalFromDone = frame.totalItems;
+            }
+            nextCursorFromDone = frame.nextCursor ?? undefined;
+            if (frame.sourcesDone !== undefined || frame.sourcesTotal !== undefined) {
+              opts.onProgress?.({
+                sourcesDone: frame.sourcesDone,
+                sourcesTotal: frame.sourcesTotal,
+              });
+            }
+          },
+          onError: (frame) => {
+            streamError = new ExternalSourceError(
+              frame.message || frame.code || 'Stream error',
+              502,
+            );
+          },
+        },
+      );
+
+      if (streamError) {
+        throw streamError;
+      }
+
+      const nextCursor = nextCursorFromDone ?? page.nextCursor;
+      return {
         items: page.items ?? [],
-        total: page.total ?? page.items?.length ?? 0,
-        truncated: Boolean(page.nextCursor),
-        nextCursor: page.nextCursor,
+        total: totalFromDone ?? page.total ?? page.items?.length ?? 0,
+        truncated: Boolean(nextCursor),
+        nextCursor,
       };
-      opts.onPage?.(result);
-      return result;
     },
     async fetchBookSources(bookId, signal) {
       return getExternalBookSources(source, bookId, signal);

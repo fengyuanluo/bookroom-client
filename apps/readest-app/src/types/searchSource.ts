@@ -7,6 +7,7 @@ export interface SearchSource {
   enabled: boolean;
   anonymous: boolean;
   allowSelfSignedCert?: boolean;
+  viaProxy?: boolean;
   username?: string;
   password?: string;
   addedAt?: number;

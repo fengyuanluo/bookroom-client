@@ -222,7 +222,6 @@ describe('importExternalCandidate pipeline', () => {
     [404, undefined],
     [422, '/problems/ssrf-blocked'],
     [502, '/problems/upstream'],
-    [504, '/problems/upstream-timeout'],
   ])('falls back to client download + POST /api/v1/books multipart with metadata and cover on HTTP %i', async (status, problemType) => {
     const realHash = 'b'.repeat(32);
     // Enable Tauri mode here so external requests route directly through mocked tauriFetch without web proxy
@@ -295,9 +294,20 @@ describe('importExternalCandidate pipeline', () => {
     });
   });
 
-  test('does NOT fall back on 413/415/409/400 errors and throws BookImportError', async () => {
+  test.each([
+    [409, undefined],
+    [410, undefined],
+    [413, undefined],
+    [415, undefined],
+    [422, '/problems/validation'],
+    [429, undefined],
+    [503, undefined],
+    [504, '/problems/upstream-timeout'],
+  ])('does NOT fall back on HTTP %i (%s) and throws BookImportError', async (status, problemType) => {
     h.fetchMock.mockResolvedValueOnce(
-      new Response(JSON.stringify({ detail: 'Unsupported media type' }), { status: 415 }),
+      new Response(JSON.stringify({ type: problemType, detail: 'Non-fallback error' }), {
+        status,
+      }),
     );
 
     await expect(
@@ -309,6 +319,68 @@ describe('importExternalCandidate pipeline', () => {
       }),
     ).rejects.toBeInstanceOf(BookImportError);
     expect(h.extFetchMock).not.toHaveBeenCalled();
+  });
+
+  test('refreshes external token ONCE on upstream 401 and supports formatOverride + cbz filename', async () => {
+    h.isTauri = true;
+    const realHash = 'd'.repeat(32);
+    let importCalls = 0;
+
+    h.fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === 'https://main.example.com/api/v1/books/import') {
+        importCalls += 1;
+        const body = JSON.parse(init!.body as string) as Record<string, unknown>;
+        if (importCalls === 1) {
+          expect(body['url']).toBe(
+            'https://ext.example.com/api/v1/books/fake-id-1/file?format=epub',
+          );
+          expect(body['filename']).toBe('三体.epub');
+          expect(body['format']).toBe('EPUB');
+          return new Response(
+            JSON.stringify({ type: '/problems/upstream', detail: 'upstream returned HTTP 401' }),
+            { status: 502 },
+          );
+        }
+        expect(body['headers']).toEqual({ Authorization: 'Bearer ext-fresh-tok' });
+        return new Response(
+          JSON.stringify({
+            hash: realHash,
+            format: 'EPUB',
+            size: 2048,
+            title: '三体',
+            authors: ['刘慈欣'],
+            hasCover: false,
+            addedAt: '2026-01-01T00:00:00Z',
+            updatedAt: '2026-01-01T00:00:00Z',
+          }),
+          { status: 201 },
+        );
+      }
+      return new Response('ok', { status: 200 });
+    });
+
+    h.extFetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          accessToken: 'ext-fresh-tok',
+          refreshToken: 'ext-ref-2',
+          expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+        }),
+        { status: 200 },
+      ),
+    );
+
+    const result = await importExternalCandidate({
+      candidate: makeCandidate(),
+      appService: makeAppService(),
+      envConfig: makeEnvConfig(),
+      settings: baseSettings,
+      formatOverride: 'epub',
+    });
+
+    expect(importCalls).toBe(2);
+    expect(result.via).toBe('server-import');
+    expect(result.book.format).toBe('EPUB');
   });
 
   test('non-BookRoom remote (local) skips server import and ingests directly with external metadata & cover', async () => {

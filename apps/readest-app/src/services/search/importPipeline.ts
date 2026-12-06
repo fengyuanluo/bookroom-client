@@ -9,6 +9,7 @@ import {
   type ServerBook,
 } from '@/services/bookroom/api';
 import {
+  applyFormatOverrideToPath,
   downloadExternalBookResponse,
   fetchExternalBookCoverBlob,
   resolveExternalFullUrl,
@@ -16,6 +17,7 @@ import {
 import {
   getValidExternalAccessToken,
   isAnonymousSearchSource,
+  refreshExternalTokenOn401,
 } from '@/services/bookroom/externalSession';
 import { getSession, getValidAccessToken, refreshSession } from '@/services/bookroom/session';
 import { getBaseUrl, isTauriAppPlatform } from '@/services/environment';
@@ -23,7 +25,7 @@ import { ingestFile } from '@/services/ingestService';
 import { getCurrentRemote, importRemote } from '@/services/remote';
 import type { SearchCandidate } from '@/services/search/types';
 import { useLibraryStore } from '@/store/libraryStore';
-import type { Book, ReadingStatus } from '@/types/book';
+import type { Book, BookFormat, ReadingStatus } from '@/types/book';
 import type { SystemSettings } from '@/types/settings';
 import type { AppService } from '@/types/system';
 import { getCoverFilename, formatTitle, setBookGroup } from '@/utils/book';
@@ -66,6 +68,7 @@ export interface ImportCandidateParams {
   shelfName?: string;
   groupId?: string;
   readingStatus?: ReadingStatus;
+  formatOverride?: 'txt' | 'epub';
   signal?: AbortSignal;
 }
 
@@ -76,7 +79,7 @@ export interface ImportCandidateResult {
 
 export const shouldFallbackImport = (status?: number, problemType?: string): boolean => {
   if (!status || status === 0) return true;
-  if (status === 404 || status === 502 || status === 504) return true;
+  if (status === 404 || status === 502) return true;
   if (status === 422 && problemType?.includes('ssrf-blocked')) return true;
   return false;
 };
@@ -127,15 +130,32 @@ export function buildImportMetadataPayload(
   return Object.keys(payload).length > 0 ? payload : undefined;
 }
 
-const buildCandidateFilename = (candidate: SearchCandidate): string => {
-  const ext = EXTS[candidate.format] || candidate.format.toLowerCase() || 'epub';
+const resolveCandidateFormat = (
+  candidate: SearchCandidate,
+  formatOverride?: 'txt' | 'epub',
+): BookFormat => {
+  const raw = (formatOverride ?? candidate.format ?? 'EPUB').toUpperCase();
+  return raw as BookFormat;
+};
+
+const buildCandidateFilename = (
+  candidate: SearchCandidate,
+  formatOverride?: 'txt' | 'epub',
+): string => {
+  const fmt = resolveCandidateFormat(candidate, formatOverride);
+  const ext = EXTS[fmt] || fmt.toLowerCase() || 'epub';
   const base = makeSafeFilename(candidate.title || candidate.bookId || 'book');
   return `${base}.${ext}`;
 };
 
 async function postPrimaryBookImport(
   candidate: SearchCandidate,
-  opts: { shelfName?: string; readingStatus?: ReadingStatus; signal?: AbortSignal },
+  opts: {
+    shelfName?: string;
+    readingStatus?: ReadingStatus;
+    formatOverride?: 'txt' | 'epub';
+    signal?: AbortSignal;
+  },
 ): Promise<ServerBook> {
   const base = getBaseUrl();
   if (!base) {
@@ -146,10 +166,11 @@ async function postPrimaryBookImport(
     throw new BookImportError('Missing external search source', 400);
   }
 
-  const fileUrl = resolveExternalFullUrl(
-    source.url,
+  const rawFilePath = applyFormatOverrideToPath(
     candidate.filePath ?? `/api/v1/books/${encodeURIComponent(candidate.bookId)}/file`,
+    opts.formatOverride,
   );
+  const fileUrl = resolveExternalFullUrl(source.url, rawFilePath);
   const coverUrl = candidate.hasCover
     ? resolveExternalFullUrl(
         source.url,
@@ -157,18 +178,20 @@ async function postPrimaryBookImport(
       )
     : undefined;
 
+  let usedExtToken: string | null = null;
   let extHeaders: Record<string, string> | undefined;
   if (!isAnonymousSearchSource(source)) {
-    const extToken = await getValidExternalAccessToken(source);
-    if (extToken) {
-      extHeaders = { Authorization: `Bearer ${extToken}` };
+    usedExtToken = await getValidExternalAccessToken(source);
+    if (usedExtToken) {
+      extHeaders = { Authorization: `Bearer ${usedExtToken}` };
     }
   }
 
+  const effectiveFormat = resolveCandidateFormat(candidate, opts.formatOverride);
   const bodyPayload: Record<string, unknown> = {
     url: fileUrl,
-    filename: buildCandidateFilename(candidate),
-    format: candidate.format,
+    filename: buildCandidateFilename(candidate, opts.formatOverride),
+    format: effectiveFormat,
     materialize: true,
     readingStatus: opts.readingStatus ?? 'unread',
   };
@@ -191,35 +214,67 @@ async function postPrimaryBookImport(
       signal: opts.signal,
     });
 
-  let token = await getValidAccessToken();
-  if (!token) {
+  const initialToken = await getValidAccessToken();
+  if (!initialToken) {
     throw new BookImportError('Not authenticated to main BookRoom', 401);
   }
+  let token: string = initialToken;
   let response = await sendImport(token);
-  if (response.status === 401) {
+  if (response.status === 401 && response.headers.get('X-Proxy-Upstream-Status') !== '401') {
     const refreshed = await refreshSession();
     if (refreshed) {
-      token = await getValidAccessToken();
-      if (token) {
+      const nextToken = await getValidAccessToken();
+      if (nextToken) {
+        token = nextToken;
         response = await sendImport(token);
       }
     }
   }
 
   if (!response.ok) {
-    const problem = (await response.json().catch(() => null)) as {
+    let problem = (await response.json().catch(() => null)) as {
       type?: string;
       detail?: string;
       title?: string;
     } | null;
-    throw new BookImportError(
-      problem?.detail ||
-        problem?.title ||
-        response.statusText ||
-        `Import failed (${response.status})`,
-      response.status,
-      problem?.type,
-    );
+
+    // If server import failed with upstream 401, refresh the external source token ONCE
+    // and retry server import before considering fallback.
+    const msgText = `${problem?.detail ?? ''} ${problem?.title ?? ''}`;
+    const isUpstream401 =
+      !isAnonymousSearchSource(source) &&
+      (response.headers.get('X-Proxy-Upstream-Status') === '401' ||
+        ((response.status === 502 || response.status === 401) &&
+          (/\b401\b/.test(msgText) || problem?.type?.includes('upstream-auth'))));
+
+    if (isUpstream401) {
+      const nextExtToken = await refreshExternalTokenOn401(source, usedExtToken);
+      if (nextExtToken) {
+        bodyPayload['headers'] = {
+          ...(extHeaders ?? {}),
+          Authorization: `Bearer ${nextExtToken}`,
+        };
+        response = await sendImport(token);
+        if (!response.ok) {
+          problem = (await response.json().catch(() => null)) as {
+            type?: string;
+            detail?: string;
+            title?: string;
+          } | null;
+        }
+      }
+    }
+
+    if (!response.ok) {
+      throw new BookImportError(
+        problem?.detail ||
+          problem?.title ||
+          response.statusText ||
+          `Import failed (${response.status})`,
+        response.status,
+        problem?.type,
+      );
+    }
   }
 
   return (await response.json()) as ServerBook;
@@ -292,38 +347,99 @@ async function uploadBookMultipartToPrimary(opts: {
   return (await response.json()) as ServerBook;
 }
 
+const UNKNOWN_AUTHOR_PLACEHOLDERS = new Set(['', 'unknown', '未知', '佚名', '匿名']);
+
+const isMissingOrPlaceholderAuthor = (author?: string): boolean =>
+  !author || UNKNOWN_AUTHOR_PLACEHOLDERS.has(author.trim().toLowerCase());
+
 function mergeExternalMetadataOntoLocalBook(book: Book, candidate: SearchCandidate): Book {
   const srcMeta = candidate.metadata;
-  if (!srcMeta) return book;
   const nextMeta: BookMetadata = {
     ...(book.metadata ?? { title: book.title, author: book.author, language: '' }),
   };
-  const srcTitle = srcMeta.title ? formatTitle(srcMeta.title) : '';
+  const srcTitle = srcMeta?.title ? formatTitle(srcMeta.title) : candidate.title;
   if (srcTitle && (!nextMeta.title || nextMeta.title === book.hash)) {
     nextMeta.title = srcTitle;
     book.title = srcTitle;
+  } else if (srcTitle && (!book.title || book.title === book.hash)) {
+    book.title = srcTitle;
   }
-  if (srcMeta.author && !nextMeta.author) {
+  const candidateAuthor = srcMeta?.author
+    ? String(srcMeta.author)
+    : candidate.authors.length
+      ? candidate.authors.join(', ')
+      : '';
+  if (candidateAuthor && isMissingOrPlaceholderAuthor(book.author)) {
+    nextMeta.author = candidateAuthor;
+    book.author = candidateAuthor;
+  } else if (srcMeta?.author && !nextMeta.author) {
     nextMeta.author = srcMeta.author;
-    book.author = typeof srcMeta.author === 'string' ? srcMeta.author : book.author;
   }
-  if (srcMeta.description && !nextMeta.description) nextMeta.description = srcMeta.description;
-  if (srcMeta.series && !nextMeta.series) nextMeta.series = srcMeta.series;
-  if (srcMeta.seriesIndex != null && nextMeta.seriesIndex == null) {
+  if (srcMeta?.description && !nextMeta.description) nextMeta.description = srcMeta.description;
+  if (srcMeta?.series && !nextMeta.series) nextMeta.series = srcMeta.series;
+  if (srcMeta?.seriesIndex != null && nextMeta.seriesIndex == null) {
     nextMeta.seriesIndex = srcMeta.seriesIndex;
   }
-  if (srcMeta.publisher && !nextMeta.publisher) nextMeta.publisher = srcMeta.publisher;
-  if (srcMeta.published && !nextMeta.published) nextMeta.published = srcMeta.published;
-  if (srcMeta.language && !nextMeta.language) nextMeta.language = srcMeta.language;
-  if (srcMeta.isbn && !nextMeta.isbn) {
+  if (srcMeta?.publisher && !nextMeta.publisher) nextMeta.publisher = srcMeta.publisher;
+  if (srcMeta?.published && !nextMeta.published) nextMeta.published = srcMeta.published;
+  if (srcMeta?.language && !nextMeta.language) nextMeta.language = srcMeta.language;
+  if (srcMeta?.isbn && !nextMeta.isbn) {
     nextMeta.isbn = srcMeta.isbn;
     nextMeta.identifier = nextMeta.identifier || srcMeta.isbn;
   }
-  if (candidate.tags?.length && (!book.tags || book.tags.length === 0)) {
-    book.tags = [...candidate.tags];
+  if (candidate.tags?.length) {
+    const mergedTags = [...(book.tags ?? [])];
+    for (const t of candidate.tags) {
+      if (t && !mergedTags.includes(t)) mergedTags.push(t);
+    }
+    book.tags = mergedTags;
   }
   book.metadata = nextMeta;
   return book;
+}
+
+function mergeServerBookMetadataOntoLocalBook(target: Book, synth: Book): Book {
+  const nextMeta: BookMetadata = {
+    ...(target.metadata ?? { title: target.title, author: target.author, language: '' }),
+  };
+  const synthMeta = synth.metadata;
+  if (synth.title && (!target.title || target.title === target.hash)) {
+    target.title = synth.title;
+    nextMeta.title = synth.title;
+  }
+  if (synth.author && isMissingOrPlaceholderAuthor(target.author)) {
+    target.author = synth.author;
+    nextMeta.author = synth.author;
+  }
+  if (synthMeta) {
+    if (synthMeta.description && !nextMeta.description)
+      nextMeta.description = synthMeta.description;
+    if (synthMeta.series && !nextMeta.series) nextMeta.series = synthMeta.series;
+    if (synthMeta.seriesIndex != null && nextMeta.seriesIndex == null) {
+      nextMeta.seriesIndex = synthMeta.seriesIndex;
+    }
+    if (synthMeta.publisher && !nextMeta.publisher) nextMeta.publisher = synthMeta.publisher;
+    if (synthMeta.published && !nextMeta.published) nextMeta.published = synthMeta.published;
+    if (synthMeta.language && !nextMeta.language) nextMeta.language = synthMeta.language;
+    if (synthMeta.isbn && !nextMeta.isbn) {
+      nextMeta.isbn = synthMeta.isbn;
+      nextMeta.identifier = nextMeta.identifier || synthMeta.isbn;
+    }
+  }
+  if (synth.tags?.length) {
+    const mergedTags = [...(target.tags ?? [])];
+    for (const t of synth.tags) {
+      if (t && !mergedTags.includes(t)) mergedTags.push(t);
+    }
+    target.tags = mergedTags;
+  }
+  if (!target.pageCount && synth.pageCount) target.pageCount = synth.pageCount;
+  if (!target.uploadedAt && synth.uploadedAt) target.uploadedAt = synth.uploadedAt;
+  if (!target.syncedAt && synth.syncedAt) target.syncedAt = synth.syncedAt;
+  if (!target.coverHash && synth.coverHash) target.coverHash = synth.coverHash;
+  target.metadata = nextMeta;
+  target.updatedAt = Math.max(target.updatedAt ?? 0, synth.updatedAt ?? 0, Date.now());
+  return target;
 }
 
 async function streamResponseToCacheFile(
@@ -354,20 +470,34 @@ async function finalizePrimaryServerBook(
   returned: ServerBook,
   params: ImportCandidateParams,
   localDownloadedAt?: number,
+  localCover?: { coverHash?: string | null; coverImageUrl?: string; coverDownloadedAt?: number },
 ): Promise<Book> {
-  const { appService, envConfig, shelfName, groupId } = params;
+  const { appService, envConfig, shelfName, groupId, candidate } = params;
   const synth = serverBookToBook(returned);
   if (localDownloadedAt) {
     synth.downloadedAt = localDownloadedAt;
   }
   const existingLocal = useLibraryStore.getState().getBookByHash(returned.hash);
-  const hydrated =
-    existingLocal && !existingLocal.deletedAt
-      ? { ...existingLocal }
-      : await hydrateServerBook(synth, existingLocal);
+  let hydrated: Book;
+  if (existingLocal && !existingLocal.deletedAt) {
+    hydrated = mergeServerBookMetadataOntoLocalBook({ ...existingLocal }, synth);
+    mergeExternalMetadataOntoLocalBook(hydrated, candidate);
+  } else {
+    hydrated = await hydrateServerBook(synth, existingLocal);
+    mergeExternalMetadataOntoLocalBook(hydrated, candidate);
+  }
 
   if (localDownloadedAt && !hydrated.downloadedAt) {
     hydrated.downloadedAt = localDownloadedAt;
+  }
+  if (localCover) {
+    if (!hydrated.coverHash && localCover.coverHash) hydrated.coverHash = localCover.coverHash;
+    if (!hydrated.coverImageUrl && localCover.coverImageUrl) {
+      hydrated.coverImageUrl = localCover.coverImageUrl;
+    }
+    if (!hydrated.coverDownloadedAt && localCover.coverDownloadedAt) {
+      hydrated.coverDownloadedAt = localCover.coverDownloadedAt;
+    }
   }
   if (shelfName) {
     const resolvedGroupId = groupId ?? md5Fingerprint(shelfName);
@@ -414,6 +544,7 @@ export async function importExternalCandidate(
 
   const currentRemote = getCurrentRemote(settings);
   const isBookRoomTarget = currentRemote === 'bookroom' && !!getSession();
+  const effectiveFormatOverride = params.formatOverride ?? candidate.formatOverride;
 
   // 1. Primary path: server-side streaming import via POST /api/v1/books/import
   if (isBookRoomTarget) {
@@ -421,6 +552,7 @@ export async function importExternalCandidate(
       const returned = await postPrimaryBookImport(candidate, {
         shelfName,
         readingStatus,
+        formatOverride: effectiveFormatOverride,
         signal,
       });
       const book = await finalizePrimaryServerBook(returned, params);
@@ -437,11 +569,12 @@ export async function importExternalCandidate(
   }
 
   // 2. Fallback / Non-BookRoom path: download externally
-  const safeFilename = buildCandidateFilename(candidate);
+  const safeFilename = buildCandidateFilename(candidate, effectiveFormatOverride);
   const [bookResponse, coverBlob] = await Promise.all([
     downloadExternalBookResponse(source, {
       bookId: candidate.bookId,
       filePath: candidate.filePath,
+      formatOverride: effectiveFormatOverride,
       signal,
     }),
     candidate.hasCover
@@ -515,15 +648,32 @@ export async function importExternalCandidate(
         },
       ).catch(() => null);
 
+      let localCoverMeta:
+        | { coverHash?: string | null; coverImageUrl?: string; coverDownloadedAt?: number }
+        | undefined;
       if (ingested && coverBlob && coverBlob.size > 0 && !ingested.coverHash) {
         const coverBuf = await coverBlob.arrayBuffer();
         await appService.writeFile(getCoverFilename(ingested), 'Books', coverBuf).catch(() => {});
+        const computedHash = await appService.computeCoverHash(ingested).catch(() => null);
+        if (computedHash) {
+          ingested.coverHash = computedHash;
+          ingested.coverImageUrl = await appService
+            .generateCoverImageUrl(ingested)
+            .catch(() => undefined);
+          ingested.coverDownloadedAt = Date.now();
+          localCoverMeta = {
+            coverHash: ingested.coverHash,
+            coverImageUrl: ingested.coverImageUrl,
+            coverDownloadedAt: ingested.coverDownloadedAt,
+          };
+        }
       }
 
       const book = await finalizePrimaryServerBook(
         returned,
         params,
         ingested?.downloadedAt ?? Date.now(),
+        localCoverMeta,
       );
       return { book, via: 'client-upload' };
     }
@@ -548,15 +698,20 @@ export async function importExternalCandidate(
       throw new BookImportError('Failed to import downloaded book', 500);
     }
 
+    ingested.deletedAt = undefined;
     ingested.remote = importRemote(settings);
     mergeExternalMetadataOntoLocalBook(ingested, candidate);
 
-    if (coverBlob && coverBlob.size > 0 && !ingested.coverHash) {
+    if (coverBlob && coverBlob.size > 0 && (!ingested.coverHash || !ingested.coverImageUrl)) {
       const coverBuf = await coverBlob.arrayBuffer();
       await appService.writeFile(getCoverFilename(ingested), 'Books', coverBuf);
       ingested.coverHash = await appService.computeCoverHash(ingested);
       ingested.coverImageUrl = await appService.generateCoverImageUrl(ingested);
       ingested.coverDownloadedAt = Date.now();
+    } else if (ingested.coverHash && !ingested.coverImageUrl) {
+      ingested.coverImageUrl = await appService
+        .generateCoverImageUrl(ingested)
+        .catch(() => undefined);
     }
 
     await useLibraryStore.getState().upsertBook(envConfig, ingested);

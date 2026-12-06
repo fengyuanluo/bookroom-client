@@ -3166,5 +3166,19 @@
   "Imported {{count}} search source(s)": "已导入 {{count}} 个搜索源",
   "Copied search sources JSON to clipboard": "已复制搜索源 JSON 到剪贴板",
   "Leave username and password empty for anonymous public BookRoom servers.": "匿名公开的 BookRoom 书库可将用户名与密码留空。",
-  "Auth tokens stay device-local and are never synced; only source metadata and encrypted credentials sync when enabled.": "登录令牌仅保存在本机，永不参与同步；仅源配置与（开启后的）加密凭据会跨设备同步。"
+  "Auth tokens stay device-local and are never synced; only source metadata and encrypted credentials sync when enabled.": "登录令牌仅保存在本机，永不参与同步；仅源配置与（开启后的）加密凭据会跨设备同步。",
+  "Route via BookRoom Server": "通过 BookRoom 服务器代理",
+  "Proxy requests through your signed-in BookRoom server instead of connecting directly.": "通过已登录的 BookRoom 服务器转发请求，而非直接连接该搜索源。",
+  "Searching {{done}}/{{total}}…": "正在搜索 {{done}}/{{total}}…",
+  "Searched {{done}}/{{total}} sources · {{count}} result(s)": "已搜索 {{done}}/{{total}} 个源 · {{count}} 条结果",
+  "{{count}} skipped": "{{count}} 个已跳过",
+  "Skipped sources": "已跳过的搜索源",
+  "Cached & Finished Files": "已缓存与成品文件",
+  "Free Online Sources": "免费在线源",
+  "Cached": "已缓存",
+  "Free": "免费",
+  "{{count}} ch": "{{count}} 章",
+  "Importing…": "正在导入…",
+  "Opening…": "正在打开…",
+  "Adding…": "正在添加…"
 }

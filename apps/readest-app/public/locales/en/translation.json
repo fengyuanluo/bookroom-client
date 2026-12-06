@@ -417,5 +417,20 @@
   "Imported {{count}} search source(s)_other": "Imported {{count}} search sources",
   "Copied search sources JSON to clipboard": "Copied search sources JSON to clipboard",
   "Leave username and password empty for anonymous public BookRoom servers.": "Leave username and password empty for anonymous public BookRoom servers.",
-  "Auth tokens stay device-local and are never synced; only source metadata and encrypted credentials sync when enabled.": "Auth tokens stay device-local and are never synced; only source metadata and encrypted credentials sync when enabled."
+  "Auth tokens stay device-local and are never synced; only source metadata and encrypted credentials sync when enabled.": "Auth tokens stay device-local and are never synced; only source metadata and encrypted credentials sync when enabled.",
+  "Route via BookRoom Server": "Route via BookRoom Server",
+  "Proxy requests through your signed-in BookRoom server instead of connecting directly.": "Proxy requests through your signed-in BookRoom server instead of connecting directly.",
+  "Searching {{done}}/{{total}}…": "Searching {{done}}/{{total}}…",
+  "Searched {{done}}/{{total}} sources · {{count}} result(s)_one": "Searched {{done}}/{{total}} sources · {{count}} result",
+  "Searched {{done}}/{{total}} sources · {{count}} result(s)_other": "Searched {{done}}/{{total}} sources · {{count}} results",
+  "{{count}} skipped": "{{count}} skipped",
+  "Skipped sources": "Skipped sources",
+  "Cached & Finished Files": "Cached & Finished Files",
+  "Free Online Sources": "Free Online Sources",
+  "Cached": "Cached",
+  "Free": "Free",
+  "{{count}} ch": "{{count}} ch",
+  "Importing…": "Importing…",
+  "Opening…": "Opening…",
+  "Adding…": "Adding…"
 }

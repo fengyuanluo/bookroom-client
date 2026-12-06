@@ -251,7 +251,12 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   const [showGroupingModal, setShowGroupingModal] = useState(false);
   const [tagBookHashes, setTagBookHashes] = useState<string[] | null>(null);
   const [pendingModalBooks, setPendingModalBooks] = useState<Book[]>([]);
+  const [warningsPopoverOpen, setWarningsPopoverOpen] = useState(false);
   const [importBookUrl] = useState(searchParams?.get('url') || '');
+
+  useEffect(() => {
+    setWarningsPopoverOpen(false);
+  }, [queryTerm]);
 
   // Bumped by each deletion run and by Cancel; a run stops once it is stale.
   const deletionRunRef = useRef(0);
@@ -422,7 +427,11 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   }, [visibleBooks, results, groupId, unscopedGroup, activeShelfId, groupBy, manualGroupName]);
   const sections = useMemo<ShelfSection[]>(() => {
     // Search is a flat view of every eligible library book, independent of all shelves.
-    if (queryTerm)
+    if (queryTerm) {
+      const isServerSearchResults =
+        serverSearchEnabled &&
+        (serverSearch.status === 'ready' ||
+          (serverSearch.status === 'loading' && serverSearch.books.length > 0));
       return [
         {
           definition: {
@@ -431,19 +440,22 @@ const Bookshelf: React.FC<BookshelfProps> = ({
             sort: globalSort,
             layout: viewMode === 'list' ? 'list' : 'grid',
           },
-          items: [...filteredBooks].sort(
-            createBookSorter(
-              globalSort.by,
-              uiLanguage,
-              globalSort.thenBy,
-              globalSort.ascending,
-              globalSort.thenAscending,
-              pageDurations,
-              globalSortOrder,
-            ),
-          ),
+          items: isServerSearchResults
+            ? filteredBooks
+            : [...filteredBooks].sort(
+                createBookSorter(
+                  globalSort.by,
+                  uiLanguage,
+                  globalSort.thenBy,
+                  globalSort.ascending,
+                  globalSort.thenAscending,
+                  pageDurations,
+                  globalSortOrder,
+                ),
+              ),
         },
       ];
+    }
     return (
       unscopedGroup
         ? [
@@ -1380,7 +1392,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
                 aria-selected={serverSearch.activeSourceId === 'all'}
                 onClick={() => serverSearch.setActiveSourceId('all')}
                 className={clsx(
-                  'eink-bordered shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                  'eink-bordered shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium transition-colors sm:px-3',
                   serverSearch.activeSourceId === 'all'
                     ? 'border-primary bg-primary text-primary-content'
                     : 'border-base-300 bg-base-100 text-base-content/80 hover:bg-base-200',
@@ -1395,7 +1407,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
                   aria-selected={serverSearch.activeSourceId === PRIMARY_SOURCE_ID}
                   onClick={() => serverSearch.setActiveSourceId(PRIMARY_SOURCE_ID)}
                   className={clsx(
-                    'eink-bordered shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                    'eink-bordered shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium transition-colors sm:px-3',
                     serverSearch.activeSourceId === PRIMARY_SOURCE_ID
                       ? 'border-primary bg-primary text-primary-content'
                       : 'border-base-300 bg-base-100 text-base-content/80 hover:bg-base-200',
@@ -1412,7 +1424,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
                   aria-selected={serverSearch.activeSourceId === src.id}
                   onClick={() => serverSearch.setActiveSourceId(src.id)}
                   className={clsx(
-                    'eink-bordered shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                    'eink-bordered shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium transition-colors sm:px-3',
                     serverSearch.activeSourceId === src.id
                       ? 'border-primary bg-primary text-primary-content'
                       : 'border-base-300 bg-base-100 text-base-content/80 hover:bg-base-200',
@@ -1424,69 +1436,137 @@ const Bookshelf: React.FC<BookshelfProps> = ({
             </div>
           )}
 
-          {serverSearch.isStreaming && (
-            <progress
-              aria-label={_('Searching server library…')}
-              className='progress progress-primary h-1 w-full'
-            />
-          )}
+          {(enabledExternalSources.length > 0 ||
+            serverSearch.isStreaming ||
+            serverSearch.streamProgress.warnings.length > 0) && (
+            <div
+              role='status'
+              aria-live='polite'
+              className='border-base-300 bg-base-100/80 relative flex h-9 shrink-0 items-center justify-between gap-2 rounded-lg border px-3 text-xs'
+            >
+              <div className='flex min-w-0 items-center gap-2'>
+                {serverSearch.isStreaming ? (
+                  <>
+                    <span
+                      className='loading loading-spinner loading-xs shrink-0'
+                      aria-hidden='true'
+                    />
+                    <span className='truncate tabular-nums'>
+                      {serverSearch.streamProgress.sourcesTotal > 0
+                        ? _('Searching {{done}}/{{total}}…', {
+                            done: serverSearch.streamProgress.sourcesDone,
+                            total: serverSearch.streamProgress.sourcesTotal,
+                          })
+                        : _('Searching server library…')}
+                    </span>
+                  </>
+                ) : (
+                  <span className='text-base-content/75 truncate tabular-nums'>
+                    {_('Searched {{done}}/{{total}} sources · {{count}} result(s)', {
+                      done: serverSearch.streamProgress.sourcesDone,
+                      total: serverSearch.streamProgress.sourcesTotal,
+                      count: serverSearch.books.length,
+                    })}
+                  </span>
+                )}
+              </div>
 
-          {serverSearch.providerStatuses.length > 0 &&
-            (enabledExternalSources.length > 0 || serverSearch.isStreaming) && (
-              <div
-                role='status'
-                aria-live='polite'
-                className='flex flex-wrap items-center justify-between gap-2 text-xs'
-              >
-                <div className='flex flex-wrap items-center gap-1.5'>
-                  {serverSearch.providerStatuses.map((ps) => {
-                    const statusIcon =
-                      ps.status === 'done'
-                        ? '✓'
-                        : ps.status === 'error'
-                          ? '✕'
-                          : ps.status === 'stopped'
-                            ? '■'
-                            : '⏳';
-                    return (
-                      <span
-                        key={ps.sourceId}
-                        className={clsx(
-                          'eink-bordered inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px]',
-                          ps.status === 'error'
-                            ? 'border-error/40 bg-error/10 text-error'
-                            : 'border-base-300 bg-base-100/80 text-base-content/75',
-                        )}
-                      >
-                        <span className='max-w-28 truncate font-medium'>
-                          {ps.isPrimary ? _('Main Library') : ps.sourceName}
-                        </span>
-                        <span aria-hidden='true'>{statusIcon}</span>
-                        {ps.count > 0 && <span className='tabular-nums'>({ps.count})</span>}
-                        {(ps.status === 'error' || ps.status === 'stopped') && (
-                          <button
-                            type='button'
-                            onClick={() => serverSearch.retrySource(ps.sourceId)}
-                            className='text-primary ms-0.5 font-medium underline underline-offset-2'
-                          >
-                            {_('Retry')}
-                          </button>
-                        )}
-                      </span>
-                    );
-                  })}
-                </div>
+              <div className='flex shrink-0 items-center gap-1'>
+                {serverSearch.streamProgress.warnings.length > 0 && (
+                  <button
+                    type='button'
+                    onClick={() => setWarningsPopoverOpen((open) => !open)}
+                    className='btn btn-ghost btn-xs text-warning h-7 min-h-7 gap-1 px-2 text-xs'
+                  >
+                    <span>
+                      {_('{{count}} skipped', {
+                        count: serverSearch.streamProgress.warnings.length,
+                      })}
+                    </span>
+                  </button>
+                )}
                 {serverSearch.isStreaming && (
                   <button
                     type='button'
-                    onClick={serverSearch.stop}
-                    className='btn btn-ghost btn-xs h-6 min-h-6 px-2 text-xs'
+                    onClick={serverSearch.cancelActiveSearch}
+                    className='btn btn-ghost btn-xs h-7 min-h-7 px-2 text-xs'
                   >
                     {_('Stop')}
                   </button>
                 )}
               </div>
-            )}
+
+              {warningsPopoverOpen && serverSearch.streamProgress.warnings.length > 0 && (
+                <div
+                  role='dialog'
+                  aria-label={_('Skipped sources')}
+                  className='border-base-300 bg-base-100 absolute end-0 top-10 z-30 w-80 max-w-[calc(100vw-2rem)] rounded-xl border p-3 shadow-xl'
+                >
+                  <div className='mb-2 flex items-center justify-between gap-2'>
+                    <span className='text-xs font-semibold'>{_('Skipped sources')}</span>
+                    <button
+                      type='button'
+                      onClick={() => setWarningsPopoverOpen(false)}
+                      className='btn btn-ghost btn-xs h-6 min-h-6 px-1.5 text-xs'
+                    >
+                      {_('Close')}
+                    </button>
+                  </div>
+                  <ul className='max-h-48 space-y-1.5 overflow-y-auto text-xs'>
+                    {serverSearch.streamProgress.warnings.map((w, idx) => (
+                      <li
+                        key={`${w.sourceId}-${w.provider ?? ''}-${w.code}-${idx}`}
+                        className='border-base-200 bg-base-200/40 rounded-lg border px-2.5 py-1.5'
+                      >
+                        <div className='flex items-center justify-between gap-2 font-medium'>
+                          <span className='truncate'>
+                            {w.providerName ? `${w.sourceName} · ${w.providerName}` : w.sourceName}
+                          </span>
+                          <span className='badge badge-warning badge-xs shrink-0'>{w.code}</span>
+                        </div>
+                        {w.message && (
+                          <div className='text-base-content/70 mt-0.5 break-words text-[11px]'>
+                            {w.message}
+                          </div>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
+
+          {serverSearch.providerStatuses.some(
+            (ps) => ps.status === 'error' || ps.status === 'stopped',
+          ) && (
+            <div className='no-scrollbar flex items-center gap-1.5 overflow-x-auto py-0.5 text-xs'>
+              {serverSearch.providerStatuses
+                .filter((ps) => ps.status === 'error' || ps.status === 'stopped')
+                .map((ps) => (
+                  <span
+                    key={ps.sourceId}
+                    className={clsx(
+                      'eink-bordered inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-0.5 text-[11px]',
+                      ps.status === 'error'
+                        ? 'border-error/40 bg-error/10 text-error'
+                        : 'border-base-300 bg-base-100/80 text-base-content/75',
+                    )}
+                  >
+                    <span className='max-w-28 truncate font-medium'>
+                      {ps.isPrimary ? _('Main Library') : ps.sourceName}
+                    </span>
+                    <button
+                      type='button'
+                      onClick={() => serverSearch.retrySource(ps.sourceId)}
+                      className='text-primary ms-0.5 font-medium underline underline-offset-2'
+                    >
+                      {_('Retry')}
+                    </button>
+                  </span>
+                ))}
+            </div>
+          )}
 
           {serverSearch.status === 'loading' && enabledExternalSources.length === 0 && (
             <div

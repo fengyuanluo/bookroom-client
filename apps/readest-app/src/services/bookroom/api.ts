@@ -230,6 +230,14 @@ export interface ServerBookSource {
   name?: string;
 }
 
+export interface BookAlternateQuota {
+  cost?: number;
+  remaining?: number;
+  limit?: number;
+  resetAt?: string;
+  label?: string;
+}
+
 export interface BookAlternate {
   id?: string;
   sourceId?: string;
@@ -243,6 +251,15 @@ export interface BookAlternate {
   filePath?: string;
   coverPath?: string;
   directDownload?: boolean;
+  tier?: 'cached' | 'file' | 'online';
+  cached?: boolean;
+  sourceKind?: 'text' | 'manga' | 'file' | 'catalog';
+  quota?: BookAlternateQuota;
+  availableFormats?: string[];
+  chapterCount?: number;
+  latestChapter?: string;
+  wordCount?: number;
+  verifiedPartialMd5?: string;
 }
 
 // One item of GET /api/v1/books (api/openapi.yaml schema `Book`).
@@ -266,6 +283,15 @@ export interface ServerBook {
   state?: ServerBookState;
   source?: ServerBookSource;
   alternates?: BookAlternate[];
+  tier?: 'cached' | 'file' | 'online';
+  cached?: boolean;
+  sourceKind?: 'text' | 'manga' | 'file' | 'catalog';
+  quota?: BookAlternateQuota;
+  availableFormats?: string[];
+  chapterCount?: number;
+  latestChapter?: string;
+  wordCount?: number;
+  verifiedPartialMd5?: string;
   addedAt: string;
   updatedAt: string;
 }

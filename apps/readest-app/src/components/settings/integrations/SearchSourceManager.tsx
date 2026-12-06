@@ -35,7 +35,7 @@ import { eventDispatcher } from '@/utils/event';
 import { allowsSelfSignedCert } from '@/utils/tls';
 import SubPageHeader from '../SubPageHeader';
 import SelfSignedCertSwitch from './SelfSignedCertSwitch';
-import { Tips } from '../primitives';
+import { BoxedList, SettingsSwitchRow, Tips } from '../primitives';
 
 interface SearchSourceManagerProps {
   onBack: () => void;
@@ -49,6 +49,7 @@ interface SourceFormState {
   username: string;
   password: string;
   allowSelfSignedCert: boolean;
+  viaProxy: boolean;
 }
 
 const EMPTY_FORM: SourceFormState = {
@@ -58,6 +59,7 @@ const EMPTY_FORM: SourceFormState = {
   username: '',
   password: '',
   allowSelfSignedCert: true,
+  viaProxy: false,
 };
 
 export interface ImportPreviewItem {
@@ -147,6 +149,7 @@ export function buildSearchSourceImportPreview(
     const enabled = typeof rec['enabled'] === 'boolean' ? rec['enabled'] : true;
     const allowSelfSignedCert =
       typeof rec['allowSelfSignedCert'] === 'boolean' ? rec['allowSelfSignedCert'] : true;
+    const viaProxy = typeof rec['viaProxy'] === 'boolean' ? rec['viaProxy'] : undefined;
     const anonymous =
       typeof rec['anonymous'] === 'boolean' ? rec['anonymous'] : !username && !password;
 
@@ -158,6 +161,7 @@ export function buildSearchSourceImportPreview(
         (existing.group ?? undefined) === group &&
         existing.enabled === enabled &&
         existing.anonymous === anonymous &&
+        Boolean(existing.viaProxy) === Boolean(viaProxy) &&
         (username === undefined || existing.username === username) &&
         (password === undefined || existing.password === password);
       status = sameFields ? 'existing' : 'update';
@@ -177,6 +181,7 @@ export function buildSearchSourceImportPreview(
         enabled,
         anonymous,
         allowSelfSignedCert,
+        ...(viaProxy !== undefined ? { viaProxy } : {}),
         username,
         password,
       },
@@ -201,6 +206,7 @@ export function exportSearchSourcesToJson(
         allowSelfSignedCert: s.allowSelfSignedCert ?? true,
       };
       if (s.group) entry['group'] = s.group;
+      if (s.viaProxy) entry['viaProxy'] = true;
       if (includeCredentials) {
         if (s.username) entry['username'] = s.username;
         if (s.password) entry['password'] = s.password;
@@ -322,6 +328,7 @@ const SearchSourceManager: React.FC<SearchSourceManagerProps> = ({ onBack }) => 
       username: source.username ?? '',
       password: source.password ?? '',
       allowSelfSignedCert: allowsSelfSignedCert(source),
+      viaProxy: Boolean(source.viaProxy),
     });
   };
 
@@ -371,6 +378,7 @@ const SearchSourceManager: React.FC<SearchSourceManagerProps> = ({ onBack }) => 
           username: username || '',
           password: password || (existing?.password && !username ? '' : undefined),
           allowSelfSignedCert: editingForm.allowSelfSignedCert,
+          viaProxy: editingForm.viaProxy,
         });
       } else {
         addSource({
@@ -382,6 +390,7 @@ const SearchSourceManager: React.FC<SearchSourceManagerProps> = ({ onBack }) => 
           username: username || undefined,
           password: password || undefined,
           allowSelfSignedCert: editingForm.allowSelfSignedCert,
+          viaProxy: editingForm.viaProxy,
         });
       }
       await saveSearchSources(envConfig);
@@ -548,15 +557,33 @@ const SearchSourceManager: React.FC<SearchSourceManagerProps> = ({ onBack }) => 
           )}
 
           {isTauriAppPlatform() && (
-            <SelfSignedCertSwitch
-              checked={editingForm.allowSelfSignedCert}
-              onChange={() =>
-                setEditingForm({
-                  ...editingForm,
-                  allowSelfSignedCert: !editingForm.allowSelfSignedCert,
-                })
-              }
-            />
+            <>
+              <SelfSignedCertSwitch
+                checked={editingForm.allowSelfSignedCert}
+                onChange={() =>
+                  setEditingForm({
+                    ...editingForm,
+                    allowSelfSignedCert: !editingForm.allowSelfSignedCert,
+                  })
+                }
+              />
+              <BoxedList
+                description={_(
+                  'Proxy requests through your signed-in BookRoom server instead of connecting directly.',
+                )}
+              >
+                <SettingsSwitchRow
+                  label={_('Route via BookRoom Server')}
+                  checked={editingForm.viaProxy}
+                  onChange={() =>
+                    setEditingForm({
+                      ...editingForm,
+                      viaProxy: !editingForm.viaProxy,
+                    })
+                  }
+                />
+              </BoxedList>
+            </>
           )}
 
           {formError && <p className='text-error text-xs'>{formError}</p>}

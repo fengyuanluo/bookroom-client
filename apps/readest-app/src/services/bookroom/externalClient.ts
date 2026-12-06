@@ -1,3 +1,6 @@
+import { fetch as tauriFetch } from '@tauri-apps/plugin-http';
+import { withOriginSuppressed } from '@/app/opds/utils/opdsReq';
+import { isTauriAppPlatform } from '@/services/environment';
 import {
   getCoverCacheEpoch,
   getOrCreateInFlightCoverFetch,
@@ -17,13 +20,42 @@ import {
 } from '@/services/bookroom/externalSession';
 import {
   ExternalSourceError,
+  isAbortError,
   normalizeExternalBaseUrl,
   sendExternalRawRequest,
   type ExternalRequestOptions,
 } from '@/services/bookroom/externalTransport';
 import type { SearchSource } from '@/types/searchSource';
+import { tlsFetch } from '@/utils/tls';
 
 const MAX_COVER_CONCURRENCY_PER_SOURCE = 5;
+const NEGATIVE_COVER_CACHE_TTL_MS = 5 * 60 * 1000;
+const NEGATIVE_COVER_CACHE_MAX = 2000;
+
+const negativeCoverCache = new Map<string, number>();
+
+const makeNegativeCoverKey = (sourceId: string, bookId: string, coverPath?: string): string =>
+  `${sourceId}\0${bookId}\0${coverPath ?? ''}`;
+
+const isCoverNegativelyCached = (key: string): boolean => {
+  const expiresAt = negativeCoverCache.get(key);
+  if (expiresAt === undefined) return false;
+  if (expiresAt > Date.now()) return true;
+  negativeCoverCache.delete(key);
+  return false;
+};
+
+const markCoverNegativeCache = (key: string): void => {
+  if (negativeCoverCache.size >= NEGATIVE_COVER_CACHE_MAX) {
+    const oldest = negativeCoverCache.keys().next().value;
+    if (oldest !== undefined) negativeCoverCache.delete(oldest);
+  }
+  negativeCoverCache.set(key, Date.now() + NEGATIVE_COVER_CACHE_TTL_MS);
+};
+
+export const clearExternalCoverNegativeCache = (): void => {
+  negativeCoverCache.clear();
+};
 
 interface CoverQueueItem {
   signal?: AbortSignal;
@@ -187,6 +219,275 @@ const buildBooksQueryString = (opts?: LibraryBooksQuery): string => {
   return params.toString();
 };
 
+export interface ExternalStreamStartFrame {
+  type: 'start';
+  protocolVersion?: number;
+  query?: string;
+  sourcesTotal?: number;
+  fastPhaseMs?: number;
+}
+
+export interface ExternalStreamBatchFrame {
+  type: 'batch';
+  phase?: 'fast' | 'slow';
+  provider?: string;
+  providerName?: string;
+  sourcesDone?: number;
+  sourcesTotal?: number;
+  items: ServerBook[];
+}
+
+export interface ExternalStreamProgressFrame {
+  type: 'progress';
+  provider?: string;
+  providerName?: string;
+  sourcesDone?: number;
+  sourcesTotal?: number;
+}
+
+export interface ExternalStreamWarningFrame {
+  type: 'warning';
+  provider?: string;
+  providerName?: string;
+  code: string;
+  message: string;
+  sourcesDone?: number;
+  sourcesTotal?: number;
+}
+
+export interface ExternalStreamDoneFrame {
+  type: 'done';
+  sourcesDone?: number;
+  sourcesTotal?: number;
+  totalItems?: number;
+  elapsedMs?: number;
+  nextCursor?: string | null;
+}
+
+export interface ExternalStreamErrorFrame {
+  type: 'error';
+  code?: string;
+  message: string;
+}
+
+export interface ExternalStreamCallbacks {
+  onStart?: (frame: ExternalStreamStartFrame) => void;
+  onBatch?: (frame: ExternalStreamBatchFrame) => void;
+  onProgress?: (frame: ExternalStreamProgressFrame) => void;
+  onWarning?: (frame: ExternalStreamWarningFrame) => void;
+  onDone?: (frame: ExternalStreamDoneFrame) => void;
+  onError?: (frame: ExternalStreamErrorFrame) => void;
+}
+
+const dispatchNdjsonLine = (
+  rawLine: string,
+  callbacks: ExternalStreamCallbacks,
+  state: {
+    accumulated: ServerBook[];
+    total?: number;
+    nextCursor?: string;
+    sawDone: boolean;
+    sawError: boolean;
+  },
+): void => {
+  const trimmed = rawLine.trim();
+  if (!trimmed) return;
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = JSON.parse(trimmed) as Record<string, unknown>;
+  } catch {
+    return;
+  }
+  if (!parsed || typeof parsed !== 'object') return;
+  const type = parsed['type'];
+  switch (type) {
+    case 'start': {
+      callbacks.onStart?.(parsed as unknown as ExternalStreamStartFrame);
+      break;
+    }
+    case 'batch': {
+      const items = Array.isArray(parsed['items']) ? (parsed['items'] as ServerBook[]) : [];
+      state.accumulated.push(...items);
+      callbacks.onBatch?.({
+        ...(parsed as unknown as ExternalStreamBatchFrame),
+        items,
+      });
+      break;
+    }
+    case 'progress': {
+      callbacks.onProgress?.(parsed as unknown as ExternalStreamProgressFrame);
+      break;
+    }
+    case 'warning': {
+      callbacks.onWarning?.({
+        type: 'warning',
+        provider: typeof parsed['provider'] === 'string' ? parsed['provider'] : undefined,
+        providerName:
+          typeof parsed['providerName'] === 'string' ? parsed['providerName'] : undefined,
+        code: typeof parsed['code'] === 'string' ? parsed['code'] : 'warning',
+        message: typeof parsed['message'] === 'string' ? parsed['message'] : '',
+        sourcesDone: typeof parsed['sourcesDone'] === 'number' ? parsed['sourcesDone'] : undefined,
+        sourcesTotal:
+          typeof parsed['sourcesTotal'] === 'number' ? parsed['sourcesTotal'] : undefined,
+      });
+      break;
+    }
+    case 'ping': {
+      break;
+    }
+    case 'done': {
+      state.sawDone = true;
+      const doneFrame = parsed as unknown as ExternalStreamDoneFrame;
+      if (typeof doneFrame.totalItems === 'number') {
+        state.total = doneFrame.totalItems;
+      }
+      if (typeof doneFrame.nextCursor === 'string' && doneFrame.nextCursor) {
+        state.nextCursor = doneFrame.nextCursor;
+      } else if (doneFrame.nextCursor === null) {
+        state.nextCursor = undefined;
+      }
+      callbacks.onDone?.(doneFrame);
+      break;
+    }
+    case 'error': {
+      state.sawError = true;
+      callbacks.onError?.({
+        type: 'error',
+        code: typeof parsed['code'] === 'string' ? parsed['code'] : undefined,
+        message:
+          typeof parsed['message'] === 'string' && parsed['message']
+            ? parsed['message']
+            : 'Stream error',
+      });
+      break;
+    }
+  }
+};
+
+/**
+ * Search an external BookRoom-compatible server using NDJSON streaming negotiation
+ * (`Accept: application/x-ndjson, application/json;q=0.9` + `?stream=1`), falling
+ * back seamlessly to standard `application/json` `ServerBookPage` responses.
+ */
+export async function searchExternalBooksStream(
+  source: SearchSource,
+  opts: LibraryBooksQuery | undefined,
+  callbacks: ExternalStreamCallbacks,
+): Promise<ServerBookPage> {
+  const qs = buildBooksQueryString(opts);
+  const streamQs = qs ? `${qs}&stream=1` : 'stream=1';
+  const response = await sendExternalAuthedRequest(source, `/api/v1/books?${streamQs}`, {
+    method: 'GET',
+    headers: { Accept: 'application/x-ndjson, application/json;q=0.9' },
+    signal: opts?.signal,
+  });
+  if (!response.ok) {
+    const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
+    throw new ExternalSourceError(
+      problem?.detail || response.statusText || `HTTP ${response.status}`,
+      response.status,
+      response.status === 401,
+    );
+  }
+
+  const contentType = (response.headers.get('content-type') ?? '').toLowerCase();
+  const isNdjson =
+    contentType.includes('application/x-ndjson') || contentType.includes('application/ndjson');
+
+  if (!isNdjson) {
+    const page = (await response.json()) as ServerBookPage;
+    const items = Array.isArray(page.items) ? page.items : [];
+    const total = page.total ?? items.length;
+    callbacks.onBatch?.({
+      type: 'batch',
+      phase: 'fast',
+      provider: source.id,
+      providerName: source.name,
+      sourcesDone: 1,
+      sourcesTotal: 1,
+      items,
+    });
+    callbacks.onDone?.({
+      type: 'done',
+      sourcesDone: 1,
+      sourcesTotal: 1,
+      totalItems: total,
+      elapsedMs: 0,
+      nextCursor: page.nextCursor ?? null,
+    });
+    return { items, total, nextCursor: page.nextCursor };
+  }
+
+  const state = {
+    accumulated: [] as ServerBook[],
+    total: undefined as number | undefined,
+    nextCursor: undefined as string | undefined,
+    sawDone: false,
+    sawError: false,
+  };
+
+  if (!response.body) {
+    const text = await response.text();
+    for (const line of text.split('\n')) {
+      dispatchNdjsonLine(line, callbacks, state);
+    }
+    if (!state.sawDone && !state.sawError && !opts?.signal?.aborted) {
+      callbacks.onWarning?.({
+        type: 'warning',
+        provider: source.id,
+        providerName: source.name,
+        code: 'stream_interrupted',
+        message: 'Search stream interrupted before completion',
+      });
+    }
+    return {
+      items: state.accumulated,
+      total: state.total ?? state.accumulated.length,
+      nextCursor: state.nextCursor,
+    };
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let buffer = '';
+
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let nlIdx = buffer.indexOf('\n');
+      while (nlIdx >= 0) {
+        const line = buffer.slice(0, nlIdx);
+        buffer = buffer.slice(nlIdx + 1);
+        dispatchNdjsonLine(line, callbacks, state);
+        nlIdx = buffer.indexOf('\n');
+      }
+    }
+    buffer += decoder.decode();
+    if (buffer.trim()) {
+      dispatchNdjsonLine(buffer, callbacks, state);
+    }
+    if (!state.sawDone && !state.sawError && !opts?.signal?.aborted) {
+      callbacks.onWarning?.({
+        type: 'warning',
+        provider: source.id,
+        providerName: source.name,
+        code: 'stream_interrupted',
+        message: 'Search stream interrupted before completion',
+      });
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+
+  return {
+    items: state.accumulated,
+    total: state.total ?? state.accumulated.length,
+    nextCursor: state.nextCursor,
+  };
+}
+
 export async function listExternalBooks(
   source: SearchSource,
   opts?: LibraryBooksQuery,
@@ -267,17 +568,44 @@ export async function getExternalBookSources(
 }
 
 /**
- * Resolve a relative or same-origin path against an external SearchSource URL.
- * Returns null if `rawPath` points to a different origin (e.g. external CDN).
+ * Resolve a relative or same-origin path against an external SearchSource URL,
+ * stripping `baseObj.pathname` on same-origin URLs so subpaths are never doubled.
+ * Returns null if `rawPath` points to a different origin (e.g. external CDN) or
+ * sits outside a configured subpath on the same origin.
  */
 export function resolveExternalPath(sourceUrl: string, rawPath: string): string | null {
   const base = normalizeExternalBaseUrl(sourceUrl);
   if (!rawPath) return null;
-  if (rawPath.startsWith('/')) return rawPath;
+  let basePath = '';
+  let baseOrigin = '';
   try {
     const baseObj = new URL(base);
+    baseOrigin = baseObj.origin;
+    basePath = baseObj.pathname.replace(/\/+$/, '');
+  } catch {
+    basePath = '';
+  }
+
+  if (rawPath.startsWith('/')) {
+    if (basePath && (rawPath === basePath || rawPath.startsWith(`${basePath}/`))) {
+      const stripped = rawPath.slice(basePath.length);
+      return stripped || '/';
+    }
+    return rawPath;
+  }
+
+  try {
     const targetObj = new URL(rawPath, base);
-    if (targetObj.origin === baseObj.origin) {
+    if (baseOrigin && targetObj.origin === baseOrigin) {
+      if (basePath) {
+        if (targetObj.pathname === basePath) {
+          return `/${targetObj.search}`;
+        }
+        if (targetObj.pathname.startsWith(`${basePath}/`)) {
+          return `${targetObj.pathname.slice(basePath.length)}${targetObj.search}`;
+        }
+        return null;
+      }
       return `${targetObj.pathname}${targetObj.search}`;
     }
     return null;
@@ -286,10 +614,43 @@ export function resolveExternalPath(sourceUrl: string, rawPath: string): string 
   }
 }
 
+export function applyFormatOverrideToPath(
+  rawPath: string,
+  formatOverride?: 'txt' | 'epub',
+): string {
+  if (!formatOverride) return rawPath;
+  try {
+    const isAbsolute = rawPath.includes('://');
+    const urlObj = new URL(rawPath, 'https://placeholder.local');
+    urlObj.searchParams.set('format', formatOverride);
+    return isAbsolute ? urlObj.href : `${urlObj.pathname}${urlObj.search}`;
+  } catch {
+    const sep = rawPath.includes('?') ? '&' : '?';
+    return `${rawPath}${sep}format=${encodeURIComponent(formatOverride)}`;
+  }
+}
+
+async function fetchCrossOriginExternal(url: string, signal?: AbortSignal): Promise<Response> {
+  const fetchImpl = isTauriAppPlatform() ? tauriFetch : fetch;
+  return tlsFetch(
+    fetchImpl,
+    url,
+    {
+      method: 'GET',
+      headers: withOriginSuppressed({}),
+      signal,
+    },
+    false,
+  );
+}
+
 export function resolveExternalFullUrl(sourceUrl: string, rawPath?: string): string {
   const base = normalizeExternalBaseUrl(sourceUrl);
   if (!rawPath) return base;
-  if (rawPath.startsWith('/')) return `${base}${rawPath}`;
+  if (rawPath.startsWith('/')) {
+    const rel = resolveExternalPath(base, rawPath);
+    return rel ? `${base}${rel}` : `${base}${rawPath}`;
+  }
   try {
     return new URL(rawPath, base).href;
   } catch {
@@ -302,26 +663,63 @@ export async function fetchExternalBookCoverBlob(
   bookId: string,
   opts?: { coverPath?: string; signal?: AbortSignal },
 ): Promise<Blob | null> {
+  const negKey = makeNegativeCoverKey(source.id, bookId, opts?.coverPath);
+  if (isCoverNegativelyCached(negKey)) {
+    return null;
+  }
+
   return enqueueExternalCoverTask(source.id, opts?.signal, async () => {
+    if (isCoverNegativelyCached(negKey)) {
+      return null;
+    }
     const defaultPath = `/api/v1/books/${encodeURIComponent(bookId)}/cover`;
     const relativePath = opts?.coverPath
       ? resolveExternalPath(source.url, opts.coverPath)
       : defaultPath;
 
     let response: Response;
-    if (relativePath) {
-      response = await sendExternalAuthedRequest(source, relativePath, {
-        method: 'GET',
-        signal: opts?.signal,
-      });
-    } else if (opts?.coverPath) {
-      response = await fetch(opts.coverPath, { method: 'GET', signal: opts?.signal });
-    } else {
+    try {
+      if (relativePath) {
+        response = await sendExternalAuthedRequest(source, relativePath, {
+          method: 'GET',
+          signal: opts?.signal,
+        });
+      } else if (opts?.coverPath) {
+        response = await fetchCrossOriginExternal(opts.coverPath, opts?.signal);
+      } else {
+        return null;
+      }
+    } catch (err) {
+      if (isAbortError(err, opts?.signal)) {
+        throw err;
+      }
       return null;
     }
-    if (!response.ok) return null;
+
+    if (!response.ok) {
+      if (
+        response.status === 404 ||
+        response.status === 410 ||
+        response.status === 400 ||
+        response.status === 422
+      ) {
+        markCoverNegativeCache(negKey);
+      }
+      return null;
+    }
+
+    const contentType = (response.headers.get('content-type') ?? '').toLowerCase();
+    if (contentType.includes('text/html') || contentType.includes('application/xhtml+xml')) {
+      markCoverNegativeCache(negKey);
+      return null;
+    }
+
     const blob = await response.blob();
-    return blob.size > 0 ? blob : null;
+    if (blob.size <= 0) {
+      markCoverNegativeCache(negKey);
+      return null;
+    }
+    return blob;
   });
 }
 
@@ -330,6 +728,10 @@ export async function fetchExternalBookCoverUrl(
   bookId: string,
   opts?: { cacheKeyId?: string; coverPath?: string; signal?: AbortSignal },
 ): Promise<string | null> {
+  const negKey = makeNegativeCoverKey(source.id, bookId, opts?.coverPath);
+  if (isCoverNegativelyCached(negKey)) {
+    return null;
+  }
   const cacheHash = opts?.cacheKeyId ?? bookId;
   const epoch = getCoverCacheEpoch();
   return getOrCreateInFlightCoverFetch(cacheHash, source.id, async () => {
@@ -344,10 +746,19 @@ export async function fetchExternalBookCoverUrl(
 
 export async function downloadExternalBookResponse(
   source: SearchSource,
-  opts: { bookId: string; filePath?: string; signal?: AbortSignal },
+  opts: {
+    bookId: string;
+    filePath?: string;
+    formatOverride?: 'txt' | 'epub';
+    signal?: AbortSignal;
+  },
 ): Promise<Response> {
   const defaultPath = `/api/v1/books/${encodeURIComponent(opts.bookId)}/file`;
-  const relativePath = opts.filePath ? resolveExternalPath(source.url, opts.filePath) : defaultPath;
+  const effectiveRawPath = applyFormatOverrideToPath(
+    opts.filePath || defaultPath,
+    opts.formatOverride,
+  );
+  const relativePath = resolveExternalPath(source.url, effectiveRawPath);
 
   let response: Response;
   if (relativePath) {
@@ -355,8 +766,8 @@ export async function downloadExternalBookResponse(
       method: 'GET',
       signal: opts.signal,
     });
-  } else if (opts.filePath) {
-    response = await fetch(opts.filePath, { method: 'GET', signal: opts.signal });
+  } else if (effectiveRawPath) {
+    response = await fetchCrossOriginExternal(effectiveRawPath, opts.signal);
   } else {
     throw new ExternalSourceError('Missing file path', 400);
   }
