@@ -59,9 +59,11 @@ const extractNormalizedAuthors = (
   const compactAuthors: string[] = [];
   const seen = new Set<string>();
   for (const raw of rawValues) {
-    for (const segment of raw.split(/[,;；、&/]+/)) {
+    const trimmedRaw = raw.trim();
+    if (!trimmedRaw || /[\r\n]/.test(trimmedRaw) || trimmedRaw.length > 60) continue;
+    for (const segment of trimmedRaw.split(/[,;；、&/]+/)) {
       const norm = normalizeText(segment);
-      if (norm && !UNKNOWN_AUTHORS.has(norm) && !seen.has(norm)) {
+      if (norm && norm.length <= 30 && !UNKNOWN_AUTHORS.has(norm) && !seen.has(norm)) {
         seen.add(norm);
         authors.push(norm);
         compactAuthors.push(toCompact(norm));
@@ -116,23 +118,23 @@ export function scoreWorkRelevance(query: string, work: AggregatedSearchWork): n
   const { fullAuthor, compactAuthor, authors, compactAuthors, hasKnownAuthor } =
     extractNormalizedAuthors(work);
 
-  let score = 0;
+  let titleScore = 0;
 
   // Title & multi-token match tiers
   if (normTitle === normQuery || compactTitle === compactQuery) {
-    score += 1000;
+    titleScore = 1000;
   } else if (normTitle.startsWith(normQuery) || compactTitle.startsWith(compactQuery)) {
     const extraLen = Math.max(0, compactTitle.length - compactQuery.length);
-    score += 700 - Math.min(120, extraLen * 3);
+    titleScore = 700 - Math.min(120, extraLen * 3);
   } else if (normTitle.includes(normQuery) || compactTitle.includes(compactQuery)) {
     const extraLen = Math.max(0, compactTitle.length - compactQuery.length);
-    score += 500 - Math.min(120, extraLen * 2);
+    titleScore = 500 - Math.min(120, extraLen * 2);
   } else if (tokens.length > 1) {
     const allTokensInTitle = tokens.every(
       (token) => normTitle.includes(token) || compactTitle.includes(token),
     );
     if (allTokensInTitle) {
-      score += 420;
+      titleScore = 420;
     } else {
       const combined = `${normTitle} ${fullAuthor}`.trim();
       const compactCombined = `${compactTitle}${compactAuthor}`;
@@ -143,25 +145,42 @@ export function scoreWorkRelevance(query: string, work: AggregatedSearchWork): n
         }
       }
       if (matchedCount === tokens.length) {
-        score += 340;
+        titleScore = 340;
       } else if (matchedCount > 0) {
-        score += Math.round((matchedCount / tokens.length) * 220);
+        titleScore = Math.round((matchedCount / tokens.length) * 220);
       }
     }
   }
 
   // Author match tiers
+  let authorScore = 0;
   const isExactAuthor =
-    (fullAuthor !== '' && (fullAuthor === normQuery || compactAuthor === compactQuery)) ||
+    (fullAuthor !== '' &&
+      fullAuthor.length <= 40 &&
+      (fullAuthor === normQuery || compactAuthor === compactQuery)) ||
     authors.includes(normQuery) ||
     compactAuthors.includes(compactQuery);
   if (isExactAuthor) {
-    score += 850;
+    authorScore = 850;
   } else if (
     hasKnownAuthor &&
+    fullAuthor.length <= 60 &&
     (fullAuthor.includes(normQuery) || compactAuthor.includes(compactQuery))
   ) {
-    score += 300;
+    authorScore = 300;
+  }
+
+  let score = Math.max(titleScore, authorScore);
+  if (titleScore > 0 && authorScore > 0 && authors.length <= 4) {
+    score += 40;
+  }
+
+  // Penalize polluted scraped-intro titles or noisy bracketed forum threads
+  const rawTitle = (work.displayBook.title ?? '').trim();
+  if (/[\r\n]/.test(rawTitle) || rawTitle.length > 60) {
+    score -= 400;
+  } else if (rawTitle.length - normTitle.length > 12) {
+    score -= Math.min(120, (rawTitle.length - normTitle.length - 12) * 3);
   }
 
   // Description / metadata match
