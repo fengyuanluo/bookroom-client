@@ -500,6 +500,28 @@ describe('settingsAdapter proofread rules', () => {
     expect(out).not.toBeNull();
     expect(out!.patch.globalViewSettings?.proofreadRules).toEqual(proofreadRules);
   });
+
+  test('round-trips selectedPopularCatalogIds including empty array clear semantics (CLI-P1-03)', () => {
+    const packedSubset = settingsAdapter.pack({
+      name: 'singleton',
+      patch: { selectedPopularCatalogIds: ['gutenberg', 'manybooks'] },
+    });
+    expect(packedSubset['selectedPopularCatalogIds']).toEqual(['gutenberg', 'manybooks']);
+    expect(settingsAdapter.unpack(packedSubset).patch.selectedPopularCatalogIds).toEqual([
+      'gutenberg',
+      'manybooks',
+    ]);
+
+    const packedClear = settingsAdapter.pack({
+      name: 'singleton',
+      patch: { selectedPopularCatalogIds: [] },
+    });
+    expect(packedClear['selectedPopularCatalogIds']).toEqual([]);
+    expect(settingsAdapter.unpack(packedClear).patch.selectedPopularCatalogIds).toEqual([]);
+
+    const row = makeRow({ selectedPopularCatalogIds: env([]) });
+    expect(settingsAdapter.unpackRow(row, '')?.patch.selectedPopularCatalogIds).toEqual([]);
+  });
 });
 
 describe('readPath / writePath', () => {

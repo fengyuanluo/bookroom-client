@@ -152,6 +152,27 @@ describe('opdsReq', () => {
       expect(proxied).toContain('/api/opds/proxy');
       expect(proxied).toContain('url=' + encodeURIComponent(url));
     });
+
+    it('omits access_token query parameter when includeAccessTokenQuery=false while keeping it for img URLs (CLI-P1-12)', async () => {
+      localStorage.setItem(
+        'bookroom:session',
+        JSON.stringify({
+          accessToken: 'jwt-secret-tok',
+          refreshToken: 'ref-tok',
+          expiresAt: Date.now() + 3600_000,
+          user: { id: 'u1', username: 'u', isAdmin: false, createdAt: '' },
+        }),
+      );
+      try {
+        const feedUrl = 'https://opds.example.com/feed';
+        expect(getProxiedURL(feedUrl, true)).toContain('access_token=jwt-secret-tok');
+        const noQueryUrl = getProxiedURL(feedUrl, false, {}, false);
+        expect(noQueryUrl).toContain('/api/opds/proxy');
+        expect(noQueryUrl).not.toContain('access_token');
+      } finally {
+        localStorage.removeItem('bookroom:session');
+      }
+    });
   });
 
   describe('needsImageProxy', () => {
@@ -335,6 +356,66 @@ describe('opdsReq', () => {
       const headers = init.headers as Record<string, string>;
       expect(headers['Authorization']).toMatch(/^Digest /);
       expect(res.status).toBe(200);
+    });
+    it('sends Authorization Bearer instead of query access_token and refreshes once on proxy 401 (CLI-P1-12)', async () => {
+      localStorage.setItem(
+        'bookroom:session',
+        JSON.stringify({
+          accessToken: 'stale-jwt',
+          refreshToken: 'ref-tok',
+          expiresAt: Date.now() + 3600_000,
+          user: { id: 'u1', username: 'u', isAdmin: false, createdAt: '' },
+        }),
+      );
+      localStorage.setItem('bookroom:server', 'https://bookroom.example');
+      try {
+        fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+          if (url === 'https://bookroom.example/api/v1/auth/refresh') {
+            return new Response(
+              JSON.stringify({
+                accessToken: 'fresh-jwt',
+                refreshToken: 'ref-tok-2',
+                expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+                user: { id: 'u1', username: 'u', isAdmin: false, createdAt: '' },
+              }),
+              { status: 200 },
+            );
+          }
+          expect(url).not.toContain('access_token');
+          const authHeader = (init?.headers as Record<string, string>)['Authorization'];
+          if (authHeader === 'Bearer stale-jwt') {
+            return makeResponse({ status: 401 });
+          }
+          expect(authHeader).toBe('Bearer fresh-jwt');
+          return makeResponse({ status: 200, body: '<feed/>' });
+        });
+
+        const res = await fetchWithAuth('https://opds.example.com/feed', 'alice', 's3cret', true);
+        expect(res.status).toBe(200);
+        // 1 initial proxy call (401) + 1 /api/v1/auth/refresh + 1 retried proxy call (200)
+        expect(fetchMock).toHaveBeenCalledTimes(3);
+        const proxyHeaders = (fetchMock.mock.calls[2]![1] as RequestInit).headers as Record<
+          string,
+          string
+        >;
+        expect(proxyHeaders['Authorization']).toBe('Bearer fresh-jwt');
+        expect(proxyHeaders['X-Upstream-Authorization']).toBe(`Basic ${btoa('alice:s3cret')}`);
+
+        // probeAuth also sends Bearer and omits access_token from URL
+        const { probeAuth } = await import('@/app/opds/utils/opdsReq');
+        fetchMock.mockClear();
+        fetchMock.mockResolvedValueOnce(makeResponse({ status: 200 }));
+        await probeAuth('https://opds.example.com/feed', 'alice', 's3cret', true);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        const [probeUrl, probeInit] = fetchMock.mock.calls[0]! as [string, RequestInit];
+        expect(probeUrl).not.toContain('access_token');
+        expect((probeInit.headers as Record<string, string>)['Authorization']).toBe(
+          'Bearer fresh-jwt',
+        );
+      } finally {
+        localStorage.removeItem('bookroom:session');
+        localStorage.removeItem('bookroom:server');
+      }
     });
   });
 

@@ -9,6 +9,7 @@ import {
 } from '@/app/opds/utils/opdsUtils';
 import type { BookAlternate, ServerBook } from '@/services/bookroom/api';
 import { isAbortError } from '@/services/bookroom/externalTransport';
+import { getSession } from '@/services/bookroom/session';
 import { isWebAppPlatform } from '@/services/environment';
 import { getOPDSCoverHref } from '@/services/opds/cover';
 import { isAudioLink } from '@/services/opds/formats';
@@ -28,6 +29,7 @@ import {
   type OPDSBaseLink,
   type OPDSCatalog,
   type OPDSFeed,
+  type OPDSIndirectAcquisition,
   type OPDSPublication,
 } from '@/types/opds';
 import type { SearchSource } from '@/types/searchSource';
@@ -84,10 +86,22 @@ const SUPPORTED_OPDS_MIME_TO_FORMAT: ReadonlyArray<{
   { match: (m) => m === 'text/markdown' || m === 'text/x-markdown', format: 'MD' },
 ];
 
+const detectIndirectAcquisitionFormat = (items?: OPDSIndirectAcquisition[]): BookFormat | null => {
+  if (!items || items.length === 0) return null;
+  for (const ia of items) {
+    const direct = detectOpdsAcquisitionFormat({ type: ia.type });
+    if (direct) return direct;
+    const nested = detectIndirectAcquisitionFormat(ia.child);
+    if (nested) return nested;
+  }
+  return null;
+};
+
 export function detectOpdsAcquisitionFormat(link: {
   href?: string;
   type?: string;
   title?: string;
+  properties?: { indirectAcquisition?: OPDSIndirectAcquisition[] };
 }): BookFormat | null {
   const mediaType = parseMediaType(link.type)?.mediaType ?? '';
   if (mediaType && mediaType !== 'application/octet-stream' && mediaType !== 'application/zip') {
@@ -95,6 +109,9 @@ export function detectOpdsAcquisitionFormat(link: {
       if (rule.match(mediaType)) return rule.format;
     }
   }
+
+  const indirectFmt = detectIndirectAcquisitionFormat(link.properties?.indirectAcquisition);
+  if (indirectFmt) return indirectFmt;
 
   const hrefLower = (link.href ?? '').toLowerCase();
   const pathOnly = hrefLower.split(/[?#]/)[0] ?? '';
@@ -147,6 +164,14 @@ const isAcquisitionRel = (rel?: string | string[]): boolean =>
 const isSubsectionOrNavRel = (rel?: string | string[]): boolean =>
   getLinkRels(rel).some((r) => r === 'subsection' || r === 'http://opds-spec.org/sort/new');
 
+const isHtmlMediaType = (rawType?: string): boolean => {
+  const mediaType = parseMediaType(rawType)?.mediaType ?? '';
+  return mediaType === 'text/html' || mediaType === 'application/xhtml+xml';
+};
+
+const isIndirectAcquisitionLink = (link: OPDSAcquisitionLink): boolean =>
+  Boolean(link.properties?.indirectAcquisition?.length) || isHtmlMediaType(link.type);
+
 const isDetailLink = (link: OPDSBaseLink): boolean => {
   if (!link.href) return false;
   const rels = getLinkRels(link.rel);
@@ -165,7 +190,9 @@ const isDetailLink = (link: OPDSBaseLink): boolean => {
     return true;
   }
   if (
-    (rels.includes('alternate') || (!isSubsectionOrNavRel(link.rel) && rels.length === 0)) &&
+    (rels.includes('alternate') ||
+      isAcquisitionRel(link.rel) ||
+      (!isSubsectionOrNavRel(link.rel) && rels.length === 0)) &&
     (mediaType === 'text/html' || mediaType === 'application/xhtml+xml')
   ) {
     return true;
@@ -173,12 +200,26 @@ const isDetailLink = (link: OPDSBaseLink): boolean => {
   return false;
 };
 
-const cleanTitle = (raw?: string): string => {
-  if (!raw) return '';
-  return raw.replace(/\s+/g, ' ').trim();
+const extractLocalizedText = (raw: unknown): string => {
+  if (typeof raw === 'string') return raw;
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    const map = raw as Record<string, unknown>;
+    const en = map['en'];
+    if (typeof en === 'string' && en.trim()) return en;
+    for (const val of Object.values(map)) {
+      if (typeof val === 'string' && val.trim()) return val;
+    }
+  }
+  return '';
 };
 
-const extractCleanXmlEntryTitle = (entryEl: Element, fallbackTitle?: string): string => {
+const cleanTitle = (raw?: unknown): string => {
+  const text = extractLocalizedText(raw);
+  if (!text) return '';
+  return text.replace(/\s+/g, ' ').trim();
+};
+
+const extractCleanXmlEntryTitle = (entryEl: Element, fallbackTitle?: unknown): string => {
   const titleEl = Array.from(entryEl.children).find((el) => el.localName === 'title');
   if (!titleEl) return cleanTitle(fallbackTitle);
   const type = (titleEl.getAttribute('type') ?? 'text').toLowerCase();
@@ -268,7 +309,7 @@ const publicationToServerBook = (
     (link): link is OPDSAcquisitionLink & { href: string } =>
       Boolean(link.href) && isAcquisitionRel(link.rel) && !isAudioLink(link),
   );
-  const directAcqLinks = rawAcqLinks.filter((l) => !l.properties?.indirectAcquisition?.length);
+  const directAcqLinks = rawAcqLinks.filter((l) => !isIndirectAcquisitionLink(l));
   const candidateAcqLinks = directAcqLinks.length > 0 ? directAcqLinks : rawAcqLinks;
 
   const parsedAcqs: Array<{
@@ -276,6 +317,7 @@ const publicationToServerBook = (
     format: BookFormat;
     url: string;
     rank: number;
+    directDownload: boolean;
   }> = [];
 
   for (const link of candidateAcqLinks) {
@@ -285,9 +327,10 @@ const publicationToServerBook = (
     if (!resolvedUrl) continue;
     const isNoImages = /noimages/i.test(resolvedUrl) || /no images/i.test(link.title ?? '');
     const isEpub3 = /epub3/i.test(resolvedUrl) || /epub\s*3/i.test(link.title ?? '');
+    const directDownload = !isIndirectAcquisitionLink(link);
     const baseRank = (FORMAT_RANK[fmt] ?? 99) * 10;
-    const rank = baseRank + (isNoImages ? 2 : isEpub3 ? -1 : 0);
-    parsedAcqs.push({ link, format: fmt, url: resolvedUrl, rank });
+    const rank = baseRank + (isNoImages ? 2 : isEpub3 ? -1 : 0) + (directDownload ? 0 : 1000);
+    parsedAcqs.push({ link, format: fmt, url: resolvedUrl, rank, directDownload });
   }
 
   parsedAcqs.sort((a, b) => a.rank - b.rank);
@@ -307,18 +350,30 @@ const publicationToServerBook = (
   const rawCoverHref = getOPDSCoverHref(pub);
   const resolvedCoverUrl = rawCoverHref ? resolveURL(rawCoverHref, baseURL) : undefined;
   const authors = extractAuthors(pub);
-  const opdsMeta = getOPDSBookMetadata(pub);
+  const normalizedSubtitle = cleanTitle(pub.metadata?.subtitle) || undefined;
+  const opdsMeta = getOPDSBookMetadata({
+    ...pub,
+    metadata: {
+      ...pub.metadata,
+      title,
+      subtitle: normalizedSubtitle,
+      published: typeof pub.metadata?.published === 'string' ? pub.metadata.published : undefined,
+      identifier:
+        typeof pub.metadata?.identifier === 'string' ? pub.metadata.identifier : undefined,
+    },
+  });
   const tags = extractSubjects(pub);
   const publisher = extractPublisher(pub);
   const language = Array.isArray(pub.metadata?.language)
     ? pub.metadata.language[0]
     : pub.metadata?.language;
-  const identifier = pub.metadata?.identifier?.trim();
+  const identifier =
+    typeof pub.metadata?.identifier === 'string' ? pub.metadata.identifier.trim() : undefined;
   const isbn =
     identifier && /^(?:97[89])?[0-9-]{9,17}[0-9Xx]$/.test(identifier) ? identifier : undefined;
 
   const seed =
-    pub.metadata?.id?.trim() ||
+    (typeof pub.metadata?.id === 'string' ? pub.metadata.id.trim() : '') ||
     parsedAcqs[0]?.url ||
     resolvedDetailUrl ||
     `${title}:${authors.join(',')}`;
@@ -343,7 +398,8 @@ const publicationToServerBook = (
         quality: acq.link.title?.trim() || undefined,
         filePath: acq.url,
         coverPath: resolvedCoverUrl,
-        directDownload: true,
+        ...(acq.directDownload ? {} : { detailUrl: acq.url }),
+        directDownload: acq.directDownload,
         tier: 'file',
         sourceKind: 'catalog',
       });
@@ -364,6 +420,7 @@ const publicationToServerBook = (
       hasCover: Boolean(resolvedCoverUrl),
       filePath: primary.url,
       coverPath: resolvedCoverUrl,
+      ...(primary.directDownload ? {} : { detailUrl: primary.url }),
       source: { id: catalog.id, name: catalog.name },
       alternates,
       tier: 'file',
@@ -599,6 +656,26 @@ export function createPopularOPDSSearchProvider(
     async search(query, opts): Promise<SearchProviderPage | null> {
       const savedCatalogs = providerOpts?.getSavedCatalogs?.() ?? [];
 
+      if (isWebAppPlatform() && !getSession()) {
+        if (!opts.cursor && enabledCatalogs.length > 0) {
+          opts.onStart?.({ sourcesTotal: enabledCatalogs.length });
+          opts.onProgress?.({
+            sourcesDone: enabledCatalogs.length,
+            sourcesTotal: enabledCatalogs.length,
+          });
+          opts.onWarning?.({
+            provider: POPULAR_OPDS_SOURCE_ID,
+            providerName: 'Online Catalogs',
+            code: 'auth_required',
+            message:
+              'Sign in to a BookRoom server to search online OPDS catalogs from the web app.',
+            sourcesDone: enabledCatalogs.length,
+            sourcesTotal: enabledCatalogs.length,
+          });
+        }
+        return { items: [], total: 0, truncated: false };
+      }
+
       // Cursor pagination (page 2, 3, ...)
       if (opts.cursor) {
         const cursorState = decodeOpdsCursor(opts.cursor);
@@ -621,44 +698,61 @@ export function createPopularOPDSSearchProvider(
           entries.map(async ([catId, nextUrl]) => {
             const catalog = POPULAR_CATALOG_DEFINITIONS.find((c) => c.id === catId);
             if (!catalog) return;
-            visited.add(nextUrl);
 
-            const { response, timedOut } = await fetchCatalogUrlWithTimeout(
-              nextUrl,
-              catalog,
-              savedCatalogs,
-              timeoutMs,
-              opts.signal,
-            );
-            if (opts.signal?.aborted) return;
-            if (timedOut) {
-              opts.onWarning?.({
-                provider: catalog.id,
-                providerName: catalog.name,
-                code: 'timeout',
-                message: `${catalog.name} timed out while loading more results`,
-              });
-              return;
-            }
-            if (!response.ok) {
-              if (response.status !== 404) {
+            try {
+              const { response, timedOut } = await fetchCatalogUrlWithTimeout(
+                nextUrl,
+                catalog,
+                savedCatalogs,
+                timeoutMs,
+                opts.signal,
+              );
+              if (opts.signal?.aborted) return;
+              if (timedOut) {
+                nextByCatalog[catalog.id] = nextUrl;
                 opts.onWarning?.({
                   provider: catalog.id,
                   providerName: catalog.name,
-                  code: `http_${response.status}`,
-                  message: `${catalog.name} returned HTTP ${response.status}`,
+                  code: 'timeout',
+                  message: `${catalog.name} timed out while loading more results`,
                 });
+                return;
               }
-              return;
-            }
+              if (!response.ok) {
+                if (response.status >= 500 || response.status === 429 || response.status === 408) {
+                  nextByCatalog[catalog.id] = nextUrl;
+                } else {
+                  visited.add(nextUrl);
+                }
+                if (response.status !== 404) {
+                  opts.onWarning?.({
+                    provider: catalog.id,
+                    providerName: catalog.name,
+                    code: `http_${response.status}`,
+                    message: `${catalog.name} returned HTTP ${response.status}`,
+                  });
+                }
+                return;
+              }
 
-            successCount += 1;
-            const text = await response.text();
-            const baseURL = resolveResponseBaseUrl(response, nextUrl);
-            const parsed = parseOPDSSearchFeed(text, baseURL, catalog);
-            allItems.push(...parsed.items);
-            if (parsed.nextUrl && !visited.has(parsed.nextUrl)) {
-              nextByCatalog[catalog.id] = parsed.nextUrl;
+              visited.add(nextUrl);
+              successCount += 1;
+              const text = await response.text();
+              const baseURL = resolveResponseBaseUrl(response, nextUrl);
+              const parsed = parseOPDSSearchFeed(text, baseURL, catalog);
+              allItems.push(...parsed.items);
+              if (parsed.nextUrl && !visited.has(parsed.nextUrl)) {
+                nextByCatalog[catalog.id] = parsed.nextUrl;
+              }
+            } catch (err) {
+              if (isAbortError(err, opts.signal)) return;
+              nextByCatalog[catalog.id] = nextUrl;
+              opts.onWarning?.({
+                provider: catalog.id,
+                providerName: catalog.name,
+                code: 'fetch_error',
+                message: err instanceof Error ? err.message : `${catalog.name} search failed`,
+              });
             }
           }),
         );

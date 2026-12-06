@@ -132,11 +132,52 @@ export interface PopularCatalogCredentials {
   allowSelfSignedCert?: boolean;
 }
 
+const extractUrlCredentials = (rawUrl: string): { username?: string; password?: string } => {
+  try {
+    const parsed = new URL(rawUrl);
+    const username = parsed.username ? decodeURIComponent(parsed.username) : undefined;
+    const password = parsed.password ? decodeURIComponent(parsed.password) : undefined;
+    return {
+      username: username || undefined,
+      password: password || undefined,
+    };
+  } catch {
+    return {};
+  }
+};
+
+const hasCustomHeaderEntries = (headers?: Record<string, string>): boolean =>
+  Boolean(headers && Object.keys(headers).length > 0);
+
+const toPopularCatalogCredentials = (
+  catalog: OPDSCatalog,
+  fallbackUrlCreds: { username?: string; password?: string },
+): PopularCatalogCredentials => {
+  const catalogUrlCreds = extractUrlCredentials(catalog.url);
+  return {
+    username:
+      catalog.username || catalogUrlCreds.username || fallbackUrlCreds.username || undefined,
+    password:
+      catalog.password || catalogUrlCreds.password || fallbackUrlCreds.password || undefined,
+    customHeaders: catalog.customHeaders,
+    allowSelfSignedCert: catalog.allowSelfSignedCert,
+  };
+};
+
 export function getPopularCatalogCredentials(
   catalogIdOrUrl: string,
   savedCatalogs?: OPDSCatalog[],
 ): PopularCatalogCredentials {
-  if (!savedCatalogs || savedCatalogs.length === 0) return {};
+  const inputUrlCreds = extractUrlCredentials(catalogIdOrUrl);
+  if (!savedCatalogs || savedCatalogs.length === 0) {
+    if (inputUrlCreds.username || inputUrlCreds.password) {
+      return {
+        username: inputUrlCreds.username,
+        password: inputUrlCreds.password,
+      };
+    }
+    return {};
+  }
   const targetCatalog =
     POPULAR_CATALOG_DEFINITIONS.find((c) => c.id === catalogIdOrUrl) ??
     findPopularCatalogByUrl(catalogIdOrUrl);
@@ -153,7 +194,7 @@ export function getPopularCatalogCredentials(
     addHost(catalogIdOrUrl);
   }
 
-  const matched = savedCatalogs.find((c) => {
+  const matches = savedCatalogs.filter((c) => {
     if (c.deletedAt || c.disabled) return false;
     if (targetCatalog && c.id === targetCatalog.id) return true;
     try {
@@ -163,11 +204,25 @@ export function getPopularCatalogCredentials(
       return false;
     }
   });
-  if (!matched) return {};
-  return {
-    username: matched.username || undefined,
-    password: matched.password || undefined,
-    customHeaders: matched.customHeaders,
-    allowSelfSignedCert: matched.allowSelfSignedCert,
-  };
+  if (matches.length === 0) {
+    if (inputUrlCreds.username || inputUrlCreds.password) {
+      return {
+        username: inputUrlCreds.username,
+        password: inputUrlCreds.password,
+      };
+    }
+    return {};
+  }
+
+  const withCreds = matches.find((c) => {
+    const urlCreds = extractUrlCredentials(c.url);
+    return Boolean(
+      c.username ||
+        c.password ||
+        urlCreds.username ||
+        urlCreds.password ||
+        hasCustomHeaderEntries(c.customHeaders),
+    );
+  });
+  return toPopularCatalogCredentials(withCreds ?? matches[0]!, inputUrlCreds);
 }

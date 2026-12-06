@@ -134,4 +134,50 @@ describe('search relevance scorer', () => {
       'tie-2',
     ]);
   });
+
+  test('normalizes "Last, First" OPDS authors without splitting on comma (CLI-P1-04)', () => {
+    const austen = makeWork('austen', 'Pride and Prejudice', 'Austen, Jane');
+    const bio = makeWork('bio', 'Jane Austen: A Biography', 'Some Biographer');
+    const ranked = rankWorksByRelevance('Jane Austen', [bio, austen]);
+    expect(ranked[0]!.workKey).toBe('austen');
+    expect(scoreWorkRelevance('Jane Austen', austen)).toBeGreaterThanOrEqual(850);
+
+    const leguin = makeWork('leguin', 'The Left Hand of Darkness', 'Le Guin, Ursula K.');
+    expect(scoreWorkRelevance('Ursula K. Le Guin', leguin)).toBeGreaterThanOrEqual(850);
+  });
+
+  test('strips bracketed tags/edition tails, boosts <title> <author> splits, updates tier boosts, and expands junk authors (CLI-P1-05)', () => {
+    const bracketedExact = makeWork('br-exact', '《三体》（精校版）', '刘慈欣');
+    const sequel = makeWork('sequel', '三体之死', '其他作者');
+    const rankedSingle = rankWorksByRelevance('三体', [sequel, bracketedExact]);
+    expect(rankedSingle[0]!.workKey).toBe('br-exact');
+
+    const exactSplit = makeWork('split-exact', '《三体》', '刘慈欣');
+    const dirtyScraped = makeWork('dirty', '三体（刘慈欣著）', '未知作者');
+    const anthology = makeWork('anthology', '三体：刘慈欣精选', '某编者');
+    const rankedSplit = rankWorksByRelevance('三体 刘慈欣', [anthology, dirtyScraped, exactSplit]);
+    expect(rankedSplit[0]!.workKey).toBe('split-exact');
+
+    // Preserves volume markers inside brackets.
+    const vol2 = makeWork('vol2', '三体（第二部）', '刘慈欣');
+    expect(scoreWorkRelevance('三体 第二部', vol2)).toBeGreaterThanOrEqual(1000);
+
+    // Strips author tags/prefixes/roles and gates quality bonuses on zero-match works.
+    const taggedAuthor = makeWork('tagged', 'Dune', '作者: [美] Frank Herbert 著');
+    expect(scoreWorkRelevance('Frank Herbert', taggedAuthor)).toBeGreaterThanOrEqual(850);
+
+    const junk1 = makeWork('j1', 'Dune', '未知作者');
+    const junk2 = makeWork('j2', 'Dune', '无名');
+    const known = makeWork('known', 'Dune', 'Frank Herbert');
+    expect(scoreWorkRelevance('Dune', known)).toBeGreaterThan(scoreWorkRelevance('Dune', junk1));
+    expect(scoreWorkRelevance('Dune', junk1)).toBe(scoreWorkRelevance('Dune', junk2));
+
+    // Zero-match works get 0 score (no ungrounded consensus/tier boost).
+    const zeroPrimary = makeWork('zp', 'Completely Unrelated', 'Unknown', {
+      origin: 'primary_library',
+      hasCover: true,
+      candidateCount: 5,
+    });
+    expect(scoreWorkRelevance('missing query', zeroPrimary)).toBe(0);
+  });
 });

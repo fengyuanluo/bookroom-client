@@ -37,6 +37,11 @@ const normalizeSelectedSubSources = (raw: unknown): string[] | undefined => {
   return out.length > 0 ? out : undefined;
 };
 
+const normalizeSelectedSubSourcesPresence = (raw: unknown): string[] | undefined => {
+  if (!Array.isArray(raw)) return undefined;
+  return normalizeSelectedSubSources(raw) ?? [];
+};
+
 export const normalizeSearchSourceUrl = (url: string): string => {
   const trimmed = url.trim();
   if (!trimmed) return '';
@@ -75,11 +80,11 @@ const unwrapSearchSourceFields = (fields: FieldsObject): UnwrappedSearchSourceFi
     anonymous: typeof anonymous === 'boolean' ? anonymous : undefined,
     allowSelfSignedCert: typeof allowSelfSignedCert === 'boolean' ? allowSelfSignedCert : undefined,
     viaProxy: typeof viaProxy === 'boolean' ? viaProxy : undefined,
-    selectedSubSources: normalizeSelectedSubSources(selectedSubSources),
+    selectedSubSources: normalizeSelectedSubSourcesPresence(selectedSubSources),
     addedAt: typeof addedAt === 'number' ? addedAt : undefined,
     sortOrder: typeof sortOrder === 'number' ? sortOrder : undefined,
-    username: typeof username === 'string' && username.length > 0 ? username : undefined,
-    password: typeof password === 'string' && password.length > 0 ? password : undefined,
+    username: typeof username === 'string' ? username : undefined,
+    password: typeof password === 'string' ? password : undefined,
   };
 };
 

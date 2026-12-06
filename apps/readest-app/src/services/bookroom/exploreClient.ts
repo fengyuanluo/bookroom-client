@@ -166,6 +166,7 @@ function throwExploreHttpError(target: ExploreTarget, status: number, detail: st
 async function handleNonOkExploreResponse(
   target: ExploreTarget,
   response: Response,
+  opts?: { allowProxyInvalidEndpointNull?: boolean },
 ): Promise<null> {
   if (isUnsupportedStatus(response.status)) {
     return null;
@@ -173,7 +174,10 @@ async function handleNonOkExploreResponse(
   const detail = await parseErrorDetail(response);
   // Older BookRoom web proxies reject unrecognized /api/v1/explore/* endpoints
   // with HTTP 400 "Invalid endpoint" (without X-Proxy-Upstream-Status).
+  // Only treat this as unsupported during catalog discovery; subsequent
+  // source-level calls should surface proxy rejections rather than masking them.
   if (
+    opts?.allowProxyInvalidEndpointNull &&
     response.status === 400 &&
     !response.headers.get('X-Proxy-Upstream-Status') &&
     detail === 'Invalid endpoint'
@@ -251,7 +255,9 @@ export async function getExploreCatalog(
     signal,
   });
   if (!response) return null;
-  if (!response.ok) return handleNonOkExploreResponse(target, response);
+  if (!response.ok) {
+    return handleNonOkExploreResponse(target, response, { allowProxyInvalidEndpointNull: true });
+  }
 
   const data = (await response.json()) as Partial<ExploreCatalogResponse>;
   return {

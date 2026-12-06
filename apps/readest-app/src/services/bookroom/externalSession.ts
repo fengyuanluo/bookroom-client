@@ -5,6 +5,7 @@ export interface ExternalBookRoomSession {
   accessToken: string;
   refreshToken: string;
   expiresAt: number;
+  issuedAt?: number;
 }
 
 interface TokenPairResponse {
@@ -51,6 +52,7 @@ export const getExternalSession = (sourceId: string): ExternalBookRoomSession | 
       accessToken: parsed.accessToken,
       refreshToken: parsed.refreshToken ?? '',
       expiresAt: parsed.expiresAt,
+      ...(typeof parsed.issuedAt === 'number' ? { issuedAt: parsed.issuedAt } : {}),
     };
   } catch {
     return null;
@@ -67,12 +69,24 @@ const saveExternalSession = (sourceId: string, session: ExternalBookRoomSession 
   }
 };
 
-const toExternalSession = (pair: TokenPairResponse): ExternalBookRoomSession => {
+const toExternalSession = (
+  pair: TokenPairResponse,
+  serverDateHeader?: string | null,
+): ExternalBookRoomSession => {
+  const now = Date.now();
   const parsedExpiry = Date.parse(pair.expiresAt);
+  let expiresAt = Number.isFinite(parsedExpiry) ? parsedExpiry : now + 3600_000;
+  if (Number.isFinite(parsedExpiry) && serverDateHeader) {
+    const serverNow = Date.parse(serverDateHeader);
+    if (Number.isFinite(serverNow)) {
+      expiresAt = now + (parsedExpiry - serverNow);
+    }
+  }
   return {
     accessToken: pair.accessToken,
     refreshToken: pair.refreshToken ?? '',
-    expiresAt: Number.isFinite(parsedExpiry) ? parsedExpiry : Date.now() + 3600_000,
+    expiresAt,
+    issuedAt: now,
   };
 };
 
@@ -95,7 +109,7 @@ const postExternalAuth = async (
     );
   }
   const pair = (await response.json()) as TokenPairResponse;
-  return toExternalSession(pair);
+  return toExternalSession(pair, response.headers.get('date'));
 };
 
 /**
@@ -134,8 +148,30 @@ export const clearAllSearchSourceSessions = (): void => {
   }
 };
 
+const effectiveRefreshMargin = (session: ExternalBookRoomSession): number => {
+  if (typeof session.issuedAt === 'number' && Number.isFinite(session.issuedAt)) {
+    const ttl = session.expiresAt - session.issuedAt;
+    if (ttl > 0) {
+      return Math.min(REFRESH_MARGIN_MS, Math.floor(ttl / 4));
+    }
+  }
+  return REFRESH_MARGIN_MS;
+};
+
 const isSessionFresh = (session: ExternalBookRoomSession): boolean =>
-  Number.isFinite(session.expiresAt) && session.expiresAt - Date.now() > REFRESH_MARGIN_MS;
+  Number.isFinite(session.expiresAt) &&
+  session.expiresAt - Date.now() > effectiveRefreshMargin(session);
+
+const isReusableRotatedSession = (
+  session: ExternalBookRoomSession | null,
+  failedToken: string | undefined,
+): boolean => {
+  if (!session || failedToken === undefined || session.accessToken === failedToken) {
+    return false;
+  }
+  if (isSessionFresh(session)) return true;
+  return typeof session.issuedAt === 'number' && Date.now() - session.issuedAt < 5_000;
+};
 
 const runSingleFlightAuth = (
   source: SearchSource,
@@ -148,12 +184,7 @@ const runSingleFlightAuth = (
   const current = getExternalSession(source.id);
   // If another concurrent request already rotated the token while we waited,
   // reuse the fresh token directly instead of invalidating the single-use refreshToken.
-  if (
-    failedToken !== undefined &&
-    current &&
-    current.accessToken !== failedToken &&
-    isSessionFresh(current)
-  ) {
+  if (current && isReusableRotatedSession(current, failedToken)) {
     return Promise.resolve(current);
   }
 
@@ -166,12 +197,7 @@ const runSingleFlightAuth = (
   const work = (async (): Promise<ExternalBookRoomSession | null> => {
     // Re-check inside single-flight entry.
     const latest = getExternalSession(source.id);
-    if (
-      failedToken !== undefined &&
-      latest &&
-      latest.accessToken !== failedToken &&
-      isSessionFresh(latest)
-    ) {
+    if (latest && isReusableRotatedSession(latest, failedToken)) {
       return latest;
     }
 
@@ -186,12 +212,15 @@ const runSingleFlightAuth = (
         return refreshed;
       } catch (err) {
         if (gen !== getGeneration(source.id)) return null;
-        // If not a 401/403 auth rejection (e.g., network failure), surface error
-        // without wiping credentials or falling through blindly unless credentials exist.
-        if (!(err instanceof ExternalSourceError) || (err.status !== 401 && err.status !== 403)) {
+        // Treat 400/401/403/422 from /refresh as an invalid/expired refresh token
+        // so we clear the dead session and fall through to /login rather than wedging.
+        const isInvalidRefresh =
+          err instanceof ExternalSourceError &&
+          (err.status === 400 || err.status === 401 || err.status === 403 || err.status === 422);
+        if (!isInvalidRefresh) {
           throw err;
         }
-        // Refresh token rejected (expired or already rotated) -> fall through to login.
+        saveExternalSession(source.id, null);
       }
     }
 
@@ -249,7 +278,7 @@ export async function refreshExternalTokenOn401(
 ): Promise<string | null> {
   if (isAnonymousSearchSource(source)) return null;
   const current = getExternalSession(source.id);
-  if (usedToken && current && current.accessToken !== usedToken && isSessionFresh(current)) {
+  if (current && isReusableRotatedSession(current, usedToken ?? undefined)) {
     return current.accessToken;
   }
   const next = await runSingleFlightAuth(source, usedToken ?? undefined);

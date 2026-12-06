@@ -29,6 +29,7 @@ import {
   isAnonymousSearchSource,
   refreshExternalTokenOn401,
 } from '@/services/bookroom/externalSession';
+import { getSession } from '@/services/bookroom/session';
 import {
   ExternalSourceError,
   isAbortError,
@@ -727,6 +728,9 @@ async function fetchPopularOpdsAsset(
 }
 
 async function fetchCrossOriginExternal(url: string, signal?: AbortSignal): Promise<Response> {
+  if (isWebAppPlatform() && getSession()) {
+    return fetchWithAuth(url, undefined, undefined, true, { signal });
+  }
   const fetchImpl = isTauriAppPlatform() ? tauriFetch : fetch;
   return tlsFetch(
     fetchImpl,
@@ -836,14 +840,19 @@ export async function fetchExternalBookCoverUrl(
   }
   const cacheHash = opts?.cacheKeyId ?? bookId;
   const epoch = getCoverCacheEpoch();
-  return getOrCreateInFlightCoverFetch(cacheHash, source.id, async () => {
-    const blob = await fetchExternalBookCoverBlob(source, bookId, {
-      coverPath: opts?.coverPath,
-      signal: opts?.signal,
-    });
-    if (!blob) return null;
-    return storeServerBookCoverBlob(cacheHash, blob, source.id, epoch);
-  });
+  return getOrCreateInFlightCoverFetch(
+    cacheHash,
+    source.id,
+    async (sharedSignal) => {
+      const blob = await fetchExternalBookCoverBlob(source, bookId, {
+        coverPath: opts?.coverPath,
+        signal: sharedSignal,
+      });
+      if (!blob) return null;
+      return storeServerBookCoverBlob(cacheHash, blob, source.id, epoch);
+    },
+    opts?.signal,
+  );
 }
 
 export async function downloadExternalBookResponse(
@@ -896,6 +905,57 @@ export async function downloadExternalBookResponse(
   const contentType = (response.headers.get('content-type') ?? '').toLowerCase();
   if (contentType.includes('text/html') || contentType.includes('application/xhtml+xml')) {
     throw new ExternalSourceError('Upstream returned HTML instead of a book file', 415);
+  }
+  // BookRoom's /api/opds/proxy sanitizes text/html responses to application/octet-stream.
+  // Sniff the leading bytes of a cloned stream so HTML interstitials never ingest as ebooks.
+  if (
+    (!contentType || contentType.includes('application/octet-stream')) &&
+    typeof response.clone === 'function'
+  ) {
+    try {
+      const cloned = response.clone();
+      let headText = '';
+      if (cloned.body && typeof cloned.body.getReader === 'function') {
+        const reader = cloned.body.getReader();
+        const chunks: Uint8Array[] = [];
+        let total = 0;
+        try {
+          while (total < 512) {
+            const { value, done } = await reader.read();
+            if (done || !value) break;
+            const remaining = 512 - total;
+            chunks.push(value.byteLength > remaining ? value.subarray(0, remaining) : value);
+            total += Math.min(value.byteLength, remaining);
+          }
+        } finally {
+          await reader.cancel().catch(() => {});
+        }
+        const merged = new Uint8Array(total);
+        let offset = 0;
+        for (const chunk of chunks) {
+          merged.set(chunk, offset);
+          offset += chunk.byteLength;
+        }
+        headText = new TextDecoder('utf-8', { fatal: false }).decode(merged);
+      } else {
+        const blob = await cloned.blob();
+        headText = await blob.slice(0, 512).text();
+      }
+      const trimmedHead = headText
+        .replace(/^\uFEFF/, '')
+        .trimStart()
+        .toLowerCase();
+      if (
+        trimmedHead.startsWith('<') &&
+        (trimmedHead.startsWith('<!doctype html') ||
+          /^<html[\s>]/i.test(trimmedHead) ||
+          /<(?:!doctype\s+html|html[\s>])/i.test(trimmedHead))
+      ) {
+        throw new ExternalSourceError('Upstream returned HTML instead of a book file', 415);
+      }
+    } catch (err) {
+      if (err instanceof ExternalSourceError) throw err;
+    }
   }
 
   return response;

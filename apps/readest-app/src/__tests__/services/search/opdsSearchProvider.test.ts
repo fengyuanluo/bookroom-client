@@ -4,6 +4,7 @@ const h = vi.hoisted(() => ({
   fetchWithAuth: vi.fn(),
   isWebAppPlatform: vi.fn(() => true),
   isTauriAppPlatform: vi.fn(() => false),
+  session: { accessToken: 'main-tok' } as { accessToken: string } | null,
 }));
 
 vi.mock('@/services/environment', async (importOriginal) => {
@@ -12,6 +13,14 @@ vi.mock('@/services/environment', async (importOriginal) => {
     ...actual,
     isWebAppPlatform: h.isWebAppPlatform,
     isTauriAppPlatform: h.isTauriAppPlatform,
+  };
+});
+
+vi.mock('@/services/bookroom/session', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/services/bookroom/session')>();
+  return {
+    ...actual,
+    getSession: () => h.session,
   };
 });
 
@@ -198,6 +207,32 @@ describe('popularCatalogs registry', () => {
       allowSelfSignedCert: undefined,
     });
   });
+
+  it('prefers authenticated host match over earlier public entry and supports URL-embedded creds (CLI-P2-10)', () => {
+    const creds = getPopularCatalogCredentials(
+      'https://standardebooks.org/feeds/opds/all?query=test',
+      [
+        {
+          id: 'public-new-releases',
+          name: 'SE New Releases',
+          url: 'https://standardebooks.org/feeds/opds/new-releases',
+        },
+        {
+          id: 'patron-feed',
+          name: 'SE Patron',
+          url: 'https://standardebooks.org/feeds/opds',
+          username: 'patron@example.com',
+        },
+      ],
+    );
+    expect(creds.username).toBe('patron@example.com');
+
+    const urlCreds = getPopularCatalogCredentials(
+      'https://patron%40example.com:secret@standardebooks.org/feeds/opds',
+      [],
+    );
+    expect(urlCreds).toEqual({ username: 'patron@example.com', password: 'secret' });
+  });
 });
 
 describe('parseOPDSSearchFeed', () => {
@@ -278,6 +313,79 @@ describe('parseOPDSSearchFeed', () => {
       detectOpdsAcquisitionFormat({ href: 'https://example.org/about.html', type: 'text/html' }),
     ).toBeNull();
   });
+
+  it('handles rel="acquisition" type="text/html", opds:indirectAcquisition, and OPDS 2.0 localized title maps (CLI-P2-08, CLI-P2-09)', () => {
+    const htmlAcqXml = `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:opds="http://opds-spec.org/2010/catalog">
+  <id>https://manybooks.net/opds/search?q=test</id>
+  <title>ManyBooks</title>
+  <entry>
+    <id>urn:mb:1</id>
+    <title>HTML Acquisition Entry</title>
+    <author><name>Author One</name></author>
+    <link rel="http://opds-spec.org/acquisition" type="text/html" href="/titles/html-entry" />
+  </entry>
+  <entry>
+    <id>urn:mb:2</id>
+    <title>Indirect Acquisition Entry</title>
+    <author><name>Author Two</name></author>
+    <link rel="http://opds-spec.org/acquisition" type="text/html" href="/titles/indirect-entry">
+      <opds:indirectAcquisition type="text/html">
+        <opds:indirectAcquisition type="application/epub+zip" />
+      </opds:indirectAcquisition>
+    </link>
+  </entry>
+</feed>`;
+    const xmlParsed = parseOPDSSearchFeed(htmlAcqXml, 'https://manybooks.net/opds/search', {
+      id: 'manybooks',
+      name: 'ManyBooks',
+    });
+    expect(xmlParsed.items).toHaveLength(2);
+    expect(xmlParsed.items[0]!.detailUrl).toBe('https://manybooks.net/titles/html-entry');
+    expect(xmlParsed.items[0]!.alternates?.[0]?.directDownload).toBe(false);
+    expect(xmlParsed.items[1]!.format).toBe('EPUB');
+    expect(xmlParsed.items[1]!.detailUrl).toBe('https://manybooks.net/titles/indirect-entry');
+    expect(xmlParsed.items[1]!.alternates?.[0]?.directDownload).toBe(false);
+
+    const opds2Json = JSON.stringify({
+      metadata: { title: 'OPDS 2.0 Feed' },
+      publications: [
+        {
+          metadata: {
+            id: 'urn:opds2:1',
+            title: { en: 'Moby-Dick', fr: 'Moby Dick' },
+            author: [{ name: 'Herman Melville' }],
+          },
+          links: [
+            {
+              rel: 'http://opds-spec.org/acquisition',
+              href: 'https://example.org/moby.epub',
+              type: 'application/epub+zip',
+            },
+          ],
+        },
+        {
+          metadata: {
+            id: 'urn:opds2:2',
+            title: { fr: 'Les Misérables' },
+            author: [{ name: 'Victor Hugo' }],
+          },
+          links: [
+            {
+              rel: 'http://opds-spec.org/acquisition',
+              href: 'https://example.org/lesmis.epub',
+              type: 'application/epub+zip',
+            },
+          ],
+        },
+      ],
+    });
+    const jsonParsed = parseOPDSSearchFeed(opds2Json, 'https://example.org/opds2.json', {
+      id: 'opds2',
+      name: 'OPDS 2',
+    });
+    expect(jsonParsed.items.map((b) => b.title)).toEqual(['Moby-Dick', 'Les Misérables']);
+  });
 });
 
 describe('createPopularOPDSSearchProvider', () => {
@@ -285,6 +393,7 @@ describe('createPopularOPDSSearchProvider', () => {
     h.fetchWithAuth.mockReset();
     h.isWebAppPlatform.mockReturnValue(true);
     h.isTauriAppPlatform.mockReturnValue(false);
+    h.session = { accessToken: 'main-tok' };
   });
 
   it('fans out concurrently across selectedCatalogIds and streams results via onPage', async () => {
@@ -463,5 +572,76 @@ describe('createPopularOPDSSearchProvider', () => {
     controller.abort();
 
     await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  it('preserves failed/timed-out catalog nextUrl in cursor on partial loadMore success (CLI-P1-02)', async () => {
+    let gutenbergPage2Attempts = 0;
+    h.fetchWithAuth.mockImplementation(async (url: string) => {
+      if (url.includes('gutenberg.org')) {
+        if (url.includes('start_index=26')) {
+          gutenbergPage2Attempts += 1;
+          if (gutenbergPage2Attempts === 1) {
+            return new Response('Upstream error', { status: 500 });
+          }
+          return makeXmlResponse(
+            GUTENBERG_SEARCH_FEED.replace(
+              'Autobiography of Benjamin Franklin',
+              'Poor Richard Almanack',
+            ).replace(
+              '<link rel="next" href="/ebooks/search.opds/?query=franklin&amp;start_index=26" type="application/atom+xml;profile=opds-catalog" />',
+              '',
+            ),
+            { url },
+          );
+        }
+        return makeXmlResponse(GUTENBERG_SEARCH_FEED, { url });
+      }
+      if (url.includes('firesidefolio.com')) {
+        if (url.includes('page=2')) {
+          return makeXmlResponse(FIRESIDE_PAGE_2, { url });
+        }
+        return makeXmlResponse(FIRESIDE_PAGE_1, { url });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const warnings: SearchWarningPayload[] = [];
+    const provider = createPopularOPDSSearchProvider({
+      selectedCatalogIds: ['gutenberg', 'firesidefolio'],
+    });
+
+    const page1 = await provider.search('franklin', {});
+    expect(page1?.nextCursor).toBeTruthy();
+
+    // Page 2: firesidefolio succeeds while gutenberg 500s. gutenberg's nextUrl must remain in nextCursor.
+    const page2 = await provider.search('franklin', {
+      cursor: page1!.nextCursor,
+      onWarning: (w) => warnings.push(w),
+    });
+    expect(page2?.items.map((b) => b.title)).toEqual(['The Hound of the Baskervilles']);
+    expect(page2?.nextCursor).toBeTruthy();
+    expect(warnings.some((w) => w.provider === 'gutenberg' && w.code === 'http_500')).toBe(true);
+
+    // Page 3: retries gutenberg page 2 cleanly instead of truncating it forever.
+    const page3 = await provider.search('franklin', { cursor: page2!.nextCursor });
+    expect(page3?.items.map((b) => b.title)).toEqual(['Poor Richard Almanack']);
+    expect(gutenbergPage2Attempts).toBe(2);
+    expect(page3?.nextCursor).toBeUndefined();
+  });
+
+  it('skips proxy calls and emits one auth_required warning in unauthenticated Web mode (CLI-P1-12)', async () => {
+    h.isWebAppPlatform.mockReturnValue(true);
+    h.session = null;
+
+    const warnings: SearchWarningPayload[] = [];
+    const provider = createPopularOPDSSearchProvider({});
+    const res = await provider.search('dune', {
+      onWarning: (w) => warnings.push(w),
+    });
+
+    expect(h.fetchWithAuth).not.toHaveBeenCalled();
+    expect(res).toEqual({ items: [], total: 0, truncated: false });
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatchObject({ code: 'auth_required' });
   });
 });

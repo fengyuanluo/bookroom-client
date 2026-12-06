@@ -31,9 +31,15 @@ const serverCoverAvailability = new Map<string, boolean>();
 const serverBookSizes = new Map<string, number>();
 const MAX_COVER_META_ENTRIES = 10_000;
 
+interface InFlightCoverEntry {
+  promise: Promise<string | null>;
+  controller: AbortController;
+  subscribers: number;
+}
+
 const SERVER_COVER_CACHE_MAX = 200;
 const serverCoverCache = new Map<string, string>();
-const serverCoverInFlight = new Map<string, Promise<string | null>>();
+const serverCoverInFlight = new Map<string, InFlightCoverEntry>();
 let coverCacheEpoch = 0;
 
 export function makeSourceCacheKey(hash: string, sourceId = PRIMARY_SOURCE_ID): string {
@@ -155,25 +161,64 @@ export function getCoverCacheEpoch(): number {
 export function getOrCreateInFlightCoverFetch(
   hash: string,
   sourceId: string,
-  fetcher: () => Promise<string | null>,
+  fetcher: (signal: AbortSignal) => Promise<string | null>,
+  signal?: AbortSignal,
 ): Promise<string | null> {
   const existing = getCachedServerBookCoverUrl(hash, sourceId);
   if (existing) return Promise.resolve(existing);
+  if (signal?.aborted) return Promise.resolve(null);
 
   const key = makeSourceCacheKey(hash, sourceId);
-  const inflight = serverCoverInFlight.get(key);
-  if (inflight) return inflight;
+  let entry = serverCoverInFlight.get(key);
+  if (!entry) {
+    const controller = new AbortController();
+    const created: InFlightCoverEntry = {
+      promise: Promise.resolve(null),
+      controller,
+      subscribers: 0,
+    };
+    const promise = fetcher(controller.signal)
+      .catch(() => null)
+      .finally(() => {
+        if (serverCoverInFlight.get(key) === created) {
+          serverCoverInFlight.delete(key);
+        }
+      });
+    created.promise = promise;
+    serverCoverInFlight.set(key, created);
+    entry = created;
+  }
 
-  const promise = fetcher()
-    .catch(() => null)
-    .finally(() => {
-      if (serverCoverInFlight.get(key) === promise) {
-        serverCoverInFlight.delete(key);
-      }
+  entry.subscribers += 1;
+  if (!signal) {
+    return entry.promise.finally(() => {
+      if (entry.subscribers > 0) entry.subscribers -= 1;
     });
+  }
 
-  serverCoverInFlight.set(key, promise);
-  return promise;
+  return new Promise<string | null>((resolve) => {
+    let settled = false;
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      entry.subscribers -= 1;
+      if (entry.subscribers <= 0) {
+        entry.controller.abort();
+        if (serverCoverInFlight.get(key) === entry) {
+          serverCoverInFlight.delete(key);
+        }
+      }
+      resolve(null);
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    void entry.promise.then((url) => {
+      signal.removeEventListener('abort', onAbort);
+      if (settled) return;
+      settled = true;
+      if (entry.subscribers > 0) entry.subscribers -= 1;
+      resolve(url);
+    });
+  });
 }
 
 /**
@@ -184,24 +229,31 @@ export function getOrCreateInFlightCoverFetch(
 export async function fetchServerBookCoverUrl(
   hash: string,
   sourceId = PRIMARY_SOURCE_ID,
+  signal?: AbortSignal,
 ): Promise<string | null> {
   const existing = getCachedServerBookCoverUrl(hash, sourceId);
   if (existing) return existing;
 
   const epoch = coverCacheEpoch;
-  return getOrCreateInFlightCoverFetch(hash, sourceId, async () => {
-    const base = getBaseUrl();
-    const token = await bookroomSession.getValidAccessToken();
-    if (!base || !token) return null;
+  return getOrCreateInFlightCoverFetch(
+    hash,
+    sourceId,
+    async (sharedSignal) => {
+      const base = getBaseUrl();
+      const token = await bookroomSession.getValidAccessToken();
+      if (!base || !token || sharedSignal.aborted) return null;
 
-    const response = await fetch(`${base}/api/v1/books/${encodeURIComponent(hash)}/cover`, {
-      method: 'GET',
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!response.ok) return null;
-    const blob = await response.blob();
-    return storeServerBookCoverBlob(hash, blob, sourceId, epoch);
-  });
+      const response = await fetch(`${base}/api/v1/books/${encodeURIComponent(hash)}/cover`, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${token}` },
+        signal: sharedSignal,
+      });
+      if (!response.ok) return null;
+      const blob = await response.blob();
+      return storeServerBookCoverBlob(hash, blob, sourceId, epoch);
+    },
+    signal,
+  );
 }
 
 /** Revoke and drop all cached server book cover Blob URLs (e.g. on logout). */
@@ -213,6 +265,9 @@ export function clearServerBookCoverCache(): void {
     } catch {}
   }
   serverCoverCache.clear();
+  for (const entry of serverCoverInFlight.values()) {
+    entry.controller.abort();
+  }
   serverCoverInFlight.clear();
   serverCoverAvailability.clear();
   serverBookSizes.clear();
@@ -725,7 +780,7 @@ export function serverBookToBook(item: ServerBook): Book {
 
   const book: Book = {
     hash: item.hash,
-    format: item.format as BookFormat,
+    format: ((item.format ?? '').toUpperCase() || item.format) as BookFormat,
     title: item.title,
     author,
     tags: item.tags ?? [],

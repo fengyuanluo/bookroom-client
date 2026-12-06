@@ -320,6 +320,310 @@ describe('useServerBookSearch multi-source coordination', () => {
       'Book B2',
     ]);
   });
+
+  test('stop() during 350ms debounce cancels timer and prevents delayed network requests (CLI-P1-01)', async () => {
+    h.fetchMock.mockResolvedValue(new Response(JSON.stringify({ items: [], total: 0 })));
+    h.extFetchMock.mockResolvedValue(new Response(JSON.stringify({ items: [], total: 0 })));
+
+    const { result } = renderHook(() =>
+      useServerBookSearch('debounced query', true, [], {
+        primaryEnabled: true,
+        externalSources: [extSourceA],
+      }),
+    );
+
+    expect(result.current.isStreaming).toBe(true);
+    act(() => {
+      result.current.stop();
+    });
+
+    expect(result.current.isStreaming).toBe(false);
+    expect(result.current.providerStatuses.every((s) => s.status === 'stopped')).toBe(true);
+
+    // Wait past the 350ms debounce window and confirm no requests ever fired.
+    await new Promise((r) => setTimeout(r, 450));
+    expect(h.fetchMock).not.toHaveBeenCalled();
+    expect(h.extFetchMock).not.toHaveBeenCalled();
+    expect(result.current.isStreaming).toBe(false);
+  });
+
+  test('concurrent primary + external flushes in same batch preserve synthByKey (CLI-P2-01) and lowercase format works (CLI-P2-06)', async () => {
+    h.fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          items: [serverItem('p-lower', 'Primary Lowercase', { format: 'epub' })],
+          total: 1,
+        }),
+        { status: 200 },
+      ),
+    );
+    h.extFetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          items: [
+            serverItem('e-lower', 'External Lowercase', { format: 'txt', alternates: undefined }),
+          ],
+          total: 1,
+        }),
+        { status: 200 },
+      ),
+    );
+
+    const { result } = renderHook(() =>
+      useServerBookSearch('lowercase', true, [], {
+        primaryEnabled: true,
+        externalSources: [extSourceA],
+        immediateNonce: 1,
+      }),
+    );
+
+    await waitFor(() => expect(result.current.isStreaming).toBe(false));
+    expect(result.current.books.map((b) => b.hash)).toEqual(
+      expect.arrayContaining(['p-lower', 'e-lower']),
+    );
+    const primaryBook1 = result.current.books.find((b) => b.hash === 'p-lower');
+    expect(primaryBook1?.format).toBe('EPUB');
+
+    // Rerendering / switching tab and back must reuse the exact same synthByKey Book snapshot.
+    act(() => {
+      result.current.setActiveSourceId(PRIMARY_SOURCE_ID);
+    });
+    const primaryBook2 = result.current.books.find((b) => b.hash === 'p-lower');
+    expect(primaryBook2).toBe(primaryBook1);
+  });
+
+  test('switching activeSourceId aborts in-flight loadMore and unlocks loadingMore on new tab (CLI-P2-02)', async () => {
+    h.extFetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const parsed = new URL(url);
+      const cursor = parsed.searchParams.get('cursor');
+      if (url.startsWith('https://a.example.com')) {
+        if (!cursor) {
+          return new Response(
+            JSON.stringify({ items: [serverItem('a-1', 'Book A1')], total: 2, nextCursor: 'a-c2' }),
+            { status: 200 },
+          );
+        }
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(new DOMException('Aborted', 'AbortError'));
+          });
+        });
+      }
+      if (url.startsWith('https://b.example.com')) {
+        if (!cursor) {
+          return new Response(
+            JSON.stringify({ items: [serverItem('b-1', 'Book B1')], total: 2, nextCursor: 'b-c2' }),
+            { status: 200 },
+          );
+        }
+        return new Response(JSON.stringify({ items: [serverItem('b-2', 'Book B2')], total: 2 }), {
+          status: 200,
+        });
+      }
+      return new Response('err', { status: 404 });
+    });
+
+    const { result } = renderHook(() =>
+      useServerBookSearch('book', true, [], {
+        primaryEnabled: false,
+        externalSources: [extSourceA, extSourceB],
+        immediateNonce: 1,
+      }),
+    );
+
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    act(() => {
+      result.current.setActiveSourceId('ext-a');
+    });
+    act(() => {
+      result.current.loadMore();
+    });
+    expect(result.current.loadingMore).toBe(true);
+
+    // Switch tab before ext-a page 2 settles -> must cancel and allow ext-b loadMore immediately.
+    act(() => {
+      result.current.setActiveSourceId('ext-b');
+    });
+    expect(result.current.loadingMore).toBe(false);
+    expect(result.current.loadMoreError).toBe(false);
+
+    act(() => {
+      result.current.loadMore();
+    });
+    await waitFor(() => expect(result.current.loadingMore).toBe(false));
+    expect(result.current.books.map((b) => b.hash)).toEqual(['b-1', 'b-2']);
+  });
+
+  test('failed round-robin loadMore retries the failed source instead of skipping it (CLI-P2-03)', async () => {
+    let aPage2Calls = 0;
+    h.extFetchMock.mockImplementation(async (url: string) => {
+      const parsed = new URL(url);
+      const cursor = parsed.searchParams.get('cursor');
+      if (url.startsWith('https://a.example.com')) {
+        if (!cursor) {
+          return new Response(
+            JSON.stringify({ items: [serverItem('a-1', 'A1')], total: 2, nextCursor: 'a-c2' }),
+            { status: 200 },
+          );
+        }
+        aPage2Calls += 1;
+        if (aPage2Calls === 1) {
+          return new Response('boom', { status: 500 });
+        }
+        return new Response(JSON.stringify({ items: [serverItem('a-2', 'A2')], total: 2 }), {
+          status: 200,
+        });
+      }
+      if (url.startsWith('https://b.example.com')) {
+        if (!cursor) {
+          return new Response(
+            JSON.stringify({ items: [serverItem('b-1', 'B1')], total: 2, nextCursor: 'b-c2' }),
+            { status: 200 },
+          );
+        }
+        return new Response(JSON.stringify({ items: [serverItem('b-2', 'B2')], total: 2 }), {
+          status: 200,
+        });
+      }
+      return new Response('not found', { status: 404 });
+    });
+
+    const { result } = renderHook(() =>
+      useServerBookSearch('book', true, [], {
+        primaryEnabled: false,
+        externalSources: [extSourceA, extSourceB],
+        immediateNonce: 1,
+      }),
+    );
+
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+
+    act(() => {
+      result.current.loadMore();
+    });
+    await waitFor(() => expect(result.current.loadingMore).toBe(false));
+    expect(result.current.loadMoreError).toBe(true);
+    expect(aPage2Calls).toBe(1);
+
+    // Retry must hit ext-a again rather than skipping to ext-b.
+    act(() => {
+      result.current.loadMore();
+    });
+    await waitFor(() => expect(result.current.loadingMore).toBe(false));
+    expect(result.current.loadMoreError).toBe(false);
+    expect(aPage2Calls).toBe(2);
+    expect(result.current.works.map((w) => w.displayBook.hash)).toContain('a-2');
+  });
+
+  test('retrySource resets stale progress/cursors, preserves paginated order, and deletedAt drops source (CLI-P2-05, CLI-P2-07)', async () => {
+    let extAFails = true;
+    h.extFetchMock.mockImplementation(async (url: string) => {
+      const parsed = new URL(url);
+      const cursor = parsed.searchParams.get('cursor');
+      if (url.startsWith('https://a.example.com')) {
+        if (extAFails) {
+          const encoder = new TextEncoder();
+          const ndjson =
+            [
+              JSON.stringify({ type: 'start', sourcesTotal: 5 }),
+              JSON.stringify({ type: 'progress', sourcesDone: 3, sourcesTotal: 5 }),
+              JSON.stringify({ type: 'error', message: 'upstream failed' }),
+            ].join('\n') + '\n';
+          return new Response(encoder.encode(ndjson), {
+            status: 200,
+            headers: { 'content-type': 'application/x-ndjson' },
+          });
+        }
+        const encoder = new TextEncoder();
+        const ndjson =
+          [
+            JSON.stringify({ type: 'start', sourcesTotal: 5 }),
+            JSON.stringify({ type: 'progress', sourcesDone: 1, sourcesTotal: 5 }),
+            JSON.stringify({
+              type: 'batch',
+              sourcesDone: 5,
+              sourcesTotal: 5,
+              items: [serverItem('a-retry', 'Retry Book')],
+            }),
+            JSON.stringify({ type: 'done', sourcesDone: 5, sourcesTotal: 5, totalItems: 1 }),
+          ].join('\n') + '\n';
+        return new Response(encoder.encode(ndjson), {
+          status: 200,
+          headers: { 'content-type': 'application/x-ndjson' },
+        });
+      }
+      if (url.startsWith('https://b.example.com')) {
+        if (!cursor) {
+          return new Response(
+            JSON.stringify({
+              items: [serverItem('b-1', 'ZZZ Page1 Book')],
+              total: 2,
+              nextCursor: 'b-c2',
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            items: [serverItem('b-2', 'Book')],
+            total: 2,
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response('err', { status: 500 });
+    });
+
+    const { result, rerender } = renderHook(
+      ({ sources }) =>
+        useServerBookSearch('book', true, [], {
+          primaryEnabled: false,
+          externalSources: sources,
+          immediateNonce: 1,
+        }),
+      { initialProps: { sources: [extSourceA, extSourceB] } },
+    );
+
+    await waitFor(() => {
+      expect(result.current.providerStatuses.find((s) => s.sourceId === 'ext-a')?.status).toBe(
+        'error',
+      );
+      expect(result.current.providerStatuses.find((s) => s.sourceId === 'ext-b')?.status).toBe(
+        'done',
+      );
+    });
+    expect(
+      result.current.providerStatuses.find((s) => s.sourceId === 'ext-a')?.subSourcesDone,
+    ).toBe(3);
+
+    // Paginate ext-b so lastPaginatedSourceIdRef becomes non-null.
+    act(() => {
+      result.current.loadMore('ext-b');
+    });
+    await waitFor(() => expect(result.current.loadingMore).toBe(false));
+    const orderBeforeRetry = result.current.works.map((w) => w.displayBook.hash);
+    expect(orderBeforeRetry).toEqual(['b-1', 'b-2']);
+
+    // Retry ext-a: must reset stale progress and NOT re-rank existing paginated order ['b-1', 'b-2'].
+    extAFails = false;
+    act(() => {
+      result.current.retrySource('ext-a');
+    });
+    await waitFor(() => {
+      expect(result.current.providerStatuses.find((s) => s.sourceId === 'ext-a')?.status).toBe(
+        'done',
+      );
+    });
+    const hashesAfterRetry = result.current.works.map((w) => w.displayBook.hash);
+    expect(hashesAfterRetry.slice(0, 2)).toEqual(['b-1', 'b-2']);
+    expect(hashesAfterRetry).toContain('a-retry');
+
+    // Soft-deleting ext-a in unfiltered externalSources removes it from providers immediately (CLI-P2-07).
+    rerender({ sources: [{ ...extSourceA, deletedAt: Date.now() }, extSourceB] });
+    await waitFor(() => {
+      expect(result.current.providerStatuses.some((s) => s.sourceId === 'ext-a')).toBe(false);
+    });
+  });
 });
 
 describe('BookCover multi-source cache isolation', () => {

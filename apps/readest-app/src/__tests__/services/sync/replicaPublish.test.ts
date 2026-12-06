@@ -472,6 +472,35 @@ describe('publishReplicaUpsert credentials gate', () => {
     // Other credentials stay behind the toggle and the lock.
     expect(fields['kosync.password']).toBeUndefined();
   });
+
+  test('omits fields listed in omitFields without changing adapter.pack (CLI-P1-09)', async () => {
+    const { searchSourceAdapter } = await import('@/services/sync/adapters/searchSource');
+    registerReplicaAdapter(searchSourceAdapter);
+    const ctx = makeFakeCtx();
+    (getReplicaSync as ReturnType<typeof vi.fn>).mockReturnValue(ctx);
+    (getUserID as ReturnType<typeof vi.fn>).mockResolvedValue('user-1');
+
+    await publishReplicaUpsert(
+      'search_source',
+      {
+        id: 's1',
+        contentId: 'cid-1',
+        name: 'Hub',
+        url: 'https://hub.example.com',
+        enabled: true,
+        anonymous: true,
+        selectedSubSources: undefined,
+      },
+      'cid-1',
+      undefined,
+      [],
+      ['selectedSubSources'],
+    );
+
+    const row = ctx.manager.markDirty.mock.calls[0]![0] as ReplicaRow;
+    expect(row.fields_jsonb['name']?.v).toBe('Hub');
+    expect('selectedSubSources' in row.fields_jsonb).toBe(false);
+  });
 });
 
 // Suppress unused import lint when running standalone

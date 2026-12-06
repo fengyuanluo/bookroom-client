@@ -14,6 +14,7 @@ import { clearSearchSourceSession } from '@/services/bookroom/externalSession';
 const publishSearchSourceUpsert = (
   source: SearchSource,
   clearedFields: readonly string[] = [],
+  omitFields: readonly string[] = [],
 ): void => {
   if (!source.contentId) return;
   void publishReplicaUpsert(
@@ -22,6 +23,7 @@ const publishSearchSourceUpsert = (
     source.contentId,
     source.reincarnation,
     clearedFields,
+    omitFields,
   );
 };
 
@@ -172,12 +174,17 @@ export const useSearchSourceStore = create<SearchSourceStoreState>((set, get) =>
           : [...state.sources, source];
       return { sources };
     });
-    publishSearchSourceUpsert(source);
+    publishSearchSourceUpsert(
+      source,
+      [],
+      source.selectedSubSources === undefined ? ['selectedSubSources'] : [],
+    );
     return source;
   },
 
   updateSource: (id, patch) => {
     let updated: SearchSource | undefined;
+    let previousContentId: string | undefined;
     const clearedFields: string[] = [];
     set((state) => {
       const idx = state.sources.findIndex((s) => s.id === id);
@@ -207,6 +214,9 @@ export const useSearchSourceStore = create<SearchSourceStoreState>((set, get) =>
       }
       if (patch.url && nextUrl !== old.url) {
         merged.contentId = computeSearchSourceContentId(nextUrl);
+        if (old.contentId && merged.contentId && old.contentId !== merged.contentId) {
+          previousContentId = old.contentId;
+        }
       }
       if ('selectedSubSources' in patch) {
         merged.selectedSubSources = normalizeSelectedSubSources(patch.selectedSubSources);
@@ -225,7 +235,14 @@ export const useSearchSourceStore = create<SearchSourceStoreState>((set, get) =>
       ) {
         clearSearchSourceSession(id);
       }
-      publishSearchSourceUpsert(updated, [...new Set(clearedFields)]);
+      if (previousContentId) {
+        publishSearchSourceDelete(previousContentId);
+      }
+      const omitFields =
+        !('selectedSubSources' in patch) && updated.selectedSubSources === undefined
+          ? ['selectedSubSources']
+          : [];
+      publishSearchSourceUpsert(updated, [...new Set(clearedFields)], omitFields);
     }
     return updated;
   },
@@ -259,27 +276,58 @@ export const useSearchSourceStore = create<SearchSourceStoreState>((set, get) =>
     });
     if (!updated.length) return;
     set({ sources });
-    updated.forEach((s) => publishSearchSourceUpsert(s));
+    updated.forEach((s) =>
+      publishSearchSourceUpsert(
+        s,
+        [],
+        s.selectedSubSources === undefined ? ['selectedSubSources'] : [],
+      ),
+    );
   },
 
   applyRemoteSource: (source) => {
+    let sessionIdToClear: string | undefined;
     set((state) => {
       const idx = state.sources.findIndex((s) => s.contentId === source.contentId);
       if (idx >= 0) {
         const old = state.sources[idx]!;
+        const nextUsername =
+          source.username !== undefined ? source.username || undefined : old.username;
+        const nextPassword =
+          source.password !== undefined ? source.password || undefined : old.password;
+        if (
+          old.url !== source.url ||
+          old.anonymous !== source.anonymous ||
+          old.username !== nextUsername ||
+          old.password !== nextPassword
+        ) {
+          sessionIdToClear = old.id || source.id;
+        }
         const merged: SearchSource = {
           ...source,
           id: old.id || source.id,
-          username: source.username ?? old.username,
-          password: source.password ?? old.password,
-          selectedSubSources: normalizeSelectedSubSources(source.selectedSubSources),
+          username: nextUsername,
+          password: nextPassword,
+          selectedSubSources:
+            'selectedSubSources' in source
+              ? normalizeSelectedSubSources(source.selectedSubSources)
+              : old.selectedSubSources,
           lastSeenCipher: source.lastSeenCipher ?? old.lastSeenCipher,
           deletedAt: undefined,
         };
         return { sources: state.sources.map((s, i) => (i === idx ? merged : s)) };
       }
-      return { sources: [...state.sources, source] };
+      const normalizedNew: SearchSource = {
+        ...source,
+        username: source.username || undefined,
+        password: source.password || undefined,
+        selectedSubSources: normalizeSelectedSubSources(source.selectedSubSources),
+      };
+      return { sources: [...state.sources, normalizedNew] };
     });
+    if (sessionIdToClear) {
+      clearSearchSourceSession(sessionIdToClear);
+    }
     const env = getReplicaPersistEnv();
     if (env) void get().saveSearchSources(env);
   },
@@ -287,6 +335,7 @@ export const useSearchSourceStore = create<SearchSourceStoreState>((set, get) =>
   softDeleteByContentId: (contentId) => {
     const target = get().sources.find((s) => s.contentId === contentId && !s.deletedAt);
     if (!target) return;
+    clearSearchSourceSession(target.id);
     set((state) => ({
       sources: state.sources.map((s) => (s.id === target.id ? { ...s, deletedAt: Date.now() } : s)),
     }));
@@ -309,7 +358,13 @@ export const useSearchSourceStore = create<SearchSourceStoreState>((set, get) =>
       if (backfilled !== persisted) {
         await get().saveSearchSources(_envConfig);
         for (const s of backfilled) {
-          if (s.contentId && !s.deletedAt) publishSearchSourceUpsert(s);
+          if (s.contentId && !s.deletedAt) {
+            publishSearchSourceUpsert(
+              s,
+              [],
+              s.selectedSubSources === undefined ? ['selectedSubSources'] : [],
+            );
+          }
         }
       }
     } catch (error) {

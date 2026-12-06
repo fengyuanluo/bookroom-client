@@ -72,6 +72,8 @@ vi.mock('@tauri-apps/plugin-http', () => ({
 }));
 
 import { BookImportError, importExternalCandidate } from '@/services/search/importPipeline';
+import { ExternalSourceError } from '@/services/bookroom/externalTransport';
+import { POPULAR_OPDS_SOURCE_ID } from '@/services/opds/popularCatalogs';
 
 const extSource: SearchSource = {
   id: 'ext-1',
@@ -220,7 +222,10 @@ describe('importExternalCandidate pipeline', () => {
 
   test.each([
     [404, undefined],
-  ])('falls back to client download + POST /api/v1/books multipart with metadata and cover on HTTP %i', async (status, problemType) => {
+    [422, '/problems/ssrf-blocked'],
+    [502, '/problems/upstream'],
+    [504, '/problems/upstream-timeout'],
+  ])('falls back to client download + POST /api/v1/books multipart with metadata and cover on HTTP %i (%s)', async (status, problemType) => {
     const realHash = 'b'.repeat(32);
     // Enable Tauri mode here so external requests route directly through mocked tauriFetch without web proxy
     h.isTauri = true;
@@ -298,11 +303,8 @@ describe('importExternalCandidate pipeline', () => {
     [413, undefined],
     [415, undefined],
     [422, '/problems/validation'],
-    [422, '/problems/ssrf-blocked'],
     [429, undefined],
-    [502, '/problems/upstream'],
     [503, undefined],
-    [504, '/problems/upstream-timeout'],
   ])('does NOT fall back on HTTP %i (%s) and throws BookImportError', async (status, problemType) => {
     h.fetchMock.mockResolvedValueOnce(
       new Response(JSON.stringify({ type: problemType, detail: 'Non-fallback error' }), {
@@ -419,5 +421,123 @@ describe('importExternalCandidate pipeline', () => {
     expect(result.book.metadata?.description).toBe('科幻小说');
     expect(result.book.coverHash).toBe('cov-hash-1');
     expect(h.upsertBook).toHaveBeenCalledTimes(1);
+  });
+
+  test('rethrows ExternalSourceError from postPrimaryBookImport without duplicate fallback auth (CLI-P1-08)', async () => {
+    h.isTauri = true;
+    localStorage.removeItem('bookroom:extSession:ext-1');
+    let loginAttempts = 0;
+    h.extFetchMock.mockImplementation(async (url: string) => {
+      if (url.endsWith('/api/v1/auth/login')) {
+        loginAttempts += 1;
+        return new Response(JSON.stringify({ detail: 'Invalid credentials' }), { status: 401 });
+      }
+      return new Response('unexpected', { status: 500 });
+    });
+
+    await expect(
+      importExternalCandidate({
+        candidate: makeCandidate(),
+        appService: makeAppService(),
+        envConfig: makeEnvConfig(),
+        settings: baseSettings,
+      }),
+    ).rejects.toBeInstanceOf(ExternalSourceError);
+    expect(loginAttempts).toBe(1);
+    expect(h.fetchMock).not.toHaveBeenCalled();
+  });
+
+  test('does not send external Bearer JWT to cross-origin filePath URLs in postPrimaryBookImport (CLI-P2-11)', async () => {
+    const realHash = 'e'.repeat(32);
+    h.fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === 'https://main.example.com/api/v1/books/import') {
+        const body = JSON.parse(init!.body as string) as Record<string, unknown>;
+        expect(body['url']).toBe('https://cdn.other.example/books/book-1.epub');
+        expect(body['headers']).toBeUndefined();
+        return new Response(
+          JSON.stringify({
+            hash: realHash,
+            format: 'EPUB',
+            size: 1000,
+            title: '三体',
+            authors: ['刘慈欣'],
+            hasCover: false,
+            addedAt: '2026-01-01T00:00:00Z',
+            updatedAt: '2026-01-01T00:00:00Z',
+          }),
+          { status: 201 },
+        );
+      }
+      return new Response('ok', { status: 200 });
+    });
+
+    const result = await importExternalCandidate({
+      candidate: makeCandidate({
+        filePath: 'https://cdn.other.example/books/book-1.epub',
+        hasCover: false,
+        coverPath: undefined,
+      }),
+      appService: makeAppService(),
+      envConfig: makeEnvConfig(),
+      settings: baseSettings,
+    });
+    expect(result.via).toBe('server-import');
+  });
+
+  test('extracts ManyBooks /download links without trailing slash from detail HTML (CLI-P2-13)', async () => {
+    h.isTauri = true;
+    h.currentRemote = 'local';
+    const localHash = 'f'.repeat(32);
+
+    h.extFetchMock.mockImplementation(async (url: string) => {
+      if (url === 'https://manybooks.net/titles/sample') {
+        return new Response(
+          '<html><body><a href="/book/12345/download?format=epub">Download EPUB</a></body></html>',
+          { status: 200, headers: { 'content-type': 'text/html' } },
+        );
+      }
+      if (url === 'https://manybooks.net/book/12345/download?format=epub') {
+        return new Response(new Blob(['PK-epub-bytes'], { type: 'application/epub+zip' }), {
+          status: 200,
+        });
+      }
+      return new Response('not found', { status: 404 });
+    });
+    h.ingestFile.mockResolvedValueOnce({
+      hash: localHash,
+      format: 'EPUB',
+      title: 'Sample',
+      author: 'Author',
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+    const result = await importExternalCandidate({
+      candidate: makeCandidate({
+        topSourceId: POPULAR_OPDS_SOURCE_ID,
+        subSourceId: 'manybooks',
+        detailUrl: 'https://manybooks.net/titles/sample',
+        directDownload: false,
+        hasCover: false,
+        coverPath: undefined,
+        source: {
+          id: POPULAR_OPDS_SOURCE_ID,
+          name: 'Online Catalogs',
+          url: 'https://opds.readest.local',
+          enabled: true,
+          anonymous: true,
+        },
+      }),
+      appService: makeAppService(),
+      envConfig: makeEnvConfig(),
+      settings: baseSettings,
+    });
+
+    expect(result.via).toBe('local-ingest');
+    expect(
+      h.extFetchMock.mock.calls.some(
+        (c) => c[0] === 'https://manybooks.net/book/12345/download?format=epub',
+      ),
+    ).toBe(true);
   });
 });
