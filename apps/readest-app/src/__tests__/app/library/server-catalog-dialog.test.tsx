@@ -199,9 +199,9 @@ describe('BookRoomCatalogBrowser', () => {
       );
 
       await waitFor(() => expect(screen.getByTestId('cover-b1')).toBeTruthy());
-      expect(observeCallbacks.length).toBeGreaterThan(0);
+      await waitFor(() => expect(observeCallbacks.length).toBeGreaterThan(0));
 
-      observeCallbacks[0]!(
+      observeCallbacks[observeCallbacks.length - 1]!(
         [{ isIntersecting: true } as IntersectionObserverEntry],
         {} as IntersectionObserver,
       );

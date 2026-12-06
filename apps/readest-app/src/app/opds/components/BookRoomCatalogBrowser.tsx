@@ -1265,6 +1265,9 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
       catalogLoading ||
       error ||
       loadMoreError ||
+      items.length === 0 ||
+      missingExplicitExternalSource ||
+      waitingForExplicitExternalSource ||
       typeof IntersectionObserver === 'undefined'
     ) {
       return;
@@ -1283,7 +1286,18 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
     );
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [nextCursor, loadingMore, loading, catalogLoading, error, loadMoreError, handleLoadMore]);
+  }, [
+    nextCursor,
+    loadingMore,
+    loading,
+    catalogLoading,
+    error,
+    loadMoreError,
+    items.length,
+    missingExplicitExternalSource,
+    waitingForExplicitExternalSource,
+    handleLoadMore,
+  ]);
 
   // Trigger 2: Post-render viewport-fill check when short pages don't fill the scroll container yet.
   useEffect(() => {
