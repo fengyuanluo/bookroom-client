@@ -394,12 +394,40 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   const primaryServerEnabled = currentRemote === 'bookroom' && !!user;
   const serverSearchEnabled =
     primaryServerEnabled || enabledExternalSources.length > 0 || popularCatalogSearchEnabled;
+  const skipShelfEval = Boolean(queryTerm && !contentSearch?.query.trim());
+  const pageDurations = useMedianPageDurationsSecs(
+    libraryBooks,
+    showTimeRemaining && !skipShelfEval,
+  );
   const localFallbackMatches = useMemo(
     () =>
       queryTerm && !primaryServerEnabled
-        ? visibleBooks.filter(createBookFilter(queryTerm))
+        ? visibleBooks
+            .filter(createBookFilter(queryTerm))
+            .sort(
+              createBookSorter(
+                globalSort.by,
+                uiLanguage,
+                globalSort.thenBy,
+                globalSort.ascending,
+                globalSort.thenAscending,
+                pageDurations,
+                globalSortOrder,
+              ),
+            )
         : undefined,
-    [queryTerm, primaryServerEnabled, visibleBooks],
+    [
+      queryTerm,
+      primaryServerEnabled,
+      visibleBooks,
+      globalSort.by,
+      globalSort.thenBy,
+      globalSort.ascending,
+      globalSort.thenAscending,
+      uiLanguage,
+      pageDurations,
+      globalSortOrder,
+    ],
   );
   const serverSearch = useServerBookSearch(queryTerm, serverSearchEnabled, libraryBooks, {
     primaryEnabled: primaryServerEnabled,
@@ -447,11 +475,6 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   }, [libraryBooks, pendingModalBooks]);
 
   const manualGroupName = groupBy === LibraryGroupByType.Group ? getGroupName(groupId) : undefined;
-  const skipShelfEval = Boolean(queryTerm && !contentSearch?.query.trim());
-  const pageDurations = useMedianPageDurationsSecs(
-    libraryBooks,
-    showTimeRemaining && !skipShelfEval,
-  );
   const today = useBookshelfDate(definitions);
   const rawMatches = useMemo(
     () => (skipShelfEval ? null : matchBookshelves(visibleBooks, definitions, today)),

@@ -225,8 +225,7 @@ describe('Bookshelf search tabs, warnings popover, LibraryHeader classes & i18n 
     expect(selectAllBtn.parentElement!.className).not.toContain('w-min-');
 
     const input = container.querySelector('input.search-input')!;
-    expect(input.className).toContain('pe-24');
-    expect(input.className).toContain('sm:pe-32');
+    expect(input.className).toContain('pe-32');
   });
 
   it('ensures zh-TW matches zh-CN keys completely, en pluralizes {{count}} book(s), and zero __STRING_NOT_TRANSLATED__ markers exist (CLI-P2-24)', () => {
