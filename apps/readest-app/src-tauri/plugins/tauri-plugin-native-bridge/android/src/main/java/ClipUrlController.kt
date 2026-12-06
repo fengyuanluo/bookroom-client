@@ -302,6 +302,8 @@ class ClipUrlController(
         val settings: WebSettings = wv.settings
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
+        settings.allowFileAccess = false
+        settings.allowContentAccess = false
         settings.userAgentString = BROWSER_USER_AGENT
         settings.loadsImagesAutomatically = true
         settings.mediaPlaybackRequiresUserGesture = true

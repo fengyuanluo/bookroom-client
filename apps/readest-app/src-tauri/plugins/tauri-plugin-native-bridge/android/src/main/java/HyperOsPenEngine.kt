@@ -52,7 +52,7 @@ class HyperOsPenEngine(context: Context) : PenEngine, ServiceConnection {
             runCatching { call(it, SET_FEATURE) { writeInt(TOUCH_GESTURES); writeInt(0) } }
             runCatching { call(it, UNREGISTER) {} }
         }
-        context.unbindService(this)
+        runCatching { context.unbindService(this) }
         bound = false
         service = null
         registered = false

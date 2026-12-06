@@ -32,14 +32,18 @@ jobs:
         with:
           retries: 3
           script: |
-            const { data } = await github.rest.repos.getLatestRelease({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-            })
-            core.setOutput('release_id', data.id);
-            core.setOutput('release_tag', data.tag_name);
-            core.setOutput('release_title', data.name);
-            core.setOutput('release_url', data.html_url);
+            const release =
+              context.payload.release ||
+              (
+                await github.rest.repos.getLatestRelease({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                })
+              ).data;
+            core.setOutput('release_id', release.id);
+            core.setOutput('release_tag', release.tag_name);
+            core.setOutput('release_title', release.name || release.tag_name);
+            core.setOutput('release_url', release.html_url);
       - name: get release notes
         id: get-release-notes
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
@@ -644,14 +648,16 @@ jobs:
         if: matrix.config.os == 'windows-latest'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         shell: bash
         run: |
-          # Use -f so curl fails on HTTP errors instead of writing the 404 body
-          # ("Not Found") into latest.json and clobbering the release asset with
-          # invalid JSON, which then breaks tauri-action's updater merge on every
-          # subsequent build.
-          if ! curl -fsSL --retry 5 --retry-all-errors https://github.com/${{ github.repository }}/releases/latest/download/latest.json -o latest.json; then
-            echo "::error::Failed to download existing latest.json; aborting to avoid clobbering the release asset."
+          set -euo pipefail
+          tag=${{ needs.get-release.outputs.release_tag }}
+          # Fetch latest.json from the target release tag rather than
+          # /releases/latest/ (which points to an older release on backports
+          # or 404s on the first release).
+          if ! .github/scripts/retry.sh gh release download "$tag" --pattern "latest.json" --clobber; then
+            echo "::error::Failed to download existing latest.json for release $tag; aborting to avoid clobbering the release asset."
             exit 1
           fi
           if ! jq empty latest.json 2>/dev/null; then
@@ -688,7 +694,7 @@ jobs:
   # desktop legs that also rewrite latest.json) never race on the asset.
   update-android-latest-json:
     needs: [get-release, build-tauri]
-    if: ${{ !cancelled() }}
+    if: ${{ needs.build-tauri.result == 'success' }}
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -701,23 +707,39 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
+          RELEASE_NOTE: ${{ needs.get-release.outputs.release_note }}
         run: |
           set -euo pipefail
-          # Use -f so curl fails on HTTP errors instead of writing the 404 body
-          # ("Not Found") into latest.json and clobbering the release asset with
-          # invalid JSON, which then breaks tauri-action's updater merge on every
-          # subsequent build.
-          if ! curl -fsSL --retry 5 --retry-all-errors https://github.com/${{ github.repository }}/releases/latest/download/latest.json -o latest.json; then
-            echo "::error::Failed to download existing latest.json; aborting to avoid clobbering the release asset."
-            exit 1
-          fi
-          if ! jq empty latest.json 2>/dev/null; then
-            echo "::error::Existing latest.json is not valid JSON; aborting."
-            exit 1
-          fi
-
           tag=${{ needs.get-release.outputs.release_tag }}
           version=${{ needs.get-release.outputs.release_version }}
+
+          # Inspect the target release $tag directly instead of /releases/latest/
+          # (which 404s on a first release and pulls stale assets on backports).
+          # If latest.json does not exist yet on $tag, seed a clean manifest.
+          assets_json=$(mktemp)
+          trap 'rm -f "$assets_json"' EXIT
+          for attempt in 1 2 3 4 5; do
+            if gh release view "$tag" --json assets > "$assets_json"; then
+              break
+            fi
+            if [ "$attempt" -eq 5 ]; then
+              echo "::error::Failed to inspect release $tag assets."
+              exit 1
+            fi
+            sleep $((attempt * 5))
+          done
+
+          if jq -e '.assets | any(.name == "latest.json")' "$assets_json" >/dev/null; then
+            .github/scripts/retry.sh gh release download "$tag" --pattern "latest.json" --clobber
+            if ! jq empty latest.json 2>/dev/null; then
+              echo "::error::Existing latest.json on release $tag is not valid JSON; aborting."
+              exit 1
+            fi
+          else
+            jq -n --arg version "$version" --arg notes "$RELEASE_NOTE" \
+              '{version: $version, pub_date: (now | todateiso8601), notes: $notes, platforms: {}}' > latest.json
+          fi
+
           .github/scripts/retry.sh gh release download "$tag" --pattern "BookRoom_${version}_*.apk.sig" --clobber
 
           for arch in arm64 armv7 legacy; do
@@ -727,7 +749,7 @@ jobs:
             jq --arg url "https://github.com/${{ github.repository }}/releases/download/${tag}/${apk}" \
                 --arg sig "$sig" \
                 --arg key "android-${arch}" \
-                '.platforms[$key] = {signature: $sig, url: $url}' latest.json > tmp.$$.json && mv tmp.$$.json latest.json
+                '.platforms = ((.platforms // {}) + {($key): {signature: $sig, url: $url}})' latest.json > tmp.$$.json && mv tmp.$$.json latest.json
           done
           # Clients released before the per-ABI split look up android-universal
           # on every non-arm64 device; most of those are armv7.

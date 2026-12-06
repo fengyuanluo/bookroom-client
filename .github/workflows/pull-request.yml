@@ -77,6 +77,9 @@ jobs:
           filters: |
             tauri:
               - 'apps/readest-app/src-tauri/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - 'Cargo.cef.lock'
       # Unconditional: the check must also run when its own source
       # (scripts/check-eink-identity-sync.mjs) changes, which the tauri
       # paths-filter above does not match.
@@ -421,6 +424,9 @@ jobs:
           filters: |
             tauri:
               - 'apps/readest-app/src-tauri/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - 'Cargo.cef.lock'
               - 'apps/readest-app/src/**/*.tauri.test.ts'
               - 'apps/readest-app/vitest.tauri.config.mts'
               - 'apps/readest-app/vitest.tauri.setup.ts'

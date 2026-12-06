@@ -519,6 +519,16 @@ class NativeBridgePlugin(private val activity: Activity): Plugin(activity) {
             }
 
             Intent.ACTION_SEND -> {
+                // Browsers share article URLs as ACTION_SEND with type
+                // "text/plain" and the URL in EXTRA_TEXT. File shares put a
+                // content:// URI in EXTRA_STREAM. Try text first so cold-start
+                // shared URLs also go through emitOrQueue(); on a miss fall
+                // back to the file stream.
+                val sharedUrl = extractSharedHttpUrl(intent)
+                if (sharedUrl != null) {
+                    emitSharedIntentStrings("SEND", listOf(sharedUrl))
+                    return
+                }
                 // System share-sheet → "Send to Readest" (single file).
                 // The URI lives on EXTRA_STREAM, not on intent.data, which
                 // is why the previous data-only handler never saw share
@@ -588,11 +598,23 @@ class NativeBridgePlugin(private val activity: Activity): Plugin(activity) {
     private val pendingEvents: MutableMap<String, MutableList<JSObject>> = mutableMapOf()
     private val pendingEventsLock = Any()
 
+    private fun extractSharedHttpUrl(intent: Intent): String? {
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim() ?: return null
+        // Browsers usually share just the URL, but some prepend a page
+        // title or a tracker preamble. Pick the first http(s) token.
+        return text.split(Regex("\\s+"))
+            .firstOrNull { it.startsWith("http://") || it.startsWith("https://") }
+    }
+
     private fun emitSharedIntent(action: String, uris: List<Uri>) {
+        emitSharedIntentStrings(action, uris.map { it.toString() })
+    }
+
+    private fun emitSharedIntentStrings(action: String, urlStrings: List<String>) {
         val payload = JSObject().apply {
             put("action", action)
             val arr = JSArray()
-            uris.forEach { arr.put(it.toString()) }
+            urlStrings.forEach { arr.put(it) }
             put("urls", arr)
         }
         emitOrQueue("shared-intent", payload)
@@ -1378,6 +1400,7 @@ class NativeBridgePlugin(private val activity: Activity): Plugin(activity) {
                 if (pathParts.isNotEmpty()) {
                     result.put("path", pathParts[0])
                     invoke.resolve(result)
+                    return
                 }
             }
         }

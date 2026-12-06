@@ -97,6 +97,18 @@ class WebBrowserController(
         private const val MENU_COPY_LINK = 3
         private const val MENU_SIGN_OUT = 4
         private const val MENU_CLIP_PAGE = 5
+        private const val MAX_UNIQUE_FILE_ATTEMPTS = 10_000
+        private val BLOCKED_EXTERNAL_SCHEMES = setOf(
+            "intent",
+            "android-app",
+            "file",
+            "content",
+            "javascript",
+            "vbscript",
+            "data",
+            "blob",
+            "about",
+        )
     }
 
     private val activityRef = WeakReference(activity)
@@ -325,8 +337,22 @@ class WebBrowserController(
     }
 
     private fun openExternal(act: Activity, url: String) {
+        val uri = try {
+            Uri.parse(url)
+        } catch (e: Exception) {
+            Log.w(TAG, "invalid external url: $url", e)
+            return
+        }
+        val scheme = uri.scheme?.lowercase()
+        if (scheme.isNullOrBlank() || scheme in BLOCKED_EXTERNAL_SCHEMES) {
+            Log.w(TAG, "blocked external scheme: $scheme")
+            return
+        }
         try {
-            act.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE)
+            }
+            act.startActivity(intent)
         } catch (e: Exception) {
             Log.w(TAG, "no activity for $url", e)
         }
@@ -414,6 +440,8 @@ class WebBrowserController(
         val settings: WebSettings = wv.settings
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
+        settings.allowFileAccess = false
+        settings.allowContentAccess = false
         settings.userAgentString = ClipUrlController.BROWSER_USER_AGENT
         settings.loadsImagesAutomatically = true
         settings.mediaPlaybackRequiresUserGesture = true
@@ -486,9 +514,16 @@ class WebBrowserController(
             override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
                 val transport = resultMsg.obj as? WebView.WebViewTransport ?: return false
                 val temp = WebView(act)
+                temp.settings.allowFileAccess = false
+                temp.settings.allowContentAccess = false
                 temp.webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean {
-                        view.loadUrl(request.url.toString())
+                        val scheme = request.url.scheme?.lowercase()
+                        if (scheme == "http" || scheme == "https") {
+                            view.loadUrl(request.url.toString())
+                        } else {
+                            Log.w(TAG, "blocked popup scheme: $scheme")
+                        }
                         mainHandler.post { temp.destroy() }
                         return true
                     }
@@ -509,37 +544,55 @@ class WebBrowserController(
     private fun startDownload(url: String, userAgent: String?, contentDisposition: String?, mimeType: String?) {
         val filename = sanitizeFilename(URLUtil.guessFileName(url, contentDisposition, mimeType))
         val dirPath = args.downloadDir
-        if (dirPath.isNullOrBlank() || url.startsWith("blob:") || url.startsWith("data:")) {
+        val scheme = Uri.parse(url).scheme?.lowercase()
+        if (dirPath.isNullOrBlank() || (scheme != "http" && scheme != "https")) {
             setStatus("failed", filename, null)
             onDownload(WebBrowserDownloadEvent(url, "", filename, false, "Unsupported download URL"))
             return
         }
-        val dir = File(dirPath)
-        dir.mkdirs()
-        val dest = uniqueFile(dir, filename)
-        setStatus("downloading", dest.name, null)
+        setStatus("downloading", filename, null)
         val cookie = CookieManager.getInstance().getCookie(url)
         Thread {
+            var dest: File? = null
             var error: String? = null
+            var conn: HttpURLConnection? = null
             try {
-                val conn = URL(url).openConnection() as HttpURLConnection
-                conn.instanceFollowRedirects = true
-                conn.connectTimeout = 15_000
-                conn.readTimeout = 60_000
-                if (!userAgent.isNullOrEmpty()) conn.setRequestProperty("User-Agent", userAgent)
-                if (!cookie.isNullOrEmpty()) conn.setRequestProperty("Cookie", cookie)
-                val code = conn.responseCode
+                val dir = File(dirPath)
+                if (!dir.exists() && !dir.mkdirs() && !dir.isDirectory) {
+                    throw IOException("Could not create download directory")
+                }
+                val reserved = uniqueFile(dir, filename)
+                dest = reserved
+                if (reserved.name != filename) {
+                    mainHandler.post {
+                        if (!finished) setStatus("downloading", reserved.name, null)
+                    }
+                }
+                val connection = URL(url).openConnection() as HttpURLConnection
+                conn = connection
+                connection.instanceFollowRedirects = true
+                connection.connectTimeout = 15_000
+                connection.readTimeout = 60_000
+                if (!userAgent.isNullOrEmpty()) connection.setRequestProperty("User-Agent", userAgent)
+                if (!cookie.isNullOrEmpty()) connection.setRequestProperty("Cookie", cookie)
+                val code = connection.responseCode
                 if (code !in 200..299) throw IOException("HTTP $code")
-                conn.inputStream.use { input -> FileOutputStream(dest).use { output -> input.copyTo(output) } }
+                connection.inputStream.use { input ->
+                    FileOutputStream(reserved).use { output -> input.copyTo(output) }
+                }
             } catch (e: Exception) {
                 Log.w(TAG, "download failed: $url", e)
-                dest.delete()
+                dest?.delete()
                 error = e.message ?: "Download failed"
+            } finally {
+                conn?.disconnect()
             }
             val success = error == null
+            val resolvedPath = dest?.absolutePath ?: ""
+            val resolvedName = dest?.name ?: filename
             mainHandler.post {
-                if (!success) setStatus("failed", dest.name, null)
-                onDownload(WebBrowserDownloadEvent(url, dest.absolutePath, dest.name, success, error))
+                if (!success) setStatus("failed", resolvedName, null)
+                onDownload(WebBrowserDownloadEvent(url, resolvedPath, resolvedName, success, error))
             }
         }.start()
     }
@@ -558,16 +611,11 @@ class WebBrowserController(
         val dot = name.lastIndexOf('.')
         val stem = if (dot > 0) name.substring(0, dot) else name
         val ext = if (dot > 0) name.substring(dot) else ""
-        var n = 0
-        while (true) {
+        for (n in 0 until MAX_UNIQUE_FILE_ATTEMPTS) {
             val candidate = if (n == 0) File(dir, name) else File(dir, "$stem ($n)$ext")
-            try {
-                if (candidate.createNewFile()) return candidate
-            } catch (e: IOException) {
-                Log.w(TAG, "reserve failed: ${candidate.name}", e)
-            }
-            n++
+            if (candidate.createNewFile()) return candidate
         }
+        throw IOException("Could not allocate unique filename for $name")
     }
 
     // MARK: lifecycle
