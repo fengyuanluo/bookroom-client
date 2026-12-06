@@ -3230,5 +3230,8 @@
   "Primary Library": "主书库",
   "Protocol": "协议",
   "Search Source": "搜索源",
-  "Search source not found.": "未找到该搜索源。"
+  "Search source not found.": "未找到该搜索源。",
+  "Precision": "精准搜索",
+  "Filter out unrelated matches and boost exact titles": "过滤无关结果并优先显示精确匹配",
+  "Update order": "更新排序"
 }

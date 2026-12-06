@@ -488,5 +488,8 @@
   "Primary Library": "Primary Library",
   "Protocol": "Protocol",
   "Search Source": "Search Source",
-  "Search source not found.": "Search source not found."
+  "Search source not found.": "Search source not found.",
+  "Precision": "Precision",
+  "Filter out unrelated matches and boost exact titles": "Filter out unrelated matches and boost exact titles",
+  "Update order": "Update order"
 }

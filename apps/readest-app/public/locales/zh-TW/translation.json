@@ -3230,5 +3230,8 @@
   "Primary Library": "主書庫",
   "Protocol": "協定",
   "Search Source": "搜尋源",
-  "Search source not found.": "找不到該搜尋源。"
+  "Search source not found.": "找不到該搜尋源。",
+  "Precision": "精準搜尋",
+  "Filter out unrelated matches and boost exact titles": "過濾無關結果並優先顯示精確匹配",
+  "Update order": "更新排序"
 }
