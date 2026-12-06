@@ -129,6 +129,16 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
   const historyId = useId();
   const [historyOpen, setHistoryOpen] = useState(false);
   const [searchHistory, setSearchHistory] = useState<string[]>([]);
+  const [isCompactPlaceholder, setIsCompactPlaceholder] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth < 480,
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const update = () => setIsCompactPlaceholder(window.innerWidth < 480);
+    update();
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, []);
   const matchingHistory = searchHistory.filter((term) =>
     term.toLocaleLowerCase().includes(searchQuery.trim().toLocaleLowerCase()),
   );
@@ -263,13 +273,15 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
                 }
               }}
               placeholder={
-                searchTarget === 'text'
-                  ? _('Search contents in {{count}} Book(s)...', { count: currentBooksCount })
-                  : currentBooksCount > 1
-                    ? _('Search in {{count}} Book(s)...', {
-                        count: currentBooksCount,
-                      })
-                    : _('Search Books...')
+                isCompactPlaceholder
+                  ? _('Search...')
+                  : searchTarget === 'text'
+                    ? _('Search contents in {{count}} Book(s)...', { count: currentBooksCount })
+                    : currentBooksCount > 1
+                      ? _('Search in {{count}} Book(s)...', {
+                          count: currentBooksCount,
+                        })
+                      : _('Search Books...')
               }
               onChange={handleSearchChange}
               spellCheck='false'
@@ -402,7 +414,7 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
                         type='button'
                         data-history-term
                         className='hover:bg-base-200 focus-visible:ring-base-content/15 flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-md px-3 text-start transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2'
-                        onClick={() => applySearch(term)}
+                        onClick={() => applySearch(term, { blurOnMobile: true })}
                       >
                         <MdHistory
                           aria-hidden='true'

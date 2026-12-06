@@ -431,6 +431,12 @@
   "Free": "Free",
   "{{count}} ch": "{{count}} ch",
   "Importing…": "Importing…",
+  "Importing...": "Importing...",
   "Opening…": "Opening…",
-  "Adding…": "Adding…"
+  "Adding…": "Adding…",
+  "Proxied": "Proxied",
+  "Connected ({{latency}} ms)": "Connected ({{latency}} ms)",
+  "Searching across sources…": "Searching across sources…",
+  "Search...": "Search...",
+  "Source failed or is incomplete. Please try switching to another source.": "Source failed or is incomplete. Please try switching to another source."
 }

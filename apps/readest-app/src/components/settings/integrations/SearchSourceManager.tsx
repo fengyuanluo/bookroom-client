@@ -617,27 +617,52 @@ const SearchSourceManager: React.FC<SearchSourceManagerProps> = ({ onBack }) => 
               const isTesting = Boolean(testingIds[source.id]);
               return (
                 <div key={source.id} className='flex flex-col gap-2 px-4 py-3'>
-                  <div className='flex items-center justify-between gap-2'>
+                  {/* Row 1: Name, badges, URL + Enable switch */}
+                  <div className='flex items-start justify-between gap-3'>
                     <div className='min-w-0 flex-1'>
-                      <div className='flex items-center gap-2'>
+                      <div className='flex min-w-0 flex-wrap items-center gap-1.5'>
                         <span className='truncate text-sm font-medium'>{source.name}</span>
                         {source.group && (
-                          <span className='badge badge-ghost badge-xs'>{source.group}</span>
+                          <span className='badge badge-ghost badge-xs shrink-0'>
+                            {source.group}
+                          </span>
                         )}
                         {source.anonymous && (
-                          <span className='badge badge-outline badge-xs'>{_('Public')}</span>
+                          <span className='badge badge-outline badge-xs shrink-0'>
+                            {_('Public')}
+                          </span>
+                        )}
+                        {source.viaProxy && isTauriAppPlatform() && (
+                          <span className='badge badge-info badge-outline badge-xs shrink-0'>
+                            {_('Proxied')}
+                          </span>
                         )}
                       </div>
-                      <div className='text-base-content/60 truncate text-xs'>{source.url}</div>
+                      <div className='text-base-content/60 mt-0.5 truncate text-xs'>
+                        {source.url}
+                      </div>
                     </div>
 
-                    <div className='flex shrink-0 items-center gap-1'>
+                    <input
+                      type='checkbox'
+                      role='switch'
+                      aria-label={_('Enable {{name}}', { name: source.name })}
+                      aria-checked={source.enabled}
+                      checked={source.enabled}
+                      onChange={() => void handleToggleEnabled(source)}
+                      className='toggle toggle-sm mt-0.5 shrink-0'
+                    />
+                  </div>
+
+                  {/* Row 2: Reorder & management actions */}
+                  <div className='flex items-center justify-between gap-2 pt-0.5'>
+                    <div className='flex items-center gap-1'>
                       <button
                         type='button'
                         aria-label={_('Move up')}
                         disabled={idx === 0}
                         onClick={() => void handleMove(idx, -1)}
-                        className='btn btn-ghost btn-xs h-7 min-h-7 w-7 p-0 disabled:opacity-30'
+                        className='btn btn-ghost btn-xs h-8 min-h-8 w-8 p-0 disabled:opacity-30'
                       >
                         <MdArrowUpward className='h-4 w-4' />
                       </button>
@@ -646,16 +671,19 @@ const SearchSourceManager: React.FC<SearchSourceManagerProps> = ({ onBack }) => 
                         aria-label={_('Move down')}
                         disabled={idx === sources.length - 1}
                         onClick={() => void handleMove(idx, 1)}
-                        className='btn btn-ghost btn-xs h-7 min-h-7 w-7 p-0 disabled:opacity-30'
+                        className='btn btn-ghost btn-xs h-8 min-h-8 w-8 p-0 disabled:opacity-30'
                       >
                         <MdArrowDownward className='h-4 w-4' />
                       </button>
+                    </div>
+
+                    <div className='flex items-center gap-1'>
                       <button
                         type='button'
                         aria-label={_('Test Connection')}
                         disabled={isTesting}
                         onClick={() => void handleTestConnection(source)}
-                        className='btn btn-ghost btn-xs h-7 min-h-7 gap-1 px-2 text-xs'
+                        className='btn btn-ghost btn-xs h-8 min-h-8 gap-1 px-2.5 text-xs'
                       >
                         {isTesting ? (
                           <span className='loading loading-spinner loading-xs' />
@@ -668,7 +696,7 @@ const SearchSourceManager: React.FC<SearchSourceManagerProps> = ({ onBack }) => 
                         type='button'
                         aria-label={_('Edit')}
                         onClick={() => openEditForm(source)}
-                        className='btn btn-ghost btn-xs h-7 min-h-7 w-7 p-0'
+                        className='btn btn-ghost btn-xs h-8 min-h-8 w-8 p-0'
                       >
                         <MdEdit className='h-4 w-4' />
                       </button>
@@ -676,28 +704,23 @@ const SearchSourceManager: React.FC<SearchSourceManagerProps> = ({ onBack }) => 
                         type='button'
                         aria-label={_('Delete')}
                         onClick={() => void handleDelete(source)}
-                        className='btn btn-ghost btn-xs text-error h-7 min-h-7 w-7 p-0'
+                        className='btn btn-ghost btn-xs text-error h-8 min-h-8 w-8 p-0'
                       >
                         <MdDeleteOutline className='h-4 w-4' />
                       </button>
-                      <input
-                        type='checkbox'
-                        role='switch'
-                        aria-label={_('Enable {{name}}', { name: source.name })}
-                        aria-checked={source.enabled}
-                        checked={source.enabled}
-                        onChange={() => void handleToggleEnabled(source)}
-                        className='toggle toggle-sm ms-1'
-                      />
                     </div>
                   </div>
                   {testRes && (
                     <div className={clsx('text-xs', testRes.ok ? 'text-success' : 'text-error')}>
                       {testRes.ok
-                        ? _('Connected ({{latency}} ms · {{count}} books)', {
-                            latency: testRes.latencyMs,
-                            count: testRes.totalBooks ?? 0,
-                          })
+                        ? testRes.totalBooks && testRes.totalBooks > 0
+                          ? _('Connected ({{latency}} ms · {{count}} books)', {
+                              latency: testRes.latencyMs,
+                              count: testRes.totalBooks,
+                            })
+                          : _('Connected ({{latency}} ms)', {
+                              latency: testRes.latencyMs,
+                            })
                         : _('Connection failed ({{latency}} ms): {{error}}', {
                             latency: testRes.latencyMs,
                             error: testRes.error || _('Unknown error'),

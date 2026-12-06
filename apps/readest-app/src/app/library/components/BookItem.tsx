@@ -18,6 +18,7 @@ import { useResponsiveSize } from '@/hooks/useResponsiveSize';
 import { LibraryCoverFitType, LibraryViewModeType } from '@/types/settings';
 import { navigateToLogin } from '@/utils/nav';
 import { syncsBookToBookRoom } from '@/services/sync/cloudSyncProvider';
+import { hasServerBookCover } from '@/services/bookroom/api';
 import { getBookAggregatedWork, isExternalSearchBook } from '@/services/search/types';
 import { formatAuthors, formatDescription, formatSeries } from '@/utils/book';
 import { INDETERMINATE_PROGRESS } from '@/utils/transfer';
@@ -96,12 +97,22 @@ const BookItem: React.FC<BookItemProps> = ({
 
   const isExternal = isExternalSearchBook(book);
   const searchWork = getBookAggregatedWork(book);
+  const hasRealCoverImage =
+    !settings.libraryHideCovers &&
+    (Boolean(book.metadata?.coverImageUrl || book.coverImageUrl || hasServerBookCover(book)) ||
+      (!isExternal && Boolean(book.coverHash)));
   const searchBadgeLabel = searchWork
-    ? searchWork.inPrimaryLibrary
-      ? _('In Library')
-      : searchWork.sourceCount > 1
-        ? `${book.format} · ${_('{{count}} sources', { count: searchWork.sourceCount })}`
-        : book.format
+    ? hasRealCoverImage
+      ? searchWork.inPrimaryLibrary
+        ? _('In Library')
+        : searchWork.sourceCount > 1
+          ? `${book.format} · ${_('{{count}} sources', { count: searchWork.sourceCount })}`
+          : book.format
+      : searchWork.inPrimaryLibrary
+        ? _('In Library')
+        : searchWork.sourceCount > 1
+          ? _('{{count}} sources', { count: searchWork.sourceCount })
+          : null
     : null;
 
   // One condition drives both the cover overlay and the hiding of the row's
@@ -167,7 +178,7 @@ const BookItem: React.FC<BookItemProps> = ({
           </span>
         )}
         {searchBadgeLabel && (
-          <span className='eink-bordered bg-base-100/90 text-base-content absolute bottom-1 start-1 max-w-[calc(100%-8px)] truncate rounded-sm px-1.5 py-0.5 text-[10px] font-medium leading-none shadow-sm'>
+          <span className='eink-bordered bg-base-100/90 text-base-content absolute right-1.5 top-1.5 max-w-[calc(100%-12px)] truncate rounded-sm px-1.5 py-0.5 text-[10px] font-medium leading-none shadow-sm'>
             {searchBadgeLabel}
           </span>
         )}

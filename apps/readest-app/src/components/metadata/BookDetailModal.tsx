@@ -543,27 +543,29 @@ const BookDetailModal: React.FC<BookDetailModalProps> = ({
             editMode ? 'sm:min-w-[600px] sm:max-w-[600px]' : 'sm:min-w-[480px] sm:max-w-[480px]',
             'sm:h-auto sm:max-h-[90%]',
           )}
-          contentClassName='px-6! py-4!'
+          contentClassName='px-0! py-0! my-0! flex min-h-0 flex-1 flex-col overflow-hidden!'
         >
-          <div className='flex w-full select-text items-start justify-center'>
+          <div className='flex min-h-0 w-full flex-1 select-text flex-col overflow-hidden'>
             {editMode && bookMeta ? (
-              <BookDetailEdit
-                book={displayBook}
-                metadata={editedMeta}
-                tags={editedTags}
-                fieldSources={fieldSources}
-                lockedFields={lockedFields}
-                fieldErrors={fieldErrors}
-                searchLoading={searchLoading}
-                onFieldChange={handleFieldChange}
-                onToggleFieldLock={handleToggleFieldLock}
-                onAutoRetrieve={handleAutoRetrieve}
-                onLockAll={handleLockAll}
-                onUnlockAll={handleUnlockAll}
-                onCancel={handleCancelEdit}
-                onReset={resetToOriginal}
-                onSave={handleSaveMetadata}
-              />
+              <div className='min-h-0 flex-1 overflow-y-auto px-6 py-4'>
+                <BookDetailEdit
+                  book={displayBook}
+                  metadata={editedMeta}
+                  tags={editedTags}
+                  fieldSources={fieldSources}
+                  lockedFields={lockedFields}
+                  fieldErrors={fieldErrors}
+                  searchLoading={searchLoading}
+                  onFieldChange={handleFieldChange}
+                  onToggleFieldLock={handleToggleFieldLock}
+                  onAutoRetrieve={handleAutoRetrieve}
+                  onLockAll={handleLockAll}
+                  onUnlockAll={handleUnlockAll}
+                  onCancel={handleCancelEdit}
+                  onReset={resetToOriginal}
+                  onSave={handleSaveMetadata}
+                />
+              </div>
             ) : (
               <BookDetailView
                 book={displayBook}

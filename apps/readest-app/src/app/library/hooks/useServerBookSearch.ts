@@ -299,9 +299,14 @@ export function useServerBookSearch(
       const updateProviderStatus = (patch: Partial<ProviderStatusEntry>) => {
         if (searchEpochRef.current !== epoch) return;
         setRaw((prev) => {
-          const nextStatuses = prev.providerStatuses.map((s) =>
-            s.sourceId === provider.id ? { ...s, ...patch } : s,
-          );
+          const nextStatuses = prev.providerStatuses.map((s) => {
+            if (s.sourceId !== provider.id) return s;
+            const mergedSubSourcesDone =
+              typeof patch.subSourcesDone === 'number'
+                ? Math.max(s.subSourcesDone ?? 0, patch.subSourcesDone)
+                : s.subSourcesDone;
+            return { ...s, ...patch, subSourcesDone: mergedSubSourcesDone };
+          });
           const anyActive = nextStatuses.some(isProviderActive);
           const { total, truncated } = computeAggregateMeta(nextStatuses);
           let nextStatus = prev.status;

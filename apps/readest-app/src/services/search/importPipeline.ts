@@ -77,10 +77,9 @@ export interface ImportCandidateResult {
   via: 'server-import' | 'client-upload' | 'local-ingest';
 }
 
-export const shouldFallbackImport = (status?: number, problemType?: string): boolean => {
+export const shouldFallbackImport = (status?: number, _problemType?: string): boolean => {
   if (!status || status === 0) return true;
-  if (status === 404 || status === 502) return true;
-  if (status === 422 && problemType?.includes('ssrf-blocked')) return true;
+  if (status === 404) return true;
   return false;
 };
 
@@ -266,11 +265,12 @@ async function postPrimaryBookImport(
     }
 
     if (!response.ok) {
+      const defaultMsg =
+        response.status === 502 || response.status === 504 || response.status === 422
+          ? 'Upstream source failed or is incomplete. Please try switching to another source.'
+          : response.statusText || `Import failed (${response.status})`;
       throw new BookImportError(
-        problem?.detail ||
-          problem?.title ||
-          response.statusText ||
-          `Import failed (${response.status})`,
+        problem?.detail || problem?.title || defaultMsg,
         response.status,
         problem?.type,
       );

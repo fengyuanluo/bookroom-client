@@ -334,6 +334,8 @@ export function alternateToSearchCandidate(
   const hash = alt.hash || alt.id || opts.fallbackBookId;
   const subSourceId = alt.sourceId || undefined;
   const subSourceName = alt.sourceName || undefined;
+  const upstreamSourceName =
+    (alt as { upstreamSourceName?: string }).upstreamSourceName || subSourceName;
   const hasCover = Boolean(alt.coverPath || opts.fallbackHasCover);
   const title = alt.title || opts.fallbackTitle;
   const authors = alt.authors?.length ? alt.authors : opts.fallbackAuthors;
@@ -352,6 +354,7 @@ export function alternateToSearchCandidate(
     topSourceName: opts.topSourceName,
     subSourceId,
     subSourceName,
+    upstreamSourceName,
     bookId,
     hash,
     format,
@@ -400,6 +403,9 @@ export function serverBookToCandidates(
   if (isSupportedServerFormat(item.format)) {
     const subSourceId = item.source?.id;
     const subSourceName = item.source?.name;
+    const upstreamSourceName =
+      (item.source as { upstreamSourceName?: string } | undefined)?.upstreamSourceName ||
+      subSourceName;
     const candidateId = [opts.topSourceId, subSourceId ?? '', item.hash, item.format].join(':');
 
     candidates.push({
@@ -409,6 +415,7 @@ export function serverBookToCandidates(
       topSourceName: opts.topSourceName,
       subSourceId,
       subSourceName,
+      upstreamSourceName,
       bookId: item.hash,
       hash: item.hash,
       format: item.format,

@@ -53,6 +53,12 @@ export function createExternalBookRoomProvider(source: SearchSource): SearchSour
             });
           },
           onWarning: (frame) => {
+            if (frame.sourcesDone !== undefined || frame.sourcesTotal !== undefined) {
+              opts.onProgress?.({
+                sourcesDone: frame.sourcesDone,
+                sourcesTotal: frame.sourcesTotal,
+              });
+            }
             opts.onWarning?.({
               provider: frame.provider,
               providerName: frame.providerName,

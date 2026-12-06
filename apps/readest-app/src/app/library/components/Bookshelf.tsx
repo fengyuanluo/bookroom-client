@@ -425,7 +425,17 @@ const Bookshelf: React.FC<BookshelfProps> = ({
       : (results.find((r) => r.definition.id === activeShelfId)?.books ?? []);
     return resolveCurrentShelfBooks(shelfBooks, groupBy, groupId, manualGroupName);
   }, [visibleBooks, results, groupId, unscopedGroup, activeShelfId, groupBy, manualGroupName]);
+  const isSearchingEmpty = Boolean(
+    queryTerm &&
+      !contentSearch?.query.trim() &&
+      serverSearchEnabled &&
+      (serverSearch.isStreaming || serverSearch.status === 'loading') &&
+      filteredBooks.length === 0,
+  );
   const sections = useMemo<ShelfSection[]>(() => {
+    if (isSearchingEmpty) {
+      return [];
+    }
     // Search is a flat view of every eligible library book, independent of all shelves.
     if (queryTerm) {
       const isServerSearchResults =
@@ -1324,7 +1334,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   const lastShelf = sections.at(-1)?.definition;
   const coverOnly = !!lastShelf?.coverOnly;
   const importTile =
-    visibleBooks.length > 0 && lastShelf?.layout === 'grid' ? (
+    !queryTerm && visibleBooks.length > 0 && lastShelf?.layout === 'grid' ? (
       <div
         className='bookshelf-import-item mx-0 my-2 sm:mx-4 sm:my-4'
         style={
@@ -1347,11 +1357,12 @@ const Bookshelf: React.FC<BookshelfProps> = ({
         </button>
       </div>
     ) : undefined;
-  const importAction = !importTile ? (
-    <div className='flex justify-center px-4 py-4'>
-      <LibraryImportButton onImport={handleImportBooks} />
-    </div>
-  ) : undefined;
+  const importAction =
+    !queryTerm && !importTile ? (
+      <div className='flex justify-center px-4 py-4'>
+        <LibraryImportButton onImport={handleImportBooks} />
+      </div>
+    ) : undefined;
 
   return (
     <div
@@ -1438,7 +1449,8 @@ const Bookshelf: React.FC<BookshelfProps> = ({
 
           {(enabledExternalSources.length > 0 ||
             serverSearch.isStreaming ||
-            serverSearch.streamProgress.warnings.length > 0) && (
+            serverSearch.streamProgress.warnings.length > 0 ||
+            (serverSearch.status === 'ready' && serverSearch.truncated)) && (
             <div
               role='status'
               aria-live='polite'
@@ -1460,6 +1472,13 @@ const Bookshelf: React.FC<BookshelfProps> = ({
                         : _('Searching server library…')}
                     </span>
                   </>
+                ) : serverSearch.status === 'ready' && serverSearch.truncated ? (
+                  <span className='text-base-content/75 truncate tabular-nums'>
+                    {_('Showing {{shown}} of {{total}} results', {
+                      shown: serverSearch.books.length,
+                      total: serverSearch.total,
+                    })}
+                  </span>
                 ) : (
                   <span className='text-base-content/75 truncate tabular-nums'>
                     {_('Searched {{done}}/{{total}} sources · {{count}} result(s)', {
@@ -1472,6 +1491,18 @@ const Bookshelf: React.FC<BookshelfProps> = ({
               </div>
 
               <div className='flex shrink-0 items-center gap-1'>
+                {!serverSearch.isStreaming &&
+                  serverSearch.status === 'ready' &&
+                  serverSearch.truncated && (
+                    <button
+                      type='button'
+                      onClick={() => serverSearch.loadMore()}
+                      disabled={serverSearch.loadingMore}
+                      className='btn btn-ghost btn-xs text-primary h-7 min-h-7 px-2 text-xs font-medium disabled:opacity-50'
+                    >
+                      {serverSearch.loadingMore ? _('Loading more…') : _('Load more')}
+                    </button>
+                  )}
                 {serverSearch.streamProgress.warnings.length > 0 && (
                   <button
                     type='button'
@@ -1596,30 +1627,6 @@ const Bookshelf: React.FC<BookshelfProps> = ({
               </div>
             </div>
           )}
-          {serverSearch.status === 'ready' && serverSearch.truncated && (
-            <div
-              role='status'
-              aria-live='polite'
-              className='flex shrink-0 items-center justify-center'
-            >
-              <div className='border-base-300 bg-base-100/80 text-base-content/80 flex flex-wrap items-center gap-2 rounded-lg border px-3 py-1.5 text-xs'>
-                <span>
-                  {_('Showing {{shown}} of {{total}} results', {
-                    shown: serverSearch.books.length,
-                    total: serverSearch.total,
-                  })}
-                </span>
-                <button
-                  type='button'
-                  onClick={() => serverSearch.loadMore()}
-                  disabled={serverSearch.loadingMore}
-                  className='btn btn-ghost btn-xs focus-visible:ring-base-content/20 h-7 min-h-7 px-2 font-medium focus-visible:ring-2 disabled:opacity-50'
-                >
-                  {serverSearch.loadingMore ? _('Loading more…') : _('Load more')}
-                </button>
-              </div>
-            </div>
-          )}
         </div>
       )}
       {!visibleBooks.length && !queryTerm ? (
@@ -1644,6 +1651,12 @@ const Bookshelf: React.FC<BookshelfProps> = ({
         // React swap children inside it caused NotFoundError crashes on
         // WebKit when a search was cleared.
         <div className='relative min-h-0 flex-1'>
+          {isSearchingEmpty && (
+            <div className='text-base-content/70 pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 px-4 text-sm'>
+              <span className='loading loading-spinner loading-md' aria-hidden='true' />
+              <span>{_('Searching across sources…')}</span>
+            </div>
+          )}
           <BookshelfDragDrop
             sections={sections}
             groupBy={globalGroupBy}

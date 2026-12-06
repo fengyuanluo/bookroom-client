@@ -50,6 +50,7 @@ export interface SearchCandidate {
   topSourceName: string;
   subSourceId?: string;
   subSourceName?: string;
+  upstreamSourceName?: string;
   bookId: string;
   hash: string;
   format: BookFormat;
@@ -176,8 +177,9 @@ export function getBookExternalCoverRef(book: Book): ExternalCoverRef | undefine
 }
 
 export function getCandidateDisplaySourceLabel(candidate: SearchCandidate): string {
-  if (candidate.subSourceName && candidate.subSourceName !== candidate.topSourceName) {
-    return `${candidate.topSourceName} · ${candidate.subSourceName}`;
+  const upstream = candidate.upstreamSourceName || candidate.subSourceName;
+  if (upstream && upstream !== candidate.topSourceName) {
+    return `${candidate.topSourceName} · ${upstream}`;
   }
   return candidate.topSourceName;
 }

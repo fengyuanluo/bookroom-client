@@ -73,7 +73,6 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
   translateRef.current = _;
   const titleId = useId();
   const appService = useOptionalEnv()?.appService ?? null;
-  const { acquireBackKeyInterception, releaseBackKeyInterception } = useDeviceControlStore();
   const auth = useOptionalAuth();
   const user = auth?.user ?? null;
   // Subscribe to library changes so shelf badges update immediately after adding a book to a shelf.
@@ -138,6 +137,9 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
     return () => clearTimeout(timer);
   }, [queryInput, appliedQuery]);
 
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   // Close on Escape unless a child modal is stacked on top.
   useEffect(() => {
     if (!isOpen || suspended) return;
@@ -145,37 +147,32 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, suspended, onClose]);
+  }, [isOpen, suspended]);
 
   // Intercept Android hardware/gesture Back key while this dialog is topmost.
   useEffect(() => {
     if (!isOpen || suspended || !appService?.isAndroidApp) return;
     const handleNativeKeyDown = (event: CustomEvent) => {
       if (event.detail?.keyName === 'Back') {
-        onClose();
+        onCloseRef.current();
         return true;
       }
       return false;
     };
+    const { acquireBackKeyInterception, releaseBackKeyInterception } =
+      useDeviceControlStore.getState();
     acquireBackKeyInterception();
     eventDispatcher.onSync('native-key-down', handleNativeKeyDown);
     return () => {
       releaseBackKeyInterception();
       eventDispatcher.offSync('native-key-down', handleNativeKeyDown);
     };
-  }, [
-    isOpen,
-    suspended,
-    appService?.isAndroidApp,
-    acquireBackKeyInterception,
-    releaseBackKeyInterception,
-    onClose,
-  ]);
+  }, [isOpen, suspended, appService?.isAndroidApp]);
 
   const buildExternalCatalogBook = useCallback(
     (item: ServerBook): Book => {

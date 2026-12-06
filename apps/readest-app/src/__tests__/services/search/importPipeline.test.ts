@@ -220,8 +220,6 @@ describe('importExternalCandidate pipeline', () => {
 
   test.each([
     [404, undefined],
-    [422, '/problems/ssrf-blocked'],
-    [502, '/problems/upstream'],
   ])('falls back to client download + POST /api/v1/books multipart with metadata and cover on HTTP %i', async (status, problemType) => {
     const realHash = 'b'.repeat(32);
     // Enable Tauri mode here so external requests route directly through mocked tauriFetch without web proxy
@@ -300,7 +298,9 @@ describe('importExternalCandidate pipeline', () => {
     [413, undefined],
     [415, undefined],
     [422, '/problems/validation'],
+    [422, '/problems/ssrf-blocked'],
     [429, undefined],
+    [502, '/problems/upstream'],
     [503, undefined],
     [504, '/problems/upstream-timeout'],
   ])('does NOT fall back on HTTP %i (%s) and throws BookImportError', async (status, problemType) => {

@@ -60,7 +60,7 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { useLibraryStore } from '@/store/libraryStore';
 import { useSettingsStore } from '@/store/settingsStore';
 import { useSearchSourceStore } from '@/store/searchSourceStore';
-import { importExternalCandidate } from '@/services/search/importPipeline';
+import { BookImportError, importExternalCandidate } from '@/services/search/importPipeline';
 import {
   getBookSearchCandidate,
   isExternalSearchBook,
@@ -1940,10 +1940,17 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
         setShowDetailsBook(null);
         await handleOpenServerCatalogBook(result.book);
       } catch (err) {
+        const message =
+          err instanceof BookImportError &&
+          (err.status === 502 || err.status === 504 || err.status === 422)
+            ? _('Source failed or is incomplete. Please try switching to another source.')
+            : err instanceof Error
+              ? err.message
+              : _('Failed to import book');
         eventDispatcher.dispatch('toast', {
           type: 'error',
           timeout: 4000,
-          message: err instanceof Error ? err.message : _('Failed to import book'),
+          message,
         });
       }
     },
@@ -2008,10 +2015,17 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
             });
           })
           .catch((err) => {
+            const message =
+              err instanceof BookImportError &&
+              (err.status === 502 || err.status === 504 || err.status === 422)
+                ? _('Source failed or is incomplete. Please try switching to another source.')
+                : err instanceof Error
+                  ? err.message
+                  : _('Failed to import book');
             eventDispatcher.dispatch('toast', {
               type: 'error',
               timeout: 4000,
-              message: err instanceof Error ? err.message : _('Failed to import book'),
+              message,
             });
           });
         return;

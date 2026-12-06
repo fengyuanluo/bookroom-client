@@ -3178,7 +3178,10 @@
   "Cached": "已缓存",
   "Free": "免费",
   "{{count}} ch": "{{count}} 章",
-  "Importing…": "正在导入…",
   "Opening…": "正在打开…",
-  "Adding…": "正在添加…"
+  "Adding…": "正在添加…",
+  "Proxied": "代理",
+  "Connected ({{latency}} ms)": "已连接（{{latency}} ms）",
+  "Searching across sources…": "正在跨源搜索…",
+  "Source failed or is incomplete. Please try switching to another source.": "该来源读取失败或内容不完整，请尝试切换其他来源。"
 }
