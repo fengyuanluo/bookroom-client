@@ -6,7 +6,7 @@ import { ExternalSourceError } from '@/services/bookroom/externalTransport';
 import type { SearchSource } from '@/types/searchSource';
 import type { SearchSourceProvider } from '@/services/search/types';
 
-const EXTERNAL_SEARCH_PAGE_SIZE = 40;
+const EXTERNAL_SEARCH_PAGE_SIZE = 100;
 
 export function createExternalBookRoomProvider(source: SearchSource): SearchSourceProvider {
   return {

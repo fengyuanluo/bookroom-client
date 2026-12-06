@@ -2300,6 +2300,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
           }
           onImportFromWebBrowser={isTauriAppPlatform() ? () => setShowWebSources(true) : undefined}
           onOpenCatalogManager={handleShowOPDSDialog}
+          onOpenServerCatalog={canBrowseCatalog ? () => setShowServerCatalog(true) : undefined}
         />
       )}
       {showServerCatalog && (

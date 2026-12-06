@@ -134,4 +134,61 @@ describe('ServerCatalogDialog', () => {
     await waitFor(() => expect(screen.getByTestId('cover-p1')).toBeTruthy());
     expect(h.listLibraryBooks).toHaveBeenLastCalledWith(expect.objectContaining({ format: 'PDF' }));
   });
+
+  it('automatically loads the next page when the bottom sentinel intersects', async () => {
+    const observeCallbacks: IntersectionObserverCallback[] = [];
+    const disconnect = vi.fn();
+    class MockIntersectionObserver {
+      constructor(cb: IntersectionObserverCallback) {
+        observeCallbacks.push(cb);
+      }
+      observe() {}
+      disconnect() {
+        disconnect();
+      }
+      unobserve() {}
+      takeRecords() {
+        return [];
+      }
+    }
+    vi.stubGlobal('IntersectionObserver', MockIntersectionObserver);
+
+    try {
+      h.listLibraryBooks
+        .mockResolvedValueOnce({
+          items: [makeItem('b1')],
+          total: 2,
+          nextCursor: 'cursor-next',
+        })
+        .mockResolvedValueOnce({
+          items: [makeItem('b2')],
+          total: 2,
+          nextCursor: undefined,
+        });
+
+      render(
+        <ServerCatalogDialog
+          isOpen
+          onClose={vi.fn()}
+          onAddToShelf={vi.fn()}
+          onOpenBook={vi.fn()}
+        />,
+      );
+
+      await waitFor(() => expect(screen.getByTestId('cover-b1')).toBeTruthy());
+      expect(observeCallbacks.length).toBeGreaterThan(0);
+
+      observeCallbacks[0]!(
+        [{ isIntersecting: true } as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      );
+
+      await waitFor(() => expect(screen.getByTestId('cover-b2')).toBeTruthy());
+      expect(h.listLibraryBooks).toHaveBeenLastCalledWith(
+        expect.objectContaining({ cursor: 'cursor-next' }),
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

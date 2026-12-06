@@ -417,4 +417,75 @@ describe('searchLibraryBooks & serverBookToBook', () => {
     clearServerBookCoverCache();
     expect(getServerBookSize(synth)).toBeNull();
   });
+
+  it('keeps streaming order stable and applies final relevance re-rank once all providers settle', async () => {
+    h.fetch.mockResolvedValueOnce(
+      page({
+        items: [
+          serverItem('noisy', { title: 'Guide to Dune Universe', authors: ['Other'] }),
+          serverItem('exact', { title: 'Dune', authors: ['Frank Herbert'] }),
+        ],
+        total: 2,
+      }),
+    );
+
+    const slowExternal = {
+      id: 'ext-slow',
+      name: 'Slow',
+      url: 'https://slow.example.test',
+      enabled: true,
+      anonymous: true,
+    };
+
+    const { result } = renderHook(() =>
+      useServerBookSearch('dune', true, [], {
+        primaryEnabled: true,
+        externalSources: [slowExternal],
+        immediateNonce: 1,
+      }),
+    );
+
+    // Wait for primary search to flush while external search is still in-flight.
+    await waitFor(() => expect(result.current.books.length).toBe(2), { timeout: 2000 }).catch(
+      () => {},
+    );
+    if (result.current.isStreaming) {
+      // While still streaming, order stays in arrival order (no jump).
+      expect(result.current.books.map((b) => b.hash)).toEqual(['noisy', 'exact']);
+    }
+
+    await waitFor(() => expect(result.current.status).toBe('ready'), { timeout: 2000 });
+    // After settling, exact match ranks first.
+    expect(result.current.books.map((b) => b.hash)).toEqual(['exact', 'noisy']);
+  });
+
+  it('sets loadMoreError when pagination fails and clears repeated cursor loops', async () => {
+    const firstPage = Array.from({ length: 1000 }, (_, i) => serverItem(`p${i}`));
+    h.fetch
+      .mockResolvedValueOnce(page({ items: firstPage, total: 1001, nextCursor: 'c1' }))
+      .mockRejectedValueOnce(new Error('network down'))
+      .mockResolvedValueOnce(page({ items: firstPage, total: 1001, nextCursor: 'c1' }));
+
+    const { result } = renderHook(() =>
+      useServerBookSearch('dune', true, [], { immediateNonce: 1 }),
+    );
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(result.current.truncated).toBe(true);
+
+    // First loadMore fails -> sets loadMoreError so auto-scroll pauses.
+    act(() => {
+      result.current.loadMore();
+    });
+    await waitFor(() => expect(result.current.loadingMore).toBe(false));
+    expect(result.current.loadMoreError).toBe(true);
+    expect(result.current.truncated).toBe(true);
+
+    // Manual retry returns repeated cursor -> clears cursor & stops truncation.
+    act(() => {
+      result.current.loadMore();
+    });
+    await waitFor(() => expect(result.current.truncated).toBe(false));
+    expect(result.current.loadMoreError).toBe(false);
+    expect(result.current.loadingMore).toBe(false);
+  });
 });

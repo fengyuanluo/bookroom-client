@@ -121,6 +121,8 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
 
   const loadMoreControllerRef = useRef<AbortController | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
 
   const sortConfig = useMemo(
     () => SORT_OPTIONS.find((opt) => opt.id === sortId) ?? SORT_OPTIONS[0]!,
@@ -308,6 +310,8 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
     const controller = new AbortController();
     loadMoreControllerRef.current = controller;
     setLoadingMore(true);
+    setError(null);
+    const sentCursor = nextCursor;
 
     void (async () => {
       try {
@@ -316,14 +320,18 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
           format: formatFilter || undefined,
           sort: sortConfig.sort,
           order: sortConfig.order,
-          cursor: nextCursor,
+          cursor: sentCursor,
           limit: SERVER_CATALOG_PAGE_SIZE,
           signal: controller.signal,
         };
         const page = isExternalSelected
           ? await listExternalBooks(selectedExternalSource!, queryArgs)
           : await listLibraryBooks(queryArgs);
-        if (controller.signal.aborted || !page) return;
+        if (controller.signal.aborted) return;
+        if (!page) {
+          setError(translateRef.current('Unable to load more books.'));
+          return;
+        }
         const supported = page.items.filter((item) => isSupportedServerFormat(item.format));
         setItems((prev) => {
           const seen = new Set(prev.map((item) => item.hash));
@@ -349,7 +357,7 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
           return next;
         });
         setTotal(page.total);
-        setNextCursor(page.nextCursor);
+        setNextCursor(page.nextCursor === sentCursor ? undefined : page.nextCursor);
       } catch (err) {
         if (!controller.signal.aborted) {
           setError(
@@ -376,6 +384,33 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
     selectedExternalSource,
     buildExternalCatalogBook,
   ]);
+
+  useEffect(() => {
+    if (
+      !isOpen ||
+      !nextCursor ||
+      loadingMore ||
+      loading ||
+      error ||
+      typeof IntersectionObserver === 'undefined'
+    ) {
+      return;
+    }
+    const root = scrollContainerRef.current;
+    const sentinel = loadMoreSentinelRef.current;
+    if (!root || !sentinel) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          handleLoadMore();
+        }
+      },
+      { root, rootMargin: '300px 0px' },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [isOpen, nextCursor, loadingMore, loading, error, handleLoadMore]);
 
   const resolvedRows = useMemo(() => {
     const store = useLibraryStore.getState();
@@ -541,7 +576,7 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
         </div>
 
         {/* Content */}
-        <div className='min-h-0 flex-1 overflow-y-auto p-4 sm:p-5'>
+        <div ref={scrollContainerRef} className='min-h-0 flex-1 overflow-y-auto p-4 sm:p-5'>
           {loading && resolvedRows.length === 0 ? (
             <div className='flex min-h-48 flex-col items-center justify-center gap-3 text-center'>
               <span className='loading loading-spinner loading-md' aria-hidden='true' />
@@ -581,85 +616,94 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
               )}
             </div>
           ) : (
-            <div className='grid grid-cols-1 gap-3 md:grid-cols-2'>
-              {resolvedRows.map(({ item, book, shelfName }) => (
-                <div
-                  key={item.hash}
-                  className={clsx(
-                    'eink-bordered border-base-300/80 bg-base-200/40 hover:bg-base-200/75',
-                    'flex gap-3 rounded-xl border p-3 transition-colors duration-150',
-                  )}
-                >
-                  <button
-                    type='button'
-                    onClick={() => (onShowDetails ? onShowDetails(book) : onOpenBook(book))}
-                    aria-label={formatTitle(book.title)}
-                    className='aspect-[28/41] w-14 shrink-0 overflow-hidden rounded-md shadow-xs sm:w-16'
+            <>
+              <div className='grid grid-cols-1 gap-3 md:grid-cols-2'>
+                {resolvedRows.map(({ item, book, shelfName }) => (
+                  <div
+                    key={item.hash}
+                    className={clsx(
+                      'eink-bordered border-base-300/80 bg-base-200/40 hover:bg-base-200/75',
+                      'flex gap-3 rounded-xl border p-3 transition-colors duration-150',
+                    )}
                   >
-                    <BookCover mode='list' book={book} />
-                  </button>
+                    <button
+                      type='button'
+                      onClick={() => (onShowDetails ? onShowDetails(book) : onOpenBook(book))}
+                      aria-label={formatTitle(book.title)}
+                      className='aspect-[28/41] w-14 shrink-0 overflow-hidden rounded-md shadow-xs sm:w-16'
+                    >
+                      <BookCover mode='list' book={book} />
+                    </button>
 
-                  <div className='flex min-w-0 flex-1 flex-col justify-between gap-2'>
-                    <div className='min-w-0'>
-                      <button
-                        type='button'
-                        onClick={() => (onShowDetails ? onShowDetails(book) : onOpenBook(book))}
-                        className='hover:text-primary line-clamp-2 w-full text-start text-sm font-semibold leading-snug break-words transition-colors'
-                      >
-                        {formatTitle(book.title) || _('Untitled')}
-                      </button>
-                      <p className='text-base-content/65 mt-0.5 line-clamp-1 text-xs'>
-                        {formatAuthors(book.author, book.primaryLanguage) || _('Unknown')}
-                      </p>
-                      <div className='mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]'>
-                        <span className='badge badge-ghost badge-xs px-1.5 py-0.5 font-medium'>
-                          {item.format}
-                        </span>
-                        {item.size > 0 && (
-                          <span className='text-base-content/55 tabular-nums'>
-                            {formatBytes(item.size)}
+                    <div className='flex min-w-0 flex-1 flex-col justify-between gap-2'>
+                      <div className='min-w-0'>
+                        <button
+                          type='button'
+                          onClick={() => (onShowDetails ? onShowDetails(book) : onOpenBook(book))}
+                          className='hover:text-primary line-clamp-2 w-full text-start text-sm font-semibold leading-snug break-words transition-colors'
+                        >
+                          {formatTitle(book.title) || _('Untitled')}
+                        </button>
+                        <p className='text-base-content/65 mt-0.5 line-clamp-1 text-xs'>
+                          {formatAuthors(book.author, book.primaryLanguage) || _('Unknown')}
+                        </p>
+                        <div className='mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]'>
+                          <span className='badge badge-ghost badge-xs px-1.5 py-0.5 font-medium'>
+                            {item.format}
                           </span>
-                        )}
-                        {shelfName && (
-                          <span
-                            title={shelfName}
-                            className='badge badge-outline badge-xs text-base-content/80 inline-flex max-w-44 items-center gap-1 truncate px-1.5 py-0.5'
-                          >
-                            <HiOutlineFolder aria-hidden='true' className='h-3 w-3 shrink-0' />
-                            <span className='truncate'>{shelfName}</span>
-                          </span>
-                        )}
+                          {item.size > 0 && (
+                            <span className='text-base-content/55 tabular-nums'>
+                              {formatBytes(item.size)}
+                            </span>
+                          )}
+                          {shelfName && (
+                            <span
+                              title={shelfName}
+                              className='badge badge-outline badge-xs text-base-content/80 inline-flex max-w-44 items-center gap-1 truncate px-1.5 py-0.5'
+                            >
+                              <HiOutlineFolder aria-hidden='true' className='h-3 w-3 shrink-0' />
+                              <span className='truncate'>{shelfName}</span>
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className='flex flex-wrap items-center gap-2'>
+                        <button
+                          type='button'
+                          onClick={() => onAddToShelf(book)}
+                          className={clsx(
+                            'btn btn-xs h-8 min-h-8 gap-1 rounded-lg px-2.5 text-xs font-medium',
+                            shelfName ? 'btn-outline eink-bordered' : 'btn-primary',
+                          )}
+                        >
+                          <MdOutlineCreateNewFolder aria-hidden='true' className='h-3.5 w-3.5' />
+                          <span>{shelfName ? _('Change Shelf') : _('Add to Shelf')}</span>
+                        </button>
+                        <button
+                          type='button'
+                          onClick={() => {
+                            onClose();
+                            onOpenBook(book);
+                          }}
+                          className='btn btn-ghost btn-xs h-8 min-h-8 gap-1 rounded-lg px-2.5 text-xs font-medium'
+                        >
+                          <MdMenuBook aria-hidden='true' className='h-3.5 w-3.5' />
+                          <span>{_('Read')}</span>
+                        </button>
                       </div>
                     </div>
-
-                    <div className='flex flex-wrap items-center gap-2'>
-                      <button
-                        type='button'
-                        onClick={() => onAddToShelf(book)}
-                        className={clsx(
-                          'btn btn-xs h-8 min-h-8 gap-1 rounded-lg px-2.5 text-xs font-medium',
-                          shelfName ? 'btn-outline eink-bordered' : 'btn-primary',
-                        )}
-                      >
-                        <MdOutlineCreateNewFolder aria-hidden='true' className='h-3.5 w-3.5' />
-                        <span>{shelfName ? _('Change Shelf') : _('Add to Shelf')}</span>
-                      </button>
-                      <button
-                        type='button'
-                        onClick={() => {
-                          onClose();
-                          onOpenBook(book);
-                        }}
-                        className='btn btn-ghost btn-xs h-8 min-h-8 gap-1 rounded-lg px-2.5 text-xs font-medium'
-                      >
-                        <MdMenuBook aria-hidden='true' className='h-3.5 w-3.5' />
-                        <span>{_('Read')}</span>
-                      </button>
-                    </div>
                   </div>
+                ))}
+              </div>
+              <div ref={loadMoreSentinelRef} aria-hidden='true' className='h-4 w-full' />
+              {loadingMore && (
+                <div className='text-base-content/65 flex items-center justify-center gap-2 py-2 text-xs'>
+                  <span className='loading loading-spinner loading-xs' aria-hidden='true' />
+                  <span>{_('Loading more…')}</span>
                 </div>
-              ))}
-            </div>
+              )}
+            </>
           )}
         </div>
 

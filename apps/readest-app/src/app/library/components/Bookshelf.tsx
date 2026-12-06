@@ -1364,6 +1364,22 @@ const Bookshelf: React.FC<BookshelfProps> = ({
       </div>
     ) : undefined;
 
+  const useServerSearch = Boolean(!contentSearch?.query.trim() && serverSearchEnabled && queryTerm);
+  const canAutoLoadMore =
+    useServerSearch &&
+    !serverSearch.isStreaming &&
+    serverSearch.status === 'ready' &&
+    serverSearch.truncated &&
+    !serverSearch.loadingMore &&
+    !serverSearch.loadMoreError;
+  const searchFooterContent =
+    useServerSearch && serverSearch.loadingMore ? (
+      <div className='text-base-content/65 flex items-center justify-center gap-2 py-3 text-xs'>
+        <span className='loading loading-spinner loading-xs' aria-hidden='true' />
+        <span>{_('Loading more…')}</span>
+      </div>
+    ) : undefined;
+
   return (
     <div
       ref={autofocusRef}
@@ -1500,7 +1516,11 @@ const Bookshelf: React.FC<BookshelfProps> = ({
                       disabled={serverSearch.loadingMore}
                       className='btn btn-ghost btn-xs text-primary h-7 min-h-7 px-2 text-xs font-medium disabled:opacity-50'
                     >
-                      {serverSearch.loadingMore ? _('Loading more…') : _('Load more')}
+                      {serverSearch.loadMoreError
+                        ? _('Retry')
+                        : serverSearch.loadingMore
+                          ? _('Loading more…')
+                          : _('Load more')}
                     </button>
                   )}
                 {serverSearch.streamProgress.warnings.length > 0 && (
@@ -1677,6 +1697,8 @@ const Bookshelf: React.FC<BookshelfProps> = ({
               autoColumns={settings.libraryAutoColumns}
               fixedColumns={settings.libraryColumns}
               footerHeight={footerHeight}
+              footerContent={searchFooterContent}
+              onEndReached={canAutoLoadMore ? serverSearch.loadMore : undefined}
               importAction={importAction}
               importTile={importTile}
               renderItem={renderBookshelfItem}

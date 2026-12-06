@@ -42,6 +42,8 @@ interface StreamProps {
     shelf: BookshelfDefinition,
   ) => ReactNode;
   footerHeight?: number;
+  footerContent?: ReactNode;
+  onEndReached?: () => void;
   onScrollerRef?: (element: HTMLElement | Window | null) => void;
   importAction?: ReactNode;
   importTile?: ReactNode;
@@ -267,6 +269,7 @@ export const BookshelfCarousel = ({
 interface StreamContext {
   height: number;
   action?: ReactNode;
+  footerContent?: ReactNode;
   scale: number;
 }
 const StreamItem = ({
@@ -286,6 +289,7 @@ const StreamItem = ({
 );
 const StreamFooter = ({ context }: { context?: StreamContext }) => (
   <div style={{ paddingBottom: context?.height || 34 }}>
+    {context?.footerContent}
     {/* Rides the pull-to-refresh rubber band with the shelf rows. */}
     {context?.action && <div className='transform-wrapper'>{context.action}</div>}
   </div>
@@ -302,6 +306,8 @@ interface VirtuosoShelfProps {
   pageNavigation: boolean;
   height: number;
   footerHeight: number;
+  footerContent?: ReactNode;
+  onEndReached?: () => void;
   importAction?: ReactNode;
   handleScrollerRef: (element: HTMLElement | Window | null) => void;
   setStart: (atTop: boolean) => void;
@@ -316,6 +322,8 @@ const VirtuosoShelf = ({
   pageNavigation,
   height,
   footerHeight,
+  footerContent,
+  onEndReached,
   importAction,
   handleScrollerRef,
   setStart,
@@ -351,10 +359,28 @@ const VirtuosoShelf = ({
   // library load. Hold it back until these rows are on screen (or there are
   // none to wait for); a sort or search swaps the rows without a remount.
   const [renderedRows, setRenderedRows] = useState<StreamRow[] | null>(null);
+  const [atBottom, setAtBottom] = useState(false);
+  const handleAtBottom = useCallback(
+    (bottom: boolean) => {
+      setAtBottom(bottom);
+      setEnd(bottom);
+    },
+    [setEnd],
+  );
+  useEffect(() => {
+    if (atBottom && renderedRows === rows && rows.length > 0) {
+      onEndReached?.();
+    }
+  }, [atBottom, renderedRows, rows, onEndReached]);
   const showAction = renderedRows === rows || rows.length === 0;
   const context = useMemo(
-    () => ({ height: footerHeight, action: showAction ? importAction : undefined, scale }),
-    [footerHeight, importAction, showAction, scale],
+    () => ({
+      height: footerHeight,
+      action: showAction ? importAction : undefined,
+      footerContent,
+      scale,
+    }),
+    [footerHeight, importAction, showAction, footerContent, scale],
   );
   return (
     // Hide native scrollbars before the deferred overlay initializes.
@@ -373,8 +399,9 @@ const VirtuosoShelf = ({
         itemsRendered={(items) => {
           if (items.length > 0) setRenderedRows(rows);
         }}
+        endReached={onEndReached ? () => onEndReached() : undefined}
         atTopStateChange={setStart}
-        atBottomStateChange={setEnd}
+        atBottomStateChange={handleAtBottom}
         atTopThreshold={1}
         atBottomThreshold={1}
         computeItemKey={(_, row) => row.key}
@@ -389,6 +416,8 @@ export default function BookshelfStream({
   fixedColumns,
   renderItem,
   footerHeight = 34,
+  footerContent,
+  onEndReached,
   onScrollerRef,
   importAction,
   importTile,
@@ -513,6 +542,8 @@ export default function BookshelfStream({
           pageNavigation={pageNavigation}
           height={height}
           footerHeight={footerHeight}
+          footerContent={footerContent}
+          onEndReached={onEndReached}
           importAction={importAction}
           handleScrollerRef={handleScrollerRef}
           setStart={setStart}

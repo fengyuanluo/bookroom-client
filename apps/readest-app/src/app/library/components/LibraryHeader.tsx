@@ -1,13 +1,12 @@
 import clsx from 'clsx';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { FaChevronDown, FaSearch } from 'react-icons/fa';
-import { MdClose, MdDevices, MdHistory, MdManageSearch } from 'react-icons/md';
+import { MdClose, MdHistory, MdManageSearch } from 'react-icons/md';
 import { PiBooks, PiPlus } from 'react-icons/pi';
 import { PiSelectionAll, PiSelectionAllFill } from 'react-icons/pi';
 import { PiDotsThreeCircle } from 'react-icons/pi';
 import { MdOutlineMenu } from 'react-icons/md';
 import { IoMdCloseCircle } from 'react-icons/io';
-import { RiCloudFill, RiCloudLine, RiRssLine } from 'react-icons/ri';
 
 import { useEnv } from '@/context/EnvContext';
 import { useThemeStore } from '@/store/themeStore';
@@ -16,8 +15,6 @@ import type { LibrarySearchConfig, LibrarySearchTarget } from '@/types/book';
 import { useLibraryStore } from '@/store/libraryStore';
 import { useSettingsStore } from '@/store/settingsStore';
 import { useSearchSourceStore } from '@/store/searchSourceStore';
-import { catalogOfRemote, getCurrentRemote, isFileSyncRemote } from '@/services/remote';
-import { cloudProviderDisplayName } from '@/services/sync/cloudSyncProvider';
 import { useTrafficLight } from '@/hooks/useTrafficLight';
 import { useResponsiveSize } from '@/hooks/useResponsiveSize';
 import useShortcuts from '@/hooks/useShortcuts';
@@ -25,6 +22,7 @@ import WindowButtons from '@/components/WindowButtons';
 import Dropdown from '@/components/Dropdown';
 import BoxedList from '@/components/settings/primitives/BoxedList';
 import SettingLabel from '@/components/settings/primitives/SettingLabel';
+import { getRemoteDisplay, hasActiveExternalSearchSource } from '../utils/remoteDisplay';
 import {
   addLibrarySearchHistory,
   clearLibrarySearchHistory,
@@ -85,27 +83,16 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
   const { currentBookshelf } = useLibraryStore();
   const settings = useSettingsStore((state) => state.settings);
   const storeSources = useSearchSourceStore((state) => state.sources);
-  const hasEnabledExternalSource = (
-    storeSources.length > 0 ? storeSources : (settings.searchSources ?? [])
-  ).some((s) => !s.deletedAt && s.enabled);
+  const hasEnabledExternalSource = hasActiveExternalSearchSource(
+    storeSources,
+    settings.searchSources,
+  );
 
-  const currentRemote = getCurrentRemote(settings);
-  const currentRemoteLabel =
-    currentRemote === 'bookroom'
-      ? 'BookRoom'
-      : currentRemote === 'local'
-        ? _('This Device')
-        : isFileSyncRemote(currentRemote)
-          ? cloudProviderDisplayName(currentRemote)
-          : catalogOfRemote(settings, currentRemote)?.name?.trim() || 'OPDS';
-  const RemoteIcon =
-    currentRemote === 'bookroom'
-      ? RiCloudFill
-      : currentRemote === 'local'
-        ? MdDevices
-        : isFileSyncRemote(currentRemote)
-          ? RiCloudLine
-          : RiRssLine;
+  const {
+    currentRemote,
+    label: currentRemoteLabel,
+    Icon: RemoteIcon,
+  } = getRemoteDisplay(settings, _);
 
   const handleOpenLibrarySource = () => {
     const store = useSettingsStore.getState();
@@ -207,7 +194,7 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
           : {}),
       }}
     >
-      <div className='flex w-full items-center justify-between gap-x-3 max-[361px]:gap-x-2 sm:gap-x-6'>
+      <div className='flex w-full items-center justify-between gap-x-2 sm:gap-x-6'>
         <div
           ref={searchRef}
           className='exclude-title-bar-mousedown relative flex min-w-0 flex-1 items-center ps-4'
@@ -287,11 +274,7 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
               spellCheck='false'
               className={clsx(
                 'window-drag-input search-input input h-9 w-full rounded-full ps-10 sm:h-8',
-                searchTarget === 'text'
-                  ? 'pe-20'
-                  : searchQuery
-                    ? 'pe-40 max-[361px]:pe-28'
-                    : 'pe-32',
+                searchTarget === 'text' ? 'pe-20' : searchQuery ? 'pe-28 sm:pe-40' : 'pe-32',
                 'bg-base-300/45 border-0',
                 'font-sans text-sm font-light',
                 'placeholder:text-base-content/50 truncate',
@@ -346,12 +329,12 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
                 <span
                   className={clsx(
                     'bg-base-content/50 mx-2 h-4 w-[0.5px]',
-                    searchQuery && 'max-[361px]:hidden',
+                    searchQuery && 'max-sm:hidden',
                   )}
                 ></span>
                 <Dropdown
                   label={_('Import Books')}
-                  containerClassName={searchQuery ? 'max-[361px]:hidden' : undefined}
+                  containerClassName={searchQuery ? 'max-sm:hidden' : undefined}
                   className={clsx(
                     'exclude-title-bar-mousedown dropdown-bottom dropdown-center cursor-pointer',
                   )}
@@ -364,6 +347,7 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
                     onImportBooksFromDirectory={onImportBooksFromDirectory}
                     onImportFromWebBrowser={onImportFromWebBrowser}
                     onOpenCatalogManager={onOpenCatalogManager}
+                    onOpenServerCatalog={onOpenServerCatalog}
                   />
                 </Dropdown>
                 <button
@@ -488,14 +472,13 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
                 title={_('Browse Library')}
                 className={clsx(
                   'exclude-title-bar-mousedown eink-bordered border-base-300 bg-base-200/70 hover:bg-base-300/80',
-                  'text-base-content/85 hover:text-base-content inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border text-xs font-medium',
+                  'text-base-content/85 hover:text-base-content hidden h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border text-xs font-medium sm:inline-flex sm:px-2.5',
                   'transition-colors duration-200 active:scale-[0.98]',
                   'focus-visible:ring-base-content/25 focus-visible:outline-hidden focus-visible:ring-2',
-                  searchQuery ? 'w-8 px-0 sm:w-auto sm:px-2.5' : 'w-8 px-0 sm:w-auto sm:px-2.5',
                 )}
               >
                 <PiBooks aria-hidden='true' className='h-4 w-4 shrink-0' />
-                <span className='hidden truncate sm:inline'>{_('Browse Library')}</span>
+                <span className='truncate'>{_('Browse Library')}</span>
               </button>
             )}
             <button
@@ -505,16 +488,13 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
               title={_('Current Remote: {{remote}}', { remote: currentRemoteLabel })}
               className={clsx(
                 'exclude-title-bar-mousedown eink-bordered border-base-300 bg-base-200/70 hover:bg-base-300/80',
-                'text-base-content/80 hover:text-base-content hidden h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border text-xs font-medium',
+                'text-base-content/80 hover:text-base-content hidden h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border text-xs font-medium sm:inline-flex sm:px-2.5',
                 'transition-colors duration-200 active:scale-[0.98]',
                 'focus-visible:ring-base-content/25 focus-visible:outline-hidden focus-visible:ring-2',
-                'w-8 px-0 min-[380px]:inline-flex sm:w-auto sm:px-2.5',
               )}
             >
               <RemoteIcon aria-hidden='true' className='h-3.5 w-3.5 shrink-0' />
-              <span className='hidden max-w-28 truncate sm:inline md:max-w-36'>
-                {currentRemoteLabel}
-              </span>
+              <span className='max-w-28 truncate md:max-w-36'>{currentRemoteLabel}</span>
             </button>
             <Dropdown
               label={_('View Menu')}
@@ -530,7 +510,10 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
               buttonClassName='btn btn-ghost h-8 min-h-8 w-8 p-0'
               toggleButton={<MdOutlineMenu role='none' size={iconSize18} />}
             >
-              <SettingsMenu onPullLibrary={onPullLibrary} />
+              <SettingsMenu
+                onPullLibrary={onPullLibrary}
+                onOpenServerCatalog={onOpenServerCatalog}
+              />
             </Dropdown>
             {appService?.hasWindowBar && (
               <WindowButtons

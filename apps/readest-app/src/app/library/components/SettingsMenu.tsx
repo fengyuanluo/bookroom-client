@@ -1,6 +1,13 @@
 import clsx from 'clsx';
 import React, { useEffect, useState } from 'react';
-import { PiUserCircle, PiUserCircleCheck, PiGear, PiChartBar, PiCardsThree } from 'react-icons/pi';
+import {
+  PiBooks,
+  PiUserCircle,
+  PiUserCircleCheck,
+  PiGear,
+  PiChartBar,
+  PiCardsThree,
+} from 'react-icons/pi';
 import { PiSun, PiMoon } from 'react-icons/pi';
 import { TbSunMoon } from 'react-icons/tb';
 import { MdCloudSync, MdSync, MdSyncProblem, MdOutlineSensors } from 'react-icons/md';
@@ -15,6 +22,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useEnv } from '@/context/EnvContext';
 import { useThemeStore } from '@/store/themeStore';
 import { useLibraryStore } from '@/store/libraryStore';
+import { useSearchSourceStore } from '@/store/searchSourceStore';
 import { useSettingsStore } from '@/store/settingsStore';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useCloudSyncStatus } from '@/hooks/useCloudSyncStatus';
@@ -35,19 +43,38 @@ import { nextThemeMode } from '@/utils/ambientLight';
 import MenuItem from '@/components/MenuItem';
 import Menu from '@/components/Menu';
 import { type AppLockDialogMode, useAppLockStore } from '@/store/appLockStore';
+import { getRemoteDisplay, hasActiveExternalSearchSource } from '../utils/remoteDisplay';
 
 interface SettingsMenuProps {
   onPullLibrary: (fullRefresh?: boolean, verbose?: boolean) => void;
+  onOpenServerCatalog?: () => void;
   setIsDropdownOpen?: (isOpen: boolean) => void;
 }
 
-const SettingsMenu: React.FC<SettingsMenuProps> = ({ onPullLibrary, setIsDropdownOpen }) => {
+const SettingsMenu: React.FC<SettingsMenuProps> = ({
+  onPullLibrary,
+  onOpenServerCatalog,
+  setIsDropdownOpen,
+}) => {
   const _ = useTranslation();
   const router = useAppRouter();
   const { envConfig, appService } = useEnv();
   const { user, logout } = useAuth();
   const { themeMode, setThemeMode } = useThemeStore();
-  const { settings, setSettingsDialogOpen } = useSettingsStore();
+  const { settings, setSettingsDialogOpen, setRequestedPanel, setActiveSettingsItemId } =
+    useSettingsStore();
+  const storeSources = useSearchSourceStore((state) => state.sources);
+  const hasEnabledExternalSource = hasActiveExternalSearchSource(
+    storeSources,
+    settings?.searchSources,
+  );
+  const {
+    currentRemote,
+    label: currentRemoteLabel,
+    Icon: RemoteIcon,
+  } = getRemoteDisplay(settings, _);
+  const canBrowseLibrary =
+    Boolean(onOpenServerCatalog) && (currentRemote === 'bookroom' || hasEnabledExternalSource);
   const [isAlwaysOnTop, setIsAlwaysOnTop] = useState(settings.alwaysOnTop);
   const [isOpenLastBooks, setIsOpenLastBooks] = useState(settings.openLastBooks);
   const [isAutoImportBooksOnOpen, setIsAutoImportBooksOnOpen] = useState(
@@ -219,6 +246,18 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ onPullLibrary, setIsDropdow
     setSettingsDialogOpen(true);
   };
 
+  const handleOpenServerCatalog = () => {
+    setIsDropdownOpen?.(false);
+    onOpenServerCatalog?.();
+  };
+
+  const handleOpenLibrarySource = () => {
+    setIsDropdownOpen?.(false);
+    setRequestedPanel?.('Integrations');
+    setActiveSettingsItemId?.('settings.integrations.librarySource');
+    setSettingsDialogOpen(true);
+  };
+
   const handleSetSavedBookCoverForLockScreen = async () => {
     if (!(await requestStoragePermission())) return;
 
@@ -337,6 +376,15 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ onPullLibrary, setIsDropdow
               : ''
         }
         onClick={openTransferQueue}
+      />
+      {canBrowseLibrary && (
+        <MenuItem label={_('Browse Library')} Icon={PiBooks} onClick={handleOpenServerCatalog} />
+      )}
+      <MenuItem
+        label={_('Current Remote')}
+        description={currentRemoteLabel}
+        Icon={RemoteIcon}
+        onClick={handleOpenLibrarySource}
       />
       {isTauriAppPlatform() && (
         <MenuItem

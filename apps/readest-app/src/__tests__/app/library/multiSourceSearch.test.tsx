@@ -235,6 +235,91 @@ describe('useServerBookSearch multi-source coordination', () => {
     expect(result.current.books).toHaveLength(1);
     expect(result.current.books[0]!.hash).toBe('h-fast');
   });
+
+  test('loadMore paginates sequentially across multiple external sources without concurrent overlap', async () => {
+    h.extFetchMock.mockImplementation(async (url: string) => {
+      const parsed = new URL(url);
+      const cursor = parsed.searchParams.get('cursor');
+      if (url.startsWith('https://a.example.com')) {
+        if (!cursor) {
+          return new Response(
+            JSON.stringify({
+              items: [serverItem('a-1', 'Book A1')],
+              total: 2,
+              nextCursor: 'a-c2',
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            items: [serverItem('a-2', 'Book A2')],
+            total: 2,
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.startsWith('https://b.example.com')) {
+        if (!cursor) {
+          return new Response(
+            JSON.stringify({
+              items: [serverItem('b-1', 'Book B1')],
+              total: 2,
+              nextCursor: 'b-c2',
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            items: [serverItem('b-2', 'Book B2')],
+            total: 2,
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response('not found', { status: 404 });
+    });
+
+    const { result } = renderHook(() =>
+      useServerBookSearch('book', true, [], {
+        primaryEnabled: false,
+        externalSources: [extSourceA, extSourceB],
+        immediateNonce: 1,
+      }),
+    );
+
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(result.current.truncated).toBe(true);
+    expect(result.current.works.map((w) => w.displayBook.title)).toEqual(['Book A1', 'Book B1']);
+
+    // Verify requested page size is 100
+    const firstUrl = new URL(h.extFetchMock.mock.calls[0]![0] as string);
+    expect(firstUrl.searchParams.get('limit')).toBe('100');
+
+    // Calling loadMore twice synchronously must not launch concurrent requests
+    act(() => {
+      result.current.loadMore();
+      result.current.loadMore();
+    });
+    await waitFor(() => expect(result.current.loadingMore).toBe(false));
+    await waitFor(() => expect(result.current.works).toHaveLength(3));
+    expect(result.current.truncated).toBe(true);
+
+    // Second loadMore exhausts ext-b's cursor
+    act(() => {
+      result.current.loadMore();
+    });
+    await waitFor(() => expect(result.current.loadingMore).toBe(false));
+    await waitFor(() => expect(result.current.works).toHaveLength(4));
+    expect(result.current.truncated).toBe(false);
+    expect(result.current.works.map((w) => w.displayBook.title)).toEqual([
+      'Book A1',
+      'Book B1',
+      'Book A2',
+      'Book B2',
+    ]);
+  });
 });
 
 describe('BookCover multi-source cache isolation', () => {

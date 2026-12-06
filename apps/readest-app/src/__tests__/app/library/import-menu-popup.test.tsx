@@ -97,6 +97,16 @@ describe('ImportMenuPopup', () => {
 
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it('shows Browse Library at the top when onOpenServerCatalog is provided', () => {
+    const onOpenServerCatalog = vi.fn();
+    const { onClose } = renderPopup({ onOpenServerCatalog });
+
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Browse Library' }));
+
+    expect(onOpenServerCatalog).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('getMenuPosition', () => {
