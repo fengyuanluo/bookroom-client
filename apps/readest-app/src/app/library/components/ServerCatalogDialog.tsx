@@ -8,7 +8,7 @@ import { PiBooks } from 'react-icons/pi';
 
 import type { Book } from '@/types/book';
 import { useOptionalAuth } from '@/context/AuthContext';
-import { useEnv } from '@/context/EnvContext';
+import { useOptionalEnv } from '@/context/EnvContext';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useDeviceControlStore } from '@/store/deviceStore';
 import { useLibraryStore } from '@/store/libraryStore';
@@ -72,7 +72,7 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
   const translateRef = useRef(_);
   translateRef.current = _;
   const titleId = useId();
-  const { appService } = useEnv();
+  const appService = useOptionalEnv()?.appService ?? null;
   const { acquireBackKeyInterception, releaseBackKeyInterception } = useDeviceControlStore();
   const auth = useOptionalAuth();
   const user = auth?.user ?? null;

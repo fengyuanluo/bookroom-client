@@ -72,3 +72,7 @@ export const useEnv = (): EnvContextType => {
   if (!context) throw new Error('useEnv must be used within EnvProvider');
   return context;
 };
+
+export const useOptionalEnv = (): EnvContextType | undefined => {
+  return useContext(EnvContext);
+};
