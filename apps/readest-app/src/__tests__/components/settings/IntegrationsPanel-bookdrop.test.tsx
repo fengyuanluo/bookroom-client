@@ -10,8 +10,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  */
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+const envState = vi.hoisted(() => ({ isOnlineCatalogsAccessible: false }));
 vi.mock('@/context/EnvContext', () => ({
-  useEnv: () => ({ envConfig: {}, appService: { isDesktopApp: true } }),
+  useEnv: () => ({
+    envConfig: {},
+    appService: {
+      isDesktopApp: true,
+      isOnlineCatalogsAccessible: envState.isOnlineCatalogsAccessible,
+    },
+  }),
 }));
 vi.mock('@/context/AuthContext', () => ({ useAuth: () => ({ user: null }) }));
 vi.mock('@/hooks/useTranslation', () => ({
@@ -46,6 +53,7 @@ const bookDropSection = () =>
 
 beforeEach(() => {
   localStorage.clear();
+  envState.isOnlineCatalogsAccessible = false;
   useLocalSendStore.setState({ status: null });
 });
 
@@ -129,5 +137,18 @@ describe('IntegrationsPanel Data Flow icon', () => {
     expect(
       screen.getByText('See where your reading data comes from and where it goes'),
     ).toBeTruthy();
+  });
+
+  it('shows Online Library when isOnlineCatalogsAccessible is true and OPDS Catalogs when false', () => {
+    envState.isOnlineCatalogsAccessible = true;
+    const { rerender } = render(<IntegrationsPanel />);
+    const catalogs = document.querySelector(
+      '[data-setting-id="settings.integrations.catalogs"]',
+    ) as HTMLElement;
+    expect(within(catalogs).getByText('Online Library')).toBeTruthy();
+
+    envState.isOnlineCatalogsAccessible = false;
+    rerender(<IntegrationsPanel />);
+    expect(within(catalogs).getByText('OPDS Catalogs')).toBeTruthy();
   });
 });

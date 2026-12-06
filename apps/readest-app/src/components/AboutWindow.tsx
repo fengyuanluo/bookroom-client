@@ -8,7 +8,7 @@ import { checkForAppUpdates, checkAppReleaseNotes } from '@/helpers/updater';
 import { CHECK_UPDATE_TIMEOUT_MS, UPDATE_ERROR_DISPLAY_MS } from '@/services/constants';
 import { isTauriAppPlatform } from '@/services/environment';
 import { parseWebViewInfo } from '@/utils/ua';
-import { getAppVersion } from '@/utils/version';
+import { getAppVersion, getDefaultUpdateChannel } from '@/utils/version';
 import { writeTextToClipboard } from '@/utils/clipboard';
 import { eventDispatcher } from '@/utils/event';
 import { BOOKROOM_SOURCE_URL } from '@/services/constants';
@@ -84,7 +84,11 @@ export const AboutWindow = () => {
     let deadline: ReturnType<typeof setTimeout> | undefined;
     try {
       const hasUpdate = await Promise.race([
-        checkForAppUpdates(_, false, settings.updateChannel),
+        checkForAppUpdates(
+          _,
+          false,
+          settings.updateChannel ?? getDefaultUpdateChannel(getAppVersion()),
+        ),
         new Promise<never>((_resolve, reject) => {
           deadline = setTimeout(
             () => reject(new Error('Update check timed out')),

@@ -7,13 +7,14 @@ export const getAppVersion = () => {
 
 export interface ParsedUpdateVersion {
   base: string; // "X.Y.Z"
-  stamp: number | null; // YYYYMMDDHH, or null when not a nightly
+  stamp: number | null; // YYYYMMDDHHMM (10-digit YYYYMMDDHH normalized via * 100), or null when not a nightly
   isNightly: boolean;
 }
 
-// A nightly version is `<base>-<YYYYMMDDHH>`: a single, pure-10-digit
-// prerelease identifier. Anything else (e.g. `-rc.1`, `-2026`) is treated as a
-// non-nightly base version.
+// A nightly version is `<base>-<YYYYMMDDHH>` (legacy 10-digit, normalized via
+// * 100) or `<base>-<YYYYMMDDHHMM>` (12-digit): a single, pure 10- or 12-digit
+// prerelease identifier. Anything else (e.g. `-rc.1`, `-2026`, 11 digits) is
+// treated as a non-nightly base version.
 export const parseUpdateVersion = (version: string): ParsedUpdateVersion | null => {
   const parsed = semver.parse(version);
   if (!parsed) return null;
@@ -22,10 +23,16 @@ export const parseUpdateVersion = (version: string): ParsedUpdateVersion | null 
   if (parsed.prerelease.length === 1) {
     const id = String(parsed.prerelease[0]);
     if (/^\d{10}$/.test(id)) {
+      stamp = Number(id) * 100;
+    } else if (/^\d{12}$/.test(id)) {
       stamp = Number(id);
     }
   }
   return { base, stamp, isNightly: stamp !== null };
+};
+
+export const getDefaultUpdateChannel = (version = getAppVersion()): 'stable' | 'nightly' => {
+  return parseUpdateVersion(version)?.isNightly === true ? 'nightly' : 'stable';
 };
 
 // Base-aware "is candidate newer than current?" used by both the nightly channel

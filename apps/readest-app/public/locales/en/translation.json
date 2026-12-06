@@ -474,5 +474,19 @@
   "Toggle Group": "Toggle Group",
   "{{count}} selected": "{{count}} selected",
   "{{selected}}/{{total}} catalogs selected": "{{selected}}/{{total}} catalogs selected",
-  "{{selected}}/{{total}} selected": "{{selected}}/{{total}} selected"
+  "{{selected}}/{{total}} selected": "{{selected}}/{{total}} selected",
+  "Anonymous access": "Anonymous access",
+  "BookRoom & OPDS": "BookRoom & OPDS",
+  "BookRoom / Search Source": "BookRoom / Search Source",
+  "BookRoom Server": "BookRoom Server",
+  "Browse BookRoom libraries, search sources, and OPDS catalogs": "Browse BookRoom libraries, search sources, and OPDS catalogs",
+  "Browse BookRoom libraries, search sources, and OPDS catalogs.": "Browse BookRoom libraries, search sources, and OPDS catalogs.",
+  "Browse your primary BookRoom server library": "Browse your primary BookRoom server library",
+  "Connect without username or password": "Connect without username or password",
+  "OPDS Catalog": "OPDS Catalog",
+  "Online Library": "Online Library",
+  "Primary Library": "Primary Library",
+  "Protocol": "Protocol",
+  "Search Source": "Search Source",
+  "Search source not found.": "Search source not found."
 }

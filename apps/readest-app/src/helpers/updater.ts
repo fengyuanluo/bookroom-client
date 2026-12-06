@@ -7,7 +7,7 @@ import { ScrollBarStyle } from '@tauri-apps/api/window';
 import { TranslationFunc } from '@/hooks/useTranslation';
 import { setUpdaterWindowVisible } from '@/components/UpdaterWindow';
 import { isTauriAppPlatform } from '@/services/environment';
-import { getAppVersion, isUpdateNewer } from '@/utils/version';
+import { getAppVersion, getDefaultUpdateChannel, isUpdateNewer } from '@/utils/version';
 import {
   CHECK_UPDATE_INTERVAL_SEC,
   READEST_CHANGELOG_FILE,
@@ -147,19 +147,20 @@ export const resolveNightlyUpdate = async (
 export const checkForAppUpdates = async (
   _: TranslationFunc,
   isAutoCheck = true,
-  updateChannel: 'stable' | 'nightly' = 'stable',
+  updateChannel?: 'stable' | 'nightly',
 ): Promise<boolean> => {
+  const resolvedChannel = updateChannel ?? getDefaultUpdateChannel(getAppVersion());
   const lastCheck = localStorage.getItem(LAST_CHECK_KEY);
   const now = Date.now();
   if (isAutoCheck && lastCheck && now - parseInt(lastCheck, 10) < CHECK_UPDATE_INTERVAL_SEC * 1000)
     return false;
   localStorage.setItem(LAST_CHECK_KEY, now.toString());
 
-  console.log('Checking for updates', { updateChannel });
+  console.log('Checking for updates', { updateChannel: resolvedChannel });
   const OS_TYPE = osType();
 
   try {
-    if (updateChannel === 'nightly') {
+    if (resolvedChannel === 'nightly') {
       const platformKey = getNightlyPlatformKey(
         OS_TYPE,
         osArch(),

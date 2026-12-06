@@ -16,11 +16,12 @@ pub fn sentry_dsn() -> Option<&'static str> {
 }
 
 /// Sentry `environment` tag derived from the crate version. Nightly builds use a
-/// single 10-digit `YYYYMMDDHH` prerelease (e.g. `0.11.17-2026070301`);
-/// everything else is treated as production.
+/// single 10-digit `YYYYMMDDHH` or 12-digit `YYYYMMDDHHMM` prerelease
+/// (e.g. `0.11.17-2026070301`, `0.12.26-202612062030`); everything else is
+/// treated as production.
 pub fn environment_for_version(version: &str) -> &'static str {
     if let Some((_, pre)) = version.split_once('-') {
-        if pre.len() == 10 && pre.bytes().all(|b| b.is_ascii_digit()) {
+        if (pre.len() == 10 || pre.len() == 12) && pre.bytes().all(|b| b.is_ascii_digit()) {
             return "nightly";
         }
     }
@@ -235,8 +236,9 @@ mod tests {
     }
 
     #[test]
-    fn environment_is_nightly_for_ten_digit_prerelease() {
+    fn environment_is_nightly_for_ten_or_twelve_digit_prerelease() {
         assert_eq!(environment_for_version("0.11.17-2026070301"), "nightly");
+        assert_eq!(environment_for_version("0.12.26-202612062030"), "nightly");
     }
 
     #[test]

@@ -3217,5 +3217,18 @@
   "Toggle Group": "切换分组",
   "{{count}} selected": "已选 {{count}} 项",
   "{{selected}}/{{total}} catalogs selected": "已选 {{selected}}/{{total}} 个书库",
-  "{{selected}}/{{total}} selected": "已选 {{selected}}/{{total}} 项"
+  "{{selected}}/{{total}} selected": "已选 {{selected}}/{{total}} 项",
+  "Anonymous access": "匿名访问",
+  "BookRoom & OPDS": "BookRoom 与 OPDS",
+  "BookRoom / Search Source": "BookRoom / 搜索源",
+  "BookRoom Server": "BookRoom 服务器",
+  "Browse BookRoom libraries, search sources, and OPDS catalogs": "浏览 BookRoom 书库、搜索源与 OPDS 目录",
+  "Browse BookRoom libraries, search sources, and OPDS catalogs.": "浏览 BookRoom 书库、搜索源与 OPDS 目录。",
+  "Browse your primary BookRoom server library": "浏览主 BookRoom 服务器书库",
+  "Connect without username or password": "无需用户名或密码即可连接",
+  "OPDS Catalog": "OPDS 目录",
+  "Primary Library": "主书库",
+  "Protocol": "协议",
+  "Search Source": "搜索源",
+  "Search source not found.": "未找到该搜索源。"
 }

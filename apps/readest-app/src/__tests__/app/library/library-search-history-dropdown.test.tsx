@@ -29,7 +29,6 @@ vi.mock('@/hooks/useResponsiveSize', () => ({ useResponsiveSize: (size: number) 
 vi.mock('@/hooks/useShortcuts', () => ({ default: () => {} }));
 vi.mock('@/components/WindowButtons', () => ({ default: () => null }));
 vi.mock('@/app/library/components/SettingsMenu', () => ({ default: () => null }));
-vi.mock('@/app/library/components/ImportMenu', () => ({ default: () => null }));
 vi.mock('@/app/library/components/ViewMenu', () => ({ default: () => null }));
 
 const apply = vi.fn();
@@ -42,8 +41,6 @@ const Header = ({ target = 'books' }: { target?: LibrarySearchTarget }) => {
       isSelectMode={false}
       isSelectAll={false}
       onPullLibrary={noop}
-      onImportBooksFromFiles={noop}
-      onOpenCatalogManager={noop}
       onToggleSelectMode={noop}
       onSelectAll={noop}
       onDeselectAll={noop}

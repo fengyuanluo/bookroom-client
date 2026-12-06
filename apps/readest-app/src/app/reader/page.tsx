@@ -10,6 +10,7 @@ import { useHomeScreenWidgets } from '@/hooks/useHomeScreenWidgets';
 import { useRestoreLibraryOnRelaunch } from '@/hooks/useRestoreLibraryOnRelaunch';
 import { useSettingsStore } from '@/store/settingsStore';
 import { checkForAppUpdates, checkAppReleaseNotes } from '@/helpers/updater';
+import { getAppVersion, getDefaultUpdateChannel } from '@/utils/version';
 import { tauriHandleSetAlwaysOnTop } from '@/utils/window';
 import Reader from './components/Reader';
 
@@ -28,7 +29,11 @@ export default function Page() {
   useEffect(() => {
     const doCheckAppUpdates = async () => {
       if (appService?.hasUpdater && settings.autoCheckUpdates) {
-        await checkForAppUpdates(_, true, settings.updateChannel);
+        await checkForAppUpdates(
+          _,
+          true,
+          settings.updateChannel ?? getDefaultUpdateChannel(getAppVersion()),
+        );
       } else if (appService?.hasUpdater === false) {
         checkAppReleaseNotes();
       }

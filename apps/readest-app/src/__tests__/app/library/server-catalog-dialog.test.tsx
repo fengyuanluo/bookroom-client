@@ -4,10 +4,39 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Book } from '@/types/book';
 import { useLibraryStore } from '@/store/libraryStore';
-import ServerCatalogDialog from '@/app/library/components/ServerCatalogDialog';
+import BookRoomCatalogBrowser from '@/app/opds/components/BookRoomCatalogBrowser';
 
 const h = vi.hoisted(() => ({
   listLibraryBooks: vi.fn(),
+  push: vi.fn(),
+  back: vi.fn(),
+}));
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: h.push, replace: vi.fn(), back: h.back }),
+  useSearchParams: () => new URLSearchParams('protocol=bookroom&source=primary'),
+}));
+
+vi.mock('@/context/EnvContext', () => ({
+  useEnv: () => ({ envConfig: { getAppService: async () => null }, appService: null }),
+}));
+
+vi.mock('@/hooks/useTheme', () => ({ useTheme: () => {} }));
+vi.mock('@/hooks/useLibrary', () => ({ useLibrary: () => ({ libraryLoaded: true }) }));
+vi.mock('@/hooks/useTransferQueue', () => ({ useTransferQueue: () => {} }));
+vi.mock('@/app/library/hooks/useLibraryFileSync', () => ({ useLibraryFileSync: () => {} }));
+vi.mock('@/hooks/useTrafficLight', () => ({
+  useTrafficLight: () => ({ isTrafficLightVisible: false }),
+}));
+vi.mock('@/components/WindowButtons', () => ({ default: () => null }));
+vi.mock('@/store/themeStore', () => ({
+  useThemeStore: () => ({ safeAreaInsets: null, isRoundedWindow: false, isIPhoneDuo: false }),
+}));
+vi.mock('@/app/library/hooks/useBookTransferActions', () => ({
+  useBookTransferActions: () => ({ handleBookUpload: vi.fn(), handleBookDownload: vi.fn() }),
+}));
+vi.mock('@/app/library/hooks/useOpenBook', () => ({
+  useOpenBook: () => ({ openBook: vi.fn() }),
 }));
 
 vi.mock('@/hooks/useTranslation', () => ({
@@ -51,7 +80,7 @@ afterEach(() => {
   cleanup();
 });
 
-describe('ServerCatalogDialog', () => {
+describe('BookRoomCatalogBrowser', () => {
   it('loads paginated server books, hides unsupported CBR, shows live shelf badges, and loads more via cursor', async () => {
     useLibraryStore.getState().setLibrary([
       {
@@ -83,8 +112,7 @@ describe('ServerCatalogDialog', () => {
     const onClose = vi.fn();
 
     render(
-      <ServerCatalogDialog
-        isOpen
+      <BookRoomCatalogBrowser
         onClose={onClose}
         onAddToShelf={onAddToShelf}
         onOpenBook={onOpenBook}
@@ -123,7 +151,7 @@ describe('ServerCatalogDialog', () => {
       .mockResolvedValueOnce({ items: [makeItem('p1', { format: 'PDF' })], total: 1 });
 
     render(
-      <ServerCatalogDialog isOpen onClose={vi.fn()} onAddToShelf={vi.fn()} onOpenBook={vi.fn()} />,
+      <BookRoomCatalogBrowser onClose={vi.fn()} onAddToShelf={vi.fn()} onOpenBook={vi.fn()} />,
     );
 
     await waitFor(() => expect(screen.getByText('Server unreachable')).toBeTruthy());
@@ -167,12 +195,7 @@ describe('ServerCatalogDialog', () => {
         });
 
       render(
-        <ServerCatalogDialog
-          isOpen
-          onClose={vi.fn()}
-          onAddToShelf={vi.fn()}
-          onOpenBook={vi.fn()}
-        />,
+        <BookRoomCatalogBrowser onClose={vi.fn()} onAddToShelf={vi.fn()} onOpenBook={vi.fn()} />,
       );
 
       await waitFor(() => expect(screen.getByTestId('cover-b1')).toBeTruthy());

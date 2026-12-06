@@ -51,20 +51,17 @@ vi.mock('@tauri-apps/api/window', () => ({
 }));
 
 vi.mock('@/app/library/components/SettingsMenu', () => ({ default: () => null }));
-vi.mock('@/app/library/components/ImportMenu', () => ({ default: () => null }));
 vi.mock('@/app/library/components/LibrarySearchOptionsMenu', () => ({ default: () => null }));
 vi.mock('@/app/library/components/ViewMenu', () => ({ default: () => null }));
 
-const renderHeader = (isSelectMode: boolean, onToggleSelectMode = vi.fn()) =>
+const renderHeader = (isSelectMode: boolean, onToggleSelectMode = vi.fn(), onSelectAll = vi.fn()) =>
   render(
     <LibraryHeader
       isSelectMode={isSelectMode}
       isSelectAll={false}
       onPullLibrary={vi.fn()}
-      onImportBooksFromFiles={vi.fn()}
-      onOpenCatalogManager={vi.fn()}
       onToggleSelectMode={onToggleSelectMode}
-      onSelectAll={vi.fn()}
+      onSelectAll={onSelectAll}
       onDeselectAll={vi.fn()}
       searchQuery=''
       searchTarget='books'
@@ -89,12 +86,17 @@ describe('LibraryHeader window drag (#6917)', () => {
     vi.unstubAllGlobals();
   });
 
-  it('keeps book selection reachable on a narrow touch layout', () => {
+  it('omits inline Import Books, Select Books, and Browse Library while keeping Select All reachable on a narrow touch layout', () => {
     vi.stubGlobal('innerWidth', 390);
-    const toggle = vi.fn();
-    const { getByRole } = renderHeader(false, toggle);
-    fireEvent.click(getByRole('button', { name: 'Select Books' }));
-    expect(toggle).toHaveBeenCalledOnce();
+    const { queryByRole } = renderHeader(false);
+    expect(queryByRole('button', { name: 'Import Books' })).toBeNull();
+    expect(queryByRole('button', { name: 'Select Books' })).toBeNull();
+    expect(queryByRole('button', { name: 'Browse Library' })).toBeNull();
+    cleanup();
+    const selectAll = vi.fn();
+    const { getByRole } = renderHeader(true, vi.fn(), selectAll);
+    fireEvent.click(getByRole('button', { name: 'Select All' }));
+    expect(selectAll).toHaveBeenCalledOnce();
   });
 
   it('drags the window from the header outside select mode', async () => {
@@ -118,8 +120,6 @@ describe('LibraryHeader window drag (#6917)', () => {
         isSelectMode
         isSelectAll={false}
         onPullLibrary={vi.fn()}
-        onImportBooksFromFiles={vi.fn()}
-        onOpenCatalogManager={vi.fn()}
         onToggleSelectMode={vi.fn()}
         onSelectAll={vi.fn()}
         onDeselectAll={vi.fn()}

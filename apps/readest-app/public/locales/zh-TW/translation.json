@@ -3217,5 +3217,18 @@
   "Proxied": "代理",
   "Connected ({{latency}} ms)": "已連線（{{latency}} ms）",
   "Searching across sources…": "正在跨源搜尋…",
-  "Source failed or is incomplete. Please try switching to another source.": "該來源讀取失敗或內容不完整，請嘗試切換其他來源。"
+  "Source failed or is incomplete. Please try switching to another source.": "該來源讀取失敗或內容不完整，請嘗試切換其他來源。",
+  "Anonymous access": "匿名存取",
+  "BookRoom & OPDS": "BookRoom 與 OPDS",
+  "BookRoom / Search Source": "BookRoom / 搜尋源",
+  "BookRoom Server": "BookRoom 伺服器",
+  "Browse BookRoom libraries, search sources, and OPDS catalogs": "瀏覽 BookRoom 書庫、搜尋源與 OPDS 目錄",
+  "Browse BookRoom libraries, search sources, and OPDS catalogs.": "瀏覽 BookRoom 書庫、搜尋源與 OPDS 目錄。",
+  "Browse your primary BookRoom server library": "瀏覽主 BookRoom 伺服器書庫",
+  "Connect without username or password": "無需使用者名稱或密碼即可連線",
+  "OPDS Catalog": "OPDS 目錄",
+  "Primary Library": "主書庫",
+  "Protocol": "協定",
+  "Search Source": "搜尋源",
+  "Search source not found.": "找不到該搜尋源。"
 }

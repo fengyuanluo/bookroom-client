@@ -8,7 +8,7 @@ import { MdChevronRight } from 'react-icons/md';
 import { useState, useRef, useEffect, Suspense, useCallback } from 'react';
 import { ReadonlyURLSearchParams, useSearchParams } from 'next/navigation';
 
-import { Book, BookGroupType, BooksGroup, type LibrarySearchConfig } from '@/types/book';
+import { Book, BooksGroup, type LibrarySearchConfig } from '@/types/book';
 import { AppService, DeleteAction } from '@/types/system';
 import {
   buildBookLookupIndex,
@@ -25,7 +25,7 @@ import { DEFAULT_NEARBY_WORDS } from '@/utils/searchConfig';
 import { addLibrarySearchHistory } from './utils/searchHistory';
 import type { LibrarySearchTarget } from '@/types/book';
 import { navigateToLibrary, navigateToReader } from '@/utils/nav';
-import { listFormater, markBookDeleted, setBookGroup } from '@/utils/book';
+import { listFormater, markBookDeleted } from '@/utils/book';
 import { getImportErrorMessage } from '@/services/errors';
 import { ingestFile } from '@/services/ingestService';
 import { saveBookMetadataEdit } from '@/services/bookMetadataEdit';
@@ -34,12 +34,7 @@ import { transferManager } from '@/services/transferManager';
 import { purgeCloudBookData } from '@/services/purgeCloudBookData';
 import { catalogOfRemote, getCurrentRemote, isOnBookRoom } from '@/services/remote';
 import { hasBookSyncTarget } from '@/services/sync/cloudSyncProvider';
-import {
-  fetchServerSyncBook,
-  hydrateServerBook,
-  isSyntheticServerBook,
-  setServerBookState,
-} from '@/services/bookroom/api';
+import { PRIMARY_SOURCE_ID } from '@/services/bookroom/api';
 import { getSession } from '@/services/bookroom/session';
 import { getFilename, getFolderImportGroupName, joinScannedPath } from '@/utils/path';
 import {
@@ -50,6 +45,7 @@ import {
 import { parseOpenWithFiles } from '@/helpers/openWith';
 import { getInitializedAppService, isTauriAppPlatform } from '@/services/environment';
 import { checkForAppUpdates, checkAppReleaseNotes } from '@/helpers/updater';
+import { getAppVersion, getDefaultUpdateChannel } from '@/utils/version';
 import { impactFeedback } from '@tauri-apps/plugin-haptics';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 
@@ -60,12 +56,7 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { useLibraryStore } from '@/store/libraryStore';
 import { useSettingsStore } from '@/store/settingsStore';
 import { useSearchSourceStore } from '@/store/searchSourceStore';
-import { BookImportError, importExternalCandidate } from '@/services/search/importPipeline';
-import {
-  getBookSearchCandidate,
-  isExternalSearchBook,
-  type SearchCandidate,
-} from '@/services/search/types';
+import { isExternalSearchBook } from '@/services/search/types';
 import { useResponsiveSize } from '@/hooks/useResponsiveSize';
 import { useLibraryRefresh } from './hooks/useLibraryRefresh';
 import { useTheme } from '@/hooks/useTheme';
@@ -73,6 +64,7 @@ import { useUICSS } from '@/hooks/useUICSS';
 import { useBooksSync } from './hooks/useBooksSync';
 import { useLibraryFileSync } from './hooks/useLibraryFileSync';
 import { useBookTransferActions } from './hooks/useBookTransferActions';
+import { useCatalogBookActions } from './hooks/useCatalogBookActions';
 import { useOpenBook } from './hooks/useOpenBook';
 import { useAutoImportFolders } from './hooks/useAutoImportFolders';
 import { useBookDataStore } from '@/store/bookDataStore';
@@ -117,7 +109,6 @@ import { KeyboardShortcutsHelp } from '@/components/KeyboardShortcutsHelp';
 import LocalSendManager from '@/components/localsend/LocalSendManager';
 import { BookDetailModal } from '@/components/metadata';
 import GroupingModal from './components/GroupingModal';
-import ServerCatalogDialog from './components/ServerCatalogDialog';
 import { UpdaterWindow } from '@/components/UpdaterWindow';
 import { CatalogDialog } from './components/OPDSDialog';
 import { MigrateDataWindow } from './components/MigrateDataWindow';
@@ -290,7 +281,6 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
   const [showCatalogManager, setShowCatalogManager] = useState(
     searchParams?.get('opds') === 'true',
   );
-  const [showServerCatalog, setShowServerCatalog] = useState(false);
   const [showWebSources, setShowWebSources] = useState(false);
   const [showImportPastedText, setShowImportPastedText] = useState(false);
   const [importMenuAnchor, setImportMenuAnchor] = useState<HTMLElement | null>(null);
@@ -315,10 +305,6 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
   );
   const librarySearchTargetRef = useRef(librarySearchTarget);
   const librarySearchConfigRef = useRef(librarySearchConfig);
-  const [showDetailsBook, setShowDetailsBook] = useState<Book | null>(null);
-  const [shelfBook, setShelfBook] = useState<Book | null>(null);
-  const detailModalSessionRef = useRef(0);
-  const pendingExternalImportRef = useRef<SearchCandidate | null>(null);
   const [failedImportsModal, setFailedImportsModal] = useState<FailedImport[] | null>(null);
   // "Import from folder" dialog state. Held as a small object rather
   // than a boolean because we need a default starting directory to seed
@@ -509,7 +495,11 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
   useEffect(() => {
     const doCheckAppUpdates = async () => {
       if (appService?.hasUpdater && settings.autoCheckUpdates) {
-        await checkForAppUpdates(_, true, settings.updateChannel);
+        await checkForAppUpdates(
+          _,
+          true,
+          settings.updateChannel ?? getDefaultUpdateChannel(getAppVersion()),
+        );
       } else if (appService?.hasUpdater === false) {
         checkAppReleaseNotes();
       }
@@ -1218,6 +1208,26 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     setLoading,
     handleBookDownload,
   });
+  const {
+    showDetailsBook,
+    setShowDetailsBook,
+    shelfBook,
+    setShelfBook,
+    shelfModalLibraryBooks,
+    handleShowDetailsBook,
+    handleCloseDetailsBook,
+    handleOpenExternalOrPrimaryBook,
+    handleAddToShelf,
+    handleCancelShelfBook,
+    handleConfirmShelfBook,
+  } = useCatalogBookActions({
+    appService,
+    envConfig,
+    user,
+    libraryBooks,
+    upsertBook,
+    openPrimaryBook: handleOpenServerCatalogBook,
+  });
 
   const handleBookDelete = (deleteAction: DeleteAction) => {
     return async (book: Book, syncBooks = true) => {
@@ -1306,7 +1316,6 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     params.delete('shelf');
     params.delete('q');
     setShowDetailsBook(null);
-    setShowServerCatalog(false);
     navigateToLibrary(router, params.toString());
   };
 
@@ -1887,221 +1896,6 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     setIsSelectAll(false);
   };
 
-  const handleShowDetailsBook = (book: Book) => {
-    detailModalSessionRef.current += 1;
-    setShowDetailsBook(book);
-  };
-
-  const handleCloseDetailsBook = () => {
-    detailModalSessionRef.current += 1;
-    setShowDetailsBook(null);
-  };
-
-  const handleOpenExternalOrPrimaryBook = useCallback(
-    async (book: Book, candidate?: SearchCandidate) => {
-      const targetCandidate = candidate ?? getBookSearchCandidate(book);
-      const isExternal = targetCandidate
-        ? targetCandidate.origin === 'external'
-        : isExternalSearchBook(book);
-
-      if (!isExternal || !targetCandidate) {
-        detailModalSessionRef.current += 1;
-        setShowDetailsBook(null);
-        await handleOpenServerCatalogBook(book);
-        return;
-      }
-
-      if (!appService) return;
-      const modalToken = detailModalSessionRef.current;
-      eventDispatcher.dispatch('toast', {
-        type: 'info',
-        timeout: 2000,
-        message: _('Importing {{title}}…', { title: targetCandidate.title }),
-      });
-
-      try {
-        const result = await importExternalCandidate({
-          candidate: targetCandidate,
-          appService,
-          envConfig,
-          settings: useSettingsStore.getState().settings,
-        });
-        // Close protection: if user closed the detail modal while importing,
-        // cancel automatic reader navigation and notify with a toast instead.
-        if (detailModalSessionRef.current !== modalToken) {
-          eventDispatcher.dispatch('toast', {
-            type: 'success',
-            timeout: 3500,
-            message: _('Imported "{{title}}" to library', { title: result.book.title }),
-          });
-          return;
-        }
-        detailModalSessionRef.current += 1;
-        setShowDetailsBook(null);
-        await handleOpenServerCatalogBook(result.book);
-      } catch (err) {
-        const message =
-          err instanceof BookImportError &&
-          (err.status === 502 || err.status === 504 || err.status === 422)
-            ? _('Source failed or is incomplete. Please try switching to another source.')
-            : err instanceof Error
-              ? err.message
-              : _('Failed to import book');
-        eventDispatcher.dispatch('toast', {
-          type: 'error',
-          timeout: 4000,
-          message,
-        });
-      }
-    },
-    [appService, envConfig, handleOpenServerCatalogBook, _],
-  );
-
-  // Add-to-shelf from the detail view or ServerCatalogDialog. Do NOT insert a
-  // synthesized server-only result into libraryStore before the user confirms
-  // GroupingModal; pass it transiently so Cancel leaves libraryStore untouched.
-  const handleAddToShelf = async (book: Book, candidate?: SearchCandidate) => {
-    detailModalSessionRef.current += 1;
-    setShowDetailsBook(null);
-    const targetCandidate = candidate ?? getBookSearchCandidate(book);
-    const isExternal = targetCandidate
-      ? targetCandidate.origin === 'external'
-      : isExternalSearchBook(book);
-    if (isExternal && targetCandidate) {
-      pendingExternalImportRef.current = targetCandidate;
-      setShelfBook(book);
-      return;
-    }
-
-    pendingExternalImportRef.current = null;
-    const store = useLibraryStore.getState();
-    const existing = store.getBookByHash(book.hash);
-    if (existing && !existing.deletedAt) {
-      setShelfBook(existing);
-      return;
-    }
-    const hydrated = isSyntheticServerBook(book) ? await hydrateServerBook(book, existing) : book;
-    setShelfBook(hydrated);
-  };
-
-  const handleConfirmShelfBook = useCallback(
-    async (group: BookGroupType | null) => {
-      if (!shelfBook) return;
-      const shelfName = group?.name ?? null;
-      const pendingCandidate = pendingExternalImportRef.current;
-      pendingExternalImportRef.current = null;
-
-      if (pendingCandidate && appService) {
-        eventDispatcher.dispatch('toast', {
-          type: 'info',
-          timeout: 2000,
-          message: _('Importing {{title}}…', { title: pendingCandidate.title }),
-        });
-        void importExternalCandidate({
-          candidate: pendingCandidate,
-          appService,
-          envConfig,
-          settings: useSettingsStore.getState().settings,
-          shelfName: shelfName || undefined,
-          groupId: group?.id,
-        })
-          .then((result) => {
-            eventDispatcher.dispatch('toast', {
-              type: 'success',
-              timeout: 2500,
-              message: shelfName
-                ? _('Added to "{{shelf}}"', { shelf: shelfName })
-                : _('Imported "{{title}}" to library', { title: result.book.title }),
-            });
-          })
-          .catch((err) => {
-            const message =
-              err instanceof BookImportError &&
-              (err.status === 502 || err.status === 504 || err.status === 422)
-                ? _('Source failed or is incomplete. Please try switching to another source.')
-                : err instanceof Error
-                  ? err.message
-                  : _('Failed to import book');
-            eventDispatcher.dispatch('toast', {
-              type: 'error',
-              timeout: 4000,
-              message,
-            });
-          });
-        return;
-      }
-
-      const store = useLibraryStore.getState();
-      const existing = store.getBookByHash(shelfBook.hash);
-
-      // On BookRoom, write shelf state authoritatively via PUT /api/v1/books/{hash}/state
-      // so ADR 0014 immediately materializes (or revives) the user's `books` row with
-      // authoritative library metadata and cover_hash.
-      if (isOnBookRoom(shelfBook) && user) {
-        try {
-          await setServerBookState(shelfBook.hash, { shelf: shelfName });
-          const authoritative = await fetchServerSyncBook(shelfBook.hash);
-          if (authoritative) {
-            const merged: Book = {
-              ...authoritative,
-              ...(existing?.downloadedAt ? { downloadedAt: existing.downloadedAt } : {}),
-              ...(existing?.filePath ? { filePath: existing.filePath } : {}),
-              ...(existing?.altFilePaths ? { altFilePaths: existing.altFilePaths } : {}),
-              ...(existing?.coverDownloadedAt && existing.coverHash === authoritative.coverHash
-                ? {
-                    coverDownloadedAt: existing.coverDownloadedAt,
-                    coverImageUrl: existing.coverImageUrl,
-                  }
-                : {}),
-            };
-            if (merged.coverHash && !merged.coverDownloadedAt && appService) {
-              await appService.downloadBookCovers([merged]).catch(() => {});
-              merged.coverImageUrl = await appService.generateCoverImageUrl(merged);
-            }
-            await upsertBook(envConfig, merged);
-            eventDispatcher.dispatch('toast', {
-              type: 'success',
-              timeout: 2000,
-              message: shelfName
-                ? _('Added to "{{shelf}}"', { shelf: shelfName })
-                : _('Removed from shelf'),
-            });
-            return;
-          }
-        } catch (err) {
-          console.warn('Server shelf update failed; falling back to local sync:', err);
-        }
-      }
-
-      const base: Book = { ...(existing && !existing.deletedAt ? existing : shelfBook) };
-      if (base.deletedAt) {
-        const revivedAt = Math.max(Date.now(), (base.updatedAt ?? 0) + 1, base.deletedAt + 1);
-        base.deletedAt = undefined;
-        base.updatedAt = revivedAt;
-      }
-      setBookGroup(base, group?.id, group?.name);
-      await upsertBook(envConfig, base);
-      eventDispatcher.dispatch('toast', {
-        type: 'success',
-        timeout: 2000,
-        message: shelfName
-          ? _('Added to "{{shelf}}"', { shelf: shelfName })
-          : _('Removed from shelf'),
-      });
-    },
-    [appService, envConfig, shelfBook, upsertBook, user, _],
-  );
-
-  const shelfModalLibraryBooks = React.useMemo(() => {
-    if (!shelfBook) return libraryBooks;
-    const existing = useLibraryStore.getState().getBookByHash(shelfBook.hash);
-    if (existing && !existing.deletedAt) return libraryBooks;
-    if (existing?.deletedAt) {
-      return libraryBooks.map((book) => (book.hash === shelfBook.hash ? { ...shelfBook } : book));
-    }
-    return [...libraryBooks, { ...shelfBook }];
-  }, [libraryBooks, shelfBook]);
-
   const handleNavigateToPath = (path: string | undefined) => {
     const group = path ? getGroupId(path) || '' : '';
     setIsSelectAll(false);
@@ -2122,10 +1916,10 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     return <div className={clsx('full-height bg-base-200', isWebPwa && 'fixed inset-0')} />;
   }
 
-  const hasEnabledExternalSources = (
+  const firstEnabledExternalSource = (
     storeSearchSources.length > 0 ? storeSearchSources : (settings.searchSources ?? [])
-  ).some((s) => !s.deletedAt && s.enabled);
-  const canBrowseCatalog = Boolean(user || hasEnabledExternalSources);
+  ).find((s) => !s.deletedAt && s.enabled);
+  const browseCatalogSourceId = user ? PRIMARY_SOURCE_ID : firstEnabledExternalSource?.id;
   const showBookshelf = libraryLoaded || libraryBooks.length > 0;
 
   return (
@@ -2149,14 +1943,6 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
           isSelectMode={isSelectMode}
           isSelectAll={isSelectAll}
           onPullLibrary={pullLibrary}
-          onImportBooksFromFiles={handleImportBooksFromFiles}
-          onImportPastedText={() => setShowImportPastedText(true)}
-          onImportBooksFromDirectory={
-            appService?.canReadExternalDir ? handleImportBooksFromDirectory : undefined
-          }
-          onImportFromWebBrowser={isTauriAppPlatform() ? () => setShowWebSources(true) : undefined}
-          onOpenCatalogManager={handleShowOPDSDialog}
-          onOpenServerCatalog={canBrowseCatalog ? () => setShowServerCatalog(true) : undefined}
           onToggleSelectMode={() => handleSetSelectMode(!isSelectMode)}
           onSelectAll={handleSelectAll}
           onDeselectAll={handleDeselectAll}
@@ -2276,7 +2062,15 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
               onSearchContents={() => handleSearchTargetChange('text')}
               onSearchProgress={setLibrarySearchProgress}
               onBrowseServerLibrary={
-                canBrowseCatalog ? () => setShowServerCatalog(true) : undefined
+                browseCatalogSourceId
+                  ? () =>
+                      router.push(
+                        `/catalog?${new URLSearchParams({
+                          protocol: 'bookroom',
+                          source: browseCatalogSourceId,
+                        }).toString()}`,
+                      )
+                  : undefined
               }
               searchQuery={librarySearchQuery}
               searchImmediateNonce={searchApplyNonce}
@@ -2300,22 +2094,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
           }
           onImportFromWebBrowser={isTauriAppPlatform() ? () => setShowWebSources(true) : undefined}
           onOpenCatalogManager={handleShowOPDSDialog}
-          onOpenServerCatalog={canBrowseCatalog ? () => setShowServerCatalog(true) : undefined}
         />
-      )}
-      {showServerCatalog && (
-        <ModalPortal>
-          <ServerCatalogDialog
-            isOpen={showServerCatalog}
-            suspended={!!shelfBook || !!showDetailsBook}
-            onClose={() => setShowServerCatalog(false)}
-            onAddToShelf={handleAddToShelf}
-            onOpenBook={(book) => {
-              void handleOpenExternalOrPrimaryBook(book);
-            }}
-            onShowDetails={handleShowDetailsBook}
-          />
-        </ModalPortal>
       )}
       {showDetailsBook && (
         <ModalPortal showOverlay={false}>
@@ -2358,10 +2137,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
             selectedBooks={[shelfBook.hash]}
             parentGroupName={''}
             onConfirmGrouping={handleConfirmShelfBook}
-            onCancel={() => {
-              pendingExternalImportRef.current = null;
-              setShelfBook(null);
-            }}
+            onCancel={handleCancelShelfBook}
             onConfirm={() => setShelfBook(null)}
           />
         </ModalPortal>
