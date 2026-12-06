@@ -267,4 +267,262 @@ describe('workGrouping', () => {
     expect(candidates).toHaveLength(1);
     expect(candidates[0]!.format).toBe('EPUB');
   });
+
+  test('normalizes Traditional <-> Simplified titles, authors, bracketed tags, and edition tails into one workKey', () => {
+    const kTrad = computeWorkKey({
+      title: '《三體》【精校版】(全本)',
+      authors: ['作者: [中] 劉慈欣 著'],
+    });
+    const kSimp = computeWorkKey({
+      title: '三体 [EPUB]',
+      authors: ['刘慈欣'],
+    });
+    expect(kTrad).toBe(kSimp);
+    expect(kTrad).toBe('work:三体::刘慈欣');
+
+    // Distinct volumes with Traditional vs Simplified markers remain separate
+    const v1Trad = computeWorkKey({ title: '三體 第1冊', authors: ['劉慈欣'] });
+    const v1Simp = computeWorkKey({ title: '三体 第1册', authors: ['刘慈欣'] });
+    const v2Simp = computeWorkKey({ title: '三体 第2册', authors: ['刘慈欣'] });
+    expect(v1Trad).toBe(v1Simp);
+    expect(v1Simp).not.toBe(v2Simp);
+  });
+
+  test('bridges ISBN <-> work:title::author in both arrival orders without splitting works', () => {
+    const authoredWithIsbn = makeItem({
+      hash: 'a-book',
+      title: '三体',
+      authors: ['刘慈欣'],
+      isbn: '978-7-5366-9293-0',
+      format: 'EPUB',
+    });
+    const variantTitleSameIsbn = makeItem({
+      hash: 'b-book',
+      title: 'The Three-Body Problem',
+      authors: [],
+      isbn: '9787536692930',
+      format: 'MOBI',
+    });
+
+    const candsA = serverBookToCandidates(authoredWithIsbn, {
+      topSourceId: srcA.id,
+      topSourceName: srcA.name,
+      isPrimary: false,
+      source: srcA,
+    });
+    const candsB = serverBookToCandidates(variantTitleSameIsbn, {
+      topSourceId: srcB.id,
+      topSourceName: srcB.name,
+      isPrimary: false,
+      source: srcB,
+    });
+
+    const wkA = computeWorkKey({
+      title: authoredWithIsbn.title,
+      authors: authoredWithIsbn.authors,
+      isbn: authoredWithIsbn.isbn,
+    });
+    const wkB = computeWorkKey({
+      title: variantTitleSameIsbn.title,
+      authors: variantTitleSameIsbn.authors,
+      isbn: variantTitleSameIsbn.isbn,
+      topSourceId: srcB.id,
+    });
+    expect(wkA).toBe('work:三体::刘慈欣');
+    expect(wkB).toBe('isbn:9787536692930');
+
+    // Order 1: authored arrives first, isbn-only arrives second
+    const forward = mergeCandidatesIntoWorks(
+      mergeCandidatesIntoWorks(
+        [],
+        [{ workKey: wkA, candidates: candsA, isbn: authoredWithIsbn.isbn }],
+      ),
+      [{ workKey: wkB, candidates: candsB, isbn: variantTitleSameIsbn.isbn }],
+    );
+    expect(forward).toHaveLength(1);
+    expect(forward[0]!.workKey).toBe('work:三体::刘慈欣');
+    expect(forward[0]!.candidates).toHaveLength(2);
+    expect(forward[0]!.uniqueProviderCount).toBe(2);
+
+    // Order 2: isbn-only arrives first, authored arrives second
+    const reverse = mergeCandidatesIntoWorks(
+      mergeCandidatesIntoWorks(
+        [],
+        [{ workKey: wkB, candidates: candsB, isbn: variantTitleSameIsbn.isbn }],
+      ),
+      [{ workKey: wkA, candidates: candsA, isbn: authoredWithIsbn.isbn }],
+    );
+    expect(reverse).toHaveLength(1);
+    expect(reverse[0]!.workKey).toBe('work:三体::刘慈欣');
+    expect(reverse[0]!.candidates).toHaveLength(2);
+    expect(reverse[0]!.uniqueProviderCount).toBe(2);
+  });
+
+  test('performs Pass-2 authorless reconciliation in both orders while respecting frozenWorkKeys and ambiguity', () => {
+    const authored = makeItem({ hash: 'auth-1', title: '詭秘之主', authors: ['愛潛水的烏賊'] });
+    const anon = makeItem({ hash: 'anon-1', title: '诡秘之主', authors: ['未知'] });
+    const wkAuth = computeWorkKey({ title: authored.title, authors: authored.authors });
+    const wkAnon = computeWorkKey({
+      title: anon.title,
+      authors: anon.authors,
+      hash: anon.hash,
+      topSourceId: srcB.id,
+    });
+    expect(wkAnon.startsWith('anon:')).toBe(true);
+
+    const cAuth = serverBookToCandidates(authored, {
+      topSourceId: srcA.id,
+      topSourceName: srcA.name,
+      isPrimary: false,
+      source: srcA,
+    });
+    const cAnon = serverBookToCandidates(anon, {
+      topSourceId: srcB.id,
+      topSourceName: srcB.name,
+      isPrimary: false,
+      source: srcB,
+    });
+
+    // Authored first -> anon reconciles in
+    const authoredFirst = mergeCandidatesIntoWorks(
+      mergeCandidatesIntoWorks([], [{ workKey: wkAuth, candidates: cAuth }]),
+      [{ workKey: wkAnon, candidates: cAnon }],
+    );
+    expect(authoredFirst).toHaveLength(1);
+    expect(authoredFirst[0]!.workKey).toBe(wkAuth);
+    expect(authoredFirst[0]!.candidates).toHaveLength(2);
+
+    // Authorless first -> authored upgrades slot without duplicating
+    const stepAnon = mergeCandidatesIntoWorks([], [{ workKey: wkAnon, candidates: cAnon }]);
+    const anonFirst = mergeCandidatesIntoWorks(stepAnon, [{ workKey: wkAuth, candidates: cAuth }]);
+    expect(anonFirst).toHaveLength(1);
+    expect(anonFirst[0]!.workKey).toBe(wkAuth);
+    expect(anonFirst[0]!.candidates).toHaveLength(2);
+
+    // Frozen anon key is preserved cleanly without duplicating candidates
+    const frozenRes = mergeCandidatesIntoWorks(
+      stepAnon,
+      [{ workKey: wkAuth, candidates: cAuth }],
+      undefined,
+      { frozenWorkKeys: new Set([wkAnon]) },
+    );
+    expect(frozenRes).toHaveLength(2);
+    expect(frozenRes.map((w) => w.workKey)).toEqual([wkAnon, wkAuth]);
+    expect(frozenRes[0]!.candidates).toHaveLength(1);
+    expect(frozenRes[1]!.candidates).toHaveLength(1);
+
+    // Ambiguous title (2 distinct authors) must NOT reconcile anon
+    const authOther = makeItem({ hash: 'auth-2', title: '诡秘之主', authors: ['另一作者'] });
+    const cAuthOther = serverBookToCandidates(authOther, {
+      topSourceId: srcB.id,
+      topSourceName: srcB.name,
+      isPrimary: false,
+      source: srcB,
+    });
+    const ambiguous = mergeCandidatesIntoWorks(
+      [],
+      [
+        { workKey: wkAuth, candidates: cAuth },
+        {
+          workKey: computeWorkKey({ title: authOther.title, authors: authOther.authors }),
+          candidates: cAuthOther,
+        },
+        { workKey: wkAnon, candidates: cAnon },
+      ],
+    );
+    expect(ambiguous).toHaveLength(3);
+  });
+
+  test('tracks uniqueProviderCount without inflating on same-source formats and enforces quality-first primary selection', () => {
+    // Same source + subSource offering 3 formats => uniqueProviderCount = 1, file order EPUB > AZW3 > TXT
+    const multiFormatSameSource = makeItem({
+      hash: 'mf-1',
+      title: 'Dune',
+      authors: ['Frank Herbert'],
+      format: 'TXT',
+      tier: 'file',
+      source: { id: 'sub-1', name: 'Sub 1' },
+      alternates: [
+        {
+          id: 'mf-azw3',
+          sourceId: 'sub-1',
+          sourceName: 'Sub 1',
+          format: 'AZW3',
+          filePath: '/a.azw3',
+        },
+        {
+          id: 'mf-epub',
+          sourceId: 'sub-1',
+          sourceName: 'Sub 1',
+          format: 'EPUB',
+          filePath: '/a.epub',
+        },
+      ],
+    });
+    const cSame = serverBookToCandidates(multiFormatSameSource, {
+      topSourceId: srcA.id,
+      topSourceName: srcA.name,
+      isPrimary: false,
+      source: srcA,
+    });
+    const sameWork = mergeCandidatesIntoWorks(
+      [],
+      [{ workKey: 'work:dune::frank herbert', candidates: cSame }],
+    );
+    expect(sameWork[0]!.sourceCount).toBe(3);
+    expect(sameWork[0]!.uniqueProviderCount).toBe(1);
+    expect(sameWork[0]!.primaryCandidate.format).toBe('EPUB');
+
+    // Online tier: quality EPUB (cover + description + score) beats raw high-chapterCount TXT
+    const onlineTxtHighChapters = makeItem({
+      hash: 'on-txt',
+      title: '剑来',
+      authors: ['烽火戏诸侯'],
+      format: 'TXT',
+      tier: 'online',
+      sourceKind: 'text',
+      hasCover: false,
+      chapterCount: 9999,
+      source: { id: 'raw-site', name: 'Raw' },
+    });
+    const onlineEpubRich = makeItem({
+      hash: 'on-epub',
+      title: '剑来',
+      authors: ['烽火戏诸侯'],
+      format: 'EPUB',
+      tier: 'online',
+      sourceKind: 'text',
+      hasCover: true,
+      description: '大千世界，无奇不有。陈平安的江湖与剑道。',
+      tags: ['仙侠', '奇幻'],
+      score: 30,
+      chapterCount: 1200,
+      source: { id: 'clean-site', name: 'Clean' },
+    });
+    const worksOnline = mergeCandidatesIntoWorks(
+      [],
+      [
+        {
+          workKey: 'work:剑来::烽火戏诸侯',
+          candidates: [
+            ...serverBookToCandidates(onlineTxtHighChapters, {
+              topSourceId: srcA.id,
+              topSourceName: srcA.name,
+              isPrimary: false,
+              source: srcA,
+            }),
+            ...serverBookToCandidates(onlineEpubRich, {
+              topSourceId: srcB.id,
+              topSourceName: srcB.name,
+              isPrimary: false,
+              source: srcB,
+            }),
+          ],
+        },
+      ],
+    );
+    expect(worksOnline[0]!.uniqueProviderCount).toBe(2);
+    expect(worksOnline[0]!.primaryCandidate.hash).toBe('on-epub');
+    expect(worksOnline[0]!.primaryCandidate.format).toBe('EPUB');
+  });
 });

@@ -30,6 +30,7 @@ export function createExternalBookRoomProvider(source: SearchSource): SearchSour
             selectedSubSources && selectedSubSources.length > 0 ? selectedSubSources : undefined,
           cursor: opts.cursor,
           limit: opts.pageSize ?? EXTERNAL_SEARCH_PAGE_SIZE,
+          precision: opts.precision,
           signal: opts.signal,
         },
         {

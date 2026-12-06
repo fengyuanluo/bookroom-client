@@ -16,6 +16,7 @@ export function createPrimaryBookRoomProvider(name = 'BookRoom'): SearchSourcePr
         cursor: opts.cursor,
         pageSize: opts.pageSize,
         maxResults: opts.maxResults,
+        precision: opts.precision,
         onPage: opts.onPage
           ? (page: ServerBookPage) => {
               opts.onPage!({

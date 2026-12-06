@@ -209,6 +209,9 @@ const buildBooksQueryString = (opts?: ExternalBooksQuery): string => {
   if (trimmedQ) {
     params.set('q', trimmedQ.slice(0, SERVER_BOOK_SEARCH_MAX_QUERY_LENGTH));
   }
+  if (typeof opts?.precision === 'boolean') {
+    params.set('precision', String(opts.precision));
+  }
   if (opts?.shelf !== undefined) {
     params.set('shelf', opts.shelf);
   }

@@ -68,6 +68,7 @@ export interface SearchCandidate {
   sourceKind?: 'text' | 'manga' | 'file' | 'catalog';
   quota?: BookAlternateQuota;
   availableFormats?: string[];
+  score?: number;
   chapterCount?: number;
   latestChapter?: string;
   wordCount?: number;
@@ -89,6 +90,7 @@ export interface AggregatedSearchWork {
   formats: BookFormat[];
   topSourceIds: string[];
   sourceCount: number;
+  uniqueProviderCount?: number;
   inPrimaryLibrary: boolean;
 }
 
@@ -118,6 +120,7 @@ export interface SearchSourceProvider {
       cursor?: string;
       pageSize?: number;
       maxResults?: number;
+      precision?: boolean;
       onPage?: (page: SearchProviderPage) => void;
       onStart?: (info: { sourcesTotal?: number }) => void;
       onProgress?: (info: { sourcesDone?: number; sourcesTotal?: number }) => void;
