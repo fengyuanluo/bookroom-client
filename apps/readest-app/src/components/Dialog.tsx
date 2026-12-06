@@ -78,6 +78,8 @@ interface DialogProps {
   onClose: () => void;
   /** A sub-page's way back: the mobile back arrow, Escape and Android Back. Defaults to onClose. */
   onBack?: () => void;
+  /** Suspend Escape/Back dismissal while a sibling modal or alert is stacked above this dialog. */
+  suspended?: boolean;
 }
 
 // Scrollable content owns the whole gesture, including at its edges where
@@ -117,6 +119,7 @@ const Dialog: React.FC<DialogProps> = ({
   aboveKeyboard = false,
   onClose,
   onBack,
+  suspended = false,
 }) => {
   const _ = useTranslation();
   const { appService } = useEnv();
@@ -139,6 +142,10 @@ const Dialog: React.FC<DialogProps> = ({
   // The key listeners below are bound once per open, so they read the latest onBack here.
   const onBackRef = useRef(onBack);
   onBackRef.current = onBack;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const suspendedRef = useRef(suspended);
+  suspendedRef.current = suspended;
   const iconSize22 = useResponsiveSize(22);
   const isMobile = window.innerWidth < 640 || window.innerHeight < 640;
   const [keyboardInset, setKeyboardInset] = useState(0);
@@ -265,16 +272,20 @@ const Dialog: React.FC<DialogProps> = ({
   };
 
   const handleKeyDown = (event: KeyboardEvent | CustomEvent) => {
+    if (suspendedRef.current) return false;
     // A nested confirmation owns dismissal until it closes.
     if (dialogRef.current?.querySelector('dialog[open]')) return false;
     if (event instanceof CustomEvent) {
       if (event.detail.keyName === 'Back') {
-        (onBackRef.current ?? onClose)();
+        (onBackRef.current ?? onCloseRef.current)();
         return true;
       }
     } else {
       if (event.key === 'Escape') {
-        (onBackRef.current ?? onClose)();
+        if (event.isComposing || event.keyCode === 229) return false;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        (onBackRef.current ?? onCloseRef.current)();
       } else if (event.key === 'Tab') {
         keepTabInside(event);
       }
@@ -295,18 +306,10 @@ const Dialog: React.FC<DialogProps> = ({
     previousActiveElementRef.current = document.activeElement as HTMLElement;
 
     setIsFullHeightInMobile(!snapHeight && isMobile);
-    window.addEventListener('keydown', handleKeyDown);
-    document.addEventListener('focusin', handleFocusIn);
-    if (dialogRef.current) {
-      dialogRef.current.addEventListener('keydown', handleKeyDown);
-    }
-    if (appService?.isAndroidApp) {
-      acquireBackKeyInterception();
-      eventDispatcher.onSync('native-key-down', handleKeyDown);
-    }
 
     const timer = setTimeout(() => {
       if (
+        !suspendedRef.current &&
         dialogRef.current &&
         !dialogRef.current.querySelector('dialog[open]') &&
         !dialogRef.current.contains(document.activeElement)
@@ -316,15 +319,31 @@ const Dialog: React.FC<DialogProps> = ({
     }, 100);
     return () => {
       clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen || suspended) return;
+    const dialog = dialogRef.current;
+    window.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('focusin', handleFocusIn);
+    dialog?.addEventListener('keydown', handleKeyDown);
+    if (appService?.isAndroidApp) {
+      acquireBackKeyInterception();
+      eventDispatcher.onSync('native-key-down', handleKeyDown);
+    }
+    return () => {
       window.removeEventListener('keydown', handleKeyDown);
       document.removeEventListener('focusin', handleFocusIn);
+      dialog?.removeEventListener('keydown', handleKeyDown);
       if (appService?.isAndroidApp) {
         releaseBackKeyInterception();
         eventDispatcher.offSync('native-key-down', handleKeyDown);
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen]);
+  }, [isOpen, suspended, appService?.isAndroidApp]);
 
   const handleDragMove = (data: { clientY: number; deltaY: number }) => {
     if (!dismissible || !isMobile || !dialogRef.current) return;
@@ -489,7 +508,9 @@ const Dialog: React.FC<DialogProps> = ({
           appService?.hasRoundedWindow && 'rounded-window',
           bgClassName,
         )}
-        onDismiss={onClose}
+        onDismiss={() => {
+          if (!suspendedRef.current) onCloseRef.current();
+        }}
       />
       {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions */}
       <div

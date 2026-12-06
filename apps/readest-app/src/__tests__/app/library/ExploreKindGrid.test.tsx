@@ -132,4 +132,129 @@ describe('ExploreKindGrid', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByText(/ReferenceError: foo is not defined/)).toBeNull();
   });
+
+  it('prefers values[kind.title] over stale values[kind.id] and uses E-Ink contrast classes without eink-bordered on active URL chips', () => {
+    const kinds: ExploreKind[] = [
+      { id: 'url-1', title: 'Fantasy', type: 'url' },
+      { id: 'url-2', title: 'Sci-Fi', type: 'url' },
+      { id: 'sel-1', title: 'Sort', type: 'select', chars: ['Popular', 'New'], value: 'Popular' },
+    ];
+    render(
+      <ExploreKindGrid
+        kinds={kinds}
+        selectedKindId='url-1'
+        values={{ 'sel-1': 'Popular', Sort: 'New' }}
+        onSelectUrlKind={vi.fn()}
+        onRunAction={vi.fn()}
+      />,
+    );
+
+    const select = screen.getByRole('combobox', { name: 'Sort' }) as HTMLSelectElement;
+    expect(select.value).toBe('New');
+
+    const activeChip = screen.getByRole('button', { name: 'Fantasy' });
+    const inactiveChip = screen.getByRole('button', { name: 'Sci-Fi' });
+    expect(activeChip.className).toContain('eink-contrast');
+    expect(activeChip.className).toContain('not-eink:bg-primary');
+    expect(activeChip.className).not.toContain('eink-bordered');
+    expect(inactiveChip.className).toContain('eink-bordered');
+  });
+
+  it('allows empty-string "" options in ToggleKindItem and SelectKindItem without snapping back to chars[0]', () => {
+    const onRunAction = vi.fn();
+    const kinds: ExploreKind[] = [
+      { id: 'tog-empty', title: 'Filter', type: 'toggle', chars: ['✓', ''], value: '' },
+      { id: 'sel-empty', title: 'Order', type: 'select', chars: ['ASC', ''], value: '' },
+    ];
+    const { rerender } = render(
+      <ExploreKindGrid
+        kinds={kinds}
+        values={{ Filter: '', Order: '' }}
+        onSelectUrlKind={vi.fn()}
+        onRunAction={onRunAction}
+      />,
+    );
+
+    const toggle = screen.getByRole('button', { name: 'Filter' });
+    expect(toggle.textContent).toBe('Filter');
+    const select = screen.getByRole('combobox', { name: 'Order' }) as HTMLSelectElement;
+    expect(select.value).toBe('');
+
+    // Selecting 'ASC' then back to '' preserves '' on re-render
+    fireEvent.change(select, { target: { value: 'ASC' } });
+    expect(onRunAction).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: 'sel-empty' }),
+      'ASC',
+    );
+    fireEvent.change(select, { target: { value: '' } });
+    expect(onRunAction).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'sel-empty' }), '');
+
+    rerender(
+      <ExploreKindGrid
+        kinds={[
+          { id: 'tog-empty', title: 'Filter', type: 'toggle', chars: ['✓', ''], value: '✓' },
+          { id: 'sel-empty', title: 'Order', type: 'select', chars: ['ASC', ''], value: '' },
+        ]}
+        values={{ Filter: '✓', Order: '' }}
+        onSelectUrlKind={vi.fn()}
+        onRunAction={onRunAction}
+      />,
+    );
+    expect((screen.getByRole('combobox', { name: 'Order' }) as HTMLSelectElement).value).toBe('');
+
+    // Toggling from '✓' -> '' calls onRunAction with '' and stays at ''
+    fireEvent.click(screen.getByRole('button', { name: '✓Filter' }));
+    expect(onRunAction).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'tog-empty' }), '');
+    expect(screen.getByRole('button', { name: 'Filter' })).toBeTruthy();
+  });
+
+  it('cancels pending TextKindItem debounce timer when externalValue or disabled updates', () => {
+    vi.useFakeTimers();
+    const onRunAction = vi.fn();
+    const textKind: ExploreKind = { id: 'txt-1', title: 'Keyword', type: 'text', value: 'init' };
+
+    const { rerender } = render(
+      <ExploreKindGrid
+        kinds={[textKind]}
+        values={{ Keyword: 'init' }}
+        onSelectUrlKind={vi.fn()}
+        onRunAction={onRunAction}
+      />,
+    );
+
+    const input = screen.getByLabelText('Keyword') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: 'typed' } });
+
+    // Server updates externalValue within 500ms -> pending debounce must be cancelled.
+    rerender(
+      <ExploreKindGrid
+        kinds={[textKind]}
+        values={{ Keyword: 'server-reset' }}
+        onSelectUrlKind={vi.fn()}
+        onRunAction={onRunAction}
+      />,
+    );
+    expect((screen.getByLabelText('Keyword') as HTMLInputElement).value).toBe('server-reset');
+
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+    expect(onRunAction).not.toHaveBeenCalled();
+
+    // Flipping disabled=true mid-debounce also cancels the timer.
+    fireEvent.change(screen.getByLabelText('Keyword'), { target: { value: 'draft' } });
+    rerender(
+      <ExploreKindGrid
+        kinds={[textKind]}
+        values={{ Keyword: 'server-reset' }}
+        disabled
+        onSelectUrlKind={vi.fn()}
+        onRunAction={onRunAction}
+      />,
+    );
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+    expect(onRunAction).not.toHaveBeenCalled();
+  });
 });

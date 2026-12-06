@@ -11,7 +11,14 @@ import { useMetadataEdit } from './useMetadataEdit';
 import { DeleteAction } from '@/types/system';
 import { eventDispatcher } from '@/utils/event';
 import { isWebAppPlatform } from '@/services/environment';
-import { getServerBookSize, isSyntheticServerBook } from '@/services/bookroom/api';
+import {
+  getServerBookSize,
+  isSyntheticServerBook,
+  markSyntheticServerBook,
+  PRIMARY_SOURCE_ID,
+  registerBookSourceMeta,
+} from '@/services/bookroom/api';
+import { useDeviceControlStore } from '@/store/deviceStore';
 import { getExternalBookSources } from '@/services/bookroom/externalClient';
 import { useSearchWorksStore } from '@/services/search/searchWorksStore';
 import {
@@ -37,6 +44,7 @@ import Spinner from '../Spinner';
 interface BookDetailModalProps {
   book: Book;
   isOpen: boolean;
+  suspended?: boolean;
   onClose: () => void;
   handleBookDownload?: (book: Book, options?: { redownload?: boolean; queued?: boolean }) => void;
   handleBookUpload?: (book: Book) => void;
@@ -68,6 +76,7 @@ interface DeleteConfig {
 const BookDetailModal: React.FC<BookDetailModalProps> = ({
   book,
   isOpen,
+  suspended = false,
   onClose,
   handleBookDownload,
   handleBookUpload,
@@ -335,6 +344,21 @@ const BookDetailModal: React.FC<BookDetailModalProps> = ({
           format: candidate.formatOverride.toUpperCase() as BookFormat,
         }
       : nextBookBase;
+    if (nextBook !== nextBookBase) {
+      if (candidate.origin !== 'primary_library' || isSyntheticServerBook(nextBookBase)) {
+        markSyntheticServerBook(nextBook);
+      }
+      if (candidate.origin !== 'primary_library') {
+        registerBookSourceMeta(nextBook, {
+          sourceId:
+            candidate.origin === 'primary_server'
+              ? PRIMARY_SOURCE_ID
+              : (candidate.source?.id ?? candidate.topSourceId),
+          hasCover: candidate.hasCover,
+          size: candidate.size ?? null,
+        });
+      }
+    }
     setSearchBookRuntimeData(nextBook, {
       origin: candidate.origin,
       work,
@@ -517,6 +541,44 @@ const BookDetailModal: React.FC<BookDetailModalProps> = ({
   };
 
   const currentDeleteConfig = activeDeleteAction ? deleteConfigs[activeDeleteAction] : null;
+  const handleCloseSourceSelectionRef = useRef(handleCloseSourceSelection);
+  handleCloseSourceSelectionRef.current = handleCloseSourceSelection;
+
+  useEffect(() => {
+    if (!isOpen || !showSourceSelection) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        if (event.isComposing || event.keyCode === 229) return;
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+        handleCloseSourceSelectionRef.current();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    let detachBack: (() => void) | undefined;
+    if (appService?.isAndroidApp) {
+      const { acquireBackKeyInterception, releaseBackKeyInterception } =
+        useDeviceControlStore.getState();
+      const handleNativeKeyDown = (event: CustomEvent) => {
+        if (event.detail?.keyName === 'Back') {
+          handleCloseSourceSelectionRef.current();
+          return true;
+        }
+        return false;
+      };
+      acquireBackKeyInterception();
+      eventDispatcher.onSync('native-key-down', handleNativeKeyDown);
+      detachBack = () => {
+        releaseBackKeyInterception();
+        eventDispatcher.offSync('native-key-down', handleNativeKeyDown);
+      };
+    }
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      detachBack?.();
+    };
+  }, [isOpen, showSourceSelection, appService?.isAndroidApp]);
   const isExternalUnimported = activeCandidate
     ? activeCandidate.origin === 'external'
     : isExternalSearchBook(displayBook);
@@ -538,6 +600,7 @@ const BookDetailModal: React.FC<BookDetailModalProps> = ({
         <Dialog
           title={editMode ? _('Edit Metadata') : _('Book Details')}
           isOpen={isOpen}
+          suspended={suspended || !!activeDeleteAction || showSourceSelection}
           onClose={handleClose}
           boxClassName={clsx(
             editMode ? 'sm:min-w-[600px] sm:max-w-[600px]' : 'sm:min-w-[480px] sm:max-w-[480px]',

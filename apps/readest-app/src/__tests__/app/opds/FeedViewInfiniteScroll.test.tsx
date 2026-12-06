@@ -258,4 +258,135 @@ describe('FeedView infinite scroll & OPDS pagination helpers', () => {
     expect(res3.feed.publications).toHaveLength(4);
     expect(getNextPageHref(res3.feed)).toBeUndefined();
   });
+
+  it('renders a manual "Load more" button when canLoadMore and auto-fills short VirtuosoGrid/Virtuoso viewports (CLI-P1-17)', () => {
+    const onLoadMore = vi.fn();
+    const feed: OPDSFeed = {
+      metadata: { title: 'Catalog' },
+      links: [{ rel: 'next', href: '/books?page=2' }],
+      publications: [makePub('urn:1', 'Book One')],
+    };
+
+    const originalClientHeight = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      'clientHeight',
+    );
+    const originalScrollHeight = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      'scrollHeight',
+    );
+    Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+      configurable: true,
+      get: () => 600,
+    });
+    Object.defineProperty(HTMLElement.prototype, 'scrollHeight', {
+      configurable: true,
+      get: () => 200,
+    });
+
+    try {
+      const { rerender } = render(
+        <FeedView
+          feed={feed}
+          baseURL='https://opds.example.com/books?page=1'
+          resolveURL={(href, base) => new URL(href, base).toString()}
+          onNavigate={vi.fn()}
+          onPublicationSelect={vi.fn()}
+          onGenerateCachedImageUrl={vi.fn(async (url: string) => url)}
+          isOPDSCatalog={() => true}
+          onLoadMore={onLoadMore}
+          hasMore
+        />,
+      );
+
+      // Viewport-fill auto-triggered loadMore once, and manual "Load more" button is visible.
+      expect(onLoadMore).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+      expect(onLoadMore).toHaveBeenCalledTimes(2);
+
+      // List view also renders "Load more" and auto-fills short containers.
+      rerender(
+        <FeedView
+          feed={feed}
+          baseURL='https://opds.example.com/books?page=1'
+          resolveURL={(href, base) => new URL(href, base).toString()}
+          onNavigate={vi.fn()}
+          onPublicationSelect={vi.fn()}
+          onGenerateCachedImageUrl={vi.fn(async (url: string) => url)}
+          isOPDSCatalog={() => true}
+          listView
+          onLoadMore={onLoadMore}
+          hasMore
+        />,
+      );
+      expect(onLoadMore).toHaveBeenCalledTimes(3);
+      expect(screen.getByRole('button', { name: 'Load more' })).toBeTruthy();
+    } finally {
+      if (originalClientHeight) {
+        Object.defineProperty(HTMLElement.prototype, 'clientHeight', originalClientHeight);
+      } else {
+        delete (HTMLElement.prototype as { clientHeight?: unknown }).clientHeight;
+      }
+      if (originalScrollHeight) {
+        Object.defineProperty(HTMLElement.prototype, 'scrollHeight', originalScrollHeight);
+      } else {
+        delete (HTMLElement.prototype as { scrollHeight?: unknown }).scrollHeight;
+      }
+    }
+  });
+
+  it('locks useCarousel across pagination and renders mixed publications + groups without flex-1 collapse (CLI-P2-22)', () => {
+    const page1: OPDSFeed = {
+      metadata: { title: 'Catalog' },
+      links: [{ rel: 'next', href: '/books?page=2' }],
+      publications: [makePub('urn:p1', 'Top Pick')],
+      groups: [{ metadata: { title: 'Group A' }, links: [], publications: [makePub('g1', 'GA')] }],
+    };
+
+    const { container, rerender } = render(
+      <FeedView
+        feed={page1}
+        baseURL='https://opds.example.com/books'
+        scrollKey='https://opds.example.com/books'
+        resolveURL={(href, base) => new URL(href, base).toString()}
+        onNavigate={vi.fn()}
+        onPublicationSelect={vi.fn()}
+        onGenerateCachedImageUrl={vi.fn(async (url: string) => url)}
+        isOPDSCatalog={() => true}
+        onLoadMore={vi.fn()}
+        hasMore
+      />,
+    );
+
+    expect(screen.queryByTestId('group-carousel')).toBeNull();
+    const pubSection = container.querySelector('.opds-publications');
+    expect(pubSection?.className).not.toContain('flex-1');
+    expect(screen.getByText('Top Pick')).toBeTruthy();
+
+    // Appending a 2nd group during pagination must NOT flip layout into horizontal carousels.
+    const page2: OPDSFeed = {
+      ...page1,
+      groups: [
+        ...page1.groups!,
+        { metadata: { title: 'Group B' }, links: [], publications: [makePub('g2', 'GB')] },
+      ],
+    };
+    rerender(
+      <FeedView
+        feed={page2}
+        baseURL='https://opds.example.com/books'
+        scrollKey='https://opds.example.com/books'
+        resolveURL={(href, base) => new URL(href, base).toString()}
+        onNavigate={vi.fn()}
+        onPublicationSelect={vi.fn()}
+        onGenerateCachedImageUrl={vi.fn(async (url: string) => url)}
+        isOPDSCatalog={() => true}
+        onLoadMore={vi.fn()}
+        hasMore={false}
+      />,
+    );
+
+    expect(screen.queryByTestId('group-carousel')).toBeNull();
+    expect(screen.getByText('GB')).toBeTruthy();
+  });
 });

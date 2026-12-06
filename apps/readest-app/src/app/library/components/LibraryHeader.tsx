@@ -274,7 +274,13 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
               spellCheck='false'
               className={clsx(
                 'window-drag-input search-input input h-9 w-full rounded-full ps-10 sm:h-8',
-                searchTarget === 'text' ? 'pe-20' : searchQuery ? 'pe-28 sm:pe-40' : 'pe-32',
+                searchTarget === 'text'
+                  ? searchQuery
+                    ? 'pe-16 sm:pe-20'
+                    : 'pe-10 sm:pe-12'
+                  : searchQuery
+                    ? 'pe-[72px] sm:pe-40'
+                    : 'pe-24 sm:pe-32',
                 'bg-base-300/45 border-0',
                 'font-sans text-sm font-light',
                 'placeholder:text-base-content/50 truncate',
@@ -311,7 +317,7 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
           <div
             className={clsx(
               'text-base-content/50 absolute flex items-center gap-1',
-              searchTarget === 'text' ? 'end-14' : 'end-7',
+              searchTarget === 'text' ? 'end-10 sm:end-14' : 'end-4 sm:end-7',
             )}
           >
             {searchQuery && (
@@ -328,7 +334,7 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
               <>
                 <span
                   className={clsx(
-                    'bg-base-content/50 mx-2 h-4 w-[0.5px]',
+                    'bg-base-content/50 mx-1 h-4 w-[0.5px] sm:mx-2',
                     searchQuery && 'max-sm:hidden',
                   )}
                 ></span>
@@ -355,7 +361,7 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
                   onClick={onToggleSelectMode}
                   aria-label={_('Select Books')}
                   title={_('Select Books')}
-                  className='touch-target focus-visible:ring-base-content/15 ms-3 flex h-8 min-h-8 w-8 items-center justify-center rounded-full focus-visible:outline-hidden focus-visible:ring-2'
+                  className='touch-target focus-visible:ring-base-content/15 ms-2 flex h-8 min-h-8 w-8 items-center justify-center rounded-full focus-visible:outline-hidden focus-visible:ring-2 sm:ms-3'
                 >
                   {isSelectMode ? (
                     <PiSelectionAllFill role='none' className='text-base-content/60 h-6 w-6' />
@@ -436,16 +442,11 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
           )}
         </div>
         {isSelectMode ? (
-          <div
-            className={clsx(
-              'flex h-full items-center',
-              'w-max-[72px] w-min-[72px] sm:w-max-[80px] sm:w-min-[80px]',
-            )}
-          >
+          <div className='flex h-full shrink-0 items-center'>
             <button
               type='button'
               onClick={isSelectAll ? onDeselectAll : onSelectAll}
-              className='btn btn-ghost text-base-content/85 h-8 min-h-8 w-[72px] p-0 sm:w-[80px]'
+              className='btn btn-ghost text-base-content/85 h-8 min-h-8 w-auto min-w-[72px] max-w-none px-2 sm:min-w-[80px]'
               aria-label={isSelectAll ? _('Deselect') : _('Select All')}
             >
               <span className='font-sans text-base font-normal sm:text-sm whitespace-nowrap truncate'>

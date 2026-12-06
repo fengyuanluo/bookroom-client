@@ -416,4 +416,228 @@ describe('ServerCatalogDialog unified explore & infinite scroll', () => {
       }
     }
   });
+
+  it('sends recursive=true without shelf when clicking a parent shelf: explore chip', async () => {
+    h.getExploreCatalog.mockResolvedValue({
+      protocolVersion: 1,
+      mode: 'library',
+      sources: [
+        {
+          id: 'library',
+          name: 'Main Library',
+          kind: 'library',
+          hasKinds: true,
+          kinds: [
+            {
+              id: 'shelf:Novel',
+              title: 'Novel',
+              type: 'url',
+              filterKey: 'shelf',
+              filterValue: 'Novel',
+            },
+          ],
+        },
+      ],
+      filters: [
+        {
+          key: 'shelf',
+          label: 'Shelf',
+          options: [{ value: 'Novel', label: 'Novel', count: 3 }],
+        },
+      ],
+    });
+    h.listExploreBooks.mockResolvedValue({ items: [makeBook('n1', 'Novel Book')], total: 1 });
+
+    render(
+      <ServerCatalogDialog isOpen onClose={vi.fn()} onAddToShelf={vi.fn()} onOpenBook={vi.fn()} />,
+    );
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Novel' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Novel' }));
+
+    await waitFor(() =>
+      expect(h.listExploreBooks).toHaveBeenLastCalledWith(
+        { kind: 'primary' },
+        expect.objectContaining({
+          kindId: 'shelf:Novel',
+          recursive: true,
+          shelf: undefined,
+        }),
+        expect.any(AbortSignal),
+      ),
+    );
+  });
+
+  it('waits for POST /action before fetching books, strips shadowed kind.id values, and clears busyActionKindId & filters on sub-source switch', async () => {
+    useSearchSourceStore.setState({ sources: [externalSearchSource] });
+    h.user = null;
+
+    let resolveAction!: (val: unknown) => void;
+    const actionPromise = new Promise((resolve) => {
+      resolveAction = resolve;
+    });
+
+    h.getExploreCatalog.mockResolvedValue({
+      protocolVersion: 1,
+      mode: 'passthrough',
+      filters: [
+        {
+          key: 'group',
+          label: '分组',
+          options: [
+            { value: 'Novel', label: 'Novel', count: 2 },
+            { value: 'Featured', label: 'Featured', count: 1 },
+          ],
+        },
+      ],
+      sources: [
+        {
+          id: 'leg_1',
+          name: 'Source One',
+          group: 'Novel, Featured',
+          kind: 'legado',
+          hasKinds: true,
+        },
+        { id: 'leg_2', name: 'Source Two', group: 'Novel', kind: 'legado', hasKinds: true },
+      ],
+    });
+    h.getExploreKinds.mockImplementation(async (_t: unknown, sourceId: string) => ({
+      sourceId,
+      sourceName: sourceId,
+      kinds: [
+        { id: 'k_hot', title: 'Hot', type: 'url' },
+        { id: 'k_mode', title: 'Mode', type: 'toggle', chars: ['A', 'B'], value: 'A' },
+      ],
+      values: { Mode: 'A' },
+    }));
+    h.runExploreAction.mockImplementationOnce(() => actionPromise);
+    h.listExploreBooks.mockResolvedValue({
+      items: [makeBook('b1', 'Book 1')],
+      total: 1,
+      nextCursor: 'c2',
+    });
+
+    render(
+      <ServerCatalogDialog isOpen onClose={vi.fn()} onAddToShelf={vi.fn()} onOpenBook={vi.fn()} />,
+    );
+
+    await waitFor(() => expect(screen.getByTestId('cover-b1')).toBeTruthy());
+    // Passthrough hides dead fallback Sort selector and uses "group" filter key + comma-split groups.
+    expect(screen.queryByRole('combobox', { name: 'Sort by' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Featured (1)' }));
+    const subSelect = screen.getByRole('combobox', { name: 'Explore source' });
+    expect(subSelect.querySelectorAll('option')).toHaveLength(1);
+
+    // Active group pill drops eink-bordered and uses eink-contrast
+    const activeGroupPill = screen.getByRole('button', { name: 'Featured (1)' });
+    expect(activeGroupPill.className).toContain('eink-contrast');
+    expect(activeGroupPill.className).not.toContain('eink-bordered');
+
+    const bookCallsBeforeAction = h.listExploreBooks.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'AMode' }));
+    expect(h.runExploreAction).toHaveBeenCalledTimes(1);
+    // Must NOT trigger GET /explore/books before POST /action resolves.
+    expect(h.listExploreBooks).toHaveBeenCalledTimes(bookCallsBeforeAction);
+
+    // Resolve action with server-mutated value for Mode; stale k_mode must not shadow it.
+    resolveAction({
+      sourceId: 'leg_1',
+      refreshed: false,
+      values: { Mode: 'ServerX' },
+    });
+
+    await waitFor(() =>
+      expect(h.listExploreBooks).toHaveBeenCalledTimes(bookCallsBeforeAction + 1),
+    );
+    expect(h.listExploreBooks).toHaveBeenLastCalledWith(
+      { kind: 'external', source: externalSearchSource },
+      expect.objectContaining({
+        values: { Mode: 'ServerX' },
+      }),
+      expect.any(AbortSignal),
+    );
+    expect(screen.getByRole('button', { name: 'ServerXMode' })).toBeTruthy();
+
+    // Switching sub-source while another action is pending resets busy state.
+    let neverResolves!: (v: unknown) => void;
+    h.runExploreAction.mockImplementationOnce(
+      () =>
+        new Promise((r) => {
+          neverResolves = r;
+        }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'ServerXMode' }));
+    expect((screen.getByRole('button', { name: 'AMode' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'All' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Explore source' }), {
+      target: { value: 'leg_2' },
+    });
+    await waitFor(() =>
+      expect((screen.getByRole('button', { name: 'AMode' }) as HTMLButtonElement).disabled).toBe(
+        false,
+      ),
+    );
+    void neverResolves;
+  });
+
+  it('accumulates header total across passthrough loadMore pages, deduplicates concurrent loadMore clicks, and ignores IME Escape', async () => {
+    useSearchSourceStore.setState({ sources: [externalSearchSource] });
+    h.user = null;
+
+    h.getExploreCatalog.mockResolvedValue({
+      protocolVersion: 1,
+      mode: 'passthrough',
+      sources: [{ id: 'leg_1', name: 'Source One', kind: 'legado', hasKinds: true }],
+    });
+    h.getExploreKinds.mockResolvedValue({
+      sourceId: 'leg_1',
+      sourceName: 'Source One',
+      kinds: [{ id: 'k_hot', title: 'Hot', type: 'url' }],
+    });
+    let resolvePage2!: (v: unknown) => void;
+    h.listExploreBooks
+      .mockResolvedValueOnce({
+        items: [makeBook('p1-a', 'Book 1'), makeBook('p1-b', 'Book 2')],
+        total: 2,
+        nextCursor: 'page-2',
+      })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolvePage2 = resolve;
+          }),
+      );
+
+    const onClose = vi.fn();
+    render(
+      <ServerCatalogDialog isOpen onClose={onClose} onAddToShelf={vi.fn()} onOpenBook={vi.fn()} />,
+    );
+
+    await waitFor(() => expect(screen.getByTestId('cover-p1-a')).toBeTruthy());
+
+    // Rapid double-click on Load more triggers only ONE fetch because of loadingMoreRef.
+    const loadMoreBtn = screen.getByRole('button', { name: 'Load more' });
+    fireEvent.click(loadMoreBtn);
+    fireEvent.click(loadMoreBtn);
+    expect(h.listExploreBooks).toHaveBeenCalledTimes(2);
+
+    resolvePage2({
+      items: [makeBook('p2-a', 'Book 3')],
+      total: 1, // passthrough page reports current page length, less than cumulative 3
+      nextCursor: undefined,
+    });
+
+    await waitFor(() => expect(screen.getByTestId('cover-p2-a')).toBeTruthy());
+    // Header count badge must show cumulative count (3), not overwrite with 1.
+    expect(screen.getByText('3 book(s)')).toBeTruthy();
+
+    // IME composing Escape (isComposing or keyCode=229) must not close dialog.
+    fireEvent.keyDown(window, { key: 'Escape', keyCode: 229, isComposing: true });
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });

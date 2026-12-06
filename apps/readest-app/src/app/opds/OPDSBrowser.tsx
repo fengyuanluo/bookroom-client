@@ -1,7 +1,7 @@
 'use client';
 
 import clsx from 'clsx';
-import { useEffect, useState, useCallback, useRef, useMemo, useId } from 'react';
+import { useEffect, useState, useCallback, useLayoutEffect, useRef, useMemo, useId } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { isOPDSCatalog, getPublication, getFeed, getOpenSearch } from 'foliate-js/opds.js';
 import { openUrl } from '@tauri-apps/plugin-opener';
@@ -84,6 +84,7 @@ interface OPDSState {
   baseURL: string;
   currentURL: string;
   startURL?: string;
+  initialGroupCount?: number;
 }
 
 interface HistoryEntry {
@@ -92,6 +93,54 @@ interface HistoryEntry {
   viewMode: ViewMode;
   selectedPublication: { groupIndex: number; itemIndex: number } | null;
 }
+
+const MAX_CACHED_OPDS_FEEDS = 20;
+
+interface CachedOPDSFeedState {
+  state: OPDSState;
+  visitedNextUrls: string[];
+  nextExhausted: boolean;
+}
+
+const cachedOPDSFeedStates = new Map<string, CachedOPDSFeedState>();
+const savedMainScrollTops = new Map<string, { sig: string; scrollTop: number }>();
+
+const makeOPDSFeedCacheKey = (catalogId: string, url: string) => `${catalogId}::${url}`;
+
+const getCachedOPDSFeedState = (key: string): CachedOPDSFeedState | undefined => {
+  const entry = cachedOPDSFeedStates.get(key);
+  if (!entry) return undefined;
+  cachedOPDSFeedStates.delete(key);
+  cachedOPDSFeedStates.set(key, entry);
+  return entry;
+};
+
+const setCachedOPDSFeedState = (key: string, entry: CachedOPDSFeedState): void => {
+  cachedOPDSFeedStates.delete(key);
+  cachedOPDSFeedStates.set(key, entry);
+  while (cachedOPDSFeedStates.size > MAX_CACHED_OPDS_FEEDS) {
+    const oldestKey = cachedOPDSFeedStates.keys().next().value;
+    if (oldestKey === undefined) break;
+    cachedOPDSFeedStates.delete(oldestKey);
+  }
+};
+
+export const clearOPDSFeedCache = (): void => {
+  cachedOPDSFeedStates.clear();
+  savedMainScrollTops.clear();
+};
+
+const getFeedScrollSignature = (feed?: OPDSFeed): string => {
+  if (!feed) return '';
+  return [
+    feed.navigation?.length ?? 0,
+    feed.publications?.length ?? 0,
+    ...(feed.groups ?? []).map(
+      (g) =>
+        `${g.metadata?.title ?? ''}:${g.navigation?.length ?? 0}:${g.publications?.length ?? 0}`,
+    ),
+  ].join('|');
+};
 
 export default function BrowserPage() {
   const _ = useTranslation();
@@ -127,6 +176,8 @@ export default function BrowserPage() {
   const searchParams = useSearchParams();
   const catalogUrl = searchParams?.get('url') || '';
   const catalogId = searchParams?.get('id') || '';
+  const catalogIdRef = useRef(catalogId);
+  catalogIdRef.current = catalogId;
   const catalog = settings.opdsCatalogs?.find((catalog) => catalog.id === catalogId);
   const catalogSourceId = catalog?.contentId || catalogId || catalogUrl;
   // Captured once at mount so the restore effect targets exactly the
@@ -161,6 +212,8 @@ export default function BrowserPage() {
   const historyIndexRef = useRef(-1);
   const isNavigatingHistoryRef = useRef(false);
   const searchTermRef = useRef('');
+  const mainRef = useRef<HTMLElement>(null);
+  const mainScrollTrackingRef = useRef(false);
 
   useTheme({ systemUIVisible: false });
   useTransferQueue(libraryLoaded);
@@ -230,8 +283,11 @@ export default function BrowserPage() {
   }, []);
 
   const loadOPDS = useCallback(
-    async (url: string, options: { skipHistory?: boolean; isSearch?: boolean } = {}) => {
-      const { skipHistory = false, isSearch = false } = options;
+    async (
+      url: string,
+      options: { skipHistory?: boolean; isSearch?: boolean; bypassCache?: boolean } = {},
+    ) => {
+      const { skipHistory = false, isSearch = false, bypassCache = false } = options;
 
       if (loadingOPDSRef.current) return;
       loadingOPDSRef.current = true;
@@ -244,6 +300,28 @@ export default function BrowserPage() {
       setLoadingMore(false);
       setLoadMoreError(null);
       setNextExhausted(false);
+
+      const cacheKey = makeOPDSFeedCacheKey(catalogIdRef.current, url);
+      if (bypassCache || isSearch) {
+        cachedOPDSFeedStates.delete(cacheKey);
+        savedMainScrollTops.delete(url);
+      } else {
+        const cached = getCachedOPDSFeedState(cacheKey);
+        if (cached?.state.feed) {
+          visitedNextUrlsRef.current = new Set(cached.visitedNextUrls);
+          setNextExhausted(cached.nextExhausted);
+          setError(null);
+          setState(cached.state);
+          setViewMode('feed');
+          setSelectedPublication(null);
+          if (!skipHistory) {
+            addToHistory(url, cached.state, 'feed', null);
+          }
+          loadingOPDSRef.current = false;
+          return;
+        }
+      }
+
       setViewMode('loading');
       setError(null);
 
@@ -307,11 +385,12 @@ export default function BrowserPage() {
           if (localName === 'feed') {
             const feed = getFeed(doc) as OPDSFeed;
             visitedNextUrlsRef.current = new Set([url, responseURL].filter(Boolean));
-            const newState = {
+            const newState: OPDSState = {
               feed,
               baseURL: responseURL,
               currentURL: url,
               startURL: currentStartURL || responseURL,
+              initialGroupCount: feed.groups?.length ?? 0,
             };
             setState(newState);
             setViewMode('feed');
@@ -391,11 +470,12 @@ export default function BrowserPage() {
             throw new Error(_('Content is neither valid XML nor JSON'));
           }
           visitedNextUrlsRef.current = new Set([url, responseURL].filter(Boolean));
-          const newState = {
+          const newState: OPDSState = {
             feed,
             baseURL: responseURL,
             currentURL: url,
             startURL: currentStartURL || responseURL,
+            initialGroupCount: (feed as OPDSFeed).groups?.length ?? 0,
           };
           setState(newState);
           setViewMode('feed');
@@ -457,7 +537,7 @@ export default function BrowserPage() {
       const newURL = new URL(window.location.href);
       newURL.searchParams.set('url', url);
       window.history.pushState({}, '', newURL.toString());
-      loadOPDS(url, { isSearch });
+      loadOPDS(url, { isSearch, bypassCache: true });
     },
     [loadOPDS],
   );
@@ -967,8 +1047,17 @@ export default function BrowserPage() {
       }
 
       const remainingNextHref = getNextPageHref(mergedResult.feed);
-      if (!remainingNextHref || consecutiveEmptyPagesRef.current >= 2) {
+      const isExhausted = !remainingNextHref || consecutiveEmptyPagesRef.current >= 2;
+      if (isExhausted) {
         setNextExhausted(true);
+      }
+
+      if (current.currentURL) {
+        setCachedOPDSFeedState(makeOPDSFeedCacheKey(catalogIdRef.current, current.currentURL), {
+          state: nextState,
+          visitedNextUrls: Array.from(visitedNextUrlsRef.current),
+          nextExhausted: isExhausted,
+        });
       }
     } catch (err) {
       if (
@@ -983,9 +1072,9 @@ export default function BrowserPage() {
     } finally {
       if (loadMoreControllerRef.current === controller) {
         loadMoreControllerRef.current = null;
+        loadingMoreRef.current = false;
+        setLoadingMore(false);
       }
-      loadingMoreRef.current = false;
-      setLoadingMore(false);
     }
   }, [state.feed, state.baseURL, _]);
 
@@ -1178,6 +1267,7 @@ export default function BrowserPage() {
     if (historyIndexRef.current > 0) {
       handleBack();
     } else {
+      clearOPDSFeedCache();
       stashOPDSReturnTarget(searchParams);
       closeOPDSBrowser(router, searchParams);
     }
@@ -1272,6 +1362,34 @@ export default function BrowserPage() {
   const listView = settings.opdsViewMode === 'list';
   const handleToggleListView = () =>
     saveSysSettings(envConfig, 'opdsViewMode', listView ? 'grid' : 'list');
+  const feedScrollSig = useMemo(() => getFeedScrollSignature(state.feed), [state.feed]);
+
+  useLayoutEffect(() => {
+    const main = mainRef.current;
+    if (viewMode !== 'feed' || !state.feed) {
+      mainScrollTrackingRef.current = false;
+      if (viewMode === 'publication' && main) {
+        main.scrollTop = 0;
+      }
+      return;
+    }
+    const key = state.currentURL;
+    if (main && key) {
+      const saved = savedMainScrollTops.get(key);
+      if (saved && saved.sig === feedScrollSig && saved.scrollTop > 0) {
+        main.scrollTop = saved.scrollTop;
+      }
+    }
+    mainScrollTrackingRef.current = true;
+    return () => {
+      if (mainScrollTrackingRef.current && main && key) {
+        if (main.scrollTop > 0 || savedMainScrollTops.has(key)) {
+          savedMainScrollTops.set(key, { sig: feedScrollSig, scrollTop: main.scrollTop });
+        }
+      }
+      mainScrollTrackingRef.current = false;
+    };
+  }, [viewMode, state.feed, state.currentURL, feedScrollSig]);
 
   return (
     <div
@@ -1306,7 +1424,23 @@ export default function BrowserPage() {
           onToggleListView={handleToggleListView}
         />
       </div>
-      <main className='flex-1 overflow-auto'>
+      <main
+        ref={mainRef}
+        className='flex-1 overflow-auto'
+        onScroll={() => {
+          if (
+            mainScrollTrackingRef.current &&
+            viewMode === 'feed' &&
+            state.currentURL &&
+            mainRef.current
+          ) {
+            savedMainScrollTops.set(state.currentURL, {
+              sig: feedScrollSig,
+              scrollTop: mainRef.current.scrollTop,
+            });
+          }
+        }}
+      >
         {viewMode === 'loading' && (
           <div className='flex h-full items-center justify-center'>
             <div className='text-center'>
@@ -1354,6 +1488,7 @@ export default function BrowserPage() {
             isOPDSCatalog={isOPDSCatalog}
             onAddCatalog={handleOpenAddCatalog}
             scrollKey={state.currentURL}
+            initialGroupCount={state.initialGroupCount}
             onDownloadBatch={appService && libraryLoaded ? handleDownloadBatch : undefined}
             listView={listView}
             onLoadMore={() => {

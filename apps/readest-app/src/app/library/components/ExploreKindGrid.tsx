@@ -23,12 +23,12 @@ export interface ExploreKindGridProps {
 }
 
 const COL_SPAN_CLASS: Record<number, string> = {
-  1: 'col-span-1',
-  2: 'col-span-2',
-  3: 'col-span-3',
-  4: 'col-span-4',
-  5: 'col-span-5',
-  6: 'col-span-6',
+  1: 'col-span-1 sm:col-span-1',
+  2: 'col-span-1 sm:col-span-2',
+  3: 'col-span-1 sm:col-span-3',
+  4: 'col-span-2 sm:col-span-4',
+  5: 'col-span-2 sm:col-span-5',
+  6: 'col-span-2 sm:col-span-6',
 };
 
 const TEXT_ACTION_DEBOUNCE_MS = 500;
@@ -47,25 +47,38 @@ function getKindLabel(kind: ExploreKind): string {
 }
 
 function resolveKindInitialValue(kind: ExploreKind, values?: Record<string, string>): string {
-  const fromMap = values?.[kind.id] ?? values?.[kind.title];
+  const validChars =
+    kind.type === 'toggle' || kind.type === 'select'
+      ? (kind.chars ?? []).filter((c): c is string => typeof c === 'string')
+      : [];
+  const allowsEmpty = validChars.includes('');
+  const fromMap = (kind.title ? values?.[kind.title] : undefined) ?? values?.[kind.id];
   if (fromMap !== undefined) {
-    if (fromMap !== '' || (kind.type !== 'toggle' && kind.type !== 'select')) {
+    if (fromMap !== '' || allowsEmpty || (kind.type !== 'toggle' && kind.type !== 'select')) {
       return fromMap;
     }
   }
   if (kind.value !== undefined) {
-    if (kind.value !== '' || (kind.type !== 'toggle' && kind.type !== 'select')) {
+    if (kind.value !== '' || allowsEmpty || (kind.type !== 'toggle' && kind.type !== 'select')) {
       return kind.value;
     }
   }
-  if (kind.default !== undefined && kind.default !== '') {
-    return kind.default;
+  if (kind.default !== undefined) {
+    if (kind.default !== '' || allowsEmpty || (kind.type !== 'toggle' && kind.type !== 'select')) {
+      return kind.default;
+    }
   }
   if (kind.type === 'toggle' || kind.type === 'select') {
-    const validChars = (kind.chars ?? []).filter((c): c is string => typeof c === 'string');
     return validChars[0] ?? '';
   }
   return '';
+}
+
+function resolveOptionValue(externalValue: string, chars: string[]): string {
+  if (externalValue !== '' || chars.includes('')) {
+    return externalValue;
+  }
+  return chars[0] ?? '';
 }
 
 interface TextKindItemProps {
@@ -87,10 +100,23 @@ const TextKindItem: React.FC<TextKindItemProps> = ({
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onCommitRef = useRef(onCommit);
   onCommitRef.current = onCommit;
+  const disabledRef = useRef(disabled);
+  disabledRef.current = disabled;
 
   useEffect(() => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
     setValue(externalValue);
-  }, [kind.id, externalValue]);
+  }, [kind.id, kind.title, externalValue]);
+
+  useEffect(() => {
+    if (disabled && timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  }, [disabled]);
 
   useEffect(() => {
     return () => {
@@ -102,17 +128,22 @@ const TextKindItem: React.FC<TextKindItemProps> = ({
   }, []);
 
   const handleChange = (nextVal: string) => {
+    if (disabledRef.current) return;
     setValue(nextVal);
     if (timerRef.current) {
       clearTimeout(timerRef.current);
     }
+    const targetKind = kind;
     timerRef.current = setTimeout(() => {
       timerRef.current = null;
-      onCommitRef.current(kind, nextVal);
+      if (!disabledRef.current) {
+        onCommitRef.current(targetKind, nextVal);
+      }
     }, TEXT_ACTION_DEBOUNCE_MS);
   };
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (disabledRef.current) return;
     if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
       event.preventDefault();
       if (timerRef.current) {
@@ -163,10 +194,10 @@ const ToggleKindItem: React.FC<ToggleKindItemProps> = ({
     () => (kind.chars ?? []).filter((c): c is string => typeof c === 'string'),
     [kind.chars],
   );
-  const [currentChar, setCurrentChar] = useState(() => externalValue || chars[0] || '');
+  const [currentChar, setCurrentChar] = useState(() => resolveOptionValue(externalValue, chars));
 
   useEffect(() => {
-    setCurrentChar(externalValue || chars[0] || '');
+    setCurrentChar(resolveOptionValue(externalValue, chars));
   }, [kind.id, externalValue, chars]);
 
   const isRightChar = kind.style?.layout_justifySelf === 'right';
@@ -193,7 +224,7 @@ const ToggleKindItem: React.FC<ToggleKindItemProps> = ({
       aria-label={displayText}
       className={clsx(
         'eink-bordered border-base-300 bg-base-200/70 hover:bg-base-200 text-base-content',
-        'flex h-9 min-h-9 w-full min-w-0 items-center justify-between gap-1 rounded-xl border px-2.5 text-xs font-medium transition-colors',
+        'flex h-9 min-h-9 w-full min-w-0 items-center justify-between gap-1 rounded-xl border px-2 text-xs font-medium transition-colors sm:px-2.5',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-55',
       )}
     >
@@ -226,14 +257,15 @@ const SelectKindItem: React.FC<SelectKindItemProps> = ({
     () => (kind.chars ?? []).filter((c): c is string => typeof c === 'string'),
     [kind.chars],
   );
-  const [selected, setSelected] = useState(() => externalValue || chars[0] || '');
+  const [selected, setSelected] = useState(() => resolveOptionValue(externalValue, chars));
 
   useEffect(() => {
-    setSelected(externalValue || chars[0] || '');
+    setSelected(resolveOptionValue(externalValue, chars));
   }, [kind.id, externalValue, chars]);
 
   const options = useMemo(() => {
-    if (!selected || chars.includes(selected)) return chars;
+    if (selected === '' && !chars.includes('')) return chars;
+    if (chars.includes(selected)) return chars;
     return [selected, ...chars];
   }, [chars, selected]);
 
@@ -241,7 +273,7 @@ const SelectKindItem: React.FC<SelectKindItemProps> = ({
     <div
       className={clsx(
         'eink-bordered border-base-300 bg-base-100 text-base-content',
-        'flex h-9 min-h-9 w-full min-w-0 items-center gap-1 rounded-xl border px-2 text-xs',
+        'flex h-9 min-h-9 w-full min-w-0 items-center gap-1 rounded-xl border px-1.5 text-xs sm:px-2',
         'focus-within:ring-2 focus-within:ring-primary/50',
       )}
     >
@@ -259,7 +291,7 @@ const SelectKindItem: React.FC<SelectKindItemProps> = ({
           setSelected(nextValue);
           onSelect(kind, nextValue);
         }}
-        className='min-w-0 flex-1 cursor-pointer bg-transparent py-1 text-xs font-medium outline-none disabled:cursor-default disabled:opacity-55'
+        className='min-w-0 max-w-full flex-1 cursor-pointer bg-transparent py-1 text-xs font-medium outline-none disabled:cursor-default disabled:opacity-55'
       >
         {options.map((opt) => (
           <option key={opt} value={opt}>
@@ -347,7 +379,7 @@ const ExploreKindGrid: React.FC<ExploreKindGridProps> = ({
 
         return (
           <React.Fragment key={`row-${rowIndex}-${row[0]?.kind.id ?? rowIndex}`}>
-            <div className='grid grid-cols-6 gap-1.5 sm:gap-2'>
+            <div className='grid grid-cols-2 gap-1.5 sm:grid-cols-6 sm:gap-2'>
               {row.map(({ kind, span }, itemIdx) => {
                 const spanClass = COL_SPAN_CLASS[span] ?? 'col-span-2';
                 const label = getKindLabel(kind);
@@ -451,7 +483,7 @@ const ExploreKindGrid: React.FC<ExploreKindGridProps> = ({
                         title={label}
                         className={clsx(
                           'eink-bordered border-base-300 bg-base-200/70 hover:bg-base-200 text-base-content',
-                          'flex h-9 min-h-9 w-full min-w-0 items-center justify-between gap-1 rounded-xl border px-2.5 text-xs font-medium transition-colors',
+                          'flex h-9 min-h-9 w-full min-w-0 items-center justify-between gap-1 rounded-xl border px-2 text-xs font-medium transition-colors sm:px-2.5',
                           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-55',
                         )}
                       >
@@ -483,11 +515,11 @@ const ExploreKindGrid: React.FC<ExploreKindGridProps> = ({
                       onClick={() => onSelectUrlKind(kind)}
                       title={label}
                       className={clsx(
-                        'eink-bordered flex h-9 min-h-9 w-full min-w-0 items-center justify-center rounded-xl border px-2.5 text-xs font-medium transition-colors',
+                        'flex h-9 min-h-9 w-full min-w-0 items-center justify-center rounded-xl border px-2 text-xs font-medium transition-colors sm:px-2.5',
                         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-55',
                         isSelected
-                          ? 'border-primary bg-primary text-primary-content font-semibold shadow-xs'
-                          : 'border-base-300 bg-base-200/65 hover:bg-base-200 text-base-content',
+                          ? 'border-primary not-eink:bg-primary not-eink:text-primary-content eink-contrast font-semibold shadow-xs'
+                          : 'eink-bordered border-base-300 bg-base-200/65 hover:bg-base-200 text-base-content',
                       )}
                     >
                       <span className='min-w-0 truncate'>{label}</span>

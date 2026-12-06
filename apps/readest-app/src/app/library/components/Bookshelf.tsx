@@ -17,6 +17,7 @@ import { useAutoFocus } from '@/hooks/useAutoFocus';
 import { useSettingsStore } from '@/store/settingsStore';
 import { useLibraryStore } from '@/store/libraryStore';
 import { useSearchSourceStore } from '@/store/searchSourceStore';
+import { useDeviceControlStore } from '@/store/deviceStore';
 import { PRIMARY_SOURCE_ID } from '@/services/bookroom/api';
 import {
   POPULAR_CATALOG_DEFINITIONS,
@@ -259,6 +260,8 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   const [tagBookHashes, setTagBookHashes] = useState<string[] | null>(null);
   const [pendingModalBooks, setPendingModalBooks] = useState<Book[]>([]);
   const [warningsPopoverOpen, setWarningsPopoverOpen] = useState(false);
+  const warningsTriggerRef = useRef<HTMLButtonElement>(null);
+  const warningsPopoverRef = useRef<HTMLDivElement>(null);
   const [inlineSubSourceTarget, setInlineSubSourceTarget] = useState<
     { kind: 'external'; source: SearchSource } | { kind: 'popular' } | null
   >(null);
@@ -267,6 +270,54 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   useEffect(() => {
     setWarningsPopoverOpen(false);
   }, [queryTerm]);
+
+  useEffect(() => {
+    if (!warningsPopoverOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (
+        target instanceof Node &&
+        !warningsPopoverRef.current?.contains(target) &&
+        !warningsTriggerRef.current?.contains(target)
+      ) {
+        setWarningsPopoverOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        if (event.isComposing || event.keyCode === 229) return;
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+        setWarningsPopoverOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    let detachBack: (() => void) | undefined;
+    if (appService?.isAndroidApp) {
+      const { acquireBackKeyInterception, releaseBackKeyInterception } =
+        useDeviceControlStore.getState();
+      const handleNativeKeyDown = (event: CustomEvent) => {
+        if (event.detail?.keyName === 'Back') {
+          setWarningsPopoverOpen(false);
+          return true;
+        }
+        return false;
+      };
+      acquireBackKeyInterception();
+      eventDispatcher.onSync('native-key-down', handleNativeKeyDown);
+      detachBack = () => {
+        releaseBackKeyInterception();
+        eventDispatcher.offSync('native-key-down', handleNativeKeyDown);
+      };
+    }
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown, true);
+      detachBack?.();
+    };
+  }, [warningsPopoverOpen, appService?.isAndroidApp]);
 
   // Bumped by each deletion run and by Cancel; a run stops once it is stale.
   const deletionRunRef = useRef(0);
@@ -1475,10 +1526,10 @@ const Bookshelf: React.FC<BookshelfProps> = ({
                 aria-selected={serverSearch.activeSourceId === 'all'}
                 onClick={() => serverSearch.setActiveSourceId('all')}
                 className={clsx(
-                  'eink-bordered shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium transition-colors sm:px-3',
+                  'shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium transition-colors sm:px-3',
                   serverSearch.activeSourceId === 'all'
-                    ? 'border-primary bg-primary text-primary-content'
-                    : 'border-base-300 bg-base-100 text-base-content/80 hover:bg-base-200',
+                    ? 'border-primary not-eink:bg-primary not-eink:text-primary-content eink-contrast'
+                    : 'eink-bordered border-base-300 bg-base-100 text-base-content/80 hover:bg-base-200',
                 )}
               >
                 {_('All')}
@@ -1490,10 +1541,10 @@ const Bookshelf: React.FC<BookshelfProps> = ({
                   aria-selected={serverSearch.activeSourceId === PRIMARY_SOURCE_ID}
                   onClick={() => serverSearch.setActiveSourceId(PRIMARY_SOURCE_ID)}
                   className={clsx(
-                    'eink-bordered shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium transition-colors sm:px-3',
+                    'shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium transition-colors sm:px-3',
                     serverSearch.activeSourceId === PRIMARY_SOURCE_ID
-                      ? 'border-primary bg-primary text-primary-content'
-                      : 'border-base-300 bg-base-100 text-base-content/80 hover:bg-base-200',
+                      ? 'border-primary not-eink:bg-primary not-eink:text-primary-content eink-contrast'
+                      : 'eink-bordered border-base-300 bg-base-100 text-base-content/80 hover:bg-base-200',
                   )}
                 >
                   {_('Main Library')}
@@ -1505,10 +1556,10 @@ const Bookshelf: React.FC<BookshelfProps> = ({
                   <div
                     key={src.id}
                     className={clsx(
-                      'eink-bordered inline-flex shrink-0 items-center overflow-hidden rounded-full border transition-colors',
+                      'inline-flex shrink-0 items-center overflow-hidden rounded-full border transition-colors',
                       isSelected
-                        ? 'border-primary bg-primary text-primary-content'
-                        : 'border-base-300 bg-base-100 text-base-content/80',
+                        ? 'border-primary not-eink:bg-primary not-eink:text-primary-content eink-contrast'
+                        : 'eink-bordered border-base-300 bg-base-100 text-base-content/80',
                     )}
                   >
                     <button
@@ -1518,7 +1569,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
                       onClick={() => serverSearch.setActiveSourceId(src.id)}
                       className={clsx(
                         'whitespace-nowrap py-1 pe-1.5 ps-2.5 text-xs font-medium sm:ps-3',
-                        !isSelected && 'hover:bg-base-200',
+                        isSelected ? 'eink-contrast' : 'hover:bg-base-200',
                       )}
                     >
                       {src.name}
@@ -1533,7 +1584,9 @@ const Bookshelf: React.FC<BookshelfProps> = ({
                       onClick={() => setInlineSubSourceTarget({ kind: 'external', source: src })}
                       className={clsx(
                         'flex h-full items-center px-1.5 py-1 opacity-80 transition-opacity hover:opacity-100',
-                        isSelected ? 'hover:bg-primary-content/15' : 'hover:bg-base-200',
+                        isSelected
+                          ? 'eink-contrast hover:bg-primary-content/15'
+                          : 'hover:bg-base-200',
                       )}
                     >
                       <MdTune className='h-3.5 w-3.5' aria-hidden='true' />
@@ -1544,10 +1597,10 @@ const Bookshelf: React.FC<BookshelfProps> = ({
               {popularCatalogSearchEnabled && (
                 <div
                   className={clsx(
-                    'eink-bordered inline-flex shrink-0 items-center overflow-hidden rounded-full border transition-colors',
+                    'inline-flex shrink-0 items-center overflow-hidden rounded-full border transition-colors',
                     serverSearch.activeSourceId === POPULAR_OPDS_SOURCE_ID
-                      ? 'border-primary bg-primary text-primary-content'
-                      : 'border-base-300 bg-base-100 text-base-content/80',
+                      ? 'border-primary not-eink:bg-primary not-eink:text-primary-content eink-contrast'
+                      : 'eink-bordered border-base-300 bg-base-100 text-base-content/80',
                   )}
                 >
                   <button
@@ -1557,7 +1610,9 @@ const Bookshelf: React.FC<BookshelfProps> = ({
                     onClick={() => serverSearch.setActiveSourceId(POPULAR_OPDS_SOURCE_ID)}
                     className={clsx(
                       'whitespace-nowrap py-1 pe-1.5 ps-2.5 text-xs font-medium sm:ps-3',
-                      serverSearch.activeSourceId !== POPULAR_OPDS_SOURCE_ID && 'hover:bg-base-200',
+                      serverSearch.activeSourceId === POPULAR_OPDS_SOURCE_ID
+                        ? 'eink-contrast'
+                        : 'hover:bg-base-200',
                     )}
                   >
                     {_('Online Catalogs')}
@@ -1573,7 +1628,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
                     className={clsx(
                       'flex h-full items-center px-1.5 py-1 opacity-80 transition-opacity hover:opacity-100',
                       serverSearch.activeSourceId === POPULAR_OPDS_SOURCE_ID
-                        ? 'hover:bg-primary-content/15'
+                        ? 'eink-contrast hover:bg-primary-content/15'
                         : 'hover:bg-base-200',
                     )}
                   >
@@ -1591,7 +1646,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
             <div
               role='status'
               aria-live='polite'
-              className='border-base-300 bg-base-100/80 relative flex h-9 shrink-0 items-center justify-between gap-2 rounded-lg border px-3 text-xs'
+              className='border-base-300 bg-base-100/80 relative flex h-auto min-h-9 shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-lg border px-3 py-1 text-xs'
             >
               <div className='flex min-w-0 items-center gap-2'>
                 {serverSearch.isStreaming ? (
@@ -1664,7 +1719,10 @@ const Bookshelf: React.FC<BookshelfProps> = ({
                   )}
                 {serverSearch.streamProgress.warnings.length > 0 && (
                   <button
+                    ref={warningsTriggerRef}
                     type='button'
+                    aria-expanded={warningsPopoverOpen}
+                    aria-haspopup='dialog'
                     onClick={() => setWarningsPopoverOpen((open) => !open)}
                     className='btn btn-ghost btn-xs text-warning h-7 min-h-7 gap-1 px-2 text-xs'
                   >
@@ -1688,9 +1746,10 @@ const Bookshelf: React.FC<BookshelfProps> = ({
 
               {warningsPopoverOpen && serverSearch.streamProgress.warnings.length > 0 && (
                 <div
+                  ref={warningsPopoverRef}
                   role='dialog'
                   aria-label={_('Skipped sources')}
-                  className='border-base-300 bg-base-100 absolute end-0 top-10 z-30 w-80 max-w-[calc(100vw-2rem)] rounded-xl border p-3 shadow-xl'
+                  className='eink-bordered border-base-300 bg-base-100 absolute end-0 top-full z-30 mt-1 w-80 max-w-[calc(100vw-2rem)] rounded-xl border p-3 shadow-xl'
                 >
                   <div className='mb-2 flex items-center justify-between gap-2'>
                     <span className='text-xs font-semibold'>{_('Skipped sources')}</span>
