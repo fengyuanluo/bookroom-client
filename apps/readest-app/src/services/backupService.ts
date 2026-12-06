@@ -178,6 +178,13 @@ export function sanitizeSettingsForBackup(
         return rest;
       });
     }
+    if (Array.isArray(clone.searchSources)) {
+      clone.searchSources = clone.searchSources.map((source) => {
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+        const { username: _username, password: _password, ...rest } = source;
+        return rest;
+      });
+    }
     if (Array.isArray(clone.customTranslators)) {
       clone.customTranslators = clone.customTranslators.map((translator) => {
         // eslint-disable-next-line @typescript-eslint/no-unused-vars

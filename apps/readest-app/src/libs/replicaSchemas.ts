@@ -73,6 +73,21 @@ const opdsCatalogFieldsSchema = z
   })
   .catchall(fieldEnvelopeWithCipher);
 
+const searchSourceFieldsSchema = z
+  .object({
+    name: fieldEnvelopeSchema.optional(),
+    url: fieldEnvelopeSchema.optional(),
+    group: fieldEnvelopeSchema.optional(),
+    enabled: fieldEnvelopeSchema.optional(),
+    anonymous: fieldEnvelopeSchema.optional(),
+    allowSelfSignedCert: fieldEnvelopeSchema.optional(),
+    addedAt: fieldEnvelopeSchema.optional(),
+    sortOrder: fieldEnvelopeSchema.optional(),
+    username: fieldEnvelopeWithCipher.optional(),
+    password: fieldEnvelopeWithCipher.optional(),
+  })
+  .catchall(fieldEnvelopeWithCipher);
+
 const absServerFieldsSchema = z
   .object({
     name: fieldEnvelopeSchema.optional(),
@@ -180,6 +195,13 @@ export const KIND_ALLOWLIST: Record<string, KindSpec> = {
     maxSchemaVersion: 1,
     maxRowsPerUser: 50,
     fields: opdsCatalogFieldsSchema,
+    binary: false,
+  },
+  search_source: {
+    minSchemaVersion: 1,
+    maxSchemaVersion: 1,
+    maxRowsPerUser: 50,
+    fields: searchSourceFieldsSchema,
     binary: false,
   },
   abs_server: {

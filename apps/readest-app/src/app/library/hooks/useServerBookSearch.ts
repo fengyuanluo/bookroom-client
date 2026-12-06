@@ -1,68 +1,136 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { Book } from '@/types/book';
+import type { SearchSource } from '@/types/searchSource';
 import { useLibraryStore } from '@/store/libraryStore';
 import { SERVER_BOOK_SEARCH_DEBOUNCE_MS } from '@/services/constants';
 import {
   isSupportedServerFormat,
-  searchLibraryBooks,
+  PRIMARY_SOURCE_ID,
   serverBookToBook,
   type ServerBook,
 } from '@/services/bookroom/api';
+import { createPrimaryBookRoomProvider } from '@/services/search/providers/primaryBookRoomProvider';
+import { createExternalBookRoomProvider } from '@/services/search/providers/externalBookRoomProvider';
+import {
+  setSearchBookRuntimeData,
+  type AggregatedSearchWork,
+  type ProviderStatusEntry,
+  type SearchCandidate,
+  type SearchSourceProvider,
+} from '@/services/search/types';
+import {
+  buildCandidateBookSnapshot,
+  computeWorkKey,
+  localBookToCandidate,
+  mergeCandidatesIntoWorks,
+  serverBookToCandidates,
+  type RawCandidateGroupItem,
+} from '@/services/search/workGrouping';
 
 export type ServerBookSearchStatus = 'idle' | 'loading' | 'ready' | 'fallback';
+
+export interface UseServerBookSearchOptions {
+  primaryEnabled?: boolean;
+  externalSources?: SearchSource[];
+  activeSourceId?: string;
+  immediateNonce?: number;
+  localFallbackMatches?: Book[];
+}
 
 export interface ServerBookSearchState {
   status: ServerBookSearchStatus;
   books: Book[];
+  works: AggregatedSearchWork[];
   total: number;
   truncated: boolean;
   loadingMore: boolean;
-  loadMore: () => void;
+  isStreaming: boolean;
+  providerStatuses: ProviderStatusEntry[];
+  activeSourceId: string;
+  setActiveSourceId: (sourceId: string) => void;
+  loadMore: (sourceId?: string) => void;
   retry: () => void;
+  retrySource: (sourceId: string) => void;
+  stop: () => void;
 }
 
 interface RawSearchState {
   status: ServerBookSearchStatus;
-  items: ServerBook[];
-  synthByHash: Map<string, Book>;
+  works: AggregatedSearchWork[];
+  synthByKey: Map<string, Book>;
+  providerStatuses: ProviderStatusEntry[];
   total: number;
   truncated: boolean;
-  nextCursor?: string;
 }
 
+const CONFLATE_FLUSH_MS = 350;
 const EMPTY_SYNTH = new Map<string, Book>();
 const IDLE_RAW: RawSearchState = {
   status: 'idle',
-  items: [],
-  synthByHash: EMPTY_SYNTH,
+  works: [],
+  synthByKey: EMPTY_SYNTH,
+  providerStatuses: [],
   total: 0,
   truncated: false,
-  nextCursor: undefined,
+};
+
+const isProviderActive = (s: ProviderStatusEntry): boolean =>
+  s.status === 'pending' || s.status === 'streaming';
+
+const computeAggregateMeta = (statuses: ProviderStatusEntry[]) => {
+  let total = 0;
+  let truncated = false;
+  for (const s of statuses) {
+    total += s.total ?? s.count;
+    if (s.truncated || s.nextCursor) truncated = true;
+  }
+  return { total, truncated };
 };
 
 /**
- * Book-mode library search against BookRoom's server (`GET /api/v1/books?q=`).
- * Returns `fallback` when there is no server/token or the request fails, so the
- * caller uses the local filter instead. Debounces keystrokes, aborts the
- * in-flight multi-page walk when the query changes, filters out formats Readest
- * cannot open (ADR 0012, e.g. CBR), supports cursor-based `loadMore` and
- * explicit `retry`, and resolves results against `libraryStore`'s O(1)
- * `hashIndex` reactively so shelf/cover/metadata/delete mutations show up
- * immediately without rebuilding a 20k Map.
+ * Multi-source library search coordinator supporting the primary BookRoom
+ * library and any number of enabled external BookRoom-compatible SearchSources.
+ *
+ * - Single 350ms keystroke debounce (0ms on Enter / source switch / retry).
+ * - Monotonic searchEpoch + per-source AbortControllers & status machine.
+ * - 350ms throttled batch flush (`mergeCandidatesIntoWorks`) updating existing
+ *   works in place so scrolling never jumps.
+ * - Backwards-compatible `ServerBookSearchState` surface.
  */
 export function useServerBookSearch(
   query: string | null,
   enabled: boolean,
   libraryBooks?: Book[],
+  options?: UseServerBookSearchOptions,
 ): ServerBookSearchState {
+  const primaryEnabled = options?.primaryEnabled ?? true;
+  const externalSources = options?.externalSources ?? [];
+  const immediateNonce = options?.immediateNonce ?? 0;
+  const localFallbackMatches = options?.localFallbackMatches;
+
+  const [internalActiveSourceId, setInternalActiveSourceId] = useState<string>(
+    options?.activeSourceId ?? 'all',
+  );
+  const activeSourceId = options?.activeSourceId ?? internalActiveSourceId;
+  const setActiveSourceId = useCallback((sourceId: string) => {
+    setInternalActiveSourceId(sourceId);
+  }, []);
+
   const [raw, setRaw] = useState<RawSearchState>(IDLE_RAW);
   const [loadingMore, setLoadingMore] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
 
   const retryRequestedRef = useRef(false);
+  const prevImmediateNonceRef = useRef(immediateNonce);
   const loadMoreControllerRef = useRef<AbortController | null>(null);
   const activeQueryRef = useRef<string>('');
+  const searchEpochRef = useRef(0);
+  const sourceControllersRef = useRef<Map<string, AbortController>>(new Map());
+  const pendingItemsRef = useRef<Array<{ provider: SearchSourceProvider; items: ServerBook[] }>>(
+    [],
+  );
+  const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const rawRef = useRef<RawSearchState>(raw);
   rawRef.current = raw;
   const loadingMoreRef = useRef(loadingMore);
@@ -70,139 +138,325 @@ export function useServerBookSearch(
 
   const trimmed = query?.trim() ?? '';
 
+  // Stable provider key so unrelated object references don't cancel in-flight searches.
+  const externalKey = externalSources.map((s) => `${s.id}:${s.url}:${s.enabled}`).join('|');
+
+  const providers = useMemo<SearchSourceProvider[]>(() => {
+    const list: SearchSourceProvider[] = [];
+    if (primaryEnabled) {
+      list.push(createPrimaryBookRoomProvider('BookRoom'));
+    }
+    for (const src of externalSources) {
+      if (src.enabled && !src.deletedAt) {
+        list.push(createExternalBookRoomProvider(src));
+      }
+    }
+    return list;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [primaryEnabled, externalKey]);
+
+  const providersRef = useRef(providers);
+  providersRef.current = providers;
+
+  // Keep external filter within currently available source ids.
+  useEffect(() => {
+    if (activeSourceId === 'all' || activeSourceId === PRIMARY_SOURCE_ID) return;
+    if (!providers.some((p) => p.id === activeSourceId)) {
+      setInternalActiveSourceId('all');
+    }
+  }, [activeSourceId, providers]);
+
+  const clearFlushTimer = useCallback(() => {
+    if (flushTimerRef.current !== null) {
+      clearTimeout(flushTimerRef.current);
+      flushTimerRef.current = null;
+    }
+  }, []);
+
+  const abortAllSources = useCallback(() => {
+    clearFlushTimer();
+    for (const ctrl of sourceControllersRef.current.values()) {
+      ctrl.abort();
+    }
+    sourceControllersRef.current.clear();
+  }, [clearFlushTimer]);
+
+  const flushPendingItems = useCallback(
+    (expectedEpoch: number) => {
+      clearFlushTimer();
+      if (searchEpochRef.current !== expectedEpoch) return;
+      const chunks = pendingItemsRef.current;
+      if (chunks.length === 0) return;
+      pendingItemsRef.current = [];
+
+      const storeState = useLibraryStore.getState();
+      const nextSynth = new Map(rawRef.current.synthByKey);
+      const groupedItems: RawCandidateGroupItem[] = [];
+
+      for (const { provider, items } of chunks) {
+        for (const item of items) {
+          const hasSupportedAlt =
+            Array.isArray(item.alternates) &&
+            item.alternates.some((alt) =>
+              isSupportedServerFormat((alt.format ?? item.format ?? '').toUpperCase()),
+            );
+          if (!isSupportedServerFormat(item.format) && !hasSupportedAlt) continue;
+
+          const localBook = provider.isPrimary ? storeState.getBookByHash(item.hash) : undefined;
+          const candidates = serverBookToCandidates(item, {
+            topSourceId: provider.id,
+            topSourceName: provider.name,
+            isPrimary: provider.isPrimary,
+            source: provider.source,
+            localBook,
+          });
+          if (candidates.length === 0) continue;
+
+          for (const candidate of candidates) {
+            if (candidate.origin === 'primary_server' && candidate.serverBook) {
+              const key = `${PRIMARY_SOURCE_ID}:${candidate.hash}`;
+              if (!nextSynth.has(key)) {
+                nextSynth.set(key, serverBookToBook(candidate.serverBook));
+              }
+            }
+          }
+
+          const workKey = computeWorkKey({
+            title: item.title,
+            authors: item.authors,
+            hash: item.hash,
+            isbn: item.isbn,
+            language: item.language,
+            seriesIndex: item.seriesIndex,
+            topSourceId: provider.id,
+          });
+          groupedItems.push({ workKey, candidates });
+        }
+      }
+
+      if (groupedItems.length === 0) return;
+
+      setRaw((prev) => {
+        const mergedWorks = mergeCandidatesIntoWorks(prev.works, groupedItems, (candidate) => {
+          if (candidate.origin === 'primary_server') {
+            const key = `${PRIMARY_SOURCE_ID}:${candidate.hash}`;
+            return nextSynth.get(key) ?? buildCandidateBookSnapshot(candidate);
+          }
+          return buildCandidateBookSnapshot(candidate);
+        });
+        return {
+          ...prev,
+          works: mergedWorks,
+          synthByKey: nextSynth,
+        };
+      });
+    },
+    [clearFlushTimer],
+  );
+
+  const scheduleFlush = useCallback(
+    (expectedEpoch: number) => {
+      if (flushTimerRef.current !== null) return;
+      flushTimerRef.current = setTimeout(() => {
+        flushTimerRef.current = null;
+        flushPendingItems(expectedEpoch);
+      }, CONFLATE_FLUSH_MS);
+    },
+    [flushPendingItems],
+  );
+
+  const runProviderSearch = useCallback(
+    async (provider: SearchSourceProvider, searchQuery: string, epoch: number) => {
+      const prevCtrl = sourceControllersRef.current.get(provider.id);
+      prevCtrl?.abort();
+      const ctrl = new AbortController();
+      sourceControllersRef.current.set(provider.id, ctrl);
+
+      const updateProviderStatus = (patch: Partial<ProviderStatusEntry>) => {
+        if (searchEpochRef.current !== epoch) return;
+        setRaw((prev) => {
+          const nextStatuses = prev.providerStatuses.map((s) =>
+            s.sourceId === provider.id ? { ...s, ...patch } : s,
+          );
+          const anyActive = nextStatuses.some(isProviderActive);
+          const { total, truncated } = computeAggregateMeta(nextStatuses);
+          let nextStatus = prev.status;
+          if (!anyActive) {
+            const allFailed =
+              nextStatuses.length > 0 && nextStatuses.every((s) => s.status === 'error');
+            nextStatus = allFailed && prev.works.length === 0 ? 'fallback' : 'ready';
+          } else {
+            nextStatus = 'loading';
+          }
+          return {
+            ...prev,
+            status: nextStatus,
+            providerStatuses: nextStatuses,
+            total,
+            truncated,
+          };
+        });
+      };
+
+      updateProviderStatus({ status: 'streaming', error: undefined });
+
+      let streamedCount = 0;
+      try {
+        const result = await provider.search(searchQuery, {
+          signal: ctrl.signal,
+          onPage: (page) => {
+            if (ctrl.signal.aborted || searchEpochRef.current !== epoch) return;
+            streamedCount += page.items.length;
+            pendingItemsRef.current.push({ provider, items: page.items });
+            scheduleFlush(epoch);
+            updateProviderStatus({
+              status: 'streaming',
+              count: streamedCount,
+              total: page.total,
+              nextCursor: page.nextCursor,
+              truncated: page.truncated,
+            });
+          },
+        });
+
+        if (ctrl.signal.aborted || searchEpochRef.current !== epoch) return;
+
+        // Flush immediately when a provider finishes so UI reflects final items quickly.
+        flushPendingItems(epoch);
+
+        if (!result) {
+          updateProviderStatus({
+            status: 'error',
+            count: streamedCount,
+            error: 'Unavailable',
+          });
+          return;
+        }
+
+        // If provider did not call onPage (e.g. a mock provider), enqueue result items now.
+        if (streamedCount === 0 && result.items.length > 0) {
+          streamedCount = result.items.length;
+          pendingItemsRef.current.push({ provider, items: result.items });
+          flushPendingItems(epoch);
+        }
+
+        updateProviderStatus({
+          status: 'done',
+          count: result.items.length || streamedCount,
+          total: result.total,
+          nextCursor: result.nextCursor,
+          truncated: result.truncated,
+        });
+      } catch (err) {
+        if (ctrl.signal.aborted || searchEpochRef.current !== epoch) return;
+        flushPendingItems(epoch);
+        updateProviderStatus({
+          status: 'error',
+          error: err instanceof Error ? err.message : String(err),
+        });
+      } finally {
+        if (sourceControllersRef.current.get(provider.id) === ctrl) {
+          sourceControllersRef.current.delete(provider.id);
+        }
+      }
+    },
+    [flushPendingItems, scheduleFlush],
+  );
+
   useEffect(() => {
     loadMoreControllerRef.current?.abort();
     loadMoreControllerRef.current = null;
     setLoadingMore(false);
+    abortAllSources();
+    pendingItemsRef.current = [];
 
-    if (!enabled || !trimmed) {
+    const immediateTriggered = prevImmediateNonceRef.current !== immediateNonce;
+    prevImmediateNonceRef.current = immediateNonce;
+
+    if (!enabled || !trimmed || providers.length === 0) {
       activeQueryRef.current = '';
+      searchEpochRef.current += 1;
       setRaw(IDLE_RAW);
       return;
     }
 
+    const epoch = ++searchEpochRef.current;
     activeQueryRef.current = trimmed;
     const isRetry = retryRequestedRef.current;
     retryRequestedRef.current = false;
 
-    // Keep prior server results visible while debouncing/fetching so typing
-    // does not flash back to local results on every keystroke.
-    setRaw((prev) => ({ ...prev, status: 'loading' }));
-    const controller = new AbortController();
-    const delay = isRetry ? 0 : SERVER_BOOK_SEARCH_DEBOUNCE_MS;
+    const initialStatuses: ProviderStatusEntry[] = providers.map((p) => ({
+      sourceId: p.id,
+      sourceName: p.name,
+      isPrimary: p.isPrimary,
+      status: 'pending',
+      count: 0,
+    }));
+
+    // Keep prior results visible while debouncing/loading so typing does not flash empty.
+    setRaw((prev) => ({
+      ...prev,
+      status: 'loading',
+      providerStatuses: initialStatuses,
+    }));
+
+    const delay = isRetry || immediateTriggered ? 0 : SERVER_BOOK_SEARCH_DEBOUNCE_MS;
     const timer = setTimeout(() => {
-      void (async () => {
-        try {
-          const result = await searchLibraryBooks(trimmed, { signal: controller.signal });
-          if (controller.signal.aborted) return;
-          if (!result) {
-            setRaw({
-              status: 'fallback',
-              items: [],
-              synthByHash: EMPTY_SYNTH,
-              total: 0,
-              truncated: false,
-              nextCursor: undefined,
-            });
-            return;
-          }
-          const supported = result.items.filter((item) => isSupportedServerFormat(item.format));
-          const synthByHash = new Map<string, Book>();
-          for (const item of supported) {
-            synthByHash.set(item.hash, serverBookToBook(item));
-          }
-          setRaw({
-            status: 'ready',
-            items: supported,
-            synthByHash,
-            total: result.total,
-            truncated: result.truncated,
-            nextCursor: result.nextCursor,
-          });
-        } catch {
-          if (controller.signal.aborted) return;
-          setRaw({
-            status: 'fallback',
-            items: [],
-            synthByHash: EMPTY_SYNTH,
-            total: 0,
-            truncated: false,
-            nextCursor: undefined,
-          });
-        }
-      })();
+      if (searchEpochRef.current !== epoch) return;
+      // Clear previous query's works once the debounced search actually fires.
+      setRaw({
+        status: 'loading',
+        works: [],
+        synthByKey: new Map(),
+        providerStatuses: initialStatuses,
+        total: 0,
+        truncated: false,
+      });
+      for (const provider of providers) {
+        void runProviderSearch(provider, trimmed, epoch);
+      }
     }, delay);
 
     return () => {
       clearTimeout(timer);
-      controller.abort();
+      abortAllSources();
     };
-  }, [trimmed, enabled, retryNonce]);
+  }, [trimmed, enabled, retryNonce, immediateNonce, providers, abortAllSources, runProviderSearch]);
 
   useEffect(() => {
     return () => {
       loadMoreControllerRef.current?.abort();
       loadMoreControllerRef.current = null;
+      abortAllSources();
     };
-  }, []);
+  }, [abortAllSources]);
 
-  const loadMore = useCallback(() => {
-    const currentRaw = rawRef.current;
-    const activeQuery = activeQueryRef.current;
-    if (
-      !enabled ||
-      !activeQuery ||
-      loadingMoreRef.current ||
-      currentRaw.status !== 'ready' ||
-      !currentRaw.nextCursor
-    ) {
-      return;
-    }
+  const stop = useCallback(() => {
+    const epoch = searchEpochRef.current;
+    flushPendingItems(epoch);
+    abortAllSources();
+    setRaw((prev) => {
+      const nextStatuses = prev.providerStatuses.map((s) =>
+        isProviderActive(s) ? { ...s, status: 'stopped' as const } : s,
+      );
+      return {
+        ...prev,
+        status: 'ready',
+        providerStatuses: nextStatuses,
+      };
+    });
+  }, [abortAllSources, flushPendingItems]);
 
-    loadMoreControllerRef.current?.abort();
-    const controller = new AbortController();
-    loadMoreControllerRef.current = controller;
-    setLoadingMore(true);
-
-    void (async () => {
-      try {
-        const result = await searchLibraryBooks(activeQuery, {
-          signal: controller.signal,
-          cursor: currentRaw.nextCursor,
-        });
-        if (controller.signal.aborted || activeQueryRef.current !== activeQuery) return;
-        if (!result) return;
-        const supported = result.items.filter((item) => isSupportedServerFormat(item.format));
-        setRaw((prev) => {
-          if (prev.status !== 'ready') return prev;
-          const seen = new Set(prev.items.map((item) => item.hash));
-          const mergedItems = [...prev.items];
-          const nextSynth = new Map(prev.synthByHash);
-          for (const item of supported) {
-            if (seen.has(item.hash)) continue;
-            seen.add(item.hash);
-            mergedItems.push(item);
-            nextSynth.set(item.hash, serverBookToBook(item));
-          }
-          return {
-            status: 'ready',
-            items: mergedItems,
-            synthByHash: nextSynth,
-            total: result.total,
-            truncated: result.truncated && Boolean(result.nextCursor),
-            nextCursor: result.nextCursor,
-          };
-        });
-      } catch {
-        // Keep already-loaded results intact when a pagination fetch fails.
-      } finally {
-        if (loadMoreControllerRef.current === controller) {
-          loadMoreControllerRef.current = null;
-          setLoadingMore(false);
-        }
-      }
-    })();
-  }, [enabled]);
+  const retrySource = useCallback(
+    (sourceId: string) => {
+      const activeQuery = activeQueryRef.current;
+      if (!enabled || !activeQuery) return;
+      const provider = providersRef.current.find((p) => p.id === sourceId);
+      if (!provider) return;
+      void runProviderSearch(provider, activeQuery, searchEpochRef.current);
+    },
+    [enabled, runProviderSearch],
+  );
 
   const retry = useCallback(() => {
     if (!enabled || !trimmed) return;
@@ -210,42 +464,216 @@ export function useServerBookSearch(
     setRetryNonce((n) => n + 1);
   }, [enabled, trimmed]);
 
+  const loadMore = useCallback(
+    (targetSourceId?: string) => {
+      const currentRaw = rawRef.current;
+      const activeQuery = activeQueryRef.current;
+      if (!enabled || !activeQuery || loadingMoreRef.current) return;
+
+      const candidateStatus =
+        (targetSourceId
+          ? currentRaw.providerStatuses.find((s) => s.sourceId === targetSourceId && s.nextCursor)
+          : undefined) ??
+        (activeSourceId !== 'all'
+          ? currentRaw.providerStatuses.find((s) => s.sourceId === activeSourceId && s.nextCursor)
+          : undefined) ??
+        currentRaw.providerStatuses.find((s) => s.sourceId === PRIMARY_SOURCE_ID && s.nextCursor) ??
+        currentRaw.providerStatuses.find((s) => Boolean(s.nextCursor));
+
+      if (!candidateStatus?.nextCursor) return;
+      const provider = providersRef.current.find((p) => p.id === candidateStatus.sourceId);
+      if (!provider) return;
+
+      const epoch = searchEpochRef.current;
+      loadMoreControllerRef.current?.abort();
+      const controller = new AbortController();
+      loadMoreControllerRef.current = controller;
+      setLoadingMore(true);
+
+      void (async () => {
+        try {
+          const result = await provider.search(activeQuery, {
+            signal: controller.signal,
+            cursor: candidateStatus.nextCursor,
+          });
+          if (
+            controller.signal.aborted ||
+            searchEpochRef.current !== epoch ||
+            activeQueryRef.current !== activeQuery ||
+            !result
+          ) {
+            return;
+          }
+          pendingItemsRef.current.push({ provider, items: result.items });
+          flushPendingItems(epoch);
+          setRaw((prev) => {
+            const nextStatuses = prev.providerStatuses.map((s) =>
+              s.sourceId === provider.id
+                ? {
+                    ...s,
+                    count: s.count + result.items.length,
+                    total: result.total,
+                    nextCursor: result.nextCursor,
+                    truncated: result.truncated && Boolean(result.nextCursor),
+                  }
+                : s,
+            );
+            const { total, truncated } = computeAggregateMeta(nextStatuses);
+            return {
+              ...prev,
+              status: 'ready',
+              providerStatuses: nextStatuses,
+              total,
+              truncated,
+            };
+          });
+        } catch {
+          // Keep already-loaded results intact when pagination fails.
+        } finally {
+          if (loadMoreControllerRef.current === controller) {
+            loadMoreControllerRef.current = null;
+            setLoadingMore(false);
+          }
+        }
+      })();
+    },
+    [activeSourceId, enabled, flushPendingItems],
+  );
+
+  // Combine works with optional local fallback books when primary BookRoom search is off.
+  const effectiveWorks = useMemo<AggregatedSearchWork[]>(() => {
+    let baseWorks = raw.works;
+
+    if (!primaryEnabled && localFallbackMatches && localFallbackMatches.length > 0) {
+      const localItems: RawCandidateGroupItem[] = localFallbackMatches.map((book) => ({
+        workKey: computeWorkKey({
+          title: book.title,
+          authors: book.author ? [book.author] : [],
+          hash: book.hash,
+          isbn: book.metadata?.isbn,
+          language: book.primaryLanguage,
+          seriesIndex: book.metadata?.seriesIndex,
+          topSourceId: PRIMARY_SOURCE_ID,
+        }),
+        candidates: [localBookToCandidate(book)],
+      }));
+      baseWorks = mergeCandidatesIntoWorks(baseWorks, localItems);
+    }
+
+    if (activeSourceId === 'all') {
+      return baseWorks;
+    }
+
+    return baseWorks.filter((w) => w.topSourceIds.includes(activeSourceId));
+  }, [raw.works, primaryEnabled, localFallbackMatches, activeSourceId]);
+
   const books = useMemo<Book[]>(() => {
-    if (raw.status !== 'ready' && !(raw.status === 'loading' && raw.items.length > 0)) {
+    if (
+      raw.status !== 'ready' &&
+      !(raw.status === 'loading' && (effectiveWorks.length > 0 || raw.works.length > 0))
+    ) {
       return [];
     }
     const storeState = useLibraryStore.getState();
-    // Use the store's O(1) hashIndex directly whenever `libraryBooks` is the
-    // live store array (or omitted), avoiding an O(20k) Map allocation on
-    // every library mutation. Fall back to indexing `libraryBooks` only when a
-    // caller passes a separate detached array (e.g. unit tests).
     const useStoreIndex = !libraryBooks || libraryBooks === storeState.library;
     const localByHash = useStoreIndex ? null : new Map(libraryBooks.map((b) => [b.hash, b]));
     const resolved: Book[] = [];
-    for (const item of raw.items) {
-      const local = localByHash ? localByHash.get(item.hash) : storeState.getBookByHash(item.hash);
-      // Under ADR 0014, removing a book from your personal shelves tombstones
-      // only the local/user row; the book stays in the shared server library
-      // and remains searchable so it can be re-opened or re-added to a shelf.
-      if (local && !local.deletedAt) {
-        resolved.push(local);
+
+    for (const work of effectiveWorks) {
+      // Pick the representative candidate respecting activeSourceId when filtered.
+      const scopedCandidate: SearchCandidate =
+        activeSourceId !== 'all'
+          ? (work.candidates.find((c) => c.topSourceId === activeSourceId) ?? work.primaryCandidate)
+          : work.primaryCandidate;
+
+      let book: Book;
+      if (
+        scopedCandidate.origin === 'primary_library' ||
+        scopedCandidate.origin === 'primary_server'
+      ) {
+        const local = localByHash
+          ? localByHash.get(scopedCandidate.hash)
+          : storeState.getBookByHash(scopedCandidate.hash);
+        if (local && !local.deletedAt) {
+          book = local;
+          setSearchBookRuntimeData(book, {
+            origin: 'primary_library',
+            work,
+            candidate: scopedCandidate,
+          });
+        } else {
+          const key = `${PRIMARY_SOURCE_ID}:${scopedCandidate.hash}`;
+          book =
+            raw.synthByKey.get(key) ??
+            (scopedCandidate.serverBook
+              ? serverBookToBook(scopedCandidate.serverBook)
+              : work.displayBook);
+          setSearchBookRuntimeData(book, {
+            origin: 'primary_server',
+            work,
+            candidate: scopedCandidate,
+          });
+        }
       } else {
-        resolved.push(raw.synthByHash.get(item.hash) ?? serverBookToBook(item));
+        book =
+          activeSourceId !== 'all' && scopedCandidate !== work.primaryCandidate
+            ? buildCandidateBookSnapshot(scopedCandidate, work.displayBook)
+            : work.displayBook;
+        setSearchBookRuntimeData(book, {
+          origin: 'external',
+          work,
+          candidate: scopedCandidate,
+          externalCoverRef:
+            scopedCandidate.hasCover && scopedCandidate.source
+              ? {
+                  source: scopedCandidate.source,
+                  bookId: scopedCandidate.bookId,
+                  cacheKeyId: book.hash,
+                  coverPath: scopedCandidate.coverPath,
+                }
+              : undefined,
+        });
       }
+
+      resolved.push(book);
     }
     return resolved;
-  }, [raw, libraryBooks]);
+  }, [raw.status, raw.works.length, raw.synthByKey, effectiveWorks, libraryBooks, activeSourceId]);
+
+  const isStreaming = raw.providerStatuses.some(isProviderActive);
 
   return useMemo<ServerBookSearchState>(
     () => ({
       status: raw.status,
       books,
+      works: effectiveWorks,
       total: raw.total,
       truncated: raw.truncated,
       loadingMore,
+      isStreaming,
+      providerStatuses: raw.providerStatuses,
+      activeSourceId,
+      setActiveSourceId,
       loadMore,
       retry,
+      retrySource,
+      stop,
     }),
-    [raw.status, books, raw.total, raw.truncated, loadingMore, loadMore, retry],
+    [
+      raw.status,
+      books,
+      effectiveWorks,
+      raw.total,
+      raw.truncated,
+      loadingMore,
+      isStreaming,
+      raw.providerStatuses,
+      activeSourceId,
+      setActiveSourceId,
+      loadMore,
+      retry,
+      retrySource,
+      stop,
+    ],
   );
 }

@@ -7,17 +7,28 @@ import { MdClose, MdMenuBook, MdOutlineCreateNewFolder } from 'react-icons/md';
 import { PiBooks } from 'react-icons/pi';
 
 import type { Book } from '@/types/book';
+import { useOptionalAuth } from '@/context/AuthContext';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useLibraryStore } from '@/store/libraryStore';
+import { useSearchSourceStore } from '@/store/searchSourceStore';
+import { useSettingsStore } from '@/store/settingsStore';
 import {
   isSupportedServerFormat,
   listLibraryBooks,
+  PRIMARY_SOURCE_ID,
   SERVER_CATALOG_PAGE_SIZE,
   serverBookToBook,
   type ServerBook,
   type ServerLibraryOrder,
   type ServerLibrarySort,
 } from '@/services/bookroom/api';
+import { listExternalBooks } from '@/services/bookroom/externalClient';
+import { setSearchBookRuntimeData, type AggregatedSearchWork } from '@/services/search/types';
+import {
+  computeWorkKey,
+  createExternalBookFromCandidate,
+  serverBookToCandidates,
+} from '@/services/search/workGrouping';
 import { formatAuthors, formatBytes, formatTitle } from '@/utils/book';
 import BookCover from '@/components/BookCover';
 
@@ -58,8 +69,38 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
   const translateRef = useRef(_);
   translateRef.current = _;
   const titleId = useId();
+  const auth = useOptionalAuth();
+  const user = auth?.user ?? null;
   // Subscribe to library changes so shelf badges update immediately after adding a book to a shelf.
   const libraryBooks = useLibraryStore((s) => s.library);
+  const storeSources = useSearchSourceStore((s) => s.sources);
+  const settingsSources = useSettingsStore((s) => s.settings?.searchSources);
+  const enabledExternalSources = useMemo(() => {
+    const raw = storeSources.length > 0 ? storeSources : (settingsSources ?? []);
+    return raw.filter((s) => !s.deletedAt && s.enabled);
+  }, [storeSources, settingsSources]);
+
+  const [selectedSourceId, setSelectedSourceId] = useState<string>(() =>
+    user ? PRIMARY_SOURCE_ID : (enabledExternalSources[0]?.id ?? PRIMARY_SOURCE_ID),
+  );
+  const selectedExternalSource = useMemo(
+    () => enabledExternalSources.find((s) => s.id === selectedSourceId),
+    [enabledExternalSources, selectedSourceId],
+  );
+  const isExternalSelected = selectedSourceId !== PRIMARY_SOURCE_ID && !!selectedExternalSource;
+
+  useEffect(() => {
+    if (selectedSourceId === PRIMARY_SOURCE_ID && !user && enabledExternalSources[0]) {
+      setSelectedSourceId(enabledExternalSources[0].id);
+    } else if (
+      selectedSourceId !== PRIMARY_SOURCE_ID &&
+      !enabledExternalSources.some((s) => s.id === selectedSourceId)
+    ) {
+      setSelectedSourceId(
+        user ? PRIMARY_SOURCE_ID : (enabledExternalSources[0]?.id ?? PRIMARY_SOURCE_ID),
+      );
+    }
+  }, [selectedSourceId, user, enabledExternalSources]);
 
   const [queryInput, setQueryInput] = useState('');
   const [appliedQuery, setAppliedQuery] = useState('');
@@ -106,7 +147,55 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen, suspended, onClose]);
 
-  // Fetch page 1 whenever the dialog opens or filters/sort change.
+  const buildExternalCatalogBook = useCallback(
+    (item: ServerBook): Book => {
+      const extSource = selectedExternalSource!;
+      const candidates = serverBookToCandidates(item, {
+        topSourceId: extSource.id,
+        topSourceName: extSource.name,
+        isPrimary: false,
+        source: extSource,
+      });
+      const primaryCandidate = candidates[0]!;
+      const book = createExternalBookFromCandidate(primaryCandidate, extSource, item);
+      const work: AggregatedSearchWork = {
+        workKey: computeWorkKey({
+          title: item.title,
+          authors: item.authors,
+          hash: item.hash,
+          isbn: item.isbn,
+          language: item.language,
+          seriesIndex: item.seriesIndex,
+          topSourceId: extSource.id,
+        }),
+        displayBook: book,
+        origin: 'external',
+        primaryCandidate,
+        candidates,
+        formats: [...new Set(candidates.map((c) => c.format))],
+        topSourceIds: [extSource.id],
+        sourceCount: candidates.length,
+        inPrimaryLibrary: false,
+      };
+      setSearchBookRuntimeData(book, {
+        origin: 'external',
+        work,
+        candidate: primaryCandidate,
+        externalCoverRef: primaryCandidate.hasCover
+          ? {
+              source: extSource,
+              bookId: primaryCandidate.bookId,
+              cacheKeyId: book.hash,
+              coverPath: primaryCandidate.coverPath,
+            }
+          : undefined,
+      });
+      return book;
+    },
+    [selectedExternalSource],
+  );
+
+  // Fetch page 1 whenever the dialog opens, source changes, or filters/sort change.
   useEffect(() => {
     if (!isOpen) return;
     loadMoreControllerRef.current?.abort();
@@ -119,14 +208,17 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
 
     void (async () => {
       try {
-        const page = await listLibraryBooks({
+        const queryArgs = {
           q: appliedQuery || undefined,
           format: formatFilter || undefined,
           sort: sortConfig.sort,
           order: sortConfig.order,
           limit: SERVER_CATALOG_PAGE_SIZE,
           signal: controller.signal,
-        });
+        };
+        const page = isExternalSelected
+          ? await listExternalBooks(selectedExternalSource!, queryArgs)
+          : await listLibraryBooks(queryArgs);
         if (controller.signal.aborted) return;
         if (!page) {
           setItems([]);
@@ -139,7 +231,10 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
         const supported = page.items.filter((item) => isSupportedServerFormat(item.format));
         const nextSynth = new Map<string, Book>();
         for (const item of supported) {
-          nextSynth.set(item.hash, serverBookToBook(item));
+          nextSynth.set(
+            item.hash,
+            isExternalSelected ? buildExternalCatalogBook(item) : serverBookToBook(item),
+          );
         }
         setItems(supported);
         setSynthByHash(nextSynth);
@@ -162,7 +257,16 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
     return () => {
       controller.abort();
     };
-  }, [isOpen, appliedQuery, formatFilter, sortConfig, reloadNonce]);
+  }, [
+    isOpen,
+    appliedQuery,
+    formatFilter,
+    sortConfig,
+    reloadNonce,
+    isExternalSelected,
+    selectedExternalSource,
+    buildExternalCatalogBook,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -180,7 +284,7 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
 
     void (async () => {
       try {
-        const page = await listLibraryBooks({
+        const queryArgs = {
           q: appliedQuery || undefined,
           format: formatFilter || undefined,
           sort: sortConfig.sort,
@@ -188,7 +292,10 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
           cursor: nextCursor,
           limit: SERVER_CATALOG_PAGE_SIZE,
           signal: controller.signal,
-        });
+        };
+        const page = isExternalSelected
+          ? await listExternalBooks(selectedExternalSource!, queryArgs)
+          : await listLibraryBooks(queryArgs);
         if (controller.signal.aborted || !page) return;
         const supported = page.items.filter((item) => isSupportedServerFormat(item.format));
         setItems((prev) => {
@@ -206,7 +313,10 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
           const next = new Map(prev);
           for (const item of supported) {
             if (!next.has(item.hash)) {
-              next.set(item.hash, serverBookToBook(item));
+              next.set(
+                item.hash,
+                isExternalSelected ? buildExternalCatalogBook(item) : serverBookToBook(item),
+              );
             }
           }
           return next;
@@ -228,7 +338,17 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
         }
       }
     })();
-  }, [appliedQuery, formatFilter, loading, loadingMore, nextCursor, sortConfig]);
+  }, [
+    appliedQuery,
+    formatFilter,
+    loading,
+    loadingMore,
+    nextCursor,
+    sortConfig,
+    isExternalSelected,
+    selectedExternalSource,
+    buildExternalCatalogBook,
+  ]);
 
   const resolvedRows = useMemo(() => {
     const store = useLibraryStore.getState();
@@ -236,13 +356,17 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
     const localMap = useStoreIndex ? null : new Map(libraryBooks.map((b) => [b.hash, b]));
 
     return items.map((item) => {
+      if (isExternalSelected) {
+        const book = synthByHash.get(item.hash) ?? buildExternalCatalogBook(item);
+        return { item, book, shelfName: undefined };
+      }
       const local = localMap ? localMap.get(item.hash) : store.getBookByHash(item.hash);
       const liveLocal = local && !local.deletedAt ? local : undefined;
       const book = liveLocal ?? synthByHash.get(item.hash) ?? serverBookToBook(item);
       const shelfName = liveLocal ? liveLocal.groupName : item.state?.shelf;
       return { item, book, shelfName: shelfName || undefined };
     });
-  }, [items, synthByHash, libraryBooks]);
+  }, [items, synthByHash, libraryBooks, isExternalSelected, buildExternalCatalogBook]);
 
   const sortLabel = (id: SortOptionId): string => {
     switch (id) {
@@ -303,6 +427,21 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
 
         {/* Filter & Search Toolbar */}
         <div className='border-base-300/70 bg-base-200/40 flex shrink-0 flex-wrap items-center gap-2 border-b px-4 py-3 sm:px-5'>
+          {enabledExternalSources.length > 0 && (
+            <select
+              aria-label={_('Browse source')}
+              value={selectedSourceId}
+              onChange={(e) => setSelectedSourceId(e.target.value)}
+              className='select select-bordered select-sm bg-base-100 h-9 rounded-lg text-xs sm:text-sm'
+            >
+              {user && <option value={PRIMARY_SOURCE_ID}>{_('Main Library')}</option>}
+              {enabledExternalSources.map((src) => (
+                <option key={src.id} value={src.id}>
+                  {src.name}
+                </option>
+              ))}
+            </select>
+          )}
           <div className='relative flex min-w-[12rem] flex-1 items-center'>
             <FaSearch
               aria-hidden='true'

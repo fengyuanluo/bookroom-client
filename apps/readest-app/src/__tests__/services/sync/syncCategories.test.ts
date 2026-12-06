@@ -264,7 +264,7 @@ describe('translator category', () => {
 });
 
 describe('SYNC_CATEGORIES', () => {
-  test('covers all fourteen user-facing categories (incl. book_data + settings + stats + vocabulary + credentials)', () => {
+  test('covers all fifteen user-facing categories (incl. search_source + book_data + settings + stats + vocabulary + credentials)', () => {
     expect([...SYNC_CATEGORIES].sort()).toEqual(
       [
         'book',
@@ -277,6 +277,7 @@ describe('SYNC_CATEGORIES', () => {
         'note',
         'opds_catalog',
         'progress',
+        'search_source',
         'settings',
         'stats',
         'texture',

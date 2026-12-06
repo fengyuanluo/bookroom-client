@@ -10,10 +10,14 @@ import 'overlayscrollbars/overlayscrollbars.css';
 import { Book, BooksGroup, type LibrarySearchConfig, ReadingStatus } from '@/types/book';
 import { LibraryGroupByType, LibrarySortByType, LibraryViewModeType } from '@/types/settings';
 import { useEnv } from '@/context/EnvContext';
+import { useAuth } from '@/context/AuthContext';
 import { useThemeStore } from '@/store/themeStore';
 import { useAutoFocus } from '@/hooks/useAutoFocus';
 import { useSettingsStore } from '@/store/settingsStore';
 import { useLibraryStore } from '@/store/libraryStore';
+import { useSearchSourceStore } from '@/store/searchSourceStore';
+import { PRIMARY_SOURCE_ID } from '@/services/bookroom/api';
+import { isExternalSearchBook } from '@/services/search/types';
 import { selectActiveBookDownloadProgress, useTransferStore } from '@/store/transferStore';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useMedianPageDurationsSecs } from '@/hooks/useMedianPageDurationSecs';
@@ -119,6 +123,8 @@ interface BookshelfProps {
   /** Direct (non-queued) downloads only; queue transfers are read from the store. */
   booksTransferProgress: { [key: string]: number };
   contentSearch: ContentSearchRequest | null;
+  searchQuery?: string;
+  searchImmediateNonce?: number;
   onSearchContents: () => void;
   onSearchProgress?: (value: number | null) => void;
   onBrowseServerLibrary?: () => void;
@@ -144,6 +150,8 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   handlePushLibrary,
   booksTransferProgress,
   contentSearch,
+  searchQuery,
+  searchImmediateNonce,
   onSearchContents,
   onSearchProgress,
   onBrowseServerLibrary,
@@ -152,13 +160,16 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   const router = useRouter();
   const searchParams = useSearchParams();
   const { envConfig, appService } = useEnv();
+  const { user } = useAuth();
   const settings = useSettingsStore((s) => s.settings);
+  const searchSources = useSearchSourceStore((s) => s.sources);
   const safeAreaInsets = useThemeStore((s) => s.safeAreaInsets);
 
   const groupId = searchParams?.get('group') || '';
   const shelfId = searchParams?.get('shelf') || '';
   const activeShelfId = shelfId || 'default';
-  const queryTerm = searchParams?.get('q')?.trim() || null;
+  const queryTerm =
+    (searchQuery !== undefined ? searchQuery : searchParams?.get('q'))?.trim() || null;
   // Tag/subject links and legacy `?group=` deep links carry no shelf, so the
   // group spans the whole library instead of Default's filters and exclusions
   // (which own every audiobook and podcast).
@@ -304,11 +315,27 @@ const Bookshelf: React.FC<BookshelfProps> = ({
     [libraryBooks, currentRemote],
   );
 
-  // On the BookRoom remote, book-mode search queries the whole server library
-  // (GET /api/v1/books); keeps showing previous server results while refining a
-  // query (no local flash) and falls back to the local filter on error/offline.
-  const serverSearchEnabled = currentRemote === 'bookroom';
-  const serverSearch = useServerBookSearch(queryTerm, serverSearchEnabled, libraryBooks);
+  const effectiveSearchSources =
+    searchSources.length > 0 ? searchSources : (settings.searchSources ?? []);
+  const enabledExternalSources = useMemo(
+    () => effectiveSearchSources.filter((s) => !s.deletedAt && s.enabled),
+    [effectiveSearchSources],
+  );
+  const primaryServerEnabled = currentRemote === 'bookroom' && !!user;
+  const serverSearchEnabled = primaryServerEnabled || enabledExternalSources.length > 0;
+  const localFallbackMatches = useMemo(
+    () =>
+      queryTerm && !primaryServerEnabled
+        ? visibleBooks.filter(createBookFilter(queryTerm))
+        : undefined,
+    [queryTerm, primaryServerEnabled, visibleBooks],
+  );
+  const serverSearch = useServerBookSearch(queryTerm, serverSearchEnabled, libraryBooks, {
+    primaryEnabled: primaryServerEnabled,
+    externalSources: enabledExternalSources,
+    immediateNonce: searchImmediateNonce,
+    localFallbackMatches,
+  });
   const filteredBooks = useMemo(() => {
     if (!queryTerm) return visibleBooks;
     if (
@@ -321,7 +348,10 @@ const Bookshelf: React.FC<BookshelfProps> = ({
     return visibleBooks.filter(createBookFilter(queryTerm));
   }, [visibleBooks, queryTerm, serverSearchEnabled, serverSearch.status, serverSearch.books]);
   const filteredByHash = useMemo(
-    () => new Map(filteredBooks.map((book) => [book.hash, book])),
+    () =>
+      new Map(
+        filteredBooks.filter((b) => !isExternalSearchBook(b)).map((book) => [book.hash, book]),
+      ),
     [filteredBooks],
   );
   const modalLibraryBooks = useMemo(() => {
@@ -343,28 +373,43 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   }, [libraryBooks, pendingModalBooks]);
 
   const manualGroupName = groupBy === LibraryGroupByType.Group ? getGroupName(groupId) : undefined;
-  const pageDurations = useMedianPageDurationsSecs(libraryBooks, showTimeRemaining);
+  const skipShelfEval = Boolean(queryTerm && !contentSearch?.query.trim());
+  const pageDurations = useMedianPageDurationsSecs(
+    libraryBooks,
+    showTimeRemaining && !skipShelfEval,
+  );
   const today = useBookshelfDate(definitions);
   const rawMatches = useMemo(
-    () => matchBookshelves(visibleBooks, definitions, today),
-    [visibleBooks, definitions, today],
+    () => (skipShelfEval ? null : matchBookshelves(visibleBooks, definitions, today)),
+    [skipShelfEval, visibleBooks, definitions, today],
   );
   const ownership = useMemo(
-    () => assignBookshelfOwnership(definitions, rawMatches),
-    [definitions, rawMatches],
+    () => (skipShelfEval || !rawMatches ? null : assignBookshelfOwnership(definitions, rawMatches)),
+    [skipShelfEval, definitions, rawMatches],
   );
   const results = useMemo(
     () =>
-      evaluateBookshelves(
-        visibleBooks,
-        definitions,
-        uiLanguage,
-        pageDurations,
-        rawMatches,
-        ownership,
-        globalSortOrder,
-      ),
-    [visibleBooks, definitions, uiLanguage, pageDurations, rawMatches, ownership, globalSortOrder],
+      skipShelfEval || !rawMatches || !ownership
+        ? []
+        : evaluateBookshelves(
+            visibleBooks,
+            definitions,
+            uiLanguage,
+            pageDurations,
+            rawMatches,
+            ownership,
+            globalSortOrder,
+          ),
+    [
+      skipShelfEval,
+      visibleBooks,
+      definitions,
+      uiLanguage,
+      pageDurations,
+      rawMatches,
+      ownership,
+      globalSortOrder,
+    ],
   );
   // Searching book contents inside an opened group stays inside that group,
   // read from the same shelf the group was opened from.
@@ -905,7 +950,11 @@ const Bookshelf: React.FC<BookshelfProps> = ({
         // the user's manual unticks. Honour each request once.
         if (!selectAllAppliedRef.current) {
           selectAllAppliedRef.current = true;
-          setSelectedBooks(currentShelfBooks.map((book) => book.hash));
+          setSelectedBooks(
+            currentShelfBooks
+              .filter((book) => !isExternalSearchBook(book))
+              .map((book) => book.hash),
+          );
         }
         return;
       }
@@ -1237,6 +1286,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
             resolveBookshelfMetadataSort(shelf).thenBy === 'timeRemaining'
           }
           showSeriesIndex={showSeriesIndex}
+          isSearchMode={Boolean(queryTerm && !contentSearch?.query.trim())}
         />
       </BookshelfDragItem>
     ),
@@ -1255,6 +1305,8 @@ const Bookshelf: React.FC<BookshelfProps> = ({
       transferProgress,
       showSeriesIndex,
       dragDisabled,
+      queryTerm,
+      contentSearch?.query,
     ],
   );
   const lastShelf = sections.at(-1)?.definition;
@@ -1315,12 +1367,132 @@ const Bookshelf: React.FC<BookshelfProps> = ({
         </div>
       )}
       {!contentSearch?.query.trim() && serverSearchEnabled && queryTerm && (
-        <>
-          {serverSearch.status === 'loading' && (
+        <div className='flex shrink-0 flex-col gap-1.5 px-4 pb-2'>
+          {(enabledExternalSources.length > 0 || serverSearch.providerStatuses.length > 1) && (
+            <div
+              role='tablist'
+              aria-label={_('Search sources')}
+              className='no-scrollbar flex items-center gap-1.5 overflow-x-auto py-0.5'
+            >
+              <button
+                type='button'
+                role='tab'
+                aria-selected={serverSearch.activeSourceId === 'all'}
+                onClick={() => serverSearch.setActiveSourceId('all')}
+                className={clsx(
+                  'eink-bordered shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                  serverSearch.activeSourceId === 'all'
+                    ? 'border-primary bg-primary text-primary-content'
+                    : 'border-base-300 bg-base-100 text-base-content/80 hover:bg-base-200',
+                )}
+              >
+                {_('All')}
+              </button>
+              {(primaryServerEnabled || visibleBooks.length > 0) && (
+                <button
+                  type='button'
+                  role='tab'
+                  aria-selected={serverSearch.activeSourceId === PRIMARY_SOURCE_ID}
+                  onClick={() => serverSearch.setActiveSourceId(PRIMARY_SOURCE_ID)}
+                  className={clsx(
+                    'eink-bordered shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                    serverSearch.activeSourceId === PRIMARY_SOURCE_ID
+                      ? 'border-primary bg-primary text-primary-content'
+                      : 'border-base-300 bg-base-100 text-base-content/80 hover:bg-base-200',
+                  )}
+                >
+                  {_('Main Library')}
+                </button>
+              )}
+              {enabledExternalSources.map((src) => (
+                <button
+                  key={src.id}
+                  type='button'
+                  role='tab'
+                  aria-selected={serverSearch.activeSourceId === src.id}
+                  onClick={() => serverSearch.setActiveSourceId(src.id)}
+                  className={clsx(
+                    'eink-bordered shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                    serverSearch.activeSourceId === src.id
+                      ? 'border-primary bg-primary text-primary-content'
+                      : 'border-base-300 bg-base-100 text-base-content/80 hover:bg-base-200',
+                  )}
+                >
+                  {src.name}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {serverSearch.isStreaming && (
+            <progress
+              aria-label={_('Searching server library…')}
+              className='progress progress-primary h-1 w-full'
+            />
+          )}
+
+          {serverSearch.providerStatuses.length > 0 &&
+            (enabledExternalSources.length > 0 || serverSearch.isStreaming) && (
+              <div
+                role='status'
+                aria-live='polite'
+                className='flex flex-wrap items-center justify-between gap-2 text-xs'
+              >
+                <div className='flex flex-wrap items-center gap-1.5'>
+                  {serverSearch.providerStatuses.map((ps) => {
+                    const statusIcon =
+                      ps.status === 'done'
+                        ? '✓'
+                        : ps.status === 'error'
+                          ? '✕'
+                          : ps.status === 'stopped'
+                            ? '■'
+                            : '⏳';
+                    return (
+                      <span
+                        key={ps.sourceId}
+                        className={clsx(
+                          'eink-bordered inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px]',
+                          ps.status === 'error'
+                            ? 'border-error/40 bg-error/10 text-error'
+                            : 'border-base-300 bg-base-100/80 text-base-content/75',
+                        )}
+                      >
+                        <span className='max-w-28 truncate font-medium'>
+                          {ps.isPrimary ? _('Main Library') : ps.sourceName}
+                        </span>
+                        <span aria-hidden='true'>{statusIcon}</span>
+                        {ps.count > 0 && <span className='tabular-nums'>({ps.count})</span>}
+                        {(ps.status === 'error' || ps.status === 'stopped') && (
+                          <button
+                            type='button'
+                            onClick={() => serverSearch.retrySource(ps.sourceId)}
+                            className='text-primary ms-0.5 font-medium underline underline-offset-2'
+                          >
+                            {_('Retry')}
+                          </button>
+                        )}
+                      </span>
+                    );
+                  })}
+                </div>
+                {serverSearch.isStreaming && (
+                  <button
+                    type='button'
+                    onClick={serverSearch.stop}
+                    className='btn btn-ghost btn-xs h-6 min-h-6 px-2 text-xs'
+                  >
+                    {_('Stop')}
+                  </button>
+                )}
+              </div>
+            )}
+
+          {serverSearch.status === 'loading' && enabledExternalSources.length === 0 && (
             <div
               role='status'
               aria-live='polite'
-              className='text-base-content/70 flex shrink-0 items-center justify-center gap-2 px-4 pb-2 text-xs'
+              className='text-base-content/70 flex shrink-0 items-center justify-center gap-2 text-xs'
             >
               <span className='loading loading-spinner loading-xs' aria-hidden='true' />
               <span>{_('Searching server library…')}</span>
@@ -1330,7 +1502,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
             <div
               role='status'
               aria-live='polite'
-              className='flex shrink-0 items-center justify-center px-4 pb-2'
+              className='flex shrink-0 items-center justify-center'
             >
               <div className='border-warning/30 bg-warning/10 text-base-content/85 flex flex-wrap items-center gap-2 rounded-lg border px-3 py-1.5 text-xs'>
                 <span>{_('Server search unavailable; showing local results')}</span>
@@ -1348,7 +1520,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
             <div
               role='status'
               aria-live='polite'
-              className='flex shrink-0 items-center justify-center px-4 pb-2'
+              className='flex shrink-0 items-center justify-center'
             >
               <div className='border-base-300 bg-base-100/80 text-base-content/80 flex flex-wrap items-center gap-2 rounded-lg border px-3 py-1.5 text-xs'>
                 <span>
@@ -1359,7 +1531,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
                 </span>
                 <button
                   type='button'
-                  onClick={serverSearch.loadMore}
+                  onClick={() => serverSearch.loadMore()}
                   disabled={serverSearch.loadingMore}
                   className='btn btn-ghost btn-xs focus-visible:ring-base-content/20 h-7 min-h-7 px-2 font-medium focus-visible:ring-2 disabled:opacity-50'
                 >
@@ -1368,7 +1540,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
               </div>
             </div>
           )}
-        </>
+        </div>
       )}
       {!visibleBooks.length && !queryTerm ? (
         <div className='flex min-h-0 flex-1 items-center-safe justify-center overflow-y-auto p-6'>

@@ -9,10 +9,13 @@ import {
   MdMenu,
   MdExpandMore,
   MdExpandLess,
+  MdCheck,
+  MdSwapHoriz,
 } from 'react-icons/md';
 
 import { Book } from '@/types/book';
 import { BookMetadata } from '@/libs/document';
+import { getCandidateDisplaySourceLabel, type SearchCandidate } from '@/services/search/types';
 import { openExternalUrl } from '@/utils/open';
 import { sanitizeHtml } from '@/utils/sanitize';
 import { getBookGoodreadsQuery, getGoodreadsSearchUrl } from '@/utils/goodreads';
@@ -54,6 +57,14 @@ interface BookDetailViewProps {
   onExport?: () => void;
   onAddToShelf?: () => void;
   onMetadataValueClick?: (type: 'tag' | 'subject', value: string) => void;
+  candidates?: SearchCandidate[];
+  activeCandidate?: SearchCandidate | null;
+  probingSources?: boolean;
+  onSelectCandidate?: (candidate: SearchCandidate) => void;
+  hideStats?: boolean;
+  sourceActionMode?: 'in_shelf' | 'primary_server' | 'external' | null;
+  onPrimarySourceAction?: () => void;
+  onSecondarySourceAction?: () => void;
 }
 
 const BookDetailView: React.FC<BookDetailViewProps> = ({
@@ -71,12 +82,21 @@ const BookDetailView: React.FC<BookDetailViewProps> = ({
   onExport,
   onAddToShelf,
   onMetadataValueClick,
+  candidates = [],
+  activeCandidate = null,
+  probingSources = false,
+  onSelectCandidate,
+  hideStats = false,
+  sourceActionMode = null,
+  onPrimarySourceAction,
+  onSecondarySourceAction,
 }) => {
   const _ = useTranslation();
   const { envConfig } = useEnv();
   const { settings } = useSettingsStore();
   const { skeuomorphicCovers } = useDefaultBookshelfCovers();
   const [subjectsExpanded, setSubjectsExpanded] = useState(false);
+  const [sourcesPanelOpen, setSourcesPanelOpen] = useState(false);
   const { coverSrc, openCoverViewer, closeCoverViewer } = useBookCoverViewer(book);
   const subjects = getContributorNames(metadata?.subject);
   const visibleSubjects = subjectsExpanded ? subjects : subjects.slice(0, 3);
@@ -103,6 +123,8 @@ const BookDetailView: React.FC<BookDetailViewProps> = ({
   // getBookFileSize could actually open the local copy.
   const hasLocalFile = fileSize !== null;
   const displayFileSize = fileSize ?? remoteFileSize ?? null;
+  const primaryCandidates = candidates.filter((c) => c.origin !== 'external');
+  const externalCandidates = candidates.filter((c) => c.origin === 'external');
 
   const toggleSeriesCollapse = () => {
     saveSysSettings(envConfig, 'metadataSeriesCollapsed', !settings.metadataSeriesCollapsed);
@@ -122,7 +144,7 @@ const BookDetailView: React.FC<BookDetailViewProps> = ({
 
   return (
     <div className='relative w-full rounded-lg'>
-      <div className='mb-6 me-4 flex h-32 items-start'>
+      <div className='mb-4 me-4 flex h-32 items-start'>
         <button
           type='button'
           aria-label={_('View Book Cover')}
@@ -132,9 +154,9 @@ const BookDetailView: React.FC<BookDetailViewProps> = ({
           <BookCover mode='list' book={book} showSpine={skeuomorphicCovers} />
         </button>
         {coverSrc && <BookCoverViewer src={coverSrc} onClose={closeCoverViewer} />}
-        <div className='title-author flex h-32 flex-col justify-between'>
+        <div className='title-author flex h-32 min-w-0 flex-1 flex-col justify-between'>
           <div>
-            <p className='text-base-content mb-2 line-clamp-2 break-words text-lg font-bold'>
+            <p className='text-base-content mb-1 line-clamp-2 break-words text-lg font-bold'>
               {formatTitle(book.title).replace(/\u00A0/g, ' ') || _('Untitled')}
             </p>
             <p className='text-neutral-content line-clamp-1'>
@@ -257,6 +279,110 @@ const BookDetailView: React.FC<BookDetailViewProps> = ({
           </div>
         </div>
       </div>
+
+      {candidates.length > 0 && (
+        <div className='border-base-300 bg-base-200/40 mb-4 rounded-xl border p-3'>
+          <div className='flex items-center justify-between gap-2'>
+            <div className='min-w-0 flex-1'>
+              <div className='text-base-content/60 text-[11px] font-medium'>
+                {_('Sources & Versions')}
+              </div>
+              <div className='text-base-content truncate text-sm font-medium'>
+                {activeCandidate
+                  ? `${getCandidateDisplaySourceLabel(activeCandidate)} · ${activeCandidate.format}${
+                      activeCandidate.size ? ` · ${formatBytes(activeCandidate.size)}` : ''
+                    }`
+                  : book.format}
+              </div>
+            </div>
+            <button
+              type='button'
+              onClick={() => setSourcesPanelOpen((open) => !open)}
+              className='btn btn-ghost btn-xs border-base-300 h-8 min-h-8 shrink-0 gap-1 rounded-lg border px-2.5 text-xs'
+            >
+              <MdSwapHoriz className='h-4 w-4' aria-hidden='true' />
+              <span>{_('Switch Source ({{count}})', { count: candidates.length })}</span>
+              {probingSources && (
+                <span className='loading loading-spinner loading-xs' aria-hidden='true' />
+              )}
+            </button>
+          </div>
+
+          {sourcesPanelOpen && (
+            <div className='border-base-300/80 mt-3 max-h-64 space-y-3 overflow-y-auto border-t pt-3'>
+              {primaryCandidates.length > 0 && (
+                <div>
+                  <div className='text-base-content/60 mb-1.5 text-xs font-semibold'>
+                    {_('In Main Library')}
+                  </div>
+                  <div className='space-y-1.5'>
+                    {primaryCandidates.map((c) => {
+                      const isActive = activeCandidate?.candidateId === c.candidateId;
+                      return (
+                        <button
+                          key={c.candidateId}
+                          type='button'
+                          onClick={() => onSelectCandidate?.(c)}
+                          className={clsx(
+                            'eink-bordered flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-xs transition-colors',
+                            isActive
+                              ? 'border-primary bg-primary/10 text-base-content font-semibold'
+                              : 'border-base-300 bg-base-100 hover:bg-base-200/70',
+                          )}
+                        >
+                          <div className='min-w-0 flex-1'>
+                            <div className='truncate'>
+                              {getCandidateDisplaySourceLabel(c)} · {c.format}
+                              {c.size ? ` · ${formatBytes(c.size)}` : ''}
+                              {c.quality ? ` · ${c.quality}` : ''}
+                            </div>
+                          </div>
+                          {isActive && <MdCheck className='text-primary h-4 w-4 shrink-0' />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {externalCandidates.length > 0 && (
+                <div>
+                  <div className='text-base-content/60 mb-1.5 text-xs font-semibold'>
+                    {_('External Sources')}
+                  </div>
+                  <div className='space-y-1.5'>
+                    {externalCandidates.map((c) => {
+                      const isActive = activeCandidate?.candidateId === c.candidateId;
+                      return (
+                        <button
+                          key={c.candidateId}
+                          type='button'
+                          onClick={() => onSelectCandidate?.(c)}
+                          className={clsx(
+                            'eink-bordered flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-xs transition-colors',
+                            isActive
+                              ? 'border-primary bg-primary/10 text-base-content font-semibold'
+                              : 'border-base-300 bg-base-100 hover:bg-base-200/70',
+                          )}
+                        >
+                          <div className='min-w-0 flex-1'>
+                            <div className='truncate'>
+                              {getCandidateDisplaySourceLabel(c)} · {c.format}
+                              {c.size ? ` · ${formatBytes(c.size)}` : ''}
+                              {c.quality ? ` · ${c.quality}` : ''}
+                            </div>
+                          </div>
+                          {isActive && <MdCheck className='text-primary h-4 w-4 shrink-0' />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       <div className='text-base-content my-4'>
         <div className='metadata-others'>
@@ -442,7 +568,7 @@ const BookDetailView: React.FC<BookDetailViewProps> = ({
             </div>
           )}
         </div>
-        <BookStatsSection book={book} />
+        {!hideStats && <BookStatsSection book={book} />}
         <div className='metadata-description'>
           <button
             className={clsx(
@@ -474,6 +600,32 @@ const BookDetailView: React.FC<BookDetailViewProps> = ({
           )}
         </div>
       </div>
+      {sourceActionMode && (
+        <div className='border-base-300 bg-base-100 sticky bottom-0 mt-4 flex items-center gap-3 border-t pt-3'>
+          {onPrimarySourceAction && (
+            <button
+              type='button'
+              onClick={onPrimarySourceAction}
+              className='btn btn-primary btn-sm h-10 min-h-10 flex-1 rounded-xl text-sm font-medium'
+            >
+              {sourceActionMode === 'external' ? _('Import & Read') : _('Start Reading')}
+            </button>
+          )}
+          {onSecondarySourceAction && (
+            <button
+              type='button'
+              onClick={onSecondarySourceAction}
+              className='btn btn-outline eink-bordered btn-sm h-10 min-h-10 flex-1 rounded-xl text-sm font-medium'
+            >
+              {sourceActionMode === 'in_shelf'
+                ? _('Change Shelf')
+                : sourceActionMode === 'external'
+                  ? _('Add to Library')
+                  : _('Add to Shelf')}
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 };

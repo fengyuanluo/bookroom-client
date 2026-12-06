@@ -20,6 +20,11 @@ import {
   type BookRoomUser,
 } from '@/services/bookroom/session';
 import { clearServerBookCoverCache } from '@/services/bookroom/api';
+import { clearAllSearchSourceSessions } from '@/services/bookroom/externalSession';
+import { cryptoSession } from '@/libs/crypto/session';
+import { replicaSyncClient } from '@/libs/replicaSyncClient';
+import { clearVerificationSample } from '@/services/sync/passphraseGate';
+import { resetReplicaPullSessionState } from '@/hooks/useReplicaPull';
 import { getInitializedAppService } from '@/services/environment';
 import { isOnBookRoom } from '@/services/remote';
 import { transferManager } from '@/services/transferManager';
@@ -34,6 +39,11 @@ import { useSettingsStore } from '@/store/settingsStore';
  */
 export const cleanupBookRoomAccountData = () => {
   clearServerBookCoverCache();
+  clearAllSearchSourceSessions();
+  cryptoSession.lock();
+  replicaSyncClient.invalidateReplicaKeysCache();
+  clearVerificationSample();
+  resetReplicaPullSessionState();
   transferManager.clearBookRoomTransfers?.();
 
   const appService = getInitializedAppService();
@@ -46,13 +56,19 @@ export const cleanupBookRoomAccountData = () => {
       (settings.lastSyncedAtConfigs ?? 0) !== 0 ||
       (settings.lastSyncedAtNotes ?? 0) !== 0 ||
       (settings.lastSyncedAtReplicas && Object.keys(settings.lastSyncedAtReplicas).length > 0);
-    if (hasCursors) {
+    const hasSearchSourceCiphers = settings.searchSources?.some((s) => !!s.lastSeenCipher);
+    if (hasCursors || hasSearchSourceCiphers) {
       const nextSettings = {
         ...settings,
         lastSyncedAtBooks: 0,
         lastSyncedAtConfigs: 0,
         lastSyncedAtNotes: 0,
         lastSyncedAtReplicas: {},
+        ...(hasSearchSourceCiphers && settings.searchSources
+          ? {
+              searchSources: settings.searchSources.map(({ lastSeenCipher: _c, ...rest }) => rest),
+            }
+          : {}),
       };
       settingsStore.setSettings?.(nextSettings);
       if (appService && nextSettings.version) {
@@ -149,4 +165,8 @@ export const useAuth = (): AuthContextType => {
   const context = useContext(AuthContext);
   if (!context) throw new Error('useAuth must be used within AuthProvider');
   return context;
+};
+
+export const useOptionalAuth = (): AuthContextType | null => {
+  return useContext(AuthContext) ?? null;
 };

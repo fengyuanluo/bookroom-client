@@ -11,6 +11,7 @@ import {
   ViewSettings,
 } from './book';
 import { OPDSCatalog } from './opds';
+import { SearchSource } from './searchSource';
 import { WebSource } from './webSource';
 import type { CustomTranslator, TranslationPrompt } from './translation';
 import type { CustomTTSService } from './customTTS';
@@ -456,6 +457,7 @@ export type SyncCategory =
   | 'font'
   | 'texture'
   | 'opds_catalog'
+  | 'search_source'
   | 'custom_translator'
   | 'custom_tts'
   | 'settings'
@@ -472,6 +474,7 @@ export const SYNC_CATEGORIES: readonly SyncCategory[] = [
   'font',
   'texture',
   'opds_catalog',
+  'search_source',
   'custom_translator',
   'custom_tts',
   'settings',
@@ -632,6 +635,8 @@ export interface SystemSettings {
   /** The card profiles Sync with Anki uses (#7849); Readest's own cards without one. */
   ankiProfiles?: AnkiProfileSettings;
   opdsCatalogs: OPDSCatalog[];
+  /** Configured external BookRoom search sources; synced as `search_source`. */
+  searchSources?: SearchSource[];
   /** The remote whose books the library shows (ADR 0010). Defaults to BookRoom. */
   currentRemote?: BookRemote;
   /** How OPDS feeds lay out their entries: covers, or rows with whole titles (#8127). */

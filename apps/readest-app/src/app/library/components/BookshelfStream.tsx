@@ -20,6 +20,7 @@ import {
 import { MdChevronLeft, MdChevronRight } from 'react-icons/md';
 import type { Book, BooksGroup } from '@/types/book';
 import type { BookshelfDefinition } from '@/types/bookshelf';
+import { getBookAggregatedWork } from '@/services/search/types';
 import { bookshelfName } from '@/services/bookshelves/definitions';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useLibraryPagination } from '../hooks/useLibraryPagination';
@@ -109,7 +110,8 @@ export const buildBookshelfRows = (
       });
     return rows;
   });
-const itemKey = (item: Book | BooksGroup) => ('hash' in item ? item.hash : item.id);
+const itemKey = (item: Book | BooksGroup) =>
+  'hash' in item ? (getBookAggregatedWork(item)?.workKey ?? item.hash) : item.id;
 /** Hands a shelf's cover options to every BookCover rendered inside it. */
 const ShelfCovers = ({
   definition,

@@ -29,11 +29,14 @@ const baseRow = (overrides: Partial<ReplicaRow> = {}): ReplicaRow => ({
 });
 
 describe('isAllowedKind', () => {
-  test('current allowlist contains dictionary + font + texture + opds_catalog', () => {
+  test('current allowlist contains dictionary + font + texture + opds_catalog + search_source', () => {
     expect(isAllowedKind('dictionary')).toBe(true);
     expect(isAllowedKind('font')).toBe(true);
     expect(isAllowedKind('texture')).toBe(true);
     expect(isAllowedKind('opds_catalog')).toBe(true);
+    expect(isAllowedKind('search_source')).toBe(true);
+    expect(KIND_ALLOWLIST['search_source']?.binary).toBe(false);
+    expect(KIND_ALLOWLIST['search_source']?.maxRowsPerUser).toBe(50);
   });
 
   test('allows custom_translator + translation_prompt (metadata-only)', () => {

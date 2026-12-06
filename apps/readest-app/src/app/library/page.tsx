@@ -59,6 +59,13 @@ import { useThemeStore } from '@/store/themeStore';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useLibraryStore } from '@/store/libraryStore';
 import { useSettingsStore } from '@/store/settingsStore';
+import { useSearchSourceStore } from '@/store/searchSourceStore';
+import { importExternalCandidate } from '@/services/search/importPipeline';
+import {
+  getBookSearchCandidate,
+  isExternalSearchBook,
+  type SearchCandidate,
+} from '@/services/search/types';
 import { useResponsiveSize } from '@/hooks/useResponsiveSize';
 import { useLibraryRefresh } from './hooks/useLibraryRefresh';
 import { useTheme } from '@/hooks/useTheme';
@@ -245,6 +252,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
   const settings = useSettingsStore((s) => s.settings);
   const setSettings = useSettingsStore((s) => s.setSettings);
   const saveSettings = useSettingsStore((s) => s.saveSettings);
+  const storeSearchSources = useSearchSourceStore((s) => s.sources);
   const isSettingsDialogOpen = useSettingsStore((s) => s.isSettingsDialogOpen);
   const setSettingsDialogOpen = useSettingsStore((s) => s.setSettingsDialogOpen);
   // Field selector, not `const { isTransferQueueOpen } = useTransferStore()`:
@@ -263,6 +271,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
       'font',
       'texture',
       'opds_catalog',
+      'search_source',
       'custom_translator',
       'translation_prompt',
       'custom_tts',
@@ -270,6 +279,9 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
       'bookshelf',
     ],
   });
+  useEffect(() => {
+    void useSearchSourceStore.getState().loadSearchSources(envConfig);
+  }, [envConfig, settings.searchSources]);
   // Hydrate the custom-font store from persisted settings so the Font
   // panel sees imported fonts even when opened straight from the
   // library — the replica pull above is auth-gated and the reader's
@@ -292,6 +304,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
   const [isSelectAll, setIsSelectAll] = useState(false);
   const [isSelectNone, setIsSelectNone] = useState(false);
   const [librarySearchQuery, setLibrarySearchQuery] = useState(searchParams?.get('q') ?? '');
+  const [searchApplyNonce, setSearchApplyNonce] = useState(0);
   const pendingLibrarySearchQueryRef = useRef<string | null>(null);
   const [librarySearchProgress, setLibrarySearchProgress] = useState<number | null>(null);
   const [librarySearchTarget, setLibrarySearchTarget] = useState<LibrarySearchTarget>(() =>
@@ -304,6 +317,8 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
   const librarySearchConfigRef = useRef(librarySearchConfig);
   const [showDetailsBook, setShowDetailsBook] = useState<Book | null>(null);
   const [shelfBook, setShelfBook] = useState<Book | null>(null);
+  const detailModalSessionRef = useRef(0);
+  const pendingExternalImportRef = useRef<SearchCandidate | null>(null);
   const [failedImportsModal, setFailedImportsModal] = useState<FailedImport[] | null>(null);
   // "Import from folder" dialog state. Held as a small object rather
   // than a boolean because we need a default starting directory to seed
@@ -1824,7 +1839,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
           librarySearchTargetRef.current,
           librarySearchConfigRef.current,
         );
-      }, 500),
+      }, 350),
     [],
   );
   useEffect(() => () => debouncedSearchUrlUpdate.cancel(), [debouncedSearchUrlUpdate]);
@@ -1834,6 +1849,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     debouncedSearchUrlUpdate.cancel();
     pendingLibrarySearchQueryRef.current = query;
     setLibrarySearchQuery(query);
+    setSearchApplyNonce((n) => n + 1);
     updateLibrarySearchUrl(librarySearchTargetRef.current, librarySearchConfigRef.current);
   };
 
@@ -1864,14 +1880,85 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
   };
 
   const handleShowDetailsBook = (book: Book) => {
+    detailModalSessionRef.current += 1;
     setShowDetailsBook(book);
   };
+
+  const handleCloseDetailsBook = () => {
+    detailModalSessionRef.current += 1;
+    setShowDetailsBook(null);
+  };
+
+  const handleOpenExternalOrPrimaryBook = useCallback(
+    async (book: Book, candidate?: SearchCandidate) => {
+      const targetCandidate = candidate ?? getBookSearchCandidate(book);
+      const isExternal = targetCandidate
+        ? targetCandidate.origin === 'external'
+        : isExternalSearchBook(book);
+
+      if (!isExternal || !targetCandidate) {
+        detailModalSessionRef.current += 1;
+        setShowDetailsBook(null);
+        await handleOpenServerCatalogBook(book);
+        return;
+      }
+
+      if (!appService) return;
+      const modalToken = detailModalSessionRef.current;
+      eventDispatcher.dispatch('toast', {
+        type: 'info',
+        timeout: 2000,
+        message: _('Importing {{title}}…', { title: targetCandidate.title }),
+      });
+
+      try {
+        const result = await importExternalCandidate({
+          candidate: targetCandidate,
+          appService,
+          envConfig,
+          settings: useSettingsStore.getState().settings,
+        });
+        // Close protection: if user closed the detail modal while importing,
+        // cancel automatic reader navigation and notify with a toast instead.
+        if (detailModalSessionRef.current !== modalToken) {
+          eventDispatcher.dispatch('toast', {
+            type: 'success',
+            timeout: 3500,
+            message: _('Imported "{{title}}" to library', { title: result.book.title }),
+          });
+          return;
+        }
+        detailModalSessionRef.current += 1;
+        setShowDetailsBook(null);
+        await handleOpenServerCatalogBook(result.book);
+      } catch (err) {
+        eventDispatcher.dispatch('toast', {
+          type: 'error',
+          timeout: 4000,
+          message: err instanceof Error ? err.message : _('Failed to import book'),
+        });
+      }
+    },
+    [appService, envConfig, handleOpenServerCatalogBook, _],
+  );
 
   // Add-to-shelf from the detail view or ServerCatalogDialog. Do NOT insert a
   // synthesized server-only result into libraryStore before the user confirms
   // GroupingModal; pass it transiently so Cancel leaves libraryStore untouched.
-  const handleAddToShelf = async (book: Book) => {
+  const handleAddToShelf = async (book: Book, candidate?: SearchCandidate) => {
+    detailModalSessionRef.current += 1;
     setShowDetailsBook(null);
+    const targetCandidate = candidate ?? getBookSearchCandidate(book);
+    const isExternal = targetCandidate
+      ? targetCandidate.origin === 'external'
+      : isExternalSearchBook(book);
+    if (isExternal && targetCandidate) {
+      pendingExternalImportRef.current = targetCandidate;
+      setShelfBook(book);
+      return;
+    }
+
+    pendingExternalImportRef.current = null;
     const store = useLibraryStore.getState();
     const existing = store.getBookByHash(book.hash);
     if (existing && !existing.deletedAt) {
@@ -1886,6 +1973,42 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     async (group: BookGroupType | null) => {
       if (!shelfBook) return;
       const shelfName = group?.name ?? null;
+      const pendingCandidate = pendingExternalImportRef.current;
+      pendingExternalImportRef.current = null;
+
+      if (pendingCandidate && appService) {
+        eventDispatcher.dispatch('toast', {
+          type: 'info',
+          timeout: 2000,
+          message: _('Importing {{title}}…', { title: pendingCandidate.title }),
+        });
+        void importExternalCandidate({
+          candidate: pendingCandidate,
+          appService,
+          envConfig,
+          settings: useSettingsStore.getState().settings,
+          shelfName: shelfName || undefined,
+          groupId: group?.id,
+        })
+          .then((result) => {
+            eventDispatcher.dispatch('toast', {
+              type: 'success',
+              timeout: 2500,
+              message: shelfName
+                ? _('Added to "{{shelf}}"', { shelf: shelfName })
+                : _('Imported "{{title}}" to library', { title: result.book.title }),
+            });
+          })
+          .catch((err) => {
+            eventDispatcher.dispatch('toast', {
+              type: 'error',
+              timeout: 4000,
+              message: err instanceof Error ? err.message : _('Failed to import book'),
+            });
+          });
+        return;
+      }
+
       const store = useLibraryStore.getState();
       const existing = store.getBookByHash(shelfBook.hash);
 
@@ -1977,6 +2100,10 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     return <div className={clsx('full-height bg-base-200', isWebPwa && 'fixed inset-0')} />;
   }
 
+  const hasEnabledExternalSources = (
+    storeSearchSources.length > 0 ? storeSearchSources : (settings.searchSources ?? [])
+  ).some((s) => !s.deletedAt && s.enabled);
+  const canBrowseCatalog = Boolean(user || hasEnabledExternalSources);
   const showBookshelf = libraryLoaded || libraryBooks.length > 0;
 
   return (
@@ -2007,7 +2134,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
           }
           onImportFromWebBrowser={isTauriAppPlatform() ? () => setShowWebSources(true) : undefined}
           onOpenCatalogManager={handleShowOPDSDialog}
-          onOpenServerCatalog={user ? () => setShowServerCatalog(true) : undefined}
+          onOpenServerCatalog={canBrowseCatalog ? () => setShowServerCatalog(true) : undefined}
           onToggleSelectMode={() => handleSetSelectMode(!isSelectMode)}
           onSelectAll={handleSelectAll}
           onDeselectAll={handleDeselectAll}
@@ -2126,7 +2253,11 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
               handlePushLibrary={pushLibrary}
               onSearchContents={() => handleSearchTargetChange('text')}
               onSearchProgress={setLibrarySearchProgress}
-              onBrowseServerLibrary={user ? () => setShowServerCatalog(true) : undefined}
+              onBrowseServerLibrary={
+                canBrowseCatalog ? () => setShowServerCatalog(true) : undefined
+              }
+              searchQuery={librarySearchQuery}
+              searchImmediateNonce={searchApplyNonce}
               contentSearch={
                 librarySearchTarget === 'text'
                   ? { query: searchParams?.get('q') ?? '', config: librarySearchConfig }
@@ -2157,7 +2288,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
             onClose={() => setShowServerCatalog(false)}
             onAddToShelf={handleAddToShelf}
             onOpenBook={(book) => {
-              void handleOpenServerCatalogBook(book);
+              void handleOpenExternalOrPrimaryBook(book);
             }}
             onShowDetails={handleShowDetailsBook}
           />
@@ -2168,16 +2299,20 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
           <BookDetailModal
             isOpen={!!showDetailsBook}
             book={showDetailsBook}
-            onClose={() => setShowDetailsBook(null)}
+            onClose={handleCloseDetailsBook}
             // A book uploads only to the remote it belongs to (ADR 0010).
             handleBookUpload={
-              hasBookSyncTarget(settings, showDetailsBook) ? handleBookUpload : undefined
+              !isExternalSearchBook(showDetailsBook) && hasBookSyncTarget(settings, showDetailsBook)
+                ? handleBookUpload
+                : undefined
             }
             handleBookDownload={handleBookDownload}
             handleBookDelete={handleBookDelete('both')}
             // Only a BookRoom admin can take a book out of the shared library.
             handleBookDeleteCloudBackup={
-              isOnBookRoom(showDetailsBook) && getSession()?.user.isAdmin
+              !isExternalSearchBook(showDetailsBook) &&
+              isOnBookRoom(showDetailsBook) &&
+              getSession()?.user.isAdmin
                 ? handleBookDelete('cloud')
                 : undefined
             }
@@ -2185,6 +2320,9 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
             handleBookPurge={handleBookDelete('purge')}
             handleBookMetadataUpdate={handleUpdateMetadata}
             onAddToShelf={handleAddToShelf}
+            onOpenBook={(book, candidate) => {
+              void handleOpenExternalOrPrimaryBook(book, candidate);
+            }}
             onMetadataValueClick={handleMetadataValueClick}
           />
         </ModalPortal>
@@ -2196,7 +2334,10 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
             selectedBooks={[shelfBook.hash]}
             parentGroupName={''}
             onConfirmGrouping={handleConfirmShelfBook}
-            onCancel={() => setShelfBook(null)}
+            onCancel={() => {
+              pendingExternalImportRef.current = null;
+              setShelfBook(null);
+            }}
             onConfirm={() => setShelfBook(null)}
           />
         </ModalPortal>

@@ -24,6 +24,7 @@ import {
 } from '@/app/library/utils/libraryUtils';
 import { isTauriAppPlatform } from '@/services/environment';
 import { isLocalSendEnabled } from '@/services/localsend/devicePrefs';
+import { isExternalSearchBook } from '@/services/search/types';
 import BookItem from './BookItem';
 import GroupItem from './GroupItem';
 import BookContextMenuPopup, { type BookContextMenuItem } from './BookContextMenuPopup';
@@ -110,6 +111,7 @@ interface BookshelfItemProps {
   handleUpdateReadingStatus: (book: Book, status: ReadingStatus | undefined) => void;
   showTimeRemaining: boolean;
   showSeriesIndex?: boolean;
+  isSearchMode?: boolean;
 }
 
 const BookshelfItem: React.FC<BookshelfItemProps> = ({
@@ -134,6 +136,7 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
   handleUpdateReadingStatus,
   showTimeRemaining,
   showSeriesIndex,
+  isSearchMode = false,
 }) => {
   const _ = useTranslation();
   const { appService } = useEnv();
@@ -152,6 +155,8 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
   const { settings } = useSettingsStore();
   const { openBook } = useOpenBook({ setLoading, handleBookDownload });
 
+  const isExternal = 'format' in item && isExternalSearchBook(item);
+
   const showBookDetailsModal = useCallback(async (book: Book) => {
     handleShowDetailsBook(book);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -160,12 +165,17 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
   const handleBookClick = useCallback(
     async (book: Book) => {
       if (isSelectMode) {
+        if (isExternalSearchBook(book)) return;
         toggleSelection(book.hash);
+        return;
+      }
+      if (isSearchMode) {
+        showBookDetailsModal(book);
         return;
       }
       await openBook(book);
     },
-    [isSelectMode, openBook, toggleSelection],
+    [isSelectMode, isSearchMode, openBook, showBookDetailsModal, toggleSelection],
   );
 
   const handleGroupClick = useCallback(
@@ -357,6 +367,7 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
 
   const handleSelectItem = useCallback(
     throttle(() => {
+      if (isExternal) return;
       if (!isSelectMode) {
         handleSetSelectMode(true);
       }
@@ -366,7 +377,7 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
         toggleSelection((item as BooksGroup).id);
       }
     }, 100),
-    [isSelectMode, item, handleSetSelectMode, toggleSelection],
+    [isExternal, isSelectMode, item, handleSetSelectMode, toggleSelection],
   );
 
   // eslint-disable-next-line react-hooks/exhaustive-deps

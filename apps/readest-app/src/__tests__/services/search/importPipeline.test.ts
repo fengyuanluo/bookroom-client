@@ -1,0 +1,351 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import type { Book } from '@/types/book';
+import type { SearchSource } from '@/types/searchSource';
+import type { SystemSettings } from '@/types/settings';
+import type { AppService } from '@/types/system';
+import type { EnvConfigType } from '@/services/environment';
+import type { SearchCandidate } from '@/services/search/types';
+
+const h = vi.hoisted(() => ({
+  isTauri: false,
+  mainSession: {
+    accessToken: 'main-tok',
+    refreshToken: 'main-ref',
+    expiresAt: Date.now() + 3600_000,
+    user: { id: 'u1', username: 'u1', isAdmin: false, createdAt: '' },
+  } as { accessToken: string; refreshToken: string; expiresAt: number; user: unknown } | null,
+  currentRemote: 'bookroom' as string,
+  library: [] as Book[],
+  upsertBook: vi.fn(),
+  ingestFile: vi.fn(),
+  fetchMock: vi.fn(),
+  extFetchMock: vi.fn(),
+  writeFileMock: vi.fn(async () => {}),
+  downloadBookCoversMock: vi.fn(async () => {}),
+  generateCoverImageUrlMock: vi.fn(async () => 'blob:local-cov'),
+  computeCoverHashMock: vi.fn(async () => 'cov-hash-1'),
+}));
+
+vi.mock('@/services/environment', () => ({
+  getBaseUrl: () => 'https://main.example.com',
+  getAPIBaseUrl: () => 'https://main.example.com/api',
+  isTauriAppPlatform: () => h.isTauri,
+  isWebAppPlatform: () => !h.isTauri,
+}));
+
+vi.mock('@/services/bookroom/session', async (importOriginal) => {
+  const orig = await importOriginal<typeof import('@/services/bookroom/session')>();
+  return {
+    ...orig,
+    getSession: () => h.mainSession,
+    getValidAccessToken: async () => h.mainSession?.accessToken ?? null,
+    refreshSession: vi.fn(async () => true),
+  };
+});
+
+vi.mock('@/services/remote', async (importOriginal) => {
+  const orig = await importOriginal<typeof import('@/services/remote')>();
+  return {
+    ...orig,
+    getCurrentRemote: () => h.currentRemote,
+    importRemote: () => h.currentRemote,
+  };
+});
+
+vi.mock('@/services/ingestService', () => ({
+  ingestFile: (...args: unknown[]) => h.ingestFile(...args),
+}));
+
+vi.mock('@/store/libraryStore', () => ({
+  useLibraryStore: {
+    getState: () => ({
+      library: h.library,
+      getBookByHash: (hash: string) => h.library.find((b) => b.hash === hash),
+      upsertBook: h.upsertBook,
+    }),
+  },
+}));
+
+vi.mock('@tauri-apps/plugin-http', () => ({
+  fetch: (...args: unknown[]) => h.extFetchMock(...args),
+}));
+
+import { BookImportError, importExternalCandidate } from '@/services/search/importPipeline';
+
+const extSource: SearchSource = {
+  id: 'ext-1',
+  name: 'AggSource',
+  url: 'https://ext.example.com',
+  enabled: true,
+  anonymous: false,
+  username: 'alice',
+  password: 'pw',
+};
+
+const makeCandidate = (over: Partial<SearchCandidate> = {}): SearchCandidate => ({
+  candidateId: 'ext-1::fake-id:TXT',
+  origin: 'external',
+  topSourceId: 'ext-1',
+  topSourceName: 'AggSource',
+  bookId: 'fake-id-1',
+  hash: 'fake-id-1',
+  format: 'TXT',
+  size: 1234,
+  title: '三体',
+  authors: ['刘慈欣'],
+  hasCover: true,
+  filePath: '/api/v1/books/fake-id-1/file',
+  coverPath: '/api/v1/books/fake-id-1/cover',
+  metadata: {
+    title: '三体',
+    author: '刘慈欣',
+    description: '科幻小说',
+    series: '地球往事',
+    seriesIndex: 1,
+    language: 'zh',
+  },
+  tags: ['科幻'],
+  source: extSource,
+  ...over,
+});
+
+const makeAppService = (): AppService =>
+  ({
+    resolveFilePath: async (p: string) => `/cache/${p}`,
+    writeFile: h.writeFileMock,
+    readFile: async () => new Uint8Array([1, 2, 3]).buffer,
+    deleteFile: async () => {},
+    downloadBookCovers: h.downloadBookCoversMock,
+    generateCoverImageUrl: h.generateCoverImageUrlMock,
+    computeCoverHash: h.computeCoverHashMock,
+  }) as unknown as AppService;
+
+const makeEnvConfig = (): EnvConfigType =>
+  ({
+    getAppService: async () => makeAppService(),
+  }) as unknown as EnvConfigType;
+
+const baseSettings = {
+  version: 1,
+  syncCategories: { book: true },
+} as unknown as SystemSettings;
+
+beforeEach(() => {
+  localStorage.clear();
+  localStorage.setItem(
+    'bookroom:extSession:ext-1',
+    JSON.stringify({
+      accessToken: 'ext-tok',
+      refreshToken: 'ext-ref',
+      expiresAt: Date.now() + 3600_000,
+    }),
+  );
+  h.isTauri = false;
+  h.mainSession = {
+    accessToken: 'main-tok',
+    refreshToken: 'main-ref',
+    expiresAt: Date.now() + 3600_000,
+    user: { id: 'u1', username: 'u1', isAdmin: false, createdAt: '' },
+  };
+  h.currentRemote = 'bookroom';
+  h.library = [];
+  h.upsertBook.mockReset();
+  h.ingestFile.mockReset();
+  h.fetchMock.mockReset();
+  h.extFetchMock.mockReset();
+  h.writeFileMock.mockClear();
+  vi.stubGlobal('fetch', h.fetchMock);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  localStorage.clear();
+});
+
+describe('importExternalCandidate pipeline', () => {
+  test('primary path calls POST /api/v1/books/import without expectedHash, preserves metadata & coverUrl, and remaps to real partialMD5', async () => {
+    const realHash = 'a'.repeat(32);
+    h.fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === 'https://main.example.com/api/v1/books/import') {
+        const body = JSON.parse(init!.body as string) as Record<string, unknown>;
+        expect(body['expectedHash']).toBeUndefined();
+        expect(body['url']).toBe('https://ext.example.com/api/v1/books/fake-id-1/file');
+        expect(body['coverUrl']).toBe('https://ext.example.com/api/v1/books/fake-id-1/cover');
+        expect(body['headers']).toEqual({ Authorization: 'Bearer ext-tok' });
+        expect(body['shelf']).toBe('科幻书单');
+        expect(body['materialize']).toBe(true);
+        expect(body['metadata']).toMatchObject({
+          title: '三体',
+          authors: ['刘慈欣'],
+          series: '地球往事',
+          seriesIndex: 1,
+          tags: ['科幻'],
+        });
+        return new Response(
+          JSON.stringify({
+            hash: realHash,
+            format: 'TXT',
+            size: 1234,
+            title: '三体',
+            authors: ['刘慈欣'],
+            hasCover: true,
+            state: { shelf: '科幻书单', readingStatus: 'unread' },
+            addedAt: '2026-01-01T00:00:00Z',
+            updatedAt: '2026-01-01T00:00:00Z',
+          }),
+          { status: 201 },
+        );
+      }
+      if (url.includes('/api/sync')) {
+        return new Response(JSON.stringify({ books: [] }), { status: 200 });
+      }
+      return new Response('ok', { status: 200 });
+    });
+
+    const result = await importExternalCandidate({
+      candidate: makeCandidate(),
+      appService: makeAppService(),
+      envConfig: makeEnvConfig(),
+      settings: baseSettings,
+      shelfName: '科幻书单',
+    });
+
+    expect(result.via).toBe('server-import');
+    expect(result.book.hash).toBe(realHash);
+    expect(result.book.groupName).toBe('科幻书单');
+    expect(h.upsertBook).toHaveBeenCalledTimes(1);
+    expect(h.upsertBook.mock.calls[0]![1].hash).toBe(realHash);
+  });
+
+  test.each([
+    [404, undefined],
+    [422, '/problems/ssrf-blocked'],
+    [502, '/problems/upstream'],
+    [504, '/problems/upstream-timeout'],
+  ])('falls back to client download + POST /api/v1/books multipart with metadata and cover on HTTP %i', async (status, problemType) => {
+    const realHash = 'b'.repeat(32);
+    // Enable Tauri mode here so external requests route directly through mocked tauriFetch without web proxy
+    h.isTauri = true;
+    let uploadedForm: FormData | undefined;
+
+    h.fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === 'https://main.example.com/api/v1/books/import') {
+        return new Response(JSON.stringify({ type: problemType, detail: 'fallback' }), {
+          status,
+        });
+      }
+      if (url === 'https://main.example.com/api/v1/books' && init?.method === 'POST') {
+        uploadedForm = init.body as FormData;
+        return new Response(
+          JSON.stringify({
+            hash: realHash,
+            format: 'TXT',
+            size: 50,
+            title: '三体',
+            authors: ['刘慈欣'],
+            hasCover: true,
+            addedAt: '2026-01-01T00:00:00Z',
+            updatedAt: '2026-01-01T00:00:00Z',
+          }),
+          { status: 201 },
+        );
+      }
+      if (url.includes('/api/sync')) {
+        return new Response(JSON.stringify({ books: [] }), { status: 200 });
+      }
+      return new Response('ok', { status: 200 });
+    });
+
+    h.extFetchMock.mockImplementation(async (url: string) => {
+      if (url.endsWith('/file')) {
+        return new Response(new Blob(['txt-content'], { type: 'text/plain' }), { status: 200 });
+      }
+      if (url.endsWith('/cover')) {
+        return new Response(new Blob(['cover-bytes'], { type: 'image/jpeg' }), { status: 200 });
+      }
+      return new Response('not found', { status: 404 });
+    });
+
+    h.ingestFile.mockResolvedValueOnce({
+      hash: realHash,
+      format: 'TXT',
+      title: '三体',
+      author: '刘慈欣',
+      downloadedAt: 12345,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+    const result = await importExternalCandidate({
+      candidate: makeCandidate(),
+      appService: makeAppService(),
+      envConfig: makeEnvConfig(),
+      settings: baseSettings,
+    });
+
+    expect(result.via).toBe('client-upload');
+    expect(result.book.hash).toBe(realHash);
+    expect(uploadedForm).toBeInstanceOf(FormData);
+    expect(uploadedForm?.get('file')).toBeTruthy();
+    expect(uploadedForm?.get('cover')).toBeTruthy();
+    expect(JSON.parse(String(uploadedForm?.get('metadata')))).toMatchObject({
+      title: '三体',
+      authors: ['刘慈欣'],
+    });
+  });
+
+  test('does NOT fall back on 413/415/409/400 errors and throws BookImportError', async () => {
+    h.fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ detail: 'Unsupported media type' }), { status: 415 }),
+    );
+
+    await expect(
+      importExternalCandidate({
+        candidate: makeCandidate(),
+        appService: makeAppService(),
+        envConfig: makeEnvConfig(),
+        settings: baseSettings,
+      }),
+    ).rejects.toBeInstanceOf(BookImportError);
+    expect(h.extFetchMock).not.toHaveBeenCalled();
+  });
+
+  test('non-BookRoom remote (local) skips server import and ingests directly with external metadata & cover', async () => {
+    h.currentRemote = 'local';
+    h.isTauri = true;
+
+    h.extFetchMock.mockImplementation(async (url: string) => {
+      if (url.endsWith('/file')) {
+        return new Response(new Blob(['txt-content'], { type: 'text/plain' }), { status: 200 });
+      }
+      return new Response(new Blob(['cover-bytes'], { type: 'image/jpeg' }), { status: 200 });
+    });
+
+    const localHash = 'c'.repeat(32);
+    h.ingestFile.mockResolvedValueOnce({
+      hash: localHash,
+      format: 'TXT',
+      title: localHash,
+      author: '',
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+    const result = await importExternalCandidate({
+      candidate: makeCandidate(),
+      appService: makeAppService(),
+      envConfig: makeEnvConfig(),
+      settings: baseSettings,
+      shelfName: 'LocalShelf',
+    });
+
+    expect(result.via).toBe('local-ingest');
+    expect(h.fetchMock).not.toHaveBeenCalled();
+    expect(result.book.title).toBe('三体');
+    expect(result.book.author).toBe('刘慈欣');
+    expect(result.book.metadata?.description).toBe('科幻小说');
+    expect(result.book.coverHash).toBe('cov-hash-1');
+    expect(h.upsertBook).toHaveBeenCalledTimes(1);
+  });
+});

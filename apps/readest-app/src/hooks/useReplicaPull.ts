@@ -17,6 +17,7 @@ import {
   migrateLegacyTextures,
 } from '@/store/customTextureStore';
 import { useCustomOPDSStore, findOPDSCatalogByContentId } from '@/store/customOPDSStore';
+import { useSearchSourceStore, findSearchSourceByContentId } from '@/store/searchSourceStore';
 import {
   useCustomTranslatorStore,
   findCustomTranslator,
@@ -29,6 +30,7 @@ import { dictionaryAdapter } from '@/services/sync/adapters/dictionary';
 import { fontAdapter } from '@/services/sync/adapters/font';
 import { textureAdapter } from '@/services/sync/adapters/texture';
 import { opdsCatalogAdapter } from '@/services/sync/adapters/opdsCatalog';
+import { searchSourceAdapter } from '@/services/sync/adapters/searchSource';
 import {
   customTranslatorAdapter,
   translationPromptAdapter,
@@ -59,6 +61,7 @@ import type { ImportedDictionary } from '@/services/dictionaries/types';
 import type { CustomFont } from '@/styles/fonts';
 import type { CustomTexture } from '@/styles/textures';
 import type { OPDSCatalog } from '@/types/opds';
+import type { SearchSource } from '@/types/searchSource';
 import type { CustomTranslator, TranslationPrompt } from '@/types/translation';
 import type { CustomTTSService } from '@/types/customTTS';
 import type { Hlc, ReplicaRow } from '@/types/replica';
@@ -69,6 +72,7 @@ export type ReplicaKind =
   | 'font'
   | 'texture'
   | 'opds_catalog'
+  | 'search_source'
   | 'custom_translator'
   | 'translation_prompt'
   | 'custom_tts'
@@ -288,6 +292,16 @@ const opdsCatalogPullConfig: ReplicaPullConfig<OPDSCatalog> = {
   softDeleteByContentId: (id) => useCustomOPDSStore.getState().softDeleteByContentId(id),
 };
 
+const searchSourcePullConfig: ReplicaPullConfig<SearchSource> = {
+  kind: 'search_source',
+  // metadata-only — no baseDir
+  adapter: searchSourceAdapter,
+  findByContentId: findSearchSourceByContentId,
+  hydrateLocalStore: (envConfig) => useSearchSourceStore.getState().loadSearchSources(envConfig),
+  applyRemote: (source) => useSearchSourceStore.getState().applyRemoteSource(source),
+  softDeleteByContentId: (id) => useSearchSourceStore.getState().softDeleteByContentId(id),
+};
+
 // Translators and prompts persist together, so both hydrate the same store.
 const hydrateCustomTranslators = (envConfig: EnvConfigType) =>
   useCustomTranslatorStore.getState().loadCustomTranslators(envConfig);
@@ -427,6 +441,18 @@ const runPullForKind = async (
           service,
           envConfig,
           opdsCatalogPullConfig,
+          pullOpts,
+          pullOverride,
+        ),
+      );
+      return;
+    case 'search_source':
+      await replicaPullAndApply(
+        buildReplicaPullDeps(
+          ctx.manager,
+          service,
+          envConfig,
+          searchSourcePullConfig,
           pullOpts,
           pullOverride,
         ),
@@ -768,6 +794,17 @@ export const useReplicaPull = ({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kindsKey, appService, envConfig, delayMs, user]);
+};
+
+/**
+ * Clear per-account pull tracking when signing out or switching accounts so
+ * the next BookRoom user gets a fresh boot pull instead of reusing stale flags.
+ */
+export const resetReplicaPullSessionState = (): void => {
+  pulledKinds.clear();
+  pullInFlight.clear();
+  settingsBootPullPromise = null;
+  lastForegroundPullAt = 0;
 };
 
 /** Test seam — clear all module-level state and tear down listeners. */

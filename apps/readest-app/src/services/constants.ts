@@ -320,6 +320,7 @@ export const DEFAULT_SYSTEM_SETTINGS: Partial<SystemSettings> = {
     font: true,
     texture: true,
     opds_catalog: true,
+    search_source: true,
     custom_translator: true,
     custom_tts: true,
     settings: true,
@@ -1029,7 +1030,7 @@ export const UPDATE_ERROR_DISPLAY_MS = 5_000;
 // server's max page size, cap total results, and debounce keystrokes.
 export const SERVER_BOOK_SEARCH_PAGE_SIZE = 200;
 export const SERVER_BOOK_SEARCH_MAX_RESULTS = 1000;
-export const SERVER_BOOK_SEARCH_DEBOUNCE_MS = 400;
+export const SERVER_BOOK_SEARCH_DEBOUNCE_MS = 350;
 
 // Auto-refresh the BookRoom library (book rows carry shelf + metadata): one
 // throttle shared by focus/visibility/online, plus a periodic catch-up.

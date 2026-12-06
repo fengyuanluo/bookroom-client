@@ -18,6 +18,7 @@ import { useResponsiveSize } from '@/hooks/useResponsiveSize';
 import { LibraryCoverFitType, LibraryViewModeType } from '@/types/settings';
 import { navigateToLogin } from '@/utils/nav';
 import { syncsBookToBookRoom } from '@/services/sync/cloudSyncProvider';
+import { getBookAggregatedWork, isExternalSearchBook } from '@/services/search/types';
 import { formatAuthors, formatDescription, formatSeries } from '@/utils/book';
 import { INDETERMINATE_PROGRESS } from '@/utils/transfer';
 import { getBookTags } from '../utils/libraryUtils';
@@ -93,6 +94,16 @@ const BookItem: React.FC<BookItemProps> = ({
   // Synced rows may carry untrimmed or duplicate tags; show each tag once.
   const tags = getBookTags(book);
 
+  const isExternal = isExternalSearchBook(book);
+  const searchWork = getBookAggregatedWork(book);
+  const searchBadgeLabel = searchWork
+    ? searchWork.inPrimaryLibrary
+      ? _('In Library')
+      : searchWork.sourceCount > 1
+        ? `${book.format} · ${_('{{count}} sources', { count: searchWork.sourceCount })}`
+        : book.format
+    : null;
+
   // One condition drives both the cover overlay and the hiding of the row's
   // transfer buttons, so the cover can never end up showing neither. The
   // entry is removed once the transfer settles, including at 100%.
@@ -155,10 +166,15 @@ const BookItem: React.FC<BookItemProps> = ({
             #{seriesIndex}
           </span>
         )}
-        {bookSelected && (
+        {searchBadgeLabel && (
+          <span className='eink-bordered bg-base-100/90 text-base-content absolute bottom-1 start-1 max-w-[calc(100%-8px)] truncate rounded-sm px-1.5 py-0.5 text-[10px] font-medium leading-none shadow-sm'>
+            {searchBadgeLabel}
+          </span>
+        )}
+        {bookSelected && !isExternal && (
           <div className='absolute inset-0 bg-black opacity-30 transition-opacity duration-300'></div>
         )}
-        {isSelectMode && (
+        {isSelectMode && !isExternal && (
           <div className='absolute bottom-1 right-1'>
             {bookSelected ? (
               <MdCheckCircle className='fill-blue-500' />
@@ -273,7 +289,8 @@ const BookItem: React.FC<BookItemProps> = ({
                   // buttons hidden while a transfer is active. Same condition as
                   // the overlay, so a book can never show neither.
                   null
-                : ((!book.uploadedAt && syncsBookToBookRoom(settings, book)) ||
+                : !isExternal &&
+                  ((!book.uploadedAt && syncsBookToBookRoom(settings, book)) ||
                     (book.uploadedAt && !book.downloadedAt)) && (
                     <button
                       aria-label={!book.uploadedAt ? _('Upload Book') : _('Download Book')}

@@ -15,6 +15,7 @@ import { useTranslation } from '@/hooks/useTranslation';
 import type { LibrarySearchConfig, LibrarySearchTarget } from '@/types/book';
 import { useLibraryStore } from '@/store/libraryStore';
 import { useSettingsStore } from '@/store/settingsStore';
+import { useSearchSourceStore } from '@/store/searchSourceStore';
 import { catalogOfRemote, getCurrentRemote, isFileSyncRemote } from '@/services/remote';
 import { cloudProviderDisplayName } from '@/services/sync/cloudSyncProvider';
 import { useTrafficLight } from '@/hooks/useTrafficLight';
@@ -83,6 +84,10 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
   const { systemUIVisible, statusBarHeight } = useThemeStore();
   const { currentBookshelf } = useLibraryStore();
   const settings = useSettingsStore((state) => state.settings);
+  const storeSources = useSearchSourceStore((state) => state.sources);
+  const hasEnabledExternalSource = (
+    storeSources.length > 0 ? storeSources : (settings.searchSources ?? [])
+  ).some((s) => !s.deletedAt && s.enabled);
 
   const currentRemote = getCurrentRemote(settings);
   const currentRemoteLabel =
@@ -457,7 +462,7 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
           </div>
         ) : (
           <div className='flex h-full shrink-0 items-center gap-x-2 sm:gap-x-3'>
-            {currentRemote === 'bookroom' && onOpenServerCatalog && (
+            {(currentRemote === 'bookroom' || hasEnabledExternalSource) && onOpenServerCatalog && (
               <button
                 type='button'
                 onClick={onOpenServerCatalog}

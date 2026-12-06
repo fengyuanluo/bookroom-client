@@ -252,6 +252,7 @@ describe('services/constants', () => {
         font: true,
         texture: true,
         opds_catalog: true,
+        search_source: true,
         custom_translator: true,
         custom_tts: true,
         settings: true,

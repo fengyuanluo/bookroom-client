@@ -13,6 +13,7 @@ import { md5Fingerprint } from '@/utils/md5';
 import { transformBookFromDB } from '@/utils/transform';
 
 export const SERVER_BOOK_SEARCH_MAX_QUERY_LENGTH = 200;
+export const PRIMARY_SOURCE_ID = 'primary';
 
 const VALID_READING_STATUSES = new Set<ReadingStatus>([
   'unread',
@@ -22,8 +23,10 @@ const VALID_READING_STATUSES = new Set<ReadingStatus>([
 ]);
 
 // Runtime metadata for synthesized server-search rows without polluting the
-// persisted Book schema.
+// persisted Book schema. All cover/size tables are keyed by `${sourceId}:${hash}`
+// so identical hashes across primary and external sources never collide.
 const syntheticServerBooks = new WeakSet<Book>();
+const bookSourceIdMap = new WeakMap<Book, string>();
 const serverCoverAvailability = new Map<string, boolean>();
 const serverBookSizes = new Map<string, number>();
 const MAX_COVER_META_ENTRIES = 10_000;
@@ -33,6 +36,38 @@ const serverCoverCache = new Map<string, string>();
 const serverCoverInFlight = new Map<string, Promise<string | null>>();
 let coverCacheEpoch = 0;
 
+export function makeSourceCacheKey(hash: string, sourceId = PRIMARY_SOURCE_ID): string {
+  return `${sourceId}:${hash}`;
+}
+
+export function getBookRuntimeSourceId(book: Book): string {
+  return bookSourceIdMap.get(book) ?? PRIMARY_SOURCE_ID;
+}
+
+export function setBookRuntimeSourceId(book: Book, sourceId: string): void {
+  bookSourceIdMap.set(book, sourceId);
+}
+
+export function registerBookSourceMeta(
+  book: Book,
+  opts: { sourceId: string; hasCover?: boolean; size?: number | null },
+): void {
+  bookSourceIdMap.set(book, opts.sourceId);
+  const key = makeSourceCacheKey(book.hash, opts.sourceId);
+  if (opts.hasCover !== undefined) {
+    if (serverCoverAvailability.size >= MAX_COVER_META_ENTRIES) {
+      serverCoverAvailability.clear();
+    }
+    serverCoverAvailability.set(key, Boolean(opts.hasCover));
+  }
+  if (typeof opts.size === 'number' && Number.isFinite(opts.size) && opts.size > 0) {
+    if (serverBookSizes.size >= MAX_COVER_META_ENTRIES) {
+      serverBookSizes.clear();
+    }
+    serverBookSizes.set(key, opts.size);
+  }
+}
+
 export function isSupportedServerFormat(format: string): format is BookFormat {
   return Object.hasOwn(EXTS, format);
 }
@@ -41,38 +76,120 @@ export function isSyntheticServerBook(book: Book): boolean {
   return syntheticServerBooks.has(book);
 }
 
+export function markSyntheticServerBook(book: Book): void {
+  syntheticServerBooks.add(book);
+}
+
 export function hasServerBookCover(book: Book): boolean {
-  return (book.remote ?? 'local') === 'bookroom' && serverCoverAvailability.get(book.hash) === true;
+  const explicitSourceId = bookSourceIdMap.get(book);
+  if (explicitSourceId) {
+    return serverCoverAvailability.get(makeSourceCacheKey(book.hash, explicitSourceId)) === true;
+  }
+  return (
+    (book.remote ?? 'local') === 'bookroom' &&
+    serverCoverAvailability.get(makeSourceCacheKey(book.hash, PRIMARY_SOURCE_ID)) === true
+  );
 }
 
 export function getServerBookSize(book: Book): number | null {
+  const explicitSourceId = bookSourceIdMap.get(book);
+  if (explicitSourceId) {
+    return serverBookSizes.get(makeSourceCacheKey(book.hash, explicitSourceId)) ?? null;
+  }
   if ((book.remote ?? 'local') !== 'bookroom') return null;
-  return serverBookSizes.get(book.hash) ?? null;
+  return serverBookSizes.get(makeSourceCacheKey(book.hash, PRIMARY_SOURCE_ID)) ?? null;
 }
 
-export function getCachedServerBookCoverUrl(hash: string): string | null {
-  const cached = serverCoverCache.get(hash);
+export function getCachedServerBookCoverUrl(
+  hash: string,
+  sourceId = PRIMARY_SOURCE_ID,
+): string | null {
+  const key = makeSourceCacheKey(hash, sourceId);
+  const cached = serverCoverCache.get(key);
   if (!cached) return null;
   // Refresh LRU order.
-  serverCoverCache.delete(hash);
-  serverCoverCache.set(hash, cached);
+  serverCoverCache.delete(key);
+  serverCoverCache.set(key, cached);
   return cached;
+}
+
+export function storeServerBookCoverBlob(
+  hash: string,
+  blob: Blob,
+  sourceId = PRIMARY_SOURCE_ID,
+  epoch = coverCacheEpoch,
+): string | null {
+  if (!blob.size || epoch !== coverCacheEpoch) return null;
+  const url = URL.createObjectURL(blob);
+  if (epoch !== coverCacheEpoch) {
+    URL.revokeObjectURL(url);
+    return null;
+  }
+  const key = makeSourceCacheKey(hash, sourceId);
+  const prev = serverCoverCache.get(key);
+  if (prev && prev !== url) {
+    try {
+      URL.revokeObjectURL(prev);
+    } catch {}
+  }
+  serverCoverCache.delete(key);
+  serverCoverCache.set(key, url);
+  while (serverCoverCache.size > SERVER_COVER_CACHE_MAX) {
+    const oldest = serverCoverCache.keys().next().value;
+    if (oldest === undefined) break;
+    const oldestUrl = serverCoverCache.get(oldest);
+    serverCoverCache.delete(oldest);
+    if (oldestUrl) {
+      try {
+        URL.revokeObjectURL(oldestUrl);
+      } catch {}
+    }
+  }
+  return url;
+}
+
+export function getCoverCacheEpoch(): number {
+  return coverCacheEpoch;
+}
+
+export function getOrCreateInFlightCoverFetch(
+  hash: string,
+  sourceId: string,
+  fetcher: () => Promise<string | null>,
+): Promise<string | null> {
+  const existing = getCachedServerBookCoverUrl(hash, sourceId);
+  if (existing) return Promise.resolve(existing);
+
+  const key = makeSourceCacheKey(hash, sourceId);
+  const inflight = serverCoverInFlight.get(key);
+  if (inflight) return inflight;
+
+  const promise = fetcher()
+    .catch(() => null)
+    .finally(() => {
+      if (serverCoverInFlight.get(key) === promise) {
+        serverCoverInFlight.delete(key);
+      }
+    });
+
+  serverCoverInFlight.set(key, promise);
+  return promise;
 }
 
 /**
  * Fetch a BookRoom book cover using Bearer auth and return a cached Blob URL.
- * Deduplicates concurrent requests per hash and bounds cache size with LRU
- * eviction so Blob URLs never leak unboundedly.
+ * Deduplicates concurrent requests per `${sourceId}:${hash}` and bounds cache
+ * size with LRU eviction so Blob URLs never leak unboundedly.
  */
-export async function fetchServerBookCoverUrl(hash: string): Promise<string | null> {
-  const existing = getCachedServerBookCoverUrl(hash);
+export async function fetchServerBookCoverUrl(
+  hash: string,
+  sourceId = PRIMARY_SOURCE_ID,
+): Promise<string | null> {
+  const existing = getCachedServerBookCoverUrl(hash, sourceId);
   if (existing) return existing;
 
-  const inflight = serverCoverInFlight.get(hash);
-  if (inflight) return inflight;
-
   const epoch = coverCacheEpoch;
-  const promise = (async (): Promise<string | null> => {
+  return getOrCreateInFlightCoverFetch(hash, sourceId, async () => {
     const base = getBaseUrl();
     const token = await getValidAccessToken();
     if (!base || !token) return null;
@@ -83,37 +200,8 @@ export async function fetchServerBookCoverUrl(hash: string): Promise<string | nu
     });
     if (!response.ok) return null;
     const blob = await response.blob();
-    if (!blob.size || epoch !== coverCacheEpoch) return null;
-
-    const url = URL.createObjectURL(blob);
-    if (epoch !== coverCacheEpoch) {
-      URL.revokeObjectURL(url);
-      return null;
-    }
-    serverCoverCache.delete(hash);
-    serverCoverCache.set(hash, url);
-    while (serverCoverCache.size > SERVER_COVER_CACHE_MAX) {
-      const oldest = serverCoverCache.keys().next().value;
-      if (oldest === undefined) break;
-      const oldestUrl = serverCoverCache.get(oldest);
-      serverCoverCache.delete(oldest);
-      if (oldestUrl) {
-        try {
-          URL.revokeObjectURL(oldestUrl);
-        } catch {}
-      }
-    }
-    return url;
-  })()
-    .catch(() => null)
-    .finally(() => {
-      if (serverCoverInFlight.get(hash) === promise) {
-        serverCoverInFlight.delete(hash);
-      }
-    });
-
-  serverCoverInFlight.set(hash, promise);
-  return promise;
+    return storeServerBookCoverBlob(hash, blob, sourceId, epoch);
+  });
 }
 
 /** Revoke and drop all cached server book cover Blob URLs (e.g. on logout). */
@@ -137,6 +225,26 @@ export interface ServerBookState {
   lastReadAt?: string;
 }
 
+export interface ServerBookSource {
+  id?: string;
+  name?: string;
+}
+
+export interface BookAlternate {
+  id?: string;
+  sourceId?: string;
+  sourceName?: string;
+  hash?: string;
+  format?: string;
+  size?: number;
+  title?: string;
+  authors?: string[];
+  quality?: string;
+  filePath?: string;
+  coverPath?: string;
+  directDownload?: boolean;
+}
+
 // One item of GET /api/v1/books (api/openapi.yaml schema `Book`).
 export interface ServerBook {
   hash: string;
@@ -156,6 +264,8 @@ export interface ServerBook {
   workType?: string;
   hasCover: boolean;
   state?: ServerBookState;
+  source?: ServerBookSource;
+  alternates?: BookAlternate[];
   addedAt: string;
   updatedAt: string;
 }
@@ -321,7 +431,13 @@ export async function setServerBookState(
  */
 export async function searchLibraryBooks(
   query: string,
-  opts?: { signal?: AbortSignal; pageSize?: number; maxResults?: number; cursor?: string },
+  opts?: {
+    signal?: AbortSignal;
+    pageSize?: number;
+    maxResults?: number;
+    cursor?: string;
+    onPage?: (page: ServerBookPage) => void;
+  },
 ): Promise<ServerSearchResult | null> {
   const base = getBaseUrl();
   const token = await getValidAccessToken();
@@ -350,13 +466,17 @@ export async function searchLibraryBooks(
     }
     const page = (await response.json()) as ServerBookPage;
     total = page.total;
+    const pageItems: ServerBook[] = [];
     for (const item of page.items) {
       items.push(item);
+      pageItems.push(item);
       if (items.length >= maxResults) {
         const truncated = !!page.nextCursor || items.length < total;
+        opts?.onPage?.({ items: pageItems, total, nextCursor: page.nextCursor });
         return { items, total, truncated, nextCursor: page.nextCursor };
       }
     }
+    opts?.onPage?.({ items: pageItems, total, nextCursor: page.nextCursor });
     if (!page.nextCursor) break;
     cursor = page.nextCursor;
   }
@@ -539,16 +659,11 @@ export function serverBookToBook(item: ServerBook): Book {
   if (progress) book.progress = progress;
 
   syntheticServerBooks.add(book);
-  if (serverCoverAvailability.size >= MAX_COVER_META_ENTRIES) {
-    serverCoverAvailability.clear();
-  }
-  serverCoverAvailability.set(item.hash, Boolean(item.hasCover));
-  if (serverBookSizes.size >= MAX_COVER_META_ENTRIES) {
-    serverBookSizes.clear();
-  }
-  if (typeof item.size === 'number' && Number.isFinite(item.size) && item.size > 0) {
-    serverBookSizes.set(item.hash, item.size);
-  }
+  registerBookSourceMeta(book, {
+    sourceId: PRIMARY_SOURCE_ID,
+    hasCover: item.hasCover,
+    size: item.size,
+  });
 
   return book;
 }

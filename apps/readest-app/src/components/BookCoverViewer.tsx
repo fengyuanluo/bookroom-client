@@ -2,6 +2,14 @@ import React, { useState } from 'react';
 import { Book } from '@/types/book';
 import { Insets } from '@/types/misc';
 import { convertBlobUrlToDataUrl } from '@/libs/document';
+import {
+  fetchServerBookCoverUrl,
+  getBookRuntimeSourceId,
+  getCachedServerBookCoverUrl,
+  hasServerBookCover,
+} from '@/services/bookroom/api';
+import { fetchExternalBookCoverUrl } from '@/services/bookroom/externalClient';
+import { getBookExternalCoverRef } from '@/services/search/types';
 import { useThemeStore } from '@/store/themeStore';
 import { useDefaultBookshelfCovers } from '@/hooks/useDefaultBookshelfCovers';
 import ImageViewer from '@/app/reader/components/ImageViewer';
@@ -36,7 +44,20 @@ export const useBookCoverViewer = (book: Book) => {
   const openCoverViewer = async () => {
     // The full-resolution cover, not the downscaled library thumbnail that
     // <BookCover> may be painting in its place.
-    const coverUrl = hideCovers ? null : book.metadata?.coverImageUrl || book.coverImageUrl;
+    let coverUrl = hideCovers ? null : book.metadata?.coverImageUrl || book.coverImageUrl;
+    if (!coverUrl && !hideCovers && hasServerBookCover(book)) {
+      const sourceId = getBookRuntimeSourceId(book);
+      coverUrl = getCachedServerBookCoverUrl(book.hash, sourceId);
+      if (!coverUrl) {
+        const externalRef = getBookExternalCoverRef(book);
+        coverUrl = externalRef
+          ? await fetchExternalBookCoverUrl(externalRef.source, externalRef.bookId, {
+              cacheKeyId: book.hash,
+              coverPath: externalRef.coverPath,
+            })
+          : await fetchServerBookCoverUrl(book.hash, sourceId);
+      }
+    }
     if (!coverUrl) return;
     try {
       setCoverSrc(await convertBlobUrlToDataUrl(coverUrl));
