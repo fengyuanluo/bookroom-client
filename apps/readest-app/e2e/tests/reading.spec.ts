@@ -95,11 +95,11 @@ test.describe('Reading', () => {
 
     await reader.goToPage(target);
 
-    // The jump aims at the middle of the target page, so the reported start
-    // of the landed page may be off by one.
+    // The jump aims at the middle of the target page; in a two-column desktop
+    // spread the reported start of the landed spread may be off by up to two.
     await expect
       .poll(async () => Math.abs((await reader.readingProgress()) - target))
-      .toBeLessThanOrEqual(1);
+      .toBeLessThanOrEqual(2);
     expect(await reader.readingProgress()).not.toBe(startProgress);
   });
 

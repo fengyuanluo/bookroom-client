@@ -6,6 +6,7 @@ test.describe('Book import', () => {
   test('shows a failed book filename with its literal question mark', async ({ page }) => {
     const library = new LibraryPage(page);
     await library.goto();
+    await library.switchToLocal();
     await expect(library.emptyState).toBeVisible();
 
     await library.container.evaluate((element) => {
@@ -26,6 +27,7 @@ test.describe('Book import', () => {
   test('imports a plain-text file and surfaces it in the bookshelf', async ({ page }) => {
     const library = new LibraryPage(page);
     await library.goto();
+    await library.switchToLocal();
     await expect(library.emptyState).toBeVisible();
 
     await library.importBook(SAMPLE_TXT);
@@ -37,6 +39,7 @@ test.describe('Book import', () => {
   test('imports an EPUB file and surfaces it in the bookshelf', async ({ page }) => {
     const library = new LibraryPage(page);
     await library.goto();
+    await library.switchToLocal();
     await expect(library.emptyState).toBeVisible();
 
     await library.importBook(SAMPLE_EPUB);
@@ -48,6 +51,7 @@ test.describe('Book import', () => {
   test('counts and lists each skipped file in a mixed failed import', async ({ page }) => {
     const library = new LibraryPage(page);
     await library.goto();
+    await library.switchToLocal();
     await expect(library.emptyState).toBeVisible();
 
     await library.container.evaluate((element) => {
@@ -72,6 +76,7 @@ test.describe('Book import', () => {
     const library = new LibraryPage(page);
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
     await library.goto();
+    await library.switchToLocal();
     await expect(library.emptyState).toBeVisible();
 
     await library.container.evaluate((element) => {

@@ -63,7 +63,9 @@ vi.mock('@/utils/supabase', () => ({
 
 vi.mock('@/context/EnvContext', () => ({
   useEnv: () => ({
-    envConfig: {},
+    envConfig: {
+      getAppService: async () => ({ loadSettings: async () => ({ version: 1 }) }),
+    },
     appService: {
       hasSafeAreaInset: false,
       isMobileApp: false,
@@ -87,7 +89,12 @@ vi.mock('@/store/themeStore', () => ({
 
 vi.mock('@/store/settingsStore', () => {
   const state = { settings: {}, setSettings: vi.fn(), saveSettings: vi.fn() };
-  return { useSettingsStore: Object.assign(() => state, { getState: () => state }) };
+  return {
+    useSettingsStore: Object.assign(
+      (selector?: (s: typeof state) => unknown) => (selector ? selector(state) : state),
+      { getState: () => state },
+    ),
+  };
 });
 
 vi.mock('@/store/trafficLightStore', () => ({
@@ -103,6 +110,7 @@ vi.mock('next/navigation', () => ({
 }));
 
 vi.mock('next/image', () => ({
+  __esModule: true,
   default: (props: Record<string, unknown>) => {
     const { alt, ...rest } = props;
     // eslint-disable-next-line @next/next/no-img-element
@@ -131,11 +139,7 @@ vi.mock('@/app/auth/utils/nativeAuth', () => ({
   authWithCustomTab: vi.fn(),
   authWithSafari: vi.fn(),
 }));
-vi.mock('@/components/WindowButtons', () => ({ default: () => null }));
-// A sign-in form taller than the Kindle's 724px, as the real one is there.
-vi.mock('@/app/auth/components/AuthPanel', () => ({
-  default: () => <div data-testid='form' style={{ height: 1200, width: '100%' }} />,
-}));
+vi.mock('@/components/WindowButtons', () => ({ __esModule: true, default: () => null }));
 vi.mock('@/hooks/useEnsureSettingsLoaded', () => ({ useEnsureSettingsLoaded: () => true }));
 vi.mock('@/services/hardcover/hardcoverConnection', () => ({
   stashHardcoverReturnTarget: vi.fn(),
@@ -173,8 +177,8 @@ afterEach(() => {
 });
 
 describe('Back over a scrolled page body', () => {
-  test('sign-in at the Kindle size (536x724): Back takes the tap', async () => {
-    await page.viewport(536, 724);
+  test('sign-in on a short screen (536x420): Back takes the tap', async () => {
+    await page.viewport(536, 420);
     const { container } = render(<AuthPage />);
     expect(await tapBackAfterScrolling(container)).toBe('Go Back');
   });

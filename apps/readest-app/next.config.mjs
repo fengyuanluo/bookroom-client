@@ -100,6 +100,12 @@ const nextConfig = {
 
 const pwaDisabled = isDev || appPlatform !== 'web';
 
+if (!pwaDisabled && process.env['TURBOPACK']) {
+  // Next 16 builds with Turbopack by default while `@serwist/next` only hooks
+  // webpack; silence its `next dev --turbopack` warning during `build-web`.
+  process.env['SERWIST_SUPPRESS_TURBOPACK_WARNING'] ??= '1';
+}
+
 const withPWA = pwaDisabled
   ? (config) => config
   : withSerwistInit({

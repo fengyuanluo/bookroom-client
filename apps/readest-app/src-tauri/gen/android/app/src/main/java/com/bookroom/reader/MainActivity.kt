@@ -330,15 +330,20 @@ class MainActivity : TauriActivity(), KeyDownInterceptor {
 
         handleIncomingIntent(intent)
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            setTaskDescription(
-                ActivityManager.TaskDescription(
-                    getString(R.string.app_name),
-                    null,
-                    Color.TRANSPARENT
-                )
+        val taskDescription = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ActivityManager.TaskDescription.Builder()
+                .setLabel(getString(R.string.app_name))
+                .setPrimaryColor(Color.TRANSPARENT)
+                .build()
+        } else {
+            @Suppress("DEPRECATION")
+            ActivityManager.TaskDescription(
+                getString(R.string.app_name),
+                null,
+                Color.TRANSPARENT
             )
         }
+        setTaskDescription(taskDescription)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(
@@ -376,6 +381,8 @@ class MainActivity : TauriActivity(), KeyDownInterceptor {
         )
     }
 
+    @Deprecated("Deprecated in Java")
+    @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
 
@@ -400,7 +407,7 @@ class MainActivity : TauriActivity(), KeyDownInterceptor {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        intent?.let { handleIncomingIntent(it) }
+        handleIncomingIntent(intent)
     }
 
     private fun handleIncomingIntent(intent: Intent) {
@@ -451,10 +458,15 @@ class MainActivity : TauriActivity(), KeyDownInterceptor {
     }
 
     private fun handleSingleFile(intent: Intent) {
-        val uri = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+        val uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+        }
         uri?.let { fileUri ->
             val payload = JSObject().apply {
-                var urls = JSArray()
+                val urls = JSArray()
                 urls.put(fileUri.toString())
                 put("urls", urls)
             }
@@ -463,10 +475,15 @@ class MainActivity : TauriActivity(), KeyDownInterceptor {
     }
 
     private fun handleMultipleFiles(intent: Intent) {
-        val uris = intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
+        val uris = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
+        }
         uris?.let { fileUris ->
             val payload = JSObject().apply {
-                var urls = JSArray()
+                val urls = JSArray()
                 fileUris.forEach { urls.put(it.toString()) }
                 put("urls", urls)
             }

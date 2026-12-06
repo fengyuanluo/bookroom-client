@@ -71,7 +71,10 @@ describe('paginator jumps into a section still preloading (browser)', () => {
     const sections = [makeSection(pages('a', 1)), makeSection(pages('b', 6))];
     const bSrc = sections[1]!.load();
     let loads = 0;
-    sections[1]!.load = () => (loads++, bSrc);
+    sections[1]!.load = () => {
+      loads++;
+      return bSrc;
+    };
     const { held, release } = hold(bSrc);
     const { el, relocations } = open(sections);
     await el.goTo({ index: 0 });

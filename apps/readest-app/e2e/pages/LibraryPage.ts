@@ -10,6 +10,8 @@ export class LibraryPage extends BasePage {
   readonly bookshelf: Locator;
   readonly searchInput: Locator;
   readonly clearSearchButton: Locator;
+  readonly bookroomEmptyState: Locator;
+  readonly switchToLocalButton: Locator;
   readonly emptyState: Locator;
   readonly emptyStateImportButton: Locator;
   readonly importMenu: Locator;
@@ -22,6 +24,11 @@ export class LibraryPage extends BasePage {
     this.bookshelf = page.locator('[aria-label="Bookshelf"]');
     this.searchInput = page.locator('.search-input');
     this.clearSearchButton = page.locator('[aria-label="Clear Search"]');
+    this.bookroomEmptyState = page.getByRole('heading', { name: 'Sign in to BookRoom' });
+    this.switchToLocalButton = this.bookshelf.getByRole('button', {
+      name: 'Switch to This Device',
+      exact: true,
+    });
     this.emptyState = page.getByRole('heading', { name: 'Start your library' });
     this.emptyStateImportButton = this.bookshelf.getByRole('button', {
       name: 'Import Books',
@@ -34,6 +41,20 @@ export class LibraryPage extends BasePage {
   async goto(): Promise<void> {
     await this.page.goto('/library');
     await this.container.waitFor({ state: 'visible' });
+  }
+
+  /**
+   * Fresh unauthenticated sessions default to the BookRoom remote
+   * (`Sign in to BookRoom`). Switch to the local device remote before
+   * asserting local empty-library state or importing local books.
+   */
+  async switchToLocal(): Promise<void> {
+    await this.container.waitFor({ state: 'visible' });
+    await this.emptyStateImportButton.or(this.switchToLocalButton).waitFor({ state: 'visible' });
+    if (await this.switchToLocalButton.isVisible()) {
+      await this.switchToLocalButton.click();
+      await this.emptyStateImportButton.waitFor({ state: 'visible' });
+    }
   }
 
   /**
@@ -54,6 +75,7 @@ export class LibraryPage extends BasePage {
    * `<input type="file">`.
    */
   async importBook(filePath: string): Promise<void> {
+    await this.switchToLocal();
     await this.emptyStateImportButton.click();
     await this.localFileImportItem.waitFor({ state: 'visible' });
 

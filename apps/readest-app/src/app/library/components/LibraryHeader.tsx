@@ -223,7 +223,7 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
             }
           }}
         >
-          <div className='relative flex h-9 w-full items-center sm:h-8'>
+          <div className='relative flex h-9 w-full min-w-0 items-center sm:h-8'>
             {/* The icon doubles as the mode indicator and toggle: magnifier
                 for book search, full-text glyph for content search. */}
             <div className='absolute inset-y-0 start-0 z-10 flex items-center'>
@@ -508,18 +508,11 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
                 'text-base-content/80 hover:text-base-content hidden h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border text-xs font-medium',
                 'transition-colors duration-200 active:scale-[0.98]',
                 'focus-visible:ring-base-content/25 focus-visible:outline-hidden focus-visible:ring-2',
-                searchQuery
-                  ? 'w-8 px-0 min-[380px]:inline-flex sm:w-auto sm:px-2.5'
-                  : 'px-2.5 min-[380px]:inline-flex',
+                'w-8 px-0 min-[380px]:inline-flex sm:w-auto sm:px-2.5',
               )}
             >
               <RemoteIcon aria-hidden='true' className='h-3.5 w-3.5 shrink-0' />
-              <span
-                className={clsx(
-                  'max-w-20 truncate sm:max-w-28 md:max-w-36',
-                  searchQuery && 'max-sm:hidden',
-                )}
-              >
+              <span className='hidden max-w-28 truncate sm:inline md:max-w-36'>
                 {currentRemoteLabel}
               </span>
             </button>

@@ -5,6 +5,7 @@ import android.app.Dialog
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
@@ -26,6 +27,9 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import app.tauri.annotation.InvokeArg
@@ -207,7 +211,6 @@ class ClipUrlController(
 
         val root: View
         if (interactiveMode) {
-            dlg.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
             // Back navigates the page history first — sign-in flows hop
             // through several redirects — and only cancels once exhausted.
             dlg.setOnKeyListener { _, keyCode, event ->
@@ -223,6 +226,21 @@ class ClipUrlController(
             val column = LinearLayout(act)
             column.orientation = LinearLayout.VERTICAL
             column.setBackgroundColor(bg)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                dlg.window?.let { window ->
+                    WindowCompat.setDecorFitsSystemWindows(window, false)
+                    ViewCompat.setOnApplyWindowInsetsListener(column) { view, windowInsets ->
+                        val insets = windowInsets.getInsets(
+                            WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime()
+                        )
+                        view.setPadding(insets.left, insets.top, insets.right, insets.bottom)
+                        windowInsets
+                    }
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                dlg.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            }
             column.addView(
                 buildActionBar(act, bg, fg),
                 LinearLayout.LayoutParams(
@@ -284,7 +302,6 @@ class ClipUrlController(
         val settings: WebSettings = wv.settings
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
-        settings.databaseEnabled = true
         settings.userAgentString = BROWSER_USER_AGENT
         settings.loadsImagesAutomatically = true
         settings.mediaPlaybackRequiresUserGesture = true

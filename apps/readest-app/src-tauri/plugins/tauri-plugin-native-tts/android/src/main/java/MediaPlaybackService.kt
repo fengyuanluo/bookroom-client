@@ -851,8 +851,7 @@ class MediaPlaybackService : MediaBrowserServiceCompat() {
                         }
                     }
 
-                    @Deprecated("Deprecated in Android")
-                    override fun onError(utteranceId: String?) {
+                    private fun handleColdTtsError(utteranceId: String?) {
                         mainHandler.post {
                             if (isCurrentColdUtterance(utteranceId) && !coldTtsPaused) {
                                 publishColdTtsError("Android text-to-speech stopped unexpectedly")
@@ -860,7 +859,11 @@ class MediaPlaybackService : MediaBrowserServiceCompat() {
                         }
                     }
 
-                    override fun onError(utteranceId: String?, errorCode: Int) = onError(utteranceId)
+                    @Deprecated("Deprecated in Android")
+                    override fun onError(utteranceId: String?) = handleColdTtsError(utteranceId)
+
+                    override fun onError(utteranceId: String?, errorCode: Int) =
+                        handleColdTtsError(utteranceId)
                 })
                 coldTts = engine
                 coldTtsReady = true
@@ -955,7 +958,7 @@ class MediaPlaybackService : MediaBrowserServiceCompat() {
         coldTts = null
         player.pause()
         mediaSession?.setPlaybackState(
-            stateBuilder.setErrorMessage(message)
+            stateBuilder.setErrorMessage(PlaybackStateCompat.ERROR_CODE_APP_ERROR, message)
                 .setState(PlaybackStateCompat.STATE_ERROR, 0L, 1f)
                 .build()
         )
@@ -1497,7 +1500,11 @@ class MediaPlaybackService : MediaBrowserServiceCompat() {
     // Verdict for whoever is driving the in-flight browse callback. Resolved
     // from the same cache onGetRoot fills, so it costs nothing on the hot path.
     private fun isCurrentBrowserAllowed(): Boolean {
-        val browser = currentBrowserInfo ?: return false
+        val browser = try {
+            currentBrowserInfo
+        } catch (_: IllegalStateException) {
+            return false
+        }
         return resolveCallerVerdict(browser.packageName, browser.uid).allowed
     }
 

@@ -11,6 +11,7 @@ import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
@@ -147,7 +148,10 @@ class WebBrowserController(
         dlg.setCanceledOnTouchOutside(false)
         dlg.window?.also { window ->
             window.setBackgroundDrawable(ColorDrawable(bg))
-            window.statusBarColor = bg
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                @Suppress("DEPRECATION")
+                window.statusBarColor = bg
+            }
             WindowInsetsControllerCompat(window, window.decorView).isAppearanceLightStatusBars = isLight(bg)
         }
         // Hardware back walks the page history first and only closes the
@@ -410,7 +414,6 @@ class WebBrowserController(
         val settings: WebSettings = wv.settings
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
-        settings.databaseEnabled = true
         settings.userAgentString = ClipUrlController.BROWSER_USER_AGENT
         settings.loadsImagesAutomatically = true
         settings.mediaPlaybackRequiresUserGesture = true

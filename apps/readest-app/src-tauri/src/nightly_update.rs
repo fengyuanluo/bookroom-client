@@ -2,9 +2,11 @@
 //! commands. The comparator mirrors `src/utils/version.ts::isUpdateNewer` and is
 //! validated against the same matrix.
 
+#[cfg(any(desktop, test))]
 use semver::Version;
 
 /// Returns the 10-digit nightly stamp if the prerelease is exactly `YYYYMMDDHH`.
+#[cfg(any(desktop, test))]
 fn parse_stamp(v: &Version) -> Option<u64> {
     let pre = v.pre.as_str();
     if pre.len() == 10 && pre.bytes().all(|b| b.is_ascii_digit()) {
@@ -15,6 +17,7 @@ fn parse_stamp(v: &Version) -> Option<u64> {
 }
 
 /// Base-aware "is `candidate` newer than `current`?" — see version.ts for the rule.
+#[cfg(any(desktop, test))]
 pub fn is_update_newer(candidate: &str, current: &str) -> bool {
     let (c, cur) = match (Version::parse(candidate), Version::parse(current)) {
         (Ok(c), Ok(cur)) => (c, cur),

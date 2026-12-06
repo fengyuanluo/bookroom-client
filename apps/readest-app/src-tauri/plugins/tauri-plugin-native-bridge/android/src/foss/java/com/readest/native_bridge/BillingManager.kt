@@ -17,10 +17,12 @@ class BillingManager(private val activity: Activity) {
         callback(false)
     }
 
+    @Suppress("UNUSED_PARAMETER")
     fun fetchProducts(productIds: List<String>, callback: (List<ProductData>) -> Unit) {
         callback(emptyList())
     }
 
+    @Suppress("UNUSED_PARAMETER")
     fun purchaseProduct(productId: String, callback: (PurchaseData?) -> Unit) {
         callback(null)
     }

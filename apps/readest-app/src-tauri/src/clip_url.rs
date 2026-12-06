@@ -76,6 +76,7 @@ pub struct ClipOptions {
     pub cancel_label: Option<String>,
 }
 
+#[cfg(desktop)]
 impl ClipOptions {
     fn window_title(&self) -> &str {
         self.window_title
@@ -109,6 +110,7 @@ impl ClipOptions {
 /// Parse a `#rrggbb` colour string into 8-bit RGB components. Returns
 /// `None` for any malformed input — the caller falls back to whatever
 /// default it had.
+#[cfg(desktop)]
 fn parse_hex_color(s: &str) -> Option<(u8, u8, u8)> {
     let hex = s.trim().trim_start_matches('#');
     if hex.len() != 6 {
@@ -123,6 +125,7 @@ fn parse_hex_color(s: &str) -> Option<(u8, u8, u8)> {
 /// HTML-escape a translated string before inlining it into the bridge
 /// page or the loading overlay's static markup. JS string literals use
 /// `serde_json::to_string` (which already escapes correctly for JS).
+#[cfg(desktop)]
 fn escape_html(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")

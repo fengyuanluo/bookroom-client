@@ -51,7 +51,9 @@ vi.mock('@/utils/supabase', () => ({
 
 vi.mock('@/context/EnvContext', () => ({
   useEnv: () => ({
-    envConfig: {},
+    envConfig: {
+      getAppService: async () => ({ loadSettings: async () => ({ version: 1 }) }),
+    },
     appService: {
       appPlatform: 'web',
       hasSafeAreaInset: h.installed,
@@ -76,7 +78,12 @@ vi.mock('@/store/themeStore', () => ({
 
 vi.mock('@/store/settingsStore', () => {
   const state = { settings: {}, setSettings: vi.fn(), saveSettings: vi.fn() };
-  return { useSettingsStore: Object.assign(() => state, { getState: () => state }) };
+  return {
+    useSettingsStore: Object.assign(
+      (selector?: (s: typeof state) => unknown) => (selector ? selector(state) : state),
+      { getState: () => state },
+    ),
+  };
 });
 
 vi.mock('@/store/trafficLightStore', () => ({
@@ -112,11 +119,7 @@ vi.mock('@/app/auth/utils/nativeAuth', () => ({
   authWithCustomTab: vi.fn(),
   authWithSafari: vi.fn(),
 }));
-vi.mock('@/components/WindowButtons', () => ({ default: () => null }));
-// A sign-in form taller than the phone, so the page scrolls under the top edge.
-vi.mock('@/app/auth/components/AuthPanel', () => ({
-  default: () => <div data-testid='form' style={{ height: 1600, width: '100%' }} />,
-}));
+vi.mock('@/components/WindowButtons', () => ({ __esModule: true, default: () => null }));
 
 import AuthPage from '@/app/auth/page';
 
@@ -155,7 +158,7 @@ afterEach(() => {
 describe('web sign-in page top edge', () => {
   test('installed web app: an opaque fixed box covers the top edge, and Back takes the tap', async () => {
     h.installed = true;
-    await page.viewport(393, 852);
+    await page.viewport(393, 480);
     const { container } = render(<AuthPage />);
     expect(topEdge()).toEqual({ position: 'fixed', opaque: true });
     expect(await tapBackAfterScrolling(container)).toBe('Go Back');
@@ -164,7 +167,7 @@ describe('web sign-in page top edge', () => {
 
   test('browser tab: no box is added at the top edge', async () => {
     h.installed = false;
-    await page.viewport(393, 852);
+    await page.viewport(393, 480);
     const { container } = render(<AuthPage />);
     expect(topEdge().position).not.toBe('fixed');
     expect(await tapBackAfterScrolling(container)).toBe('Go Back');

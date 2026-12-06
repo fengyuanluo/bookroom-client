@@ -47,6 +47,7 @@ import android.content.pm.PackageManager
 import android.graphics.fonts.SystemFonts
 import android.graphics.fonts.Font
 import androidx.core.view.WindowCompat
+import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.FileProvider
 import androidx.core.content.ContextCompat
@@ -389,7 +390,8 @@ class NativeBridgePlugin(private val activity: Activity): Plugin(activity) {
         triggerEvent(GAMEPAD_CONNECTION_EVENT, payload)
     }
 
-    override fun onDestroy() {
+    override fun onDestroy(activity: AppCompatActivity) {
+        super.onDestroy(activity)
         nativePaper?.dispose(); nativePaper = null
         pageCovers.values.forEach { (popup, bitmap) ->
             popup.dismiss()
@@ -406,7 +408,7 @@ class NativeBridgePlugin(private val activity: Activity): Plugin(activity) {
         }
         multicastLock = null
         pluginScope.cancel()
-        activity.application.unregisterActivityLifecycleCallbacks(lifecycleCallbacks)
+        this.activity.application.unregisterActivityLifecycleCallbacks(lifecycleCallbacks)
         instance = null
     }
 

@@ -571,8 +571,14 @@ mod tests {
         let mut reader = Cursor::new(vec![b'Z'; 2048]);
         let err = copy_to_temp_with_limit(&mut reader, &tmp, "h/bomb.epub", 1024, 10_240, 10_240)
             .unwrap_err();
-        assert!(err.contains("decompressed size exceeds per-entry limit"), "{err}");
-        assert!(!tmp.exists(), ".part file must be removed when size cap trips");
+        assert!(
+            err.contains("decompressed size exceeds per-entry limit"),
+            "{err}"
+        );
+        assert!(
+            !tmp.exists(),
+            ".part file must be removed when size cap trips"
+        );
         let _ = std::fs::remove_dir_all(dest);
     }
 }

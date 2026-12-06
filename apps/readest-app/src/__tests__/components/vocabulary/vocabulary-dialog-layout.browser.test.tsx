@@ -66,7 +66,7 @@ describe('vocabulary window layout', () => {
       target: { value: 'sp' },
     });
     expect(size(screen.getByRole('button', { name: 'Clear' }))).toBeGreaterThanOrEqual(32);
-    fireEvent.click(screen.getByRole('button', { name: 'spice' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'spice' }));
     // Back navigates away and Delete isn't undoable: 44px (DESIGN.md hit targets).
     for (const name of ['Back', 'Look up', 'Delete']) {
       expect(size(screen.getByRole('button', { name })), name).toBeGreaterThanOrEqual(44);
@@ -77,7 +77,7 @@ describe('vocabulary window layout', () => {
     await openWindow(800, 'Academialacabrada'.repeat(15));
     const list = screen.getByRole('list', { name: 'Words' });
     const width = list.getBoundingClientRect().width;
-    fireEvent.click(screen.getByRole('button', { name: 'spice' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'spice' }));
     expect(list.getBoundingClientRect().width).toBeCloseTo(width, 0);
   });
 

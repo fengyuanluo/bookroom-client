@@ -31,6 +31,7 @@ export default defineConfig({
   },
   optimizeDeps: {
     include: [
+      '@tauri-apps/plugin-deep-link',
       '@tauri-apps/plugin-fs',
       '@tauri-apps/plugin-http',
       '@tauri-apps/api/path',

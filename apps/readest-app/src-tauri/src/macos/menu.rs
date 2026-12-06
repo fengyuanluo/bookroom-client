@@ -57,14 +57,20 @@ pub fn handle_menu_event(app: &AppHandle, event: &MenuEvent) {
     if event.id() == "open_file" {
         handle_open_file(app);
     } else if event.id() == "privacy_policy" {
-        let _ = opener.open_url("https://github.com/fengyuanluo/bookroom-client", None::<&str>);
+        let _ = opener.open_url(
+            "https://github.com/fengyuanluo/bookroom-client",
+            None::<&str>,
+        );
     } else if event.id() == "report_issue" {
         let _ = opener.open_url(
             "https://github.com/fengyuanluo/bookroom-client/issues",
             None::<&str>,
         );
     } else if event.id() == "bookroom_help" {
-        let _ = opener.open_url("https://github.com/fengyuanluo/bookroom-client", None::<&str>);
+        let _ = opener.open_url(
+            "https://github.com/fengyuanluo/bookroom-client",
+            None::<&str>,
+        );
     }
 }
 

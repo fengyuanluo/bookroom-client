@@ -204,7 +204,7 @@ object EinkRefreshController {
     private fun resolveHanvon(context: Context): Pair<Any, Method>? {
         val manager = context.getSystemService("eink") ?: return null
         return try {
-            manager.javaClass.getMethod("sendOneFullFrame")?.let { manager to it }
+            manager to manager.javaClass.getMethod("sendOneFullFrame")
         } catch (e: NoSuchMethodException) {
             // The service exists but exposes no full-frame call — a definitive
             // absence (null), matching how the View-method hooks cache a missing

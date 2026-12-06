@@ -9,10 +9,13 @@ android {
 
     defaultConfig {
         minSdk = 21
-        targetSdk = 36 // Keep the instrumented test APK aligned with the app.
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         consumerProguardFiles("consumer-rules.pro")
+    }
+
+    testOptions {
+        targetSdk = 36 // Keep the instrumented test APK aligned with the app.
     }
 
     buildTypes {

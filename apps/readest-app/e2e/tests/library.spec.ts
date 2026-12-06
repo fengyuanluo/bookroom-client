@@ -9,12 +9,16 @@ test.describe('Library page', () => {
 
     await expect(library.container).toBeVisible();
     await expect(library.header).toBeVisible();
+    await expect(library.bookroomEmptyState).toBeVisible();
+
+    await library.switchToLocal();
     await expect(library.emptyState).toBeVisible();
   });
 
   test('opens the import menu from the empty-library state', async ({ page }) => {
     const library = new LibraryPage(page);
     await library.goto();
+    await library.switchToLocal();
 
     await library.emptyStateImportButton.click();
 

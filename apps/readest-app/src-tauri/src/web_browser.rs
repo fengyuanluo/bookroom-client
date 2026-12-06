@@ -25,6 +25,7 @@ pub struct WebBrowserOptions {
     pub labels: HashMap<String, String>,
 }
 
+#[cfg(desktop)]
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct WebBrowserDownload {
@@ -56,8 +57,10 @@ pub struct WebBrowserResult {
     pub image: Option<WebBrowserImage>,
 }
 
+#[cfg(any(desktop, test))]
 pub const SENTINEL_HOST: &str = "readest-browser.invalid";
 
+#[cfg(any(desktop, test))]
 #[derive(Debug, PartialEq)]
 pub enum SentinelAction {
     Open(String),
@@ -100,6 +103,7 @@ pub fn parse_browsable_url(input: &str) -> Result<Url, String> {
 /// Filename for an intercepted download: the server's suggested name when
 /// present, else the last URL path segment (query stripped), else "download".
 /// Path separators and other reserved characters become `_`.
+#[cfg(any(desktop, test))]
 pub fn download_filename(suggested: Option<&str>, url: &Url) -> String {
     let from_suggestion = suggested
         .map(str::trim)
@@ -216,6 +220,7 @@ pub fn extract_archive_books(archive: &Path, exts: &[String]) -> Result<Vec<Path
 
 /// The injected chrome signals "Open book", "Close", or "Clip Page" by navigating to a
 /// sentinel host; `on_navigation` blocks the request and acts instead.
+#[cfg(any(desktop, test))]
 pub fn sentinel_action(url: &Url) -> Option<SentinelAction> {
     if url.host_str() != Some(SENTINEL_HOST) {
         return None;
@@ -240,6 +245,7 @@ pub fn sentinel_action(url: &Url) -> Option<SentinelAction> {
 }
 
 /// JS snippet that pushes an import status into the injected chrome.
+#[cfg(any(desktop, test))]
 pub fn status_eval(status: &WebBrowserStatus) -> String {
     let json = serde_json::to_string(status).unwrap_or_else(|_| "{}".into());
     format!("window.__readestBrowser && window.__readestBrowser.setStatus({json});")
