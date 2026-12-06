@@ -2321,6 +2321,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
         <ModalPortal showOverlay={false}>
           <BookDetailModal
             isOpen={!!showDetailsBook}
+            suspended={!!shelfBook}
             book={showDetailsBook}
             onClose={handleCloseDetailsBook}
             // A book uploads only to the remote it belongs to (ADR 0010).

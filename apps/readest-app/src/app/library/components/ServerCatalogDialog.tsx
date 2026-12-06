@@ -99,9 +99,45 @@ function extractValuesFromKinds(kinds: ExploreKind[]): Record<string, string> {
   const out: Record<string, string> = {};
   for (const kind of kinds) {
     const val = kind.value ?? kind.default;
-    if (val !== undefined && val !== '') {
-      out[kind.id] = val;
-      if (kind.title) out[kind.title] = val;
+    if (val !== undefined && (val !== '' || (kind.chars ?? []).includes(''))) {
+      const key = kind.title || kind.id;
+      if (key) out[key] = val;
+    }
+  }
+  return out;
+}
+
+function pruneShadowedKindIds(
+  values: Record<string, string>,
+  kinds: ExploreKind[],
+  authoritativeValues?: Record<string, string>,
+): Record<string, string> {
+  if (kinds.length === 0) return values;
+  let next: Record<string, string> | null = null;
+  for (const kind of kinds) {
+    if (
+      kind.title &&
+      kind.id &&
+      kind.id !== kind.title &&
+      Object.hasOwn(values, kind.id) &&
+      !(authoritativeValues && Object.hasOwn(authoritativeValues, kind.id))
+    ) {
+      if (!next) next = { ...values };
+      delete next[kind.id];
+    }
+  }
+  return next ?? values;
+}
+
+function splitSourceGroups(group?: string): string[] {
+  if (!group) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of group.split(/[,;，；]/)) {
+    const trimmed = part.trim();
+    if (trimmed && !seen.has(trimmed)) {
+      seen.add(trimmed);
+      out.push(trimmed);
     }
   }
   return out;
@@ -179,6 +215,9 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
   const [kindValuesBySource, setKindValuesBySource] = useState<Map<string, Record<string, string>>>(
     () => new Map(),
   );
+  const [pendingKindValuesBySource, setPendingKindValuesBySource] = useState<
+    Map<string, Record<string, string>>
+  >(() => new Map());
   const [kindsLoading, setKindsLoading] = useState(false);
   const [kindsError, setKindsError] = useState<string | null>(null);
   const [selectedKindId, setSelectedKindId] = useState<string | undefined>(undefined);
@@ -199,6 +238,8 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
   const [booksReloadNonce, setBooksReloadNonce] = useState(0);
 
   const loadMoreControllerRef = useRef<AbortController | null>(null);
+  const loadingMoreRef = useRef(false);
+  const itemsRef = useRef<ServerBook[]>([]);
   const kindsControllerRef = useRef<AbortController | null>(null);
   const actionControllerRef = useRef<AbortController | null>(null);
   const booksEpochRef = useRef(0);
@@ -230,8 +271,10 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
     if (!isOpen || suspended) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        if (event.isComposing || event.keyCode === 229) return;
         event.preventDefault();
         event.stopPropagation();
+        event.stopImmediatePropagation();
         onCloseRef.current();
       }
     };
@@ -313,6 +356,8 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
 
     loadMoreControllerRef.current?.abort();
     loadMoreControllerRef.current = null;
+    loadingMoreRef.current = false;
+    itemsRef.current = [];
     kindsControllerRef.current?.abort();
     kindsControllerRef.current = null;
     actionControllerRef.current?.abort();
@@ -327,6 +372,7 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
     setActiveSubSourceId('');
     setKindsBySource(new Map());
     setKindValuesBySource(new Map());
+    setPendingKindValuesBySource(new Map());
     setKindsLoading(false);
     setKindsError(null);
     setSelectedKindId(undefined);
@@ -416,15 +462,18 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
 
   const groupOptions = useMemo<ExploreFilterOption[]>(() => {
     if (!exploreCatalog) return [];
-    const fromFilter = exploreCatalog.filters?.find((f) => f.key === 'bookSourceGroup')?.options;
+    const fromFilter = exploreCatalog.filters?.find(
+      (f) => f.key === 'bookSourceGroup' || f.key === 'group',
+    )?.options;
     if (fromFilter && fromFilter.length > 0) return fromFilter;
     const seen = new Set<string>();
     const derived: ExploreFilterOption[] = [];
     for (const src of exploreCatalog.sources) {
-      const grp = src.group?.trim();
-      if (grp && !seen.has(grp)) {
-        seen.add(grp);
-        derived.push({ value: grp, label: grp });
+      for (const grp of splitSourceGroups(src.group)) {
+        if (!seen.has(grp)) {
+          seen.add(grp);
+          derived.push({ value: grp, label: grp });
+        }
       }
     }
     return derived;
@@ -434,7 +483,7 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
     if (!exploreCatalog) return [];
     const q = sourceSearchInput.trim().toLowerCase();
     return exploreCatalog.sources.filter((src) => {
-      if (selectedGroup && (src.group?.trim() ?? '') !== selectedGroup) {
+      if (selectedGroup && !splitSourceGroups(src.group).includes(selectedGroup)) {
         return false;
       }
       if (!q) return true;
@@ -448,7 +497,7 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
 
   const facetFilterGroups = useMemo<ExploreFilterGroup[]>(() => {
     if (!exploreCatalog?.filters) return [];
-    return exploreCatalog.filters.filter((f) => f.key !== 'bookSourceGroup');
+    return exploreCatalog.filters.filter((f) => f.key !== 'bookSourceGroup' && f.key !== 'group');
   }, [exploreCatalog]);
 
   const currentKinds = useMemo<ExploreKind[]>(() => {
@@ -460,6 +509,13 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
     if (!activeSubSource) return undefined;
     return kindValuesBySource.get(activeSubSource.id);
   }, [activeSubSource, kindValuesBySource]);
+
+  const displayKindValues = useMemo<Record<string, string> | undefined>(() => {
+    if (!activeSubSource) return undefined;
+    const pending = pendingKindValuesBySource.get(activeSubSource.id);
+    if (!pending) return currentKindValues;
+    return { ...(currentKindValues ?? {}), ...pending };
+  }, [activeSubSource, currentKindValues, pendingKindValuesBySource]);
 
   const isPassthroughActive = isPassthroughSubSource(exploreCatalog, activeSubSource);
 
@@ -487,11 +543,15 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
         if (resp?.values || nextKinds.length > 0) {
           setKindValuesBySource((prev) => {
             const next = new Map(prev);
-            const merged = {
-              ...extractValuesFromKinds(nextKinds),
-              ...(prev.get(subSource.id) ?? {}),
-              ...(resp?.values ?? {}),
-            };
+            const merged = pruneShadowedKindIds(
+              {
+                ...extractValuesFromKinds(nextKinds),
+                ...(prev.get(subSource.id) ?? {}),
+                ...(resp?.values ?? {}),
+              },
+              nextKinds,
+              resp?.values,
+            );
             next.set(subSource.id, merged);
             return next;
           });
@@ -545,6 +605,8 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
       if (!exploreCatalog || nextSourceId === activeSubSourceId) return;
       loadMoreControllerRef.current?.abort();
       loadMoreControllerRef.current = null;
+      loadingMoreRef.current = false;
+      itemsRef.current = [];
       kindsControllerRef.current?.abort();
       kindsControllerRef.current = null;
       actionControllerRef.current?.abort();
@@ -552,6 +614,9 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
 
       const targetSubSource = exploreCatalog.sources.find((s) => s.id === nextSourceId) ?? null;
       setActiveSubSourceId(nextSourceId);
+      setBusyActionKindId(null);
+      setActiveFilters({});
+      setPendingKindValuesBySource(new Map());
       setKindsError(null);
       setKindsLoading(false);
       setActionMessage(null);
@@ -560,6 +625,7 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
       setSynthByHash(new Map());
       setTotal(0);
       setNextCursor(undefined);
+      setLoadingMore(false);
       setError(null);
       setLoadMoreError(null);
 
@@ -579,7 +645,7 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
       if (!exploreCatalog) return;
       const q = sourceSearchInput.trim().toLowerCase();
       const matching = exploreCatalog.sources.filter((src) => {
-        if (nextGroup && (src.group?.trim() ?? '') !== nextGroup) return false;
+        if (nextGroup && !splitSourceGroups(src.group).includes(nextGroup)) return false;
         if (!q) return true;
         return (
           src.name.toLowerCase().includes(q) ||
@@ -652,15 +718,18 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
       const controller = new AbortController();
       actionControllerRef.current = controller;
 
-      const prevValues = kindValuesBySource.get(activeSubSource.id) ?? {};
-      const nextValues = { ...prevValues };
+      const targetSourceId = activeSubSource.id;
+      const prevCommitted = kindValuesBySource.get(targetSourceId) ?? {};
+      const nextValues = { ...prevCommitted };
       if (newValue !== undefined) {
-        nextValues[kind.id] = newValue;
-        if (kind.title) nextValues[kind.title] = newValue;
+        const key = kind.title || kind.id;
+        if (key) nextValues[key] = newValue;
       }
-      setKindValuesBySource((prev) => {
+      // Stage optimistic control values for the UI without triggering GET /explore/books
+      // until POST /action resolves and commits server-updated InfoMap values.
+      setPendingKindValuesBySource((prev) => {
         const next = new Map(prev);
-        next.set(activeSubSource.id, nextValues);
+        next.set(targetSourceId, nextValues);
         return next;
       });
       setBusyActionKindId(kind.id);
@@ -669,7 +738,7 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
       try {
         const resp = await runExploreAction(
           activeTarget,
-          activeSubSource.id,
+          targetSourceId,
           {
             kindId: kind.id,
             title: kind.title,
@@ -680,18 +749,31 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
         );
         if (controller.signal.aborted) return;
 
+        setPendingKindValuesBySource((prev) => {
+          if (!prev.has(targetSourceId)) return prev;
+          const next = new Map(prev);
+          next.delete(targetSourceId);
+          return next;
+        });
+
+        const nextKindsForPruning = resp?.kinds?.length ? resp.kinds : currentKinds;
+        if (resp?.values || newValue !== undefined) {
+          setKindValuesBySource((prev) => {
+            const next = new Map(prev);
+            const merged = pruneShadowedKindIds(
+              { ...nextValues, ...(resp?.values ?? {}) },
+              nextKindsForPruning,
+              resp?.values,
+            );
+            next.set(targetSourceId, merged);
+            return next;
+          });
+        }
         if (resp) {
-          if (resp.values) {
-            setKindValuesBySource((prev) => {
-              const next = new Map(prev);
-              next.set(activeSubSource.id, { ...nextValues, ...resp.values });
-              return next;
-            });
-          }
           if (resp.kinds && resp.kinds.length > 0) {
             setKindsBySource((prev) => {
               const next = new Map(prev);
-              next.set(activeSubSource.id, resp.kinds!);
+              next.set(targetSourceId, resp.kinds!);
               return next;
             });
           } else if (resp.refreshed) {
@@ -704,6 +786,12 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
         setBooksReloadNonce((n) => n + 1);
       } catch (err) {
         if (!controller.signal.aborted) {
+          setPendingKindValuesBySource((prev) => {
+            if (!prev.has(targetSourceId)) return prev;
+            const next = new Map(prev);
+            next.delete(targetSourceId);
+            return next;
+          });
           setActionMessage(err instanceof Error && err.message ? err.message : _('Error'));
         }
       } finally {
@@ -713,7 +801,7 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
         }
       }
     },
-    [activeSubSource, activeTarget, kindValuesBySource, fetchKindsForSubSource, _],
+    [activeSubSource, activeTarget, currentKinds, kindValuesBySource, fetchKindsForSubSource, _],
   );
 
   // Build unified query params for either /api/v1/explore/books or legacy fallback.
@@ -734,9 +822,9 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
       }
 
       const hasCatalogSort = facetFilterGroups.some((g) => g.key === 'sort');
-      let resolvedSort: string | undefined = sortConfig.sort;
-      let resolvedOrder: string | undefined = sortConfig.order;
-      if (hasCatalogSort) {
+      let resolvedSort: string | undefined = isPassthroughActive ? undefined : sortConfig.sort;
+      let resolvedOrder: string | undefined = isPassthroughActive ? undefined : sortConfig.order;
+      if (hasCatalogSort && !isPassthroughActive) {
         const rawSort = activeFilters['sort'];
         if (rawSort) {
           filterMap['sort'] = rawSort;
@@ -755,9 +843,25 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
           resolvedOrder = undefined;
         }
       }
-      if (activeFilters['order']) {
+      if (!isPassthroughActive && activeFilters['order']) {
         filterMap['order'] = activeFilters['order'];
         resolvedOrder = activeFilters['order'];
+      }
+
+      const activeKind = selectedKindId
+        ? currentKinds.find((k) => k.id === selectedKindId)
+        : undefined;
+      const shelfChipVal = selectedKindId?.startsWith('shelf:')
+        ? activeKind?.filterKey === 'shelf' && activeKind.filterValue !== undefined
+          ? activeKind.filterValue
+          : selectedKindId.slice('shelf:'.length)
+        : undefined;
+      const isShelfExploreChip = Boolean(
+        selectedKindId?.startsWith('shelf:') &&
+          (!activeFilters['shelf'] || activeFilters['shelf'] === shelfChipVal),
+      );
+      if (isShelfExploreChip) {
+        delete filterMap['shelf'];
       }
 
       const resolvedFormat = activeFilters['format'] || formatFilter || undefined;
@@ -767,7 +871,8 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
         q: appliedQuery || undefined,
         cursor,
         limit: SERVER_CATALOG_PAGE_SIZE,
-        shelf: activeFilters['shelf'] || undefined,
+        shelf: isShelfExploreChip ? undefined : activeFilters['shelf'] || undefined,
+        recursive: isShelfExploreChip && shelfChipVal ? true : undefined,
         status: activeFilters['status'] || undefined,
         format: resolvedFormat,
         workType: activeFilters['workType'] || undefined,
@@ -781,10 +886,12 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
     [
       activeFilters,
       facetFilterGroups,
+      isPassthroughActive,
       sortConfig,
       formatFilter,
       activeSubSource,
       selectedKindId,
+      currentKinds,
       appliedQuery,
       currentKindValues,
     ],
@@ -848,6 +955,8 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
     if (missingPassthroughKind) {
       loadMoreControllerRef.current?.abort();
       loadMoreControllerRef.current = null;
+      loadingMoreRef.current = false;
+      itemsRef.current = [];
       setItems([]);
       setSynthByHash(new Map());
       setTotal(0);
@@ -861,6 +970,7 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
 
     loadMoreControllerRef.current?.abort();
     loadMoreControllerRef.current = null;
+    loadingMoreRef.current = false;
     setLoadingMore(false);
     setLoadMoreError(null);
     consecutiveEmptyPagesRef.current = 0;
@@ -875,6 +985,7 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
         const page = await fetchBooksPage(undefined, controller.signal);
         if (controller.signal.aborted || booksEpochRef.current !== epoch) return;
         if (!page) {
+          itemsRef.current = [];
           setItems([]);
           setSynthByHash(new Map());
           setTotal(0);
@@ -892,6 +1003,7 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
             isExternalSelected ? buildExternalCatalogBook(item) : serverBookToBook(item),
           );
         }
+        itemsRef.current = supported;
         setItems(supported);
         setSynthByHash(nextSynth);
         setTotal(page.total);
@@ -927,7 +1039,8 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
   ]);
 
   const handleLoadMore = useCallback(() => {
-    if (!nextCursor || loadingMore || loading || catalogLoading) return;
+    if (!nextCursor || loadingMoreRef.current || loadingMore || loading || catalogLoading) return;
+    loadingMoreRef.current = true;
     loadMoreControllerRef.current?.abort();
     const controller = new AbortController();
     loadMoreControllerRef.current = controller;
@@ -948,19 +1061,19 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
           .map(normalizeServerBookFormat)
           .filter((item) => isSupportedServerFormat(item.format));
 
-        let addedCount = 0;
-        setItems((prev) => {
-          const seen = new Set(prev.map((item) => item.hash));
-          const merged = [...prev];
-          for (const item of supported) {
-            if (!seen.has(item.hash)) {
-              seen.add(item.hash);
-              merged.push(item);
-              addedCount += 1;
-            }
+        const prevItems = itemsRef.current;
+        const seen = new Set(prevItems.map((item) => item.hash));
+        const newItems: ServerBook[] = [];
+        for (const item of supported) {
+          if (!seen.has(item.hash)) {
+            seen.add(item.hash);
+            newItems.push(item);
           }
-          return merged;
-        });
+        }
+        const addedCount = newItems.length;
+        const mergedItems = addedCount > 0 ? [...prevItems, ...newItems] : prevItems;
+        itemsRef.current = mergedItems;
+        setItems(mergedItems);
         setSynthByHash((prev) => {
           const next = new Map(prev);
           for (const item of supported) {
@@ -973,7 +1086,7 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
           }
           return next;
         });
-        setTotal(page.total);
+        setTotal((prevTotal) => Math.max(prevTotal, mergedItems.length, page.total));
 
         if (addedCount === 0) {
           consecutiveEmptyPagesRef.current += 1;
@@ -996,6 +1109,7 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
       } finally {
         if (loadMoreControllerRef.current === controller) {
           loadMoreControllerRef.current = null;
+          loadingMoreRef.current = false;
           setLoadingMore(false);
         }
       }
@@ -1118,7 +1232,8 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
       Object.values(activeFilters).some((v) => v !== '') ||
       (!isPassthroughActive && selectedKindId),
   );
-  const showFallbackSort = !exploreCatalog || !facetFilterGroups.some((g) => g.key === 'sort');
+  const showFallbackSort =
+    !exploreCatalog || (!isPassthroughActive && !facetFilterGroups.some((g) => g.key === 'sort'));
   const showFallbackFormat =
     !exploreCatalog || (!isPassthroughActive && !facetFilterGroups.some((g) => g.key === 'format'));
   const showSubSourcePicker = Boolean(
@@ -1154,7 +1269,7 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
         aria-labelledby={titleId}
         className={clsx(
           'eink-bordered border-base-300 bg-base-100 text-base-content',
-          'flex max-h-[88dvh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border shadow-2xl',
+          'flex max-h-[92dvh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border shadow-2xl sm:max-h-[88dvh]',
         )}
       >
         {/* Header */}
@@ -1168,7 +1283,7 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
             </h2>
             {!loading && !catalogLoading && !error && (
               <span className='badge badge-ghost text-base-content/70 shrink-0 text-xs tabular-nums'>
-                {_('{{count}} book(s)', { count: total })}
+                {_('{{count}} book(s)', { count: Math.max(total, resolvedRows.length) })}
               </span>
             )}
           </div>
@@ -1184,14 +1299,14 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
         </div>
 
         {/* Filter & Search Toolbar */}
-        <div className='border-base-300/70 bg-base-200/40 flex shrink-0 flex-col gap-2 border-b px-4 py-3 sm:px-5'>
+        <div className='border-base-300/70 bg-base-200/40 flex max-h-[50dvh] shrink-0 flex-col gap-2 overflow-y-auto border-b px-4 py-2.5 sm:max-h-none sm:overflow-visible sm:px-5 sm:py-3'>
           <div className='flex flex-wrap items-center gap-2'>
             {enabledExternalSources.length > 0 && (
               <select
                 aria-label={_('Browse source')}
                 value={selectedSourceId}
                 onChange={(e) => setSelectedSourceId(e.target.value)}
-                className='select select-bordered select-sm bg-base-100 h-9 rounded-lg text-xs sm:text-sm'
+                className='select select-bordered select-sm bg-base-100 h-9 min-w-0 max-w-full rounded-lg text-xs sm:max-w-[14rem] sm:text-sm'
               >
                 {user && <option value={PRIMARY_SOURCE_ID}>{_('Main Library')}</option>}
                 {enabledExternalSources.map((src) => (
@@ -1201,7 +1316,7 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
                 ))}
               </select>
             )}
-            <div className='relative flex min-w-[12rem] flex-1 items-center'>
+            <div className='relative flex min-w-[8rem] flex-1 items-center sm:min-w-[12rem]'>
               <FaSearch
                 aria-hidden='true'
                 className='text-base-content/45 pointer-events-none absolute start-3 h-3.5 w-3.5'
@@ -1249,7 +1364,7 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
                 aria-label={_('Sort by')}
                 value={sortId}
                 onChange={(e) => setSortId(e.target.value as SortOptionId)}
-                className='select select-bordered select-sm bg-base-100 h-9 rounded-lg text-xs sm:text-sm'
+                className='select select-bordered select-sm bg-base-100 h-9 min-w-0 max-w-full rounded-lg text-xs sm:text-sm'
               >
                 {SORT_OPTIONS.map((opt) => (
                   <option key={opt.id} value={opt.id}>
@@ -1264,7 +1379,7 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
                 aria-label={_('Filter by format')}
                 value={formatFilter}
                 onChange={(e) => setFormatFilter(e.target.value)}
-                className='select select-bordered select-sm bg-base-100 h-9 rounded-lg text-xs sm:text-sm'
+                className='select select-bordered select-sm bg-base-100 h-9 min-w-0 max-w-full rounded-lg text-xs sm:text-sm'
               >
                 <option value=''>{_('All Formats')}</option>
                 {CATALOG_FORMATS.map((fmt) => (
@@ -1305,7 +1420,7 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
                         }
                       }
                     }}
-                    className='select select-bordered select-sm eink-bordered bg-base-100 h-8 min-h-8 max-w-full rounded-lg text-xs'
+                    className='select select-bordered select-sm eink-bordered bg-base-100 h-8 min-h-8 min-w-0 max-w-full rounded-lg text-xs'
                   >
                     {!hasEmptyOpt && (
                       <option value=''>
@@ -1333,10 +1448,10 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
                     onClick={() => handleSelectGroup('')}
                     aria-pressed={selectedGroup === ''}
                     className={clsx(
-                      'eink-bordered shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
+                      'shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
                       selectedGroup === ''
-                        ? 'border-primary bg-primary text-primary-content'
-                        : 'border-base-300 bg-base-100 hover:bg-base-200 text-base-content',
+                        ? 'border-primary not-eink:bg-primary not-eink:text-primary-content eink-contrast'
+                        : 'eink-bordered border-base-300 bg-base-100 hover:bg-base-200 text-base-content',
                     )}
                   >
                     {_('All')}
@@ -1350,10 +1465,10 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
                         onClick={() => handleSelectGroup(grp.value)}
                         aria-pressed={isActive}
                         className={clsx(
-                          'eink-bordered shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
+                          'shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
                           isActive
-                            ? 'border-primary bg-primary text-primary-content'
-                            : 'border-base-300 bg-base-100 hover:bg-base-200 text-base-content',
+                            ? 'border-primary not-eink:bg-primary not-eink:text-primary-content eink-contrast'
+                            : 'eink-bordered border-base-300 bg-base-100 hover:bg-base-200 text-base-content',
                         )}
                       >
                         {grp.count != null ? `${grp.label} (${grp.count})` : grp.label}
@@ -1371,13 +1486,13 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
                   placeholder={_('Filter sources…')}
                   aria-label={_('Filter sources…')}
                   spellCheck='false'
-                  className='input input-bordered input-sm eink-bordered bg-base-100 h-8 min-h-8 w-36 rounded-lg text-xs sm:w-44'
+                  className='input input-bordered input-sm eink-bordered bg-base-100 h-8 min-h-8 w-32 min-w-0 shrink-0 rounded-lg text-xs sm:w-44'
                 />
                 <select
                   aria-label={_('Explore source')}
                   value={activeSubSourceId}
                   onChange={(e) => handleSelectSubSource(e.target.value)}
-                  className='select select-bordered select-sm eink-bordered bg-base-100 h-8 min-h-8 min-w-[10rem] flex-1 rounded-lg text-xs sm:max-w-xs'
+                  className='select select-bordered select-sm eink-bordered bg-base-100 h-8 min-h-8 w-full min-w-0 max-w-full flex-1 rounded-lg text-xs sm:w-auto sm:min-w-[10rem] sm:max-w-xs'
                 >
                   {filteredSubSources.map((src) => (
                     <option key={src.id} value={src.id}>
@@ -1428,7 +1543,7 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
 
           {/* ExploreKindGrid Panel (Quick Chips in Library Mode or Full Legado-E/MD3 Controls in Pass-Through Mode) */}
           {showKindsSection && kindsExpanded && (
-            <div className='border-base-300/60 bg-base-100/70 max-h-52 overflow-y-auto rounded-xl border p-2'>
+            <div className='border-base-300/60 bg-base-100/70 max-h-[28dvh] overflow-y-auto rounded-xl border p-2 sm:max-h-52'>
               {kindsLoading && currentKinds.length === 0 ? (
                 <div className='text-base-content/65 flex items-center justify-center gap-2 py-3 text-xs'>
                   <span className='loading loading-spinner loading-xs' aria-hidden='true' />
@@ -1455,7 +1570,7 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
                 <ExploreKindGrid
                   kinds={currentKinds}
                   selectedKindId={selectedKindId}
-                  values={currentKindValues}
+                  values={displayKindValues}
                   busyKindId={busyActionKindId}
                   onSelectUrlKind={handleSelectUrlKind}
                   onRunAction={handleRunExploreAction}
@@ -1471,7 +1586,7 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
         </div>
 
         {/* Content */}
-        <div ref={scrollContainerRef} className='min-h-0 flex-1 overflow-y-auto p-4 sm:p-5'>
+        <div ref={scrollContainerRef} className='min-h-[12rem] flex-1 overflow-y-auto p-4 sm:p-5'>
           {(loading || catalogLoading) && resolvedRows.length === 0 ? (
             <div className='flex min-h-48 flex-col items-center justify-center gap-3 text-center'>
               <span className='loading loading-spinner loading-md' aria-hidden='true' />

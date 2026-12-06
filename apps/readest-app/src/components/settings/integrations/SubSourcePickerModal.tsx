@@ -1,13 +1,16 @@
 'use client';
 
 import clsx from 'clsx';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MdClose, MdSearch } from 'react-icons/md';
 import ModalPortal from '@/components/ModalPortal';
+import * as envContext from '@/context/EnvContext';
 import { useTranslation } from '@/hooks/useTranslation';
 import { listExternalSubSources } from '@/services/bookroom/externalClient';
 import { isAbortError } from '@/services/bookroom/externalTransport';
+import { useDeviceControlStore } from '@/store/deviceStore';
 import type { RemoteSubSource, SearchSource } from '@/types/searchSource';
+import { eventDispatcher } from '@/utils/event';
 
 export interface SubSourcePickerModalProps {
   isOpen: boolean;
@@ -20,10 +23,15 @@ export interface SubSourcePickerModalProps {
   onClose: () => void;
 }
 
-const getDefaultEnabledItems = (items: RemoteSubSource[]): RemoteSubSource[] => {
-  const enabled = items.filter((item) => item.enabled !== false);
-  return enabled.length > 0 ? enabled : items;
-};
+const useSubSourceEnv: () => { appService?: { isAndroidApp?: boolean } | null } | undefined =
+  'useOptionalEnv' in envContext && typeof envContext.useOptionalEnv === 'function'
+    ? envContext.useOptionalEnv
+    : 'useEnv' in envContext && typeof envContext.useEnv === 'function'
+      ? envContext.useEnv
+      : () => undefined;
+
+const getDefaultEnabledItems = (items: RemoteSubSource[]): RemoteSubSource[] =>
+  items.filter((item) => item.enabled !== false);
 
 const SubSourcePickerModal: React.FC<SubSourcePickerModalProps> = ({
   isOpen,
@@ -36,6 +44,9 @@ const SubSourcePickerModal: React.FC<SubSourcePickerModalProps> = ({
   onClose,
 }) => {
   const _ = useTranslation();
+  const appService = useSubSourceEnv()?.appService;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const [items, setItems] = useState<RemoteSubSource[]>([]);
   const [explicitGroups, setExplicitGroups] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
@@ -49,8 +60,10 @@ const SubSourcePickerModal: React.FC<SubSourcePickerModalProps> = ({
   const seedDraftSelection = useCallback(
     (loadedItems: RemoteSubSource[]) => {
       if (initialSelectedIds && initialSelectedIds.length > 0) {
-        const knownIds = new Set(loadedItems.map((i) => i.id));
-        const kept = initialSelectedIds.filter((id) => knownIds.has(id));
+        const knownEnabledIds = new Set(
+          loadedItems.filter((i) => i.enabled !== false).map((i) => i.id),
+        );
+        const kept = initialSelectedIds.filter((id) => knownEnabledIds.has(id));
         setDraftSelected(
           kept.length > 0
             ? new Set(kept)
@@ -120,14 +133,35 @@ const SubSourcePickerModal: React.FC<SubSourcePickerModalProps> = ({
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (e.isComposing || e.keyCode === 229) return;
         e.preventDefault();
         e.stopPropagation();
-        onClose();
+        e.stopImmediatePropagation();
+        onCloseRef.current();
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [isOpen, onClose]);
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen || !appService?.isAndroidApp) return;
+    const handleNativeKeyDown = (event: CustomEvent) => {
+      if (event.detail?.keyName === 'Back') {
+        onCloseRef.current();
+        return true;
+      }
+      return false;
+    };
+    const { acquireBackKeyInterception, releaseBackKeyInterception } =
+      useDeviceControlStore.getState();
+    acquireBackKeyInterception();
+    eventDispatcher.onSync('native-key-down', handleNativeKeyDown);
+    return () => {
+      releaseBackKeyInterception();
+      eventDispatcher.offSync('native-key-down', handleNativeKeyDown);
+    };
+  }, [isOpen, appService?.isAndroidApp]);
 
   const groups = useMemo(() => {
     const seen = new Set<string>();
@@ -166,10 +200,10 @@ const SubSourcePickerModal: React.FC<SubSourcePickerModalProps> = ({
   }, [items, activeGroup, filterText]);
 
   const defaultEnabledItems = useMemo(() => getDefaultEnabledItems(items), [items]);
-  const visibleSelectableItems = useMemo(() => {
-    const enabled = filteredItems.filter((item) => item.enabled !== false);
-    return enabled.length > 0 ? enabled : filteredItems;
-  }, [filteredItems]);
+  const visibleSelectableItems = useMemo(
+    () => filteredItems.filter((item) => item.enabled !== false),
+    [filteredItems],
+  );
 
   const toggleItem = (id: string) => {
     setDraftSelected((prev) => {
@@ -204,13 +238,9 @@ const SubSourcePickerModal: React.FC<SubSourcePickerModalProps> = ({
   };
 
   const handleToggleGroup = (groupName: string) => {
-    const groupItems = items.filter(
+    const targets = items.filter(
       (item) => (item.group?.trim() ?? '') === groupName && item.enabled !== false,
     );
-    const targets =
-      groupItems.length > 0
-        ? groupItems
-        : items.filter((item) => (item.group?.trim() ?? '') === groupName);
     if (targets.length === 0) return;
 
     setDraftSelected((prev) => {
@@ -232,7 +262,9 @@ const SubSourcePickerModal: React.FC<SubSourcePickerModalProps> = ({
     if (allDefaultSelected) {
       onSave(undefined);
     } else {
-      const ordered = items.filter((item) => draftSelected.has(item.id)).map((item) => item.id);
+      const ordered = items
+        .filter((item) => item.enabled !== false && draftSelected.has(item.id))
+        .map((item) => item.id);
       onSave(ordered);
     }
     onClose();
@@ -333,10 +365,10 @@ const SubSourcePickerModal: React.FC<SubSourcePickerModalProps> = ({
                       aria-selected={activeGroup === 'all'}
                       onClick={() => setActiveGroup('all')}
                       className={clsx(
-                        'eink-bordered shrink-0 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
+                        'shrink-0 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
                         activeGroup === 'all'
-                          ? 'border-primary bg-primary text-primary-content'
-                          : 'border-base-300 bg-base-100 text-base-content/80 hover:bg-base-200',
+                          ? 'border-primary not-eink:bg-primary not-eink:text-primary-content eink-contrast'
+                          : 'eink-bordered border-base-300 bg-base-100 text-base-content/80 hover:bg-base-200',
                       )}
                     >
                       {_('All')}
@@ -349,10 +381,10 @@ const SubSourcePickerModal: React.FC<SubSourcePickerModalProps> = ({
                         aria-selected={activeGroup === grp}
                         onClick={() => setActiveGroup(grp)}
                         className={clsx(
-                          'eink-bordered shrink-0 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
+                          'shrink-0 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
                           activeGroup === grp
-                            ? 'border-primary bg-primary text-primary-content'
-                            : 'border-base-300 bg-base-100 text-base-content/80 hover:bg-base-200',
+                            ? 'border-primary not-eink:bg-primary not-eink:text-primary-content eink-contrast'
+                            : 'eink-bordered border-base-300 bg-base-100 text-base-content/80 hover:bg-base-200',
                         )}
                       >
                         {grp}

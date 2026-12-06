@@ -48,6 +48,8 @@ interface FeedViewProps {
   onDownloadBatch?: DownloadBatch;
   /** Identifies the feed; its scroll position survives remounts (open a book, come back). */
   scrollKey?: string;
+  /** Initial number of groups when the feed first loaded, locking carousel mode across pagination. */
+  initialGroupCount?: number;
   /** Shows the entries as full-width rows with whole titles instead of covers (#8127). */
   listView?: boolean;
   /** Optional infinite-scroll callback triggered when `hasMore` is true and bottom is reached. */
@@ -80,6 +82,7 @@ interface PublicationsGridProps {
   scrollKey?: string;
   itemContent: (index: number) => ReactNode;
   onEndReached?: () => void;
+  canAutoLoadMore?: boolean;
   footer?: ReactNode;
 }
 
@@ -88,9 +91,12 @@ function PublicationsGrid({
   scrollKey,
   itemContent,
   onEndReached,
+  canAutoLoadMore = false,
   footer,
 }: PublicationsGridProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
   const grid = useRef<VirtuosoGridHandle>(null);
+  const [virtuosoReady, setVirtuosoReady] = useState(false);
   const footerContext = useMemo<FeedFooterContext>(() => ({ footer }), [footer]);
   const entryKeys = useMemo(
     () => publications.map((pub) => pub.metadata.id ?? pub.metadata.title ?? '').join('\n'),
@@ -119,7 +125,9 @@ function PublicationsGrid({
   // so the offset is applied once the first items are measured.
   const handleReadyStateChanged = useCallback(
     (ready: boolean) => {
-      if (!ready || latest.current.tracking) return;
+      if (!ready) return;
+      setVirtuosoReady(true);
+      if (latest.current.tracking) return;
       if (restoreTop > 0) grid.current?.scrollTo({ top: restoreTop });
       latest.current.tracking = true;
     },
@@ -133,19 +141,33 @@ function PublicationsGrid({
     }
   }, []);
 
+  useEffect(() => {
+    if (!canAutoLoadMore || !onEndReached) return;
+    const root = containerRef.current;
+    if (!root) return;
+    const virtuosoScroller = root.querySelector<HTMLElement>('[data-virtuoso-scroller]');
+    if (virtuosoScroller && !virtuosoReady) return;
+    const scroller = virtuosoScroller ?? root;
+    if (scroller.clientHeight > 0 && scroller.scrollHeight <= scroller.clientHeight + 120) {
+      onEndReached();
+    }
+  }, [canAutoLoadMore, onEndReached, publications.length, virtuosoReady]);
+
   return (
-    <VirtuosoGrid
-      ref={grid}
-      style={{ height: '100%' }}
-      totalCount={publications.length}
-      listClassName={gridClassName}
-      itemContent={itemContent}
-      endReached={onEndReached}
-      context={footerContext}
-      components={GRID_COMPONENTS}
-      readyStateChanged={handleReadyStateChanged}
-      stateChanged={handleStateChanged}
-    />
+    <div ref={containerRef} className='h-full'>
+      <VirtuosoGrid
+        ref={grid}
+        style={{ height: '100%' }}
+        totalCount={publications.length}
+        listClassName={gridClassName}
+        itemContent={itemContent}
+        endReached={onEndReached}
+        context={footerContext}
+        components={GRID_COMPONENTS}
+        readyStateChanged={handleReadyStateChanged}
+        stateChanged={handleStateChanged}
+      />
+    </div>
   );
 }
 
@@ -174,11 +196,21 @@ interface FeedListProps {
   scrollKey?: string;
   renderEntry: (entry: ListEntry) => ReactNode;
   onEndReached?: () => void;
+  canAutoLoadMore?: boolean;
   footer?: ReactNode;
 }
 
-function FeedList({ feed, scrollKey, renderEntry, onEndReached, footer }: FeedListProps) {
+function FeedList({
+  feed,
+  scrollKey,
+  renderEntry,
+  onEndReached,
+  canAutoLoadMore = false,
+  footer,
+}: FeedListProps) {
+  const sectionRef = useRef<HTMLElement>(null);
   const list = useRef<VirtuosoHandle>(null);
+  const [listMeasured, setListMeasured] = useState(false);
   const footerContext = useMemo<FeedFooterContext>(() => ({ footer }), [footer]);
   const { entries, entryKeys } = useMemo(() => {
     const entries: ListEntry[] = [];
@@ -209,14 +241,31 @@ function FeedList({ feed, scrollKey, renderEntry, onEndReached, footer }: FeedLi
     return () => handle.getState((state) => savedListStates.set(scrollKey, { entryKeys, state }));
   }, [scrollKey, entryKeys]);
 
+  useEffect(() => {
+    if (!canAutoLoadMore || !onEndReached) return;
+    const root = sectionRef.current;
+    if (!root) return;
+    const virtuosoScroller = root.querySelector<HTMLElement>('[data-virtuoso-scroller]');
+    if (virtuosoScroller && !listMeasured) return;
+    const scroller = virtuosoScroller ?? root;
+    if (scroller.clientHeight > 0 && scroller.scrollHeight <= scroller.clientHeight + 120) {
+      onEndReached();
+    }
+  }, [canAutoLoadMore, onEndReached, entries.length, listMeasured]);
+
   return (
-    <section className='opds-list min-h-0 flex-1'>
+    <section ref={sectionRef} className='opds-list min-h-0 flex-1'>
       <Virtuoso
         ref={list}
         style={{ height: '100%' }}
         totalCount={entries.length}
         restoreStateFrom={restoreState}
         endReached={onEndReached}
+        totalListHeightChanged={(height) => {
+          if (height > 0 || entries.length === 0) {
+            setListMeasured(true);
+          }
+        }}
         context={footerContext}
         components={LIST_COMPONENTS}
         itemContent={(index) => renderEntry(entries[index]!)}
@@ -235,6 +284,7 @@ export function FeedView({
   onAddCatalog,
   onDownloadBatch,
   scrollKey,
+  initialGroupCount,
   listView = false,
   onLoadMore,
   hasMore,
@@ -250,7 +300,10 @@ export function FeedView({
   }, [linksByRel]);
 
   const canLoadMore = Boolean(onLoadMore) && (hasMore ?? Boolean(pagination[2]?.length));
-  const hasVirtualFeed = listView || Boolean(feed.publications && feed.publications.length > 0);
+  const hasGroups = Boolean(feed.groups && feed.groups.length > 0);
+  const hasVirtualPublications =
+    !listView && !hasGroups && Boolean(feed.publications && feed.publications.length > 0);
+  const hasVirtualFeed = listView || hasVirtualPublications;
 
   const handleEndReached = useCallback(() => {
     if (canLoadMore && !loadingMore && !loadMoreError) {
@@ -305,8 +358,21 @@ export function FeedView({
         </div>
       );
     }
+    if (canLoadMore && onLoadMore) {
+      return (
+        <div className='flex items-center justify-center py-4'>
+          <button
+            type='button'
+            onClick={onLoadMore}
+            className='btn btn-outline btn-sm eink-bordered h-8 min-h-8 rounded-lg px-3 text-xs font-medium'
+          >
+            {_('Load more')}
+          </button>
+        </div>
+      );
+    }
     return null;
-  }, [loadingMore, loadMoreError, onLoadMore, _]);
+  }, [loadingMore, loadMoreError, canLoadMore, onLoadMore, _]);
 
   const [selection, setSelection] = useState<{ feed: OPDSFeed; books: Set<OPDSPublication> }>();
   const [showBatchFor, setShowBatchFor] = useState<OPDSFeed>();
@@ -327,7 +393,15 @@ export function FeedView({
   // When a feed lists several groups, full grids make scrolling past them
   // tedious. Render each group as a compact horizontal carousel instead so the
   // page stays short and groups are easy to skim (readest issue #4750).
-  const useCarousel = (feed.groups?.length ?? 0) >= 2;
+  // Lock the decision to the feed's initial group count so pagination does not
+  // abruptly flip vertical grids into horizontal carousels mid-scroll.
+  const carouselLockRef = useRef<{ key: string; value: boolean } | null>(null);
+  const carouselKey = scrollKey ?? baseURL;
+  if (carouselLockRef.current?.key !== carouselKey) {
+    const effectiveInitialGroups = initialGroupCount ?? feed.groups?.length ?? 0;
+    carouselLockRef.current = { key: carouselKey, value: effectiveInitialGroups >= 2 };
+  }
+  const useCarousel = carouselLockRef.current.value;
 
   const handlePaginationClick = (links?: OPDSGenericLink[]) => {
     if (links && links.length > 0) {
@@ -422,7 +496,7 @@ export function FeedView({
   );
 
   return (
-    <div className='flex h-full flex-col'>
+    <div className={hasVirtualFeed ? 'flex h-full flex-col' : 'flex min-h-full flex-col'}>
       {/* Header */}
       <div className='opds-header shrink-0 px-4 py-6'>
         {feed.metadata?.title && <h1 className='mb-2 text-xl font-bold'>{feed.metadata.title}</h1>}
@@ -547,6 +621,7 @@ export function FeedView({
               scrollKey={scrollKey}
               renderEntry={renderListEntry}
               onEndReached={canLoadMore ? handleEndReached : undefined}
+              canAutoLoadMore={canLoadMore && !loadingMore && !loadMoreError}
               footer={loadMoreFooter}
             />
           )}
@@ -568,19 +643,29 @@ export function FeedView({
             </section>
           )}
 
-          {/* Publications Grid - Takes remaining space */}
-          {!listView && feed.publications && feed.publications.length > 0 && (
-            <section className='opds-publications min-h-0 flex-1'>
-              <PublicationsGrid
-                key={scrollKey}
-                publications={feed.publications}
-                scrollKey={scrollKey}
-                itemContent={itemContent}
-                onEndReached={canLoadMore ? handleEndReached : undefined}
-                footer={loadMoreFooter}
-              />
-            </section>
-          )}
+          {/* Publications Grid - Virtualized when standalone, flow grid when paired with groups */}
+          {!listView &&
+            feed.publications &&
+            feed.publications.length > 0 &&
+            (hasGroups ? (
+              <section className='opds-publications mb-8 shrink-0'>
+                <div className={gridClassName}>
+                  {feed.publications.map((pub, itemIndex) => renderPublication(pub, -1, itemIndex))}
+                </div>
+              </section>
+            ) : (
+              <section className='opds-publications min-h-0 flex-1'>
+                <PublicationsGrid
+                  key={scrollKey}
+                  publications={feed.publications}
+                  scrollKey={scrollKey}
+                  itemContent={itemContent}
+                  onEndReached={canLoadMore ? handleEndReached : undefined}
+                  canAutoLoadMore={canLoadMore && !loadingMore && !loadMoreError}
+                  footer={loadMoreFooter}
+                />
+              </section>
+            ))}
 
           {/* Groups */}
           {!listView &&

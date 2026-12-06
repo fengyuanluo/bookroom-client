@@ -2,6 +2,14 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { act, render, cleanup, fireEvent, waitFor, screen } from '@testing-library/react';
 
 import { Book } from '@/types/book';
+import {
+  getBookRuntimeSourceId,
+  hasServerBookCover,
+  isSyntheticServerBook,
+} from '@/services/bookroom/api';
+import { createExternalBookFromCandidate } from '@/services/search/workGrouping';
+import type { SearchCandidate } from '@/services/search/types';
+import type { SearchSource } from '@/types/searchSource';
 import BookDetailModal from '@/components/metadata/BookDetailModal';
 import { DropdownProvider } from '@/context/DropdownContext';
 
@@ -248,5 +256,50 @@ describe('BookDetailModal purge-on-delete routing', () => {
     fireEvent.click(screen.getByText('confirm-keep-data'));
     expect(handleBookDelete).toHaveBeenCalledTimes(1);
     expect(handleBookPurge).not.toHaveBeenCalled();
+  });
+});
+
+describe('BookDetailModal format toggle cover metadata (CLI-P1-13)', () => {
+  it('preserves synthetic marker, sourceId, and hasServerBookCover when selecting formatOverride TXT/EPUB', async () => {
+    const extSource: SearchSource = {
+      id: 'ext-1',
+      name: 'External Hub',
+      url: 'https://hub.example.com',
+      enabled: true,
+      anonymous: true,
+    };
+    const candidate: SearchCandidate = {
+      candidateId: 'ext-1::b1:EPUB',
+      origin: 'external',
+      topSourceId: 'ext-1',
+      topSourceName: 'External Hub',
+      bookId: 'b1',
+      hash: 'hash-b1',
+      title: 'Format Book',
+      authors: ['Author'],
+      format: 'EPUB',
+      availableFormats: ['TXT', 'EPUB'],
+      hasCover: true,
+      size: 4096,
+      tier: 'file',
+      source: extSource,
+    };
+    const initialBook = createExternalBookFromCandidate(candidate, extSource);
+    const onOpenBook = vi.fn();
+
+    render(<BookDetailModal book={initialBook} isOpen onClose={vi.fn()} onOpenBook={onOpenBook} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /Switch Source/ }));
+    const txtBtn = await screen.findByRole('button', { name: 'TXT' });
+    fireEvent.click(txtBtn);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Import & Read' }));
+    await waitFor(() => expect(onOpenBook).toHaveBeenCalledTimes(1));
+
+    const passedBook = onOpenBook.mock.calls[0]![0] as Book;
+    expect(passedBook.format).toBe('TXT');
+    expect(isSyntheticServerBook(passedBook)).toBe(true);
+    expect(getBookRuntimeSourceId(passedBook)).toBe('ext-1');
+    expect(hasServerBookCover(passedBook)).toBe(true);
   });
 });
