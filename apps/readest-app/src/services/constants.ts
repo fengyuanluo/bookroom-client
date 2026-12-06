@@ -36,6 +36,7 @@ import {
   OneDriveSettings,
   ICloudSettings,
 } from '@/types/settings';
+import { getDefaultUpdateChannel } from '@/utils/version';
 import { getDefaultMaxBlockSize, getDefaultMaxInlineSize } from '@/utils/config';
 import { stubTranslation as _ } from '@/utils/misc';
 import { DEFAULT_AI_SETTINGS } from './ai/constants';
@@ -237,7 +238,7 @@ export const DEFAULT_SYSTEM_SETTINGS: Partial<SystemSettings> = {
   openBookInNewWindow: true,
   alwaysShowStatusBar: false,
   autoCheckUpdates: true,
-  updateChannel: 'stable',
+  updateChannel: getDefaultUpdateChannel(),
   screenWakeLock: false,
   autohideCursor: true,
   screenBrightness: -1, // -1~100, -1 for system default

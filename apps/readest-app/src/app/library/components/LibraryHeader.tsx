@@ -2,8 +2,6 @@ import clsx from 'clsx';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { FaChevronDown, FaSearch } from 'react-icons/fa';
 import { MdClose, MdHistory, MdManageSearch } from 'react-icons/md';
-import { PiBooks, PiPlus } from 'react-icons/pi';
-import { PiSelectionAll, PiSelectionAllFill } from 'react-icons/pi';
 import { PiDotsThreeCircle } from 'react-icons/pi';
 import { MdOutlineMenu } from 'react-icons/md';
 import { IoMdCloseCircle } from 'react-icons/io';
@@ -14,7 +12,6 @@ import { useTranslation } from '@/hooks/useTranslation';
 import type { LibrarySearchConfig, LibrarySearchTarget } from '@/types/book';
 import { useLibraryStore } from '@/store/libraryStore';
 import { useSettingsStore } from '@/store/settingsStore';
-import { useSearchSourceStore } from '@/store/searchSourceStore';
 import { useTrafficLight } from '@/hooks/useTrafficLight';
 import { useResponsiveSize } from '@/hooks/useResponsiveSize';
 import useShortcuts from '@/hooks/useShortcuts';
@@ -22,7 +19,7 @@ import WindowButtons from '@/components/WindowButtons';
 import Dropdown from '@/components/Dropdown';
 import BoxedList from '@/components/settings/primitives/BoxedList';
 import SettingLabel from '@/components/settings/primitives/SettingLabel';
-import { getRemoteDisplay, hasActiveExternalSearchSource } from '../utils/remoteDisplay';
+import { getRemoteDisplay } from '../utils/remoteDisplay';
 import {
   addLibrarySearchHistory,
   clearLibrarySearchHistory,
@@ -30,7 +27,6 @@ import {
   removeLibrarySearchHistory,
 } from '../utils/searchHistory';
 import SettingsMenu from './SettingsMenu';
-import ImportMenu from './ImportMenu';
 import LibrarySearchOptionsMenu from './LibrarySearchOptionsMenu';
 import ViewMenu from './ViewMenu';
 
@@ -38,12 +34,6 @@ interface LibraryHeaderProps {
   isSelectMode: boolean;
   isSelectAll: boolean;
   onPullLibrary: () => void;
-  onImportBooksFromFiles: () => void;
-  onImportPastedText?: () => void;
-  onImportBooksFromDirectory?: () => void;
-  onImportFromWebBrowser?: () => void;
-  onOpenCatalogManager: () => void;
-  onOpenServerCatalog?: () => void;
   onToggleSelectMode: () => void;
   onSelectAll: () => void;
   onDeselectAll: () => void;
@@ -60,12 +50,6 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
   isSelectMode,
   isSelectAll,
   onPullLibrary,
-  onImportBooksFromFiles,
-  onImportPastedText,
-  onImportBooksFromDirectory,
-  onImportFromWebBrowser,
-  onOpenCatalogManager,
-  onOpenServerCatalog,
   onToggleSelectMode,
   onSelectAll,
   onDeselectAll,
@@ -82,17 +66,8 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
   const { systemUIVisible, statusBarHeight } = useThemeStore();
   const { currentBookshelf } = useLibraryStore();
   const settings = useSettingsStore((state) => state.settings);
-  const storeSources = useSearchSourceStore((state) => state.sources);
-  const hasEnabledExternalSource = hasActiveExternalSearchSource(
-    storeSources,
-    settings.searchSources,
-  );
 
-  const {
-    currentRemote,
-    label: currentRemoteLabel,
-    Icon: RemoteIcon,
-  } = getRemoteDisplay(settings, _);
+  const { label: currentRemoteLabel, Icon: RemoteIcon } = getRemoteDisplay(settings, _);
 
   const handleOpenLibrarySource = () => {
     const store = useSettingsStore.getState();
@@ -274,7 +249,7 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
               spellCheck='false'
               className={clsx(
                 'window-drag-input search-input input h-9 w-full rounded-full ps-10 sm:h-8',
-                searchTarget === 'text' ? 'pe-20' : searchQuery ? 'pe-28 sm:pe-40' : 'pe-32',
+                searchTarget === 'text' ? 'pe-20' : searchQuery ? 'pe-9' : 'pe-4',
                 'bg-base-300/45 border-0',
                 'font-sans text-sm font-light',
                 'placeholder:text-base-content/50 truncate',
@@ -308,64 +283,26 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
               </div>
             )}
           </div>
-          <div
-            className={clsx(
-              'text-base-content/50 absolute flex items-center gap-1',
-              searchTarget === 'text' ? 'end-14' : 'end-7',
-            )}
-          >
-            {searchQuery && (
+          {searchQuery && (
+            <div
+              className={clsx(
+                'text-base-content/50 absolute flex items-center gap-1',
+                searchTarget === 'text' ? 'end-14' : 'end-3',
+              )}
+            >
               <button
                 type='button'
                 onClick={() => onSearchQueryChange('')}
-                className='text-base-content/40 hover:text-base-content/60 pe-1'
+                className={clsx(
+                  'text-base-content/40 hover:text-base-content/60',
+                  searchTarget === 'text' && 'pe-1',
+                )}
                 aria-label={_('Clear Search')}
               >
                 <IoMdCloseCircle className='h-4 w-4' />
               </button>
-            )}
-            {searchTarget !== 'text' && (
-              <>
-                <span
-                  className={clsx(
-                    'bg-base-content/50 mx-2 h-4 w-[0.5px]',
-                    searchQuery && 'max-sm:hidden',
-                  )}
-                ></span>
-                <Dropdown
-                  label={_('Import Books')}
-                  containerClassName={searchQuery ? 'max-sm:hidden' : undefined}
-                  className={clsx(
-                    'exclude-title-bar-mousedown dropdown-bottom dropdown-center cursor-pointer',
-                  )}
-                  buttonClassName='p-0 h-6 min-h-6 w-6 flex touch-target items-center justify-center bg-transparent!'
-                  toggleButton={<PiPlus role='none' className='m-0.5 h-5 w-5' />}
-                >
-                  <ImportMenu
-                    onImportBooksFromFiles={onImportBooksFromFiles}
-                    onImportPastedText={onImportPastedText}
-                    onImportBooksFromDirectory={onImportBooksFromDirectory}
-                    onImportFromWebBrowser={onImportFromWebBrowser}
-                    onOpenCatalogManager={onOpenCatalogManager}
-                    onOpenServerCatalog={onOpenServerCatalog}
-                  />
-                </Dropdown>
-                <button
-                  type='button'
-                  onClick={onToggleSelectMode}
-                  aria-label={_('Select Books')}
-                  title={_('Select Books')}
-                  className='touch-target focus-visible:ring-base-content/15 ms-3 flex h-8 min-h-8 w-8 items-center justify-center rounded-full focus-visible:outline-hidden focus-visible:ring-2'
-                >
-                  {isSelectMode ? (
-                    <PiSelectionAllFill role='none' className='text-base-content/60 h-6 w-6' />
-                  ) : (
-                    <PiSelectionAll role='none' className='text-base-content/60 h-6 w-6' />
-                  )}
-                </button>
-              </>
-            )}
-          </div>
+            </div>
+          )}
           {showHistory && (
             <div
               ref={historyRef}
@@ -459,23 +396,6 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
           </div>
         ) : (
           <div className='flex h-full shrink-0 items-center gap-x-2 sm:gap-x-3'>
-            {(currentRemote === 'bookroom' || hasEnabledExternalSource) && onOpenServerCatalog && (
-              <button
-                type='button'
-                onClick={onOpenServerCatalog}
-                aria-label={_('Browse Library')}
-                title={_('Browse Library')}
-                className={clsx(
-                  'exclude-title-bar-mousedown eink-bordered border-base-300 bg-base-200/70 hover:bg-base-300/80',
-                  'text-base-content/85 hover:text-base-content hidden h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border text-xs font-medium sm:inline-flex sm:px-2.5',
-                  'transition-colors duration-200 active:scale-[0.98]',
-                  'focus-visible:ring-base-content/25 focus-visible:outline-hidden focus-visible:ring-2',
-                )}
-              >
-                <PiBooks aria-hidden='true' className='h-4 w-4 shrink-0' />
-                <span className='truncate'>{_('Browse Library')}</span>
-              </button>
-            )}
             <button
               type='button'
               onClick={handleOpenLibrarySource}
@@ -505,10 +425,7 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
               buttonClassName='btn btn-ghost h-8 min-h-8 w-8 p-0'
               toggleButton={<MdOutlineMenu role='none' size={iconSize18} />}
             >
-              <SettingsMenu
-                onPullLibrary={onPullLibrary}
-                onOpenServerCatalog={onOpenServerCatalog}
-              />
+              <SettingsMenu onPullLibrary={onPullLibrary} />
             </Dropdown>
             {appService?.hasWindowBar && (
               <WindowButtons

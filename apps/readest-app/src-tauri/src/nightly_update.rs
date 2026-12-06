@@ -5,14 +5,19 @@
 #[cfg(any(desktop, test))]
 use semver::Version;
 
-/// Returns the 10-digit nightly stamp if the prerelease is exactly `YYYYMMDDHH`.
+/// Returns the nightly stamp normalized to 12 digits (`YYYYMMDDHHMM`),
+/// accepting both legacy 10-digit (`YYYYMMDDHH`, scaled by `* 100`) and
+/// 12-digit (`YYYYMMDDHHMM`) numeric prereleases.
 #[cfg(any(desktop, test))]
 fn parse_stamp(v: &Version) -> Option<u64> {
     let pre = v.pre.as_str();
-    if pre.len() == 10 && pre.bytes().all(|b| b.is_ascii_digit()) {
-        pre.parse::<u64>().ok()
-    } else {
-        None
+    if !pre.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    match pre.len() {
+        10 => pre.parse::<u64>().ok().map(|n| n * 100),
+        12 => pre.parse::<u64>().ok(),
+        _ => None,
     }
 }
 
@@ -224,6 +229,19 @@ mod tests {
             ("0.11.4-rc.1", "0.11.4", false),
             ("", "0.11.4", false),
             ("0.11.4", "", false),
+            // 12-digit stamps and 10-digit <-> 12-digit parity
+            ("0.12.26-202612062030", "0.12.26-2026120620", true),
+            ("0.12.26-2026120620", "0.12.26-202612062030", false),
+            ("0.12.26-202612062100", "0.12.26-202612062059", true),
+            ("0.12.26-202612062059", "0.12.26-202612062100", false),
+            ("0.12.26-2026120621", "0.12.26-202612062059", true),
+            ("0.12.26-202612062059", "0.12.26-2026120621", false),
+            ("0.12.26-202612062000", "0.12.26-2026120620", false),
+            ("0.12.26-2026120620", "0.12.26-202612062000", false),
+            ("0.12.26-202612062030", "0.12.26", true),
+            ("0.12.26", "0.12.26-202612062030", false),
+            ("0.12.27", "0.12.26-202612062030", true),
+            ("0.12.26-20261206201", "0.12.26", false),
         ];
         for (cand, cur, want) in cases {
             assert_eq!(

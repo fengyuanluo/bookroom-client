@@ -197,25 +197,22 @@ describe('Bookshelf search tabs, warnings popover, LibraryHeader classes & i18n 
     expect(screen.queryByRole('dialog', { name: 'Skipped sources' })).toBeNull();
   });
 
-  it('uses valid Tailwind width classes for Select All/Deselect and compact mobile search padding in LibraryHeader (CLI-P2-23)', () => {
-    const { container } = render(
-      <LibraryHeader
-        isSelectMode
-        isSelectAll={false}
-        onPullLibrary={vi.fn()}
-        onImportBooksFromFiles={vi.fn()}
-        onOpenCatalogManager={vi.fn()}
-        onToggleSelectMode={vi.fn()}
-        onSelectAll={vi.fn()}
-        onDeselectAll={vi.fn()}
-        searchQuery=''
-        searchTarget='books'
-        searchConfig={{} as never}
-        onSearchConfigChange={vi.fn()}
-        onSearchQueryChange={vi.fn()}
-        onSearchTargetChange={vi.fn()}
-      />,
-    );
+  it('uses valid Tailwind width classes for Select All/Deselect and clean search padding without inline +/Select buttons in LibraryHeader', () => {
+    const props = {
+      isSelectMode: true,
+      isSelectAll: false,
+      onPullLibrary: vi.fn(),
+      onToggleSelectMode: vi.fn(),
+      onSelectAll: vi.fn(),
+      onDeselectAll: vi.fn(),
+      searchQuery: '',
+      searchTarget: 'books' as const,
+      searchConfig: {} as never,
+      onSearchConfigChange: vi.fn(),
+      onSearchQueryChange: vi.fn(),
+      onSearchTargetChange: vi.fn(),
+    };
+    const { container, rerender } = render(<LibraryHeader {...props} />);
 
     const selectAllBtn = screen.getByRole('button', { name: 'Select All' });
     expect(selectAllBtn.className).toContain('min-w-[72px]');
@@ -225,7 +222,17 @@ describe('Bookshelf search tabs, warnings popover, LibraryHeader classes & i18n 
     expect(selectAllBtn.parentElement!.className).not.toContain('w-min-');
 
     const input = container.querySelector('input.search-input')!;
-    expect(input.className).toContain('pe-32');
+    expect(input.className).toContain('pe-4');
+    expect(screen.queryByRole('button', { name: 'Import Books' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Select Books' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Browse Library' })).toBeNull();
+
+    rerender(<LibraryHeader {...props} isSelectMode={false} searchQuery='dune' />);
+    expect(container.querySelector('input.search-input')!.className).toContain('pe-9');
+    expect(screen.getByRole('button', { name: 'Clear Search' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Import Books' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Select Books' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Browse Library' })).toBeNull();
   });
 
   it('ensures zh-TW matches zh-CN keys completely, en pluralizes {{count}} book(s), and zero __STRING_NOT_TRANSLATED__ markers exist (CLI-P2-24)', () => {

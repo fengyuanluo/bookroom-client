@@ -371,6 +371,42 @@ describe('updater', () => {
       expect(mockCheck).not.toHaveBeenCalled(); // isolated from Tauri check()
       expect(mockSetUpdaterWindowVisible).toHaveBeenCalled();
     });
+
+    test('defaults updateChannel to nightly when running a nightly build version', async () => {
+      mockOsType.mockReturnValue('macos');
+      mockOsArch.mockReturnValue('aarch64');
+      mockAppVersion = '0.12.26-202612062000';
+      mockTauriFetch.mockImplementation(async (url: string) =>
+        url.includes('nightly')
+          ? {
+              ok: true,
+              json: async () => ({
+                version: '0.12.26-202612062030',
+                platforms: { 'darwin-aarch64': { url: 'u', signature: 's' } },
+              }),
+            }
+          : {
+              ok: true,
+              json: async () => ({
+                version: '0.12.26',
+                platforms: { 'darwin-aarch64': { url: 'u', signature: 's' } },
+              }),
+            },
+      );
+      mockIsTauriAppPlatform = true;
+
+      const result = await checkForAppUpdates(dummyTranslate, false);
+
+      expect(result).toBe(true);
+      expect(mockCheck).not.toHaveBeenCalled();
+      expect(mockSetUpdaterWindowVisible).toHaveBeenCalledWith(
+        true,
+        '0.12.26-202612062030',
+        '0.12.26-202612062000',
+        true,
+        expect.objectContaining({ version: '0.12.26-202612062030' }),
+      );
+    });
   });
 
   // ── checkAppReleaseNotes ───────────────────────────────────────
@@ -573,6 +609,24 @@ describe('resolveNightlyUpdate', () => {
     );
     const r = await resolveNightlyUpdate('0.11.4', platformKey, fetchFn as never);
     expect(r).toBeNull();
+  });
+
+  test('resolves same-hour 12-digit nightly build over 10-digit and prior-hour 12-digit builds', async () => {
+    const fetchFn = vi.fn(async (url: string) =>
+      url.includes('nightly')
+        ? mkRes({ version: '0.12.26-202612062030', platforms: { [platformKey]: entry } })
+        : mkRes({ version: '0.12.26', platforms: { [platformKey]: entry } }),
+    );
+    const r1 = await resolveNightlyUpdate('0.12.26-2026120620', platformKey, fetchFn as never);
+    expect(r1?.version).toBe('0.12.26-202612062030');
+
+    const fetchHour = vi.fn(async (url: string) =>
+      url.includes('nightly')
+        ? mkRes({ version: '0.12.26-202612062100', platforms: { [platformKey]: entry } })
+        : mkRes({ version: '0.12.26', platforms: { [platformKey]: entry } }),
+    );
+    const r2 = await resolveNightlyUpdate('0.12.26-202612062059', platformKey, fetchHour as never);
+    expect(r2?.version).toBe('0.12.26-202612062100');
   });
 
   test('rejects when both manifests fail to fetch (a failed check, not "no update")', async () => {

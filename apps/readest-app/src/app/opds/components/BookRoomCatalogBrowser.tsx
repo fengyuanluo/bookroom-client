@@ -1,10 +1,13 @@
+'use client';
+
 import clsx from 'clsx';
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { FaSearch } from 'react-icons/fa';
 import { HiOutlineFolder } from 'react-icons/hi';
 import { IoMdCloseCircle } from 'react-icons/io';
+import { IoChevronBack } from 'react-icons/io5';
 import {
-  MdClose,
   MdExpandLess,
   MdExpandMore,
   MdMenuBook,
@@ -14,8 +17,23 @@ import {
 import { PiBooks } from 'react-icons/pi';
 
 import BookCover from '@/components/BookCover';
+import BookDetailModal from '@/components/metadata/BookDetailModal';
+import ModalPortal from '@/components/ModalPortal';
+import Spinner from '@/components/Spinner';
+import { Toast } from '@/components/Toast';
+import WindowButtons from '@/components/WindowButtons';
+import GroupingModal from '@/app/library/components/GroupingModal';
+import ExploreKindGrid, { isBrowsableExploreKind } from '@/app/library/components/ExploreKindGrid';
+import { useBookTransferActions } from '@/app/library/hooks/useBookTransferActions';
+import { useCatalogBookActions } from '@/app/library/hooks/useCatalogBookActions';
+import { useLibraryFileSync } from '@/app/library/hooks/useLibraryFileSync';
+import { useOpenBook } from '@/app/library/hooks/useOpenBook';
 import { useOptionalAuth } from '@/context/AuthContext';
-import { useOptionalEnv } from '@/context/EnvContext';
+import { useEnv } from '@/context/EnvContext';
+import { useLibrary } from '@/hooks/useLibrary';
+import { useTheme } from '@/hooks/useTheme';
+import { useTrafficLight } from '@/hooks/useTrafficLight';
+import { useTransferQueue } from '@/hooks/useTransferQueue';
 import { useTranslation } from '@/hooks/useTranslation';
 import {
   isSupportedServerFormat,
@@ -41,20 +59,29 @@ import {
   type ExploreTarget,
 } from '@/services/bookroom/exploreClient';
 import { listExternalBooks } from '@/services/bookroom/externalClient';
-import { setSearchBookRuntimeData, type AggregatedSearchWork } from '@/services/search/types';
+import {
+  isExternalSearchBook,
+  setSearchBookRuntimeData,
+  type AggregatedSearchWork,
+  type SearchCandidate,
+} from '@/services/search/types';
 import {
   computeWorkKey,
   createExternalBookFromCandidate,
   serverBookToCandidates,
 } from '@/services/search/workGrouping';
+import { hasBookSyncTarget } from '@/services/sync/cloudSyncProvider';
 import { useDeviceControlStore } from '@/store/deviceStore';
 import { useLibraryStore } from '@/store/libraryStore';
 import { useSearchSourceStore } from '@/store/searchSourceStore';
 import { useSettingsStore } from '@/store/settingsStore';
+import { useThemeStore } from '@/store/themeStore';
 import type { Book } from '@/types/book';
 import { formatAuthors, formatBytes, formatTitle } from '@/utils/book';
 import { eventDispatcher } from '@/utils/event';
-import ExploreKindGrid, { isBrowsableExploreKind } from './ExploreKindGrid';
+import { getHorizontalInsetStyle } from '@/utils/insets';
+import { navigateToLogin } from '@/utils/nav';
+import { closeOPDSBrowser } from '../utils/opdsClose';
 
 const CATALOG_FORMATS = ['EPUB', 'PDF', 'MOBI', 'AZW3', 'FB2', 'CBZ', 'TXT'] as const;
 
@@ -71,13 +98,18 @@ const SORT_OPTIONS: ReadonlyArray<{
   { id: 'author:asc', sort: 'author', order: 'asc' },
 ];
 
-export interface ServerCatalogDialogProps {
-  isOpen: boolean;
-  /** True while another modal (e.g. GroupingModal or BookDetailModal) is stacked above this dialog. */
+export interface BookRoomCatalogBrowserProps {
+  /** Override the initial source ID (defaults to `?source=` query param). */
+  initialSourceId?: string;
+  /** True while an external modal is stacked above this browser. */
   suspended?: boolean;
-  onClose: () => void;
-  onAddToShelf: (book: Book) => void;
-  onOpenBook: (book: Book) => void;
+  /** Optional close override; defaults to returning via `closeOPDSBrowser`. */
+  onClose?: () => void;
+  /** Optional custom shelf handler (useful in embedded tests). */
+  onAddToShelf?: (book: Book, candidate?: SearchCandidate) => void;
+  /** Optional custom open-book handler (useful in embedded tests). */
+  onOpenBook?: (book: Book, candidate?: SearchCandidate) => void;
+  /** Optional custom detail-modal handler (useful in embedded tests). */
   onShowDetails?: (book: Book) => void;
 }
 
@@ -143,8 +175,8 @@ function splitSourceGroups(group?: string): string[] {
   return out;
 }
 
-const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
-  isOpen,
+const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
+  initialSourceId,
   suspended = false,
   onClose,
   onAddToShelf,
@@ -155,39 +187,127 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
   const translateRef = useRef(_);
   translateRef.current = _;
   const titleId = useId();
-  const appService = useOptionalEnv()?.appService ?? null;
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const { appService, envConfig } = useEnv();
   const auth = useOptionalAuth();
   const user = auth?.user ?? null;
-  // Subscribe to library changes so shelf badges update immediately after adding a book to a shelf.
-  const libraryBooks = useLibraryStore((s) => s.library);
-  const storeSources = useSearchSourceStore((s) => s.sources);
-  const settingsSources = useSettingsStore((s) => s.settings?.searchSources);
-  const enabledExternalSources = useMemo(() => {
-    const raw = storeSources.length > 0 ? storeSources : (settingsSources ?? []);
-    return raw.filter((s) => !s.deletedAt && s.enabled);
-  }, [storeSources, settingsSources]);
+  const { libraryLoaded } = useLibrary();
+  const { safeAreaInsets, isRoundedWindow, isIPhoneDuo } = useThemeStore();
 
-  const [selectedSourceId, setSelectedSourceId] = useState<string>(() =>
-    user ? PRIMARY_SOURCE_ID : (enabledExternalSources[0]?.id ?? PRIMARY_SOURCE_ID),
+  useTheme({ systemUIVisible: false });
+  useTransferQueue(libraryLoaded);
+  useLibraryFileSync();
+
+  const headerRef = useRef<HTMLElement>(null);
+  const { isTrafficLightVisible } = useTrafficLight(headerRef);
+
+  const libraryBooks = useLibraryStore((s) => s.library);
+  const upsertBook = useLibraryStore((s) => s.upsertBook);
+  const settings = useSettingsStore((s) => s.settings);
+  const storeSources = useSearchSourceStore((s) => s.sources);
+  const settingsSources = settings?.searchSources;
+
+  const [openingBook, setOpeningBook] = useState(false);
+  const [, setBooksTransferProgress] = useState<Record<string, number>>({});
+  const { handleBookUpload, handleBookDownload } = useBookTransferActions(
+    envConfig,
+    appService,
+    upsertBook,
+    setBooksTransferProgress,
   );
-  const selectedExternalSource = useMemo(
-    () => enabledExternalSources.find((s) => s.id === selectedSourceId),
-    [enabledExternalSources, selectedSourceId],
-  );
-  const isExternalSelected = selectedSourceId !== PRIMARY_SOURCE_ID && !!selectedExternalSource;
+  const { openBook: openPrimaryBook } = useOpenBook({
+    setLoading: setOpeningBook,
+    handleBookDownload,
+  });
+  const {
+    showDetailsBook,
+    shelfBook,
+    setShelfBook,
+    shelfModalLibraryBooks,
+    handleShowDetailsBook,
+    handleCloseDetailsBook,
+    handleOpenExternalOrPrimaryBook,
+    handleAddToShelf,
+    handleCancelShelfBook,
+    handleConfirmShelfBook,
+  } = useCatalogBookActions({
+    appService,
+    envConfig,
+    user,
+    libraryBooks,
+    upsertBook,
+    openPrimaryBook,
+  });
 
   useEffect(() => {
-    if (selectedSourceId === PRIMARY_SOURCE_ID && !user && enabledExternalSources[0]) {
-      setSelectedSourceId(enabledExternalSources[0].id);
-    } else if (
+    if (!libraryLoaded || settingsSources === undefined) return;
+    void useSearchSourceStore.getState().loadSearchSources(envConfig);
+  }, [libraryLoaded, settingsSources, envConfig]);
+
+  const nonDeletedSources = useMemo(() => {
+    const raw = storeSources.length > 0 ? storeSources : (settingsSources ?? []);
+    return raw.filter((s) => !s.deletedAt);
+  }, [storeSources, settingsSources]);
+
+  const enabledExternalSources = useMemo(
+    () => nonDeletedSources.filter((s) => s.enabled),
+    [nonDeletedSources],
+  );
+
+  const sourceParam = initialSourceId ?? searchParams?.get('source') ?? '';
+  const [userSelectedSourceId, setUserSelectedSourceId] = useState<string | null>(null);
+
+  const selectedSourceId = useMemo(() => {
+    if (userSelectedSourceId) return userSelectedSourceId;
+    if (sourceParam === PRIMARY_SOURCE_ID) return PRIMARY_SOURCE_ID;
+    if (sourceParam && nonDeletedSources.some((s) => s.id === sourceParam)) {
+      return sourceParam;
+    }
+    if (sourceParam) return sourceParam;
+    return user ? PRIMARY_SOURCE_ID : (enabledExternalSources[0]?.id ?? PRIMARY_SOURCE_ID);
+  }, [userSelectedSourceId, sourceParam, nonDeletedSources, user, enabledExternalSources]);
+
+  const selectableExternalSources = useMemo(() => {
+    if (
       selectedSourceId !== PRIMARY_SOURCE_ID &&
       !enabledExternalSources.some((s) => s.id === selectedSourceId)
     ) {
-      setSelectedSourceId(
-        user ? PRIMARY_SOURCE_ID : (enabledExternalSources[0]?.id ?? PRIMARY_SOURCE_ID),
-      );
+      const explicit = nonDeletedSources.find((s) => s.id === selectedSourceId);
+      if (explicit) return [explicit, ...enabledExternalSources];
     }
-  }, [selectedSourceId, user, enabledExternalSources]);
+    return enabledExternalSources;
+  }, [selectedSourceId, enabledExternalSources, nonDeletedSources]);
+
+  const selectedExternalSource = useMemo(
+    () => nonDeletedSources.find((s) => s.id === selectedSourceId),
+    [nonDeletedSources, selectedSourceId],
+  );
+  const isExternalSelected = selectedSourceId !== PRIMARY_SOURCE_ID && !!selectedExternalSource;
+  const waitingForExplicitExternalSource = Boolean(
+    !libraryLoaded &&
+      !userSelectedSourceId &&
+      sourceParam &&
+      sourceParam !== PRIMARY_SOURCE_ID &&
+      !selectedExternalSource,
+  );
+  const missingExplicitExternalSource = Boolean(
+    libraryLoaded &&
+      selectedSourceId &&
+      selectedSourceId !== PRIMARY_SOURCE_ID &&
+      !selectedExternalSource,
+  );
+
+  const handleChangeTopSource = useCallback((nextSourceId: string) => {
+    setUserSelectedSourceId(nextSourceId);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      if (url.searchParams.get('protocol') === 'bookroom') {
+        url.searchParams.set('source', nextSourceId);
+        window.history.replaceState({}, '', url.toString());
+      }
+    }
+  }, []);
 
   const activeTarget = useMemo<ExploreTarget>(() => {
     if (isExternalSelected && selectedExternalSource) {
@@ -263,31 +383,41 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
     return () => clearTimeout(timer);
   }, [queryInput, appliedQuery]);
 
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+  const handleClose = useCallback(() => {
+    if (onClose) {
+      onClose();
+    } else {
+      closeOPDSBrowser(router, searchParams);
+    }
+  }, [onClose, router, searchParams]);
+
+  const handleCloseRef = useRef(handleClose);
+  handleCloseRef.current = handleClose;
+
+  const isTopModalOpen = suspended || Boolean(showDetailsBook) || Boolean(shelfBook);
 
   // Close on Escape unless a child modal is stacked on top.
   useEffect(() => {
-    if (!isOpen || suspended) return;
+    if (isTopModalOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         if (event.isComposing || event.keyCode === 229) return;
         event.preventDefault();
         event.stopPropagation();
         event.stopImmediatePropagation();
-        onCloseRef.current();
+        handleCloseRef.current();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, suspended]);
+  }, [isTopModalOpen]);
 
-  // Intercept Android hardware/gesture Back key while this dialog is topmost.
+  // Intercept Android hardware/gesture Back key while this view is topmost.
   useEffect(() => {
-    if (!isOpen || suspended || !appService?.isAndroidApp) return;
+    if (isTopModalOpen || !appService?.isAndroidApp) return;
     const handleNativeKeyDown = (event: CustomEvent) => {
       if (event.detail?.keyName === 'Back') {
-        onCloseRef.current();
+        handleCloseRef.current();
         return true;
       }
       return false;
@@ -300,7 +430,7 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
       releaseBackKeyInterception();
       eventDispatcher.offSync('native-key-down', handleNativeKeyDown);
     };
-  }, [isOpen, suspended, appService?.isAndroidApp]);
+  }, [isTopModalOpen, appService?.isAndroidApp]);
 
   const buildExternalCatalogBook = useCallback(
     (item: ServerBook): Book => {
@@ -350,9 +480,13 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
     [selectedExternalSource],
   );
 
-  // Step 1: Discover unified explore catalog whenever dialog opens or top-level source switches.
+  // Step 1: Discover unified explore catalog whenever source settles or switches.
   useEffect(() => {
-    if (!isOpen) return;
+    if (waitingForExplicitExternalSource || missingExplicitExternalSource) {
+      setCatalogResolved(false);
+      setCatalogLoading(false);
+      return;
+    }
 
     loadMoreControllerRef.current?.abort();
     loadMoreControllerRef.current = null;
@@ -445,7 +579,12 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
     return () => {
       controller.abort();
     };
-  }, [isOpen, activeTarget, catalogReloadNonce]);
+  }, [
+    waitingForExplicitExternalSource,
+    missingExplicitExternalSource,
+    activeTarget,
+    catalogReloadNonce,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -586,19 +725,12 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
 
   // Lazy-fetch kinds when selecting a sub-source with hasKinds=true and no cached kinds yet.
   useEffect(() => {
-    if (!isOpen || !catalogResolved || !exploreCatalog || !activeSubSource) return;
+    if (!catalogResolved || !exploreCatalog || !activeSubSource) return;
     if (!activeSubSource.hasKinds) return;
     if (kindsBySource.has(activeSubSource.id)) return;
 
     void fetchKindsForSubSource(activeSubSource, false);
-  }, [
-    isOpen,
-    catalogResolved,
-    exploreCatalog,
-    activeSubSource,
-    kindsBySource,
-    fetchKindsForSubSource,
-  ]);
+  }, [catalogResolved, exploreCatalog, activeSubSource, kindsBySource, fetchKindsForSubSource]);
 
   const handleSelectSubSource = useCallback(
     (nextSourceId: string) => {
@@ -725,8 +857,6 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
         const key = kind.title || kind.id;
         if (key) nextValues[key] = newValue;
       }
-      // Stage optimistic control values for the UI without triggering GET /explore/books
-      // until POST /action resolves and commits server-updated InfoMap values.
       setPendingKindValuesBySource((prev) => {
         const next = new Map(prev);
         next.set(targetSourceId, nextValues);
@@ -935,7 +1065,6 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
     ],
   );
 
-  // Determine whether current sub-source requires waiting for kinds or selecting a URL kind.
   const waitingForKinds = Boolean(
     exploreCatalog && activeSubSource?.hasKinds && !kindsBySource.has(activeSubSource.id),
   );
@@ -949,7 +1078,9 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
 
   // Fetch page 1 whenever catalog settles or filters/sort/search/kind change.
   useEffect(() => {
-    if (!isOpen || !catalogResolved) return;
+    if (waitingForExplicitExternalSource || missingExplicitExternalSource || !catalogResolved) {
+      return;
+    }
     if (waitingForKinds || kindsLoading) return;
 
     if (missingPassthroughKind) {
@@ -1026,7 +1157,8 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
       controller.abort();
     };
   }, [
-    isOpen,
+    waitingForExplicitExternalSource,
+    missingExplicitExternalSource,
     catalogResolved,
     waitingForKinds,
     kindsLoading,
@@ -1127,7 +1259,6 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
   // Trigger 1: IntersectionObserver sentinel (`rootMargin: '400px 0px'`).
   useEffect(() => {
     if (
-      !isOpen ||
       !nextCursor ||
       loadingMore ||
       loading ||
@@ -1152,28 +1283,11 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
     );
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [
-    isOpen,
-    nextCursor,
-    loadingMore,
-    loading,
-    catalogLoading,
-    error,
-    loadMoreError,
-    handleLoadMore,
-  ]);
+  }, [nextCursor, loadingMore, loading, catalogLoading, error, loadMoreError, handleLoadMore]);
 
   // Trigger 2: Post-render viewport-fill check when short pages don't fill the scroll container yet.
   useEffect(() => {
-    if (
-      !isOpen ||
-      !nextCursor ||
-      loadingMore ||
-      loading ||
-      catalogLoading ||
-      error ||
-      loadMoreError
-    ) {
+    if (!nextCursor || loadingMore || loading || catalogLoading || error || loadMoreError) {
       return;
     }
     const root = scrollContainerRef.current;
@@ -1182,7 +1296,6 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
       handleLoadMore();
     }
   }, [
-    isOpen,
     nextCursor,
     loadingMore,
     loading,
@@ -1224,8 +1337,6 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
     }
   };
 
-  if (!isOpen) return null;
-
   const hasFilters = Boolean(
     appliedQuery ||
       formatFilter ||
@@ -1256,60 +1367,107 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
     }
   };
 
+  const triggerShowDetails = (book: Book) => {
+    if (onShowDetails) {
+      onShowDetails(book);
+    } else {
+      handleShowDetailsBook(book);
+    }
+  };
+
+  const triggerAddToShelf = (book: Book) => {
+    if (onAddToShelf) {
+      onAddToShelf(book);
+    } else {
+      void handleAddToShelf(book);
+    }
+  };
+
+  const triggerReadBook = (book: Book) => {
+    if (onOpenBook) {
+      onClose?.();
+      onOpenBook(book);
+    } else {
+      void handleOpenExternalOrPrimaryBook(book);
+    }
+  };
+
+  const isWebPwa = appService?.appPlatform === 'web' && appService.hasSafeAreaInset;
+
   return (
     <div
-      className='fixed inset-0 z-40 flex items-center justify-center bg-black/45 p-2 sm:p-4'
-      onClick={(event) => {
-        if (event.target === event.currentTarget && !suspended) onClose();
-      }}
+      className={clsx(
+        'bg-base-100 text-base-content flex h-dvh select-none flex-col overflow-hidden',
+        appService?.hasRoundedWindow && isRoundedWindow && 'window-border rounded-window',
+      )}
     >
+      {/* Full-screen Header matching OPDSBrowser */}
       <div
-        role='dialog'
-        aria-modal='true'
-        aria-labelledby={titleId}
-        className={clsx(
-          'eink-bordered border-base-300 bg-base-100 text-base-content',
-          'flex max-h-[92dvh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border shadow-2xl sm:max-h-[88dvh]',
-        )}
+        className={clsx('top-0 z-40 w-full', isWebPwa ? 'bg-base-100 sticky' : 'relative')}
+        style={{
+          paddingTop: `${safeAreaInsets?.top || 0}px`,
+          ...getHorizontalInsetStyle(safeAreaInsets, isIPhoneDuo),
+        }}
       >
-        {/* Header */}
-        <div className='border-base-300 flex shrink-0 items-center justify-between gap-3 border-b px-4 py-3 sm:px-5'>
-          <div className='flex min-w-0 items-center gap-2.5'>
+        <header
+          ref={headerRef}
+          className={clsx(
+            'navbar border-base-300 min-h-0 border-b px-2',
+            'flex h-[48px] w-full items-center justify-between gap-2',
+            appService?.isMobile ? '' : 'bg-base-100',
+          )}
+        >
+          <div
+            className={clsx('flex min-w-0 items-center gap-2', isTrafficLightVisible && 'pl-16!')}
+          >
+            <button
+              type='button'
+              onClick={handleClose}
+              aria-label={_('Back')}
+              title={_('Back')}
+              className='btn btn-ghost btn-sm exclude-title-bar-mousedown shrink-0 px-1.5'
+            >
+              <IoChevronBack className='h-5 w-5' />
+            </button>
             <PiBooks aria-hidden='true' className='text-base-content/75 h-5 w-5 shrink-0' />
-            <h2 id={titleId} className='truncate text-base font-semibold sm:text-lg'>
+            <h1 id={titleId} className='truncate text-base font-semibold sm:text-lg'>
               {isExternalSelected && selectedExternalSource
                 ? selectedExternalSource.name
                 : _('BookRoom Library')}
-            </h2>
-            {!loading && !catalogLoading && !error && (
-              <span className='badge badge-ghost text-base-content/70 shrink-0 text-xs tabular-nums'>
-                {_('{{count}} book(s)', { count: Math.max(total, resolvedRows.length) })}
-              </span>
-            )}
+            </h1>
+            {!loading &&
+              !catalogLoading &&
+              !waitingForExplicitExternalSource &&
+              !missingExplicitExternalSource &&
+              !error && (
+                <span className='badge badge-ghost text-base-content/70 shrink-0 text-xs tabular-nums'>
+                  {_('{{count}} book(s)', { count: Math.max(total, resolvedRows.length) })}
+                </span>
+              )}
           </div>
-          <button
-            type='button'
-            onClick={onClose}
-            aria-label={_('Close')}
-            title={_('Close')}
-            className='btn btn-ghost btn-circle h-9 min-h-9 w-9 p-0'
-          >
-            <MdClose aria-hidden='true' className='h-5 w-5' />
-          </button>
-        </div>
+          <WindowButtons
+            className='window-buttons flex h-full shrink-0 items-center'
+            headerRef={headerRef}
+            onClose={handleClose}
+          />
+        </header>
+      </div>
 
-        {/* Filter & Search Toolbar */}
+      {/* Filter & Search Toolbar */}
+      {!missingExplicitExternalSource && !waitingForExplicitExternalSource && (
         <div className='border-base-300/70 bg-base-200/40 flex max-h-[50dvh] shrink-0 flex-col gap-2 overflow-y-auto border-b px-4 py-2.5 sm:max-h-none sm:overflow-visible sm:px-5 sm:py-3'>
           <div className='flex flex-wrap items-center gap-2'>
-            {enabledExternalSources.length > 0 && (
+            {selectableExternalSources.length > 0 && (
               <select
                 aria-label={_('Browse source')}
                 value={selectedSourceId}
-                onChange={(e) => setSelectedSourceId(e.target.value)}
+                onChange={(e) => handleChangeTopSource(e.target.value)}
                 className='select select-bordered select-sm bg-base-100 h-9 min-w-0 max-w-full rounded-lg text-xs sm:max-w-[14rem] sm:text-sm'
               >
-                {user && <option value={PRIMARY_SOURCE_ID}>{_('Main Library')}</option>}
-                {enabledExternalSources.map((src) => (
+                {(user || selectedSourceId === PRIMARY_SOURCE_ID) && (
+                  <option value={PRIMARY_SOURCE_ID}>{_('Main Library')}</option>
+                )}
+                {selectableExternalSources.map((src) => (
                   <option key={src.id} value={src.id}>
                     {src.name}
                   </option>
@@ -1541,7 +1699,7 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
             </div>
           )}
 
-          {/* ExploreKindGrid Panel (Quick Chips in Library Mode or Full Legado-E/MD3 Controls in Pass-Through Mode) */}
+          {/* ExploreKindGrid Panel */}
           {showKindsSection && kindsExpanded && (
             <div className='border-base-300/60 bg-base-100/70 max-h-[28dvh] overflow-y-auto rounded-xl border p-2 sm:max-h-52'>
               {kindsLoading && currentKinds.length === 0 ? (
@@ -1584,17 +1742,44 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
             </div>
           )}
         </div>
+      )}
 
-        {/* Content */}
-        <div ref={scrollContainerRef} className='min-h-[12rem] flex-1 overflow-y-auto p-4 sm:p-5'>
-          {(loading || catalogLoading) && resolvedRows.length === 0 ? (
-            <div className='flex min-h-48 flex-col items-center justify-center gap-3 text-center'>
-              <span className='loading loading-spinner loading-md' aria-hidden='true' />
-              <p className='text-base-content/65 text-sm'>{_('Loading BookRoom library…')}</p>
-            </div>
-          ) : error && resolvedRows.length === 0 ? (
-            <div className='flex min-h-48 flex-col items-center justify-center gap-3 text-center'>
-              <p className='text-base-content/75 max-w-md text-sm'>{error}</p>
+      {/* Content */}
+      <main
+        ref={scrollContainerRef}
+        className='min-h-0 flex-1 overflow-y-auto p-4 sm:p-5'
+        style={getHorizontalInsetStyle(safeAreaInsets, isIPhoneDuo)}
+      >
+        {missingExplicitExternalSource ? (
+          <div className='flex min-h-48 flex-col items-center justify-center gap-3 text-center'>
+            <p className='text-base-content/75 max-w-md text-sm'>{_('Search source not found.')}</p>
+            <button
+              type='button'
+              onClick={handleClose}
+              className='btn btn-outline btn-sm rounded-lg'
+            >
+              {_('Go Back')}
+            </button>
+          </div>
+        ) : waitingForExplicitExternalSource ||
+          ((loading || catalogLoading) && resolvedRows.length === 0) ? (
+          <div className='flex min-h-48 flex-col items-center justify-center gap-3 text-center'>
+            <span className='loading loading-spinner loading-md' aria-hidden='true' />
+            <p className='text-base-content/65 text-sm'>{_('Loading BookRoom library…')}</p>
+          </div>
+        ) : error && resolvedRows.length === 0 ? (
+          <div className='flex min-h-48 flex-col items-center justify-center gap-3 text-center'>
+            <p className='text-base-content/75 max-w-md text-sm'>{error}</p>
+            <div className='flex flex-wrap items-center justify-center gap-2'>
+              {!isExternalSelected && !user && (
+                <button
+                  type='button'
+                  onClick={() => navigateToLogin(router)}
+                  className='btn btn-primary btn-sm rounded-lg'
+                >
+                  {_('Sign in to BookRoom')}
+                </button>
+              )}
               <button
                 type='button'
                 onClick={() => {
@@ -1611,147 +1796,152 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
                 {_('Retry')}
               </button>
             </div>
-          ) : resolvedRows.length === 0 ? (
-            <div className='flex min-h-48 flex-col items-center justify-center gap-3 text-center'>
-              <PiBooks aria-hidden='true' className='text-base-content/40 h-10 w-10' />
-              <p className='text-base-content/70 text-sm'>
-                {missingPassthroughKind
-                  ? _('Select a category to browse books.')
-                  : hasFilters
-                    ? _('No matching books found in BookRoom library.')
-                    : _('The BookRoom library has no books yet.')}
-              </p>
-              {hasFilters && (
-                <button
-                  type='button'
-                  onClick={handleClearFilters}
-                  className='btn btn-outline btn-sm rounded-lg'
+          </div>
+        ) : resolvedRows.length === 0 ? (
+          <div className='flex min-h-48 flex-col items-center justify-center gap-3 text-center'>
+            <PiBooks aria-hidden='true' className='text-base-content/40 h-10 w-10' />
+            <p className='text-base-content/70 text-sm'>
+              {missingPassthroughKind
+                ? _('Select a category to browse books.')
+                : hasFilters
+                  ? _('No matching books found in BookRoom library.')
+                  : _('The BookRoom library has no books yet.')}
+            </p>
+            {hasFilters && (
+              <button
+                type='button'
+                onClick={handleClearFilters}
+                className='btn btn-outline btn-sm rounded-lg'
+              >
+                {_('Clear filters')}
+              </button>
+            )}
+          </div>
+        ) : (
+          <>
+            <div className='mx-auto grid max-w-6xl grid-cols-1 gap-3 md:grid-cols-2'>
+              {resolvedRows.map(({ item, book, shelfName }, index) => (
+                <div
+                  key={`${item.hash}:${item.source?.id ?? ''}:${index}`}
+                  className={clsx(
+                    'eink-bordered border-base-300/80 bg-base-200/40 hover:bg-base-200/75',
+                    'flex gap-3 rounded-xl border p-3 transition-colors duration-150',
+                  )}
                 >
-                  {_('Clear filters')}
-                </button>
-              )}
-            </div>
-          ) : (
-            <>
-              <div className='grid grid-cols-1 gap-3 md:grid-cols-2'>
-                {resolvedRows.map(({ item, book, shelfName }, index) => (
-                  <div
-                    key={`${item.hash}:${item.source?.id ?? ''}:${index}`}
-                    className={clsx(
-                      'eink-bordered border-base-300/80 bg-base-200/40 hover:bg-base-200/75',
-                      'flex gap-3 rounded-xl border p-3 transition-colors duration-150',
-                    )}
-                  >
-                    <button
-                      type='button'
-                      onClick={() => (onShowDetails ? onShowDetails(book) : onOpenBook(book))}
-                      aria-label={formatTitle(book.title)}
-                      className='aspect-[28/41] w-14 shrink-0 overflow-hidden rounded-md shadow-xs sm:w-16'
-                    >
-                      <BookCover mode='list' book={book} />
-                    </button>
-
-                    <div className='flex min-w-0 flex-1 flex-col justify-between gap-2'>
-                      <div className='min-w-0'>
-                        <button
-                          type='button'
-                          onClick={() => (onShowDetails ? onShowDetails(book) : onOpenBook(book))}
-                          className='hover:text-primary line-clamp-2 w-full text-start text-sm font-semibold leading-snug break-words transition-colors'
-                        >
-                          {formatTitle(book.title) || _('Untitled')}
-                        </button>
-                        <p className='text-base-content/65 mt-0.5 line-clamp-1 text-xs'>
-                          {formatAuthors(book.author, book.primaryLanguage) || _('Unknown')}
-                        </p>
-                        <div className='mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]'>
-                          <span className='badge badge-ghost badge-xs px-1.5 py-0.5 font-medium'>
-                            {item.format}
-                          </span>
-                          {item.size > 0 && (
-                            <span className='text-base-content/55 tabular-nums'>
-                              {formatBytes(item.size)}
-                            </span>
-                          )}
-                          {item.cached && (
-                            <span className='badge badge-ghost badge-xs px-1.5 py-0.5 font-medium'>
-                              {_('Cached')}
-                            </span>
-                          )}
-                          {item.chapterCount != null && item.chapterCount > 0 && (
-                            <span className='text-base-content/55 tabular-nums'>
-                              {_('{{count}} ch', { count: item.chapterCount })}
-                            </span>
-                          )}
-                          {item.source?.name && (
-                            <span className='text-base-content/60 max-w-36 truncate'>
-                              {item.source.name}
-                            </span>
-                          )}
-                          {shelfName && (
-                            <span
-                              title={shelfName}
-                              className='badge badge-outline badge-xs text-base-content/80 inline-flex max-w-44 items-center gap-1 truncate px-1.5 py-0.5'
-                            >
-                              <HiOutlineFolder aria-hidden='true' className='h-3 w-3 shrink-0' />
-                              <span className='truncate'>{shelfName}</span>
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className='flex flex-wrap items-center gap-2'>
-                        <button
-                          type='button'
-                          onClick={() => onAddToShelf(book)}
-                          className={clsx(
-                            'btn btn-xs h-8 min-h-8 gap-1 rounded-lg px-2.5 text-xs font-medium',
-                            shelfName ? 'btn-outline eink-bordered' : 'btn-primary',
-                          )}
-                        >
-                          <MdOutlineCreateNewFolder aria-hidden='true' className='h-3.5 w-3.5' />
-                          <span>{shelfName ? _('Change Shelf') : _('Add to Shelf')}</span>
-                        </button>
-                        <button
-                          type='button'
-                          onClick={() => {
-                            onClose();
-                            onOpenBook(book);
-                          }}
-                          className='btn btn-ghost btn-xs h-8 min-h-8 gap-1 rounded-lg px-2.5 text-xs font-medium'
-                        >
-                          <MdMenuBook aria-hidden='true' className='h-3.5 w-3.5' />
-                          <span>{_('Read')}</span>
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-              <div ref={loadMoreSentinelRef} aria-hidden='true' className='h-4 w-full' />
-              {loadingMore && (
-                <div className='text-base-content/65 flex items-center justify-center gap-2 py-2 text-xs'>
-                  <span className='loading loading-spinner loading-xs' aria-hidden='true' />
-                  <span>{_('Loading more…')}</span>
-                </div>
-              )}
-              {loadMoreError && !loadingMore && (
-                <div className='flex flex-wrap items-center justify-center gap-2 py-2 text-xs'>
-                  <span className='text-error'>{loadMoreError}</span>
                   <button
                     type='button'
-                    onClick={handleLoadMore}
-                    className='btn btn-outline btn-xs eink-bordered rounded-lg'
+                    onClick={() => triggerShowDetails(book)}
+                    aria-label={formatTitle(book.title)}
+                    className='aspect-[28/41] w-14 shrink-0 overflow-hidden rounded-md shadow-xs sm:w-16'
                   >
-                    {_('Retry')}
+                    <BookCover mode='list' book={book} />
                   </button>
-                </div>
-              )}
-            </>
-          )}
-        </div>
 
-        {/* Footer Pagination */}
-        <div className='border-base-300 bg-base-100 flex shrink-0 flex-wrap items-center justify-between gap-2 border-t px-4 py-3 text-xs sm:px-5'>
+                  <div className='flex min-w-0 flex-1 flex-col justify-between gap-2'>
+                    <div className='min-w-0'>
+                      <button
+                        type='button'
+                        onClick={() => triggerShowDetails(book)}
+                        className='hover:text-primary line-clamp-2 w-full text-start text-sm font-semibold leading-snug break-words transition-colors'
+                      >
+                        {formatTitle(book.title) || _('Untitled')}
+                      </button>
+                      <p className='text-base-content/65 mt-0.5 line-clamp-1 text-xs'>
+                        {formatAuthors(book.author, book.primaryLanguage) || _('Unknown')}
+                      </p>
+                      <div className='mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]'>
+                        <span className='badge badge-ghost badge-xs px-1.5 py-0.5 font-medium'>
+                          {item.format}
+                        </span>
+                        {item.size > 0 && (
+                          <span className='text-base-content/55 tabular-nums'>
+                            {formatBytes(item.size)}
+                          </span>
+                        )}
+                        {item.cached && (
+                          <span className='badge badge-ghost badge-xs px-1.5 py-0.5 font-medium'>
+                            {_('Cached')}
+                          </span>
+                        )}
+                        {item.chapterCount != null && item.chapterCount > 0 && (
+                          <span className='text-base-content/55 tabular-nums'>
+                            {_('{{count}} ch', { count: item.chapterCount })}
+                          </span>
+                        )}
+                        {item.source?.name && (
+                          <span className='text-base-content/60 max-w-36 truncate'>
+                            {item.source.name}
+                          </span>
+                        )}
+                        {shelfName && (
+                          <span
+                            title={shelfName}
+                            className='badge badge-outline badge-xs text-base-content/80 inline-flex max-w-44 items-center gap-1 truncate px-1.5 py-0.5'
+                          >
+                            <HiOutlineFolder aria-hidden='true' className='h-3 w-3 shrink-0' />
+                            <span className='truncate'>{shelfName}</span>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className='flex flex-wrap items-center gap-2'>
+                      <button
+                        type='button'
+                        onClick={() => triggerAddToShelf(book)}
+                        className={clsx(
+                          'btn btn-xs h-8 min-h-8 gap-1 rounded-lg px-2.5 text-xs font-medium',
+                          shelfName ? 'btn-outline eink-bordered' : 'btn-primary',
+                        )}
+                      >
+                        <MdOutlineCreateNewFolder aria-hidden='true' className='h-3.5 w-3.5' />
+                        <span>{shelfName ? _('Change Shelf') : _('Add to Shelf')}</span>
+                      </button>
+                      <button
+                        type='button'
+                        onClick={() => triggerReadBook(book)}
+                        className='btn btn-ghost btn-xs h-8 min-h-8 gap-1 rounded-lg px-2.5 text-xs font-medium'
+                      >
+                        <MdMenuBook aria-hidden='true' className='h-3.5 w-3.5' />
+                        <span>{_('Read')}</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div ref={loadMoreSentinelRef} aria-hidden='true' className='h-4 w-full' />
+            {loadingMore && (
+              <div className='text-base-content/65 flex items-center justify-center gap-2 py-2 text-xs'>
+                <span className='loading loading-spinner loading-xs' aria-hidden='true' />
+                <span>{_('Loading more…')}</span>
+              </div>
+            )}
+            {loadMoreError && !loadingMore && (
+              <div className='flex flex-wrap items-center justify-center gap-2 py-2 text-xs'>
+                <span className='text-error'>{loadMoreError}</span>
+                <button
+                  type='button'
+                  onClick={handleLoadMore}
+                  className='btn btn-outline btn-xs eink-bordered rounded-lg'
+                >
+                  {_('Retry')}
+                </button>
+              </div>
+            )}
+          </>
+        )}
+      </main>
+
+      {/* Footer Pagination */}
+      {!missingExplicitExternalSource && !waitingForExplicitExternalSource && (
+        <footer
+          className='border-base-300 bg-base-100 flex shrink-0 flex-wrap items-center justify-between gap-2 border-t px-4 py-3 text-xs sm:px-5'
+          style={{
+            paddingBottom: `${(safeAreaInsets?.bottom || 0) + 12}px`,
+            ...getHorizontalInsetStyle(safeAreaInsets, isIPhoneDuo),
+          }}
+        >
           <span className='text-base-content/65 tabular-nums'>
             {resolvedRows.length > 0
               ? _('Showing {{shown}} of {{total}} books', {
@@ -1779,10 +1969,52 @@ const ServerCatalogDialog: React.FC<ServerCatalogDialogProps> = ({
               )}
             </button>
           )}
+        </footer>
+      )}
+
+      {showDetailsBook && (
+        <ModalPortal showOverlay={false}>
+          <BookDetailModal
+            isOpen={!!showDetailsBook}
+            suspended={!!shelfBook}
+            book={showDetailsBook}
+            onClose={handleCloseDetailsBook}
+            handleBookUpload={
+              !isExternalSearchBook(showDetailsBook) && hasBookSyncTarget(settings, showDetailsBook)
+                ? handleBookUpload
+                : undefined
+            }
+            handleBookDownload={handleBookDownload}
+            onAddToShelf={handleAddToShelf}
+            onOpenBook={(book, candidate) => {
+              void handleOpenExternalOrPrimaryBook(book, candidate);
+            }}
+          />
+        </ModalPortal>
+      )}
+
+      {shelfBook && (
+        <ModalPortal>
+          <GroupingModal
+            libraryBooks={shelfModalLibraryBooks}
+            selectedBooks={[shelfBook.hash]}
+            parentGroupName={''}
+            onConfirmGrouping={handleConfirmShelfBook}
+            onCancel={handleCancelShelfBook}
+            onConfirm={() => setShelfBook(null)}
+          />
+        </ModalPortal>
+      )}
+
+      {openingBook && (
+        <div className='fixed inset-0 z-50 flex items-center justify-center'>
+          <Spinner loading />
         </div>
-      </div>
+      )}
+
+      <Toast />
     </div>
   );
 };
 
-export default ServerCatalogDialog;
+export default BookRoomCatalogBrowser;

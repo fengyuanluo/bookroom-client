@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import ServerCatalogDialog from '@/app/library/components/ServerCatalogDialog';
+import BookRoomCatalogBrowser from '@/app/opds/components/BookRoomCatalogBrowser';
 import { isExternalSearchBook } from '@/services/search/types';
 import { useLibraryStore } from '@/store/libraryStore';
 import { useSearchSourceStore } from '@/store/searchSourceStore';
@@ -16,12 +16,40 @@ const h = vi.hoisted(() => ({
     isAdmin: boolean;
     createdAt: string;
   } | null,
+  searchParams: new URLSearchParams('protocol=bookroom'),
   getExploreCatalog: vi.fn(),
   getExploreKinds: vi.fn(),
   runExploreAction: vi.fn(),
   listExploreBooks: vi.fn(),
   listLibraryBooks: vi.fn(),
   listExternalBooks: vi.fn(),
+}));
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
+  useSearchParams: () => h.searchParams,
+}));
+
+vi.mock('@/context/EnvContext', () => ({
+  useEnv: () => ({ envConfig: { getAppService: async () => null }, appService: null }),
+}));
+
+vi.mock('@/hooks/useTheme', () => ({ useTheme: () => {} }));
+vi.mock('@/hooks/useLibrary', () => ({ useLibrary: () => ({ libraryLoaded: true }) }));
+vi.mock('@/hooks/useTransferQueue', () => ({ useTransferQueue: () => {} }));
+vi.mock('@/app/library/hooks/useLibraryFileSync', () => ({ useLibraryFileSync: () => {} }));
+vi.mock('@/hooks/useTrafficLight', () => ({
+  useTrafficLight: () => ({ isTrafficLightVisible: false }),
+}));
+vi.mock('@/components/WindowButtons', () => ({ default: () => null }));
+vi.mock('@/store/themeStore', () => ({
+  useThemeStore: () => ({ safeAreaInsets: null, isRoundedWindow: false, isIPhoneDuo: false }),
+}));
+vi.mock('@/app/library/hooks/useBookTransferActions', () => ({
+  useBookTransferActions: () => ({ handleBookUpload: vi.fn(), handleBookDownload: vi.fn() }),
+}));
+vi.mock('@/app/library/hooks/useOpenBook', () => ({
+  useOpenBook: () => ({ openBook: vi.fn() }),
 }));
 
 vi.mock('@/hooks/useTranslation', () => ({
@@ -103,7 +131,7 @@ afterEach(() => {
   cleanup();
 });
 
-describe('ServerCatalogDialog unified explore & infinite scroll', () => {
+describe('BookRoomCatalogBrowser unified explore & infinite scroll', () => {
   it('renders structured facet filters & quick chips in Library mode and supports Pass-Through Legado mode', async () => {
     useSearchSourceStore.setState({ sources: [externalSearchSource] });
 
@@ -251,8 +279,7 @@ describe('ServerCatalogDialog unified explore & infinite scroll', () => {
     const onShowDetails = vi.fn();
 
     render(
-      <ServerCatalogDialog
-        isOpen
+      <BookRoomCatalogBrowser
         onClose={vi.fn()}
         onAddToShelf={vi.fn()}
         onOpenBook={vi.fn()}
@@ -386,12 +413,7 @@ describe('ServerCatalogDialog unified explore & infinite scroll', () => {
 
     try {
       render(
-        <ServerCatalogDialog
-          isOpen
-          onClose={vi.fn()}
-          onAddToShelf={vi.fn()}
-          onOpenBook={vi.fn()}
-        />,
+        <BookRoomCatalogBrowser onClose={vi.fn()} onAddToShelf={vi.fn()} onOpenBook={vi.fn()} />,
       );
 
       // Page 1 loads, viewport-fill immediately attempts page 2, fails cleanly while keeping p1 visible!
@@ -449,7 +471,7 @@ describe('ServerCatalogDialog unified explore & infinite scroll', () => {
     h.listExploreBooks.mockResolvedValue({ items: [makeBook('n1', 'Novel Book')], total: 1 });
 
     render(
-      <ServerCatalogDialog isOpen onClose={vi.fn()} onAddToShelf={vi.fn()} onOpenBook={vi.fn()} />,
+      <BookRoomCatalogBrowser onClose={vi.fn()} onAddToShelf={vi.fn()} onOpenBook={vi.fn()} />,
     );
 
     await waitFor(() => expect(screen.getByRole('button', { name: 'Novel' })).toBeTruthy());
@@ -518,7 +540,7 @@ describe('ServerCatalogDialog unified explore & infinite scroll', () => {
     });
 
     render(
-      <ServerCatalogDialog isOpen onClose={vi.fn()} onAddToShelf={vi.fn()} onOpenBook={vi.fn()} />,
+      <BookRoomCatalogBrowser onClose={vi.fn()} onAddToShelf={vi.fn()} onOpenBook={vi.fn()} />,
     );
 
     await waitFor(() => expect(screen.getByTestId('cover-b1')).toBeTruthy());
@@ -612,7 +634,7 @@ describe('ServerCatalogDialog unified explore & infinite scroll', () => {
 
     const onClose = vi.fn();
     render(
-      <ServerCatalogDialog isOpen onClose={onClose} onAddToShelf={vi.fn()} onOpenBook={vi.fn()} />,
+      <BookRoomCatalogBrowser onClose={onClose} onAddToShelf={vi.fn()} onOpenBook={vi.fn()} />,
     );
 
     await waitFor(() => expect(screen.getByTestId('cover-p1-a')).toBeTruthy());

@@ -467,8 +467,14 @@ const IntegrationsPanel: React.FC = () => {
       <div className='my-4 w-full'>
         <SubPageHeader
           parentLabel={_('Integrations')}
-          currentLabel={_('OPDS Catalogs')}
-          description={_('Browse and download books from online catalogs.')}
+          currentLabel={
+            appService?.isOnlineCatalogsAccessible ? _('Online Library') : _('OPDS Catalogs')
+          }
+          description={
+            appService?.isOnlineCatalogsAccessible
+              ? _('Browse BookRoom libraries, search sources, and OPDS catalogs.')
+              : _('Browse and download books from online catalogs.')
+          }
           onBack={() => setSubPage(null)}
         />
         <CatalogManager inSubPage />
@@ -590,8 +596,14 @@ const IntegrationsPanel: React.FC = () => {
     await persistCloudProviderEnabled(envConfig, kind, next);
   };
 
+  const totalOnlineCount =
+    opdsCount + (appService?.isOnlineCatalogsAccessible ? searchSourceCount : 0);
   const opdsStatus =
-    opdsCount > 0 ? _('{{count}} catalog', { count: opdsCount }) : _('No catalogs');
+    totalOnlineCount > 0
+      ? _('{{count}} catalog', { count: totalOnlineCount })
+      : appService?.isOnlineCatalogsAccessible
+        ? _('BookRoom & OPDS')
+        : _('No catalogs');
   // Enabled rows show the announced device name (falling back to the stored
   // custom alias, then a bare "On" until the service reports its alias).
   const localSendName = localSendAlias || getLocalSendAlias();
@@ -842,7 +854,9 @@ const IntegrationsPanel: React.FC = () => {
           <div className='divide-base-200 divide-y'>
             <IntegrationRow
               icon={RiRssLine}
-              title={_('OPDS Catalogs')}
+              title={
+                appService?.isOnlineCatalogsAccessible ? _('Online Library') : _('OPDS Catalogs')
+              }
               status={opdsStatus}
               onClick={() => setSubPage('opds')}
             />

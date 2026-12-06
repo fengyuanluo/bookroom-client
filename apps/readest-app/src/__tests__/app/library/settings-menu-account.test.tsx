@@ -137,4 +137,5 @@ it('drops Data Sync from Advanced Settings, now Sync Settings under Account', ()
 
   expect(screen.getByText('Advanced Settings')).toBeTruthy();
   expect(screen.queryByText('Data Sync')).toBeNull();
+  expect(screen.queryByText('Browse Library')).toBeNull();
 });
