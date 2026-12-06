@@ -1,6 +1,17 @@
 import { fetch as tauriFetch } from '@tauri-apps/plugin-http';
-import { withOriginSuppressed } from '@/app/opds/utils/opdsReq';
-import { isTauriAppPlatform } from '@/services/environment';
+import {
+  createBasicAuth,
+  fetchWithAuth,
+  needsImageProxy,
+  upstreamAuthHeader,
+  withOriginSuppressed,
+} from '@/app/opds/utils/opdsReq';
+import { isTauriAppPlatform, isWebAppPlatform } from '@/services/environment';
+import {
+  getPopularCatalogCredentials,
+  POPULAR_OPDS_SOURCE_ID,
+} from '@/services/opds/popularCatalogs';
+import type { OPDSCatalog } from '@/types/opds';
 import {
   getCoverCacheEpoch,
   getOrCreateInFlightCoverFetch,
@@ -25,7 +36,7 @@ import {
   sendExternalRawRequest,
   type ExternalRequestOptions,
 } from '@/services/bookroom/externalTransport';
-import type { SearchSource } from '@/types/searchSource';
+import type { RemoteSubSourceList, SearchSource } from '@/types/searchSource';
 import { tlsFetch } from '@/utils/tls';
 
 const MAX_COVER_CONCURRENCY_PER_SOURCE = 5;
@@ -187,7 +198,11 @@ export async function sendExternalAuthedRequest(
   return response;
 }
 
-const buildBooksQueryString = (opts?: LibraryBooksQuery): string => {
+export interface ExternalBooksQuery extends LibraryBooksQuery {
+  sources?: string[];
+}
+
+const buildBooksQueryString = (opts?: ExternalBooksQuery): string => {
   const params = new URLSearchParams();
   const trimmedQ = opts?.q?.trim();
   if (trimmedQ) {
@@ -210,6 +225,10 @@ const buildBooksQueryString = (opts?: LibraryBooksQuery): string => {
   }
   if (opts?.order) {
     params.set('order', opts.order);
+  }
+  const sources = opts?.sources?.map((s) => s.trim()).filter(Boolean);
+  if (sources && sources.length > 0) {
+    params.set('sources', sources.join(','));
   }
   if (opts?.cursor) {
     params.set('cursor', opts.cursor);
@@ -371,7 +390,7 @@ const dispatchNdjsonLine = (
  */
 export async function searchExternalBooksStream(
   source: SearchSource,
-  opts: LibraryBooksQuery | undefined,
+  opts: ExternalBooksQuery | undefined,
   callbacks: ExternalStreamCallbacks,
 ): Promise<ServerBookPage> {
   const qs = buildBooksQueryString(opts);
@@ -490,7 +509,7 @@ export async function searchExternalBooksStream(
 
 export async function listExternalBooks(
   source: SearchSource,
-  opts?: LibraryBooksQuery,
+  opts?: ExternalBooksQuery,
 ): Promise<ServerBookPage> {
   const qs = buildBooksQueryString(opts);
   const response = await sendExternalAuthedRequest(source, `/api/v1/books?${qs}`, {
@@ -568,6 +587,39 @@ export async function getExternalBookSources(
 }
 
 /**
+ * List available sub-sources on an external BookRoom-compatible server (`GET /api/v1/sources`).
+ * Returns `null` gracefully on 404/405/501 so older servers remain compatible.
+ */
+export async function listExternalSubSources(
+  source: SearchSource,
+  signal?: AbortSignal,
+): Promise<RemoteSubSourceList | null> {
+  const response = await sendExternalAuthedRequest(source, '/api/v1/sources', {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+    signal,
+  });
+  if (response.status === 404 || response.status === 405 || response.status === 501) {
+    return null;
+  }
+  if (!response.ok) {
+    const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
+    throw new ExternalSourceError(
+      problem?.detail || response.statusText || `HTTP ${response.status}`,
+      response.status,
+      response.status === 401,
+    );
+  }
+  const data = (await response.json().catch(() => null)) as Partial<RemoteSubSourceList> | null;
+  const items = Array.isArray(data?.items) ? data.items : [];
+  return {
+    items,
+    groups: Array.isArray(data?.groups) ? data.groups : undefined,
+    total: typeof data?.total === 'number' ? data.total : items.length,
+  };
+}
+
+/**
  * Resolve a relative or same-origin path against an external SearchSource URL,
  * stripping `baseObj.pathname` on same-origin URLs so subpaths are never doubled.
  * Returns null if `rawPath` points to a different origin (e.g. external CDN) or
@@ -630,6 +682,50 @@ export function applyFormatOverrideToPath(
   }
 }
 
+async function getSavedOpdsCatalogsLazy(): Promise<OPDSCatalog[]> {
+  try {
+    const mod = await import('@/store/settingsStore');
+    return mod.useSettingsStore.getState().settings?.opdsCatalogs ?? [];
+  } catch {
+    return [];
+  }
+}
+
+async function fetchPopularOpdsAsset(
+  url: string,
+  opts: { isImage: boolean; signal?: AbortSignal; savedCatalogs?: OPDSCatalog[] },
+): Promise<Response> {
+  const savedCatalogs = opts.savedCatalogs ?? (await getSavedOpdsCatalogsLazy());
+  const creds = getPopularCatalogCredentials(url, savedCatalogs);
+  const useProxy = opts.isImage ? needsImageProxy(url) : isWebAppPlatform();
+
+  if (opts.isImage && isWebAppPlatform() && !useProxy) {
+    return fetch(url, {
+      method: 'GET',
+      mode: 'cors',
+      credentials: 'omit',
+      signal: opts.signal,
+    });
+  }
+
+  const extraHeaders: Record<string, string> = {
+    Accept: opts.isImage ? 'image/*, */*' : '*/*',
+  };
+  if (creds.username && !creds.password) {
+    extraHeaders[upstreamAuthHeader(useProxy)] = createBasicAuth(creds.username, '');
+  }
+
+  return fetchWithAuth(
+    url,
+    creds.username,
+    creds.password,
+    useProxy,
+    { signal: opts.signal, headers: extraHeaders },
+    creds.customHeaders,
+    Boolean(creds.allowSelfSignedCert),
+  );
+}
+
 async function fetchCrossOriginExternal(url: string, signal?: AbortSignal): Promise<Response> {
   const fetchImpl = isTauriAppPlatform() ? tauriFetch : fetch;
   return tlsFetch(
@@ -661,7 +757,7 @@ export function resolveExternalFullUrl(sourceUrl: string, rawPath?: string): str
 export async function fetchExternalBookCoverBlob(
   source: SearchSource,
   bookId: string,
-  opts?: { coverPath?: string; signal?: AbortSignal },
+  opts?: { coverPath?: string; savedOpdsCatalogs?: OPDSCatalog[]; signal?: AbortSignal },
 ): Promise<Blob | null> {
   const negKey = makeNegativeCoverKey(source.id, bookId, opts?.coverPath);
   if (isCoverNegativelyCached(negKey)) {
@@ -679,7 +775,13 @@ export async function fetchExternalBookCoverBlob(
 
     let response: Response;
     try {
-      if (relativePath) {
+      if (source.id === POPULAR_OPDS_SOURCE_ID && opts?.coverPath) {
+        response = await fetchPopularOpdsAsset(opts.coverPath, {
+          isImage: true,
+          signal: opts.signal,
+          savedCatalogs: opts.savedOpdsCatalogs,
+        });
+      } else if (relativePath) {
         response = await sendExternalAuthedRequest(source, relativePath, {
           method: 'GET',
           signal: opts?.signal,
@@ -750,6 +852,7 @@ export async function downloadExternalBookResponse(
     bookId: string;
     filePath?: string;
     formatOverride?: 'txt' | 'epub';
+    savedOpdsCatalogs?: OPDSCatalog[];
     signal?: AbortSignal;
   },
 ): Promise<Response> {
@@ -761,7 +864,16 @@ export async function downloadExternalBookResponse(
   const relativePath = resolveExternalPath(source.url, effectiveRawPath);
 
   let response: Response;
-  if (relativePath) {
+  if (source.id === POPULAR_OPDS_SOURCE_ID) {
+    if (!effectiveRawPath) {
+      throw new ExternalSourceError('Missing file path', 400);
+    }
+    response = await fetchPopularOpdsAsset(effectiveRawPath, {
+      isImage: false,
+      signal: opts.signal,
+      savedCatalogs: opts.savedOpdsCatalogs,
+    });
+  } else if (relativePath) {
     response = await sendExternalAuthedRequest(source, relativePath, {
       method: 'GET',
       signal: opts.signal,

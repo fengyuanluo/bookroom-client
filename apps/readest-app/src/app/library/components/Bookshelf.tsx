@@ -1,13 +1,14 @@
 import LibraryEmptyState from './LibraryEmptyState';
 import LibraryImportButton from './LibraryImportButton';
 import clsx from 'clsx';
-import { MdManageSearch } from 'react-icons/md';
+import { MdManageSearch, MdTune } from 'react-icons/md';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PiPlus } from 'react-icons/pi';
 import { useOverlayScrollbars } from 'overlayscrollbars-react';
 import 'overlayscrollbars/overlayscrollbars.css';
 import { Book, BooksGroup, type LibrarySearchConfig, ReadingStatus } from '@/types/book';
+import type { SearchSource } from '@/types/searchSource';
 import { LibraryGroupByType, LibrarySortByType, LibraryViewModeType } from '@/types/settings';
 import { useEnv } from '@/context/EnvContext';
 import { useAuth } from '@/context/AuthContext';
@@ -17,6 +18,11 @@ import { useSettingsStore } from '@/store/settingsStore';
 import { useLibraryStore } from '@/store/libraryStore';
 import { useSearchSourceStore } from '@/store/searchSourceStore';
 import { PRIMARY_SOURCE_ID } from '@/services/bookroom/api';
+import {
+  POPULAR_CATALOG_DEFINITIONS,
+  POPULAR_CATALOG_SUB_SOURCES,
+  POPULAR_OPDS_SOURCE_ID,
+} from '@/services/opds/popularCatalogs';
 import { isExternalSearchBook } from '@/services/search/types';
 import { selectActiveBookDownloadProgress, useTransferStore } from '@/store/transferStore';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -95,6 +101,7 @@ import TaggingModal from './TaggingModal';
 import SetStatusAlert from './SetStatusAlert';
 import { useOpenBook } from '../hooks/useOpenBook';
 import LibrarySearchResults from './LibrarySearchResults';
+import SubSourcePickerModal from '@/components/settings/integrations/SubSourcePickerModal';
 
 export interface ContentSearchRequest {
   query: string;
@@ -252,6 +259,9 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   const [tagBookHashes, setTagBookHashes] = useState<string[] | null>(null);
   const [pendingModalBooks, setPendingModalBooks] = useState<Book[]>([]);
   const [warningsPopoverOpen, setWarningsPopoverOpen] = useState(false);
+  const [inlineSubSourceTarget, setInlineSubSourceTarget] = useState<
+    { kind: 'external'; source: SearchSource } | { kind: 'popular' } | null
+  >(null);
   const [importBookUrl] = useState(searchParams?.get('url') || '');
 
   useEffect(() => {
@@ -326,8 +336,13 @@ const Bookshelf: React.FC<BookshelfProps> = ({
     () => effectiveSearchSources.filter((s) => !s.deletedAt && s.enabled),
     [effectiveSearchSources],
   );
+  const popularCatalogSearchEnabled =
+    appService?.isOnlineCatalogsAccessible !== false &&
+    settings?.popularCatalogSearchEnabled !== false;
+  const selectedPopularCatalogIds = settings?.selectedPopularCatalogIds;
   const primaryServerEnabled = currentRemote === 'bookroom' && !!user;
-  const serverSearchEnabled = primaryServerEnabled || enabledExternalSources.length > 0;
+  const serverSearchEnabled =
+    primaryServerEnabled || enabledExternalSources.length > 0 || popularCatalogSearchEnabled;
   const localFallbackMatches = useMemo(
     () =>
       queryTerm && !primaryServerEnabled
@@ -338,6 +353,9 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   const serverSearch = useServerBookSearch(queryTerm, serverSearchEnabled, libraryBooks, {
     primaryEnabled: primaryServerEnabled,
     externalSources: enabledExternalSources,
+    popularCatalogsEnabled: popularCatalogSearchEnabled,
+    selectedPopularCatalogIds,
+    getSavedOpdsCatalogs: () => useSettingsStore.getState().settings?.opdsCatalogs ?? [],
     immediateNonce: searchImmediateNonce,
     localFallbackMatches,
   });
@@ -1364,6 +1382,32 @@ const Bookshelf: React.FC<BookshelfProps> = ({
       </div>
     ) : undefined;
 
+  const handleSaveInlineSubSources = useCallback(
+    async (nextSelectedIds: string[] | undefined) => {
+      if (!inlineSubSourceTarget) return;
+      if (inlineSubSourceTarget.kind === 'popular') {
+        const store = useSettingsStore.getState();
+        const updated = {
+          ...store.settings,
+          selectedPopularCatalogIds: nextSelectedIds,
+        };
+        store.setSettings(updated);
+        await store.saveSettings(envConfig, updated);
+        return;
+      }
+      const store = useSearchSourceStore.getState();
+      store.updateSource(inlineSubSourceTarget.source.id, {
+        selectedSubSources: nextSelectedIds,
+      });
+      await store.saveSearchSources(envConfig);
+    },
+    [envConfig, inlineSubSourceTarget],
+  );
+
+  const hasExtraSearchSources = enabledExternalSources.length > 0 || popularCatalogSearchEnabled;
+  const activeExternalSource = enabledExternalSources.find(
+    (s) => s.id === serverSearch.activeSourceId,
+  );
   const useServerSearch = Boolean(!contentSearch?.query.trim() && serverSearchEnabled && queryTerm);
   const canAutoLoadMore =
     useServerSearch &&
@@ -1372,13 +1416,25 @@ const Bookshelf: React.FC<BookshelfProps> = ({
     serverSearch.truncated &&
     !serverSearch.loadingMore &&
     !serverSearch.loadMoreError;
-  const searchFooterContent =
-    useServerSearch && serverSearch.loadingMore ? (
+  const searchFooterContent = useServerSearch ? (
+    serverSearch.loadingMore ? (
       <div className='text-base-content/65 flex items-center justify-center gap-2 py-3 text-xs'>
         <span className='loading loading-spinner loading-xs' aria-hidden='true' />
         <span>{_('Loading more…')}</span>
       </div>
-    ) : undefined;
+    ) : serverSearch.loadMoreError && serverSearch.truncated ? (
+      <div className='text-base-content/70 flex items-center justify-center gap-2 py-3 text-xs'>
+        <span>{_('Failed to load more results')}</span>
+        <button
+          type='button'
+          onClick={() => serverSearch.loadMore()}
+          className='btn btn-ghost btn-xs text-primary h-7 min-h-7 px-2 font-medium underline underline-offset-2'
+        >
+          {_('Retry')}
+        </button>
+      </div>
+    ) : undefined
+  ) : undefined;
 
   return (
     <div
@@ -1407,7 +1463,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
       )}
       {!contentSearch?.query.trim() && serverSearchEnabled && queryTerm && (
         <div className='flex shrink-0 flex-col gap-1.5 px-4 pb-2'>
-          {(enabledExternalSources.length > 0 || serverSearch.providerStatuses.length > 1) && (
+          {(hasExtraSearchSources || serverSearch.providerStatuses.length > 1) && (
             <div
               role='tablist'
               aria-label={_('Search sources')}
@@ -1443,27 +1499,92 @@ const Bookshelf: React.FC<BookshelfProps> = ({
                   {_('Main Library')}
                 </button>
               )}
-              {enabledExternalSources.map((src) => (
-                <button
-                  key={src.id}
-                  type='button'
-                  role='tab'
-                  aria-selected={serverSearch.activeSourceId === src.id}
-                  onClick={() => serverSearch.setActiveSourceId(src.id)}
+              {enabledExternalSources.map((src) => {
+                const isSelected = serverSearch.activeSourceId === src.id;
+                return (
+                  <div
+                    key={src.id}
+                    className={clsx(
+                      'eink-bordered inline-flex shrink-0 items-center overflow-hidden rounded-full border transition-colors',
+                      isSelected
+                        ? 'border-primary bg-primary text-primary-content'
+                        : 'border-base-300 bg-base-100 text-base-content/80',
+                    )}
+                  >
+                    <button
+                      type='button'
+                      role='tab'
+                      aria-selected={isSelected}
+                      onClick={() => serverSearch.setActiveSourceId(src.id)}
+                      className={clsx(
+                        'whitespace-nowrap py-1 pe-1.5 ps-2.5 text-xs font-medium sm:ps-3',
+                        !isSelected && 'hover:bg-base-200',
+                      )}
+                    >
+                      {src.name}
+                      {src.selectedSubSources && src.selectedSubSources.length > 0
+                        ? ` (${src.selectedSubSources.length})`
+                        : ''}
+                    </button>
+                    <button
+                      type='button'
+                      aria-label={_('Configure sub-sources for {{name}}', { name: src.name })}
+                      title={_('Sub-sources')}
+                      onClick={() => setInlineSubSourceTarget({ kind: 'external', source: src })}
+                      className={clsx(
+                        'flex h-full items-center px-1.5 py-1 opacity-80 transition-opacity hover:opacity-100',
+                        isSelected ? 'hover:bg-primary-content/15' : 'hover:bg-base-200',
+                      )}
+                    >
+                      <MdTune className='h-3.5 w-3.5' aria-hidden='true' />
+                    </button>
+                  </div>
+                );
+              })}
+              {popularCatalogSearchEnabled && (
+                <div
                   className={clsx(
-                    'eink-bordered shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium transition-colors sm:px-3',
-                    serverSearch.activeSourceId === src.id
+                    'eink-bordered inline-flex shrink-0 items-center overflow-hidden rounded-full border transition-colors',
+                    serverSearch.activeSourceId === POPULAR_OPDS_SOURCE_ID
                       ? 'border-primary bg-primary text-primary-content'
-                      : 'border-base-300 bg-base-100 text-base-content/80 hover:bg-base-200',
+                      : 'border-base-300 bg-base-100 text-base-content/80',
                   )}
                 >
-                  {src.name}
-                </button>
-              ))}
+                  <button
+                    type='button'
+                    role='tab'
+                    aria-selected={serverSearch.activeSourceId === POPULAR_OPDS_SOURCE_ID}
+                    onClick={() => serverSearch.setActiveSourceId(POPULAR_OPDS_SOURCE_ID)}
+                    className={clsx(
+                      'whitespace-nowrap py-1 pe-1.5 ps-2.5 text-xs font-medium sm:ps-3',
+                      serverSearch.activeSourceId !== POPULAR_OPDS_SOURCE_ID && 'hover:bg-base-200',
+                    )}
+                  >
+                    {_('Online Catalogs')}
+                    {selectedPopularCatalogIds && selectedPopularCatalogIds.length > 0
+                      ? ` (${selectedPopularCatalogIds.length}/${POPULAR_CATALOG_DEFINITIONS.length})`
+                      : ''}
+                  </button>
+                  <button
+                    type='button'
+                    aria-label={_('Configure built-in online catalogs')}
+                    title={_('Sub-sources')}
+                    onClick={() => setInlineSubSourceTarget({ kind: 'popular' })}
+                    className={clsx(
+                      'flex h-full items-center px-1.5 py-1 opacity-80 transition-opacity hover:opacity-100',
+                      serverSearch.activeSourceId === POPULAR_OPDS_SOURCE_ID
+                        ? 'hover:bg-primary-content/15'
+                        : 'hover:bg-base-200',
+                    )}
+                  >
+                    <MdTune className='h-3.5 w-3.5' aria-hidden='true' />
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
-          {(enabledExternalSources.length > 0 ||
+          {(hasExtraSearchSources ||
             serverSearch.isStreaming ||
             serverSearch.streamProgress.warnings.length > 0 ||
             (serverSearch.status === 'ready' && serverSearch.truncated)) && (
@@ -1507,6 +1628,24 @@ const Bookshelf: React.FC<BookshelfProps> = ({
               </div>
 
               <div className='flex shrink-0 items-center gap-1'>
+                {(activeExternalSource ||
+                  (popularCatalogSearchEnabled &&
+                    serverSearch.activeSourceId === POPULAR_OPDS_SOURCE_ID)) && (
+                  <button
+                    type='button'
+                    onClick={() =>
+                      setInlineSubSourceTarget(
+                        activeExternalSource
+                          ? { kind: 'external', source: activeExternalSource }
+                          : { kind: 'popular' },
+                      )
+                    }
+                    className='btn btn-ghost btn-xs h-7 min-h-7 gap-1 px-2 text-xs'
+                  >
+                    <MdTune className='h-3.5 w-3.5' aria-hidden='true' />
+                    <span>{_('Sub-sources')}</span>
+                  </button>
+                )}
                 {!serverSearch.isStreaming &&
                   serverSearch.status === 'ready' &&
                   serverSearch.truncated && (
@@ -1619,7 +1758,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
             </div>
           )}
 
-          {serverSearch.status === 'loading' && enabledExternalSources.length === 0 && (
+          {serverSearch.status === 'loading' && !hasExtraSearchSources && (
             <div
               role='status'
               aria-live='polite'
@@ -1816,6 +1955,38 @@ const Bookshelf: React.FC<BookshelfProps> = ({
           onUpdateStatus={updateBooksStatus}
         />
       )}
+      <SubSourcePickerModal
+        isOpen={inlineSubSourceTarget !== null}
+        title={
+          inlineSubSourceTarget?.kind === 'popular'
+            ? _('Built-in Online Catalogs')
+            : inlineSubSourceTarget?.kind === 'external'
+              ? _('Sub-sources · {{name}}', { name: inlineSubSourceTarget.source.name })
+              : _('Sub-sources')
+        }
+        subtitle={
+          inlineSubSourceTarget?.kind === 'popular'
+            ? _('Select which built-in public OPDS catalogs to include in unified search.')
+            : _(
+                'Select which upstream sources on this server to query. Leave all selected to include newly added sources automatically.',
+              )
+        }
+        source={
+          inlineSubSourceTarget?.kind === 'external' ? inlineSubSourceTarget.source : undefined
+        }
+        staticSubSources={
+          inlineSubSourceTarget?.kind === 'popular' ? POPULAR_CATALOG_SUB_SOURCES : undefined
+        }
+        initialSelectedIds={
+          inlineSubSourceTarget?.kind === 'popular'
+            ? selectedPopularCatalogIds
+            : inlineSubSourceTarget?.kind === 'external'
+              ? inlineSubSourceTarget.source.selectedSubSources
+              : undefined
+        }
+        onSave={(ids) => void handleSaveInlineSubSources(ids)}
+        onClose={() => setInlineSubSourceTarget(null)}
+      />
     </div>
   );
 };

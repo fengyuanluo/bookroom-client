@@ -360,6 +360,14 @@ const VirtuosoShelf = ({
   // none to wait for); a sort or search swaps the rows without a remount.
   const [renderedRows, setRenderedRows] = useState<StreamRow[] | null>(null);
   const [atBottom, setAtBottom] = useState(false);
+  const scrollerElRef = useRef<HTMLElement | null>(null);
+  const onVirtuosoScrollerRef = useCallback(
+    (element: HTMLElement | Window | null) => {
+      scrollerElRef.current = element instanceof HTMLElement ? element : null;
+      handleScrollerRef(element);
+    },
+    [handleScrollerRef],
+  );
   const handleAtBottom = useCallback(
     (bottom: boolean) => {
       setAtBottom(bottom);
@@ -368,10 +376,16 @@ const VirtuosoShelf = ({
     [setEnd],
   );
   useEffect(() => {
-    if (atBottom && renderedRows === rows && rows.length > 0) {
-      onEndReached?.();
+    if (!onEndReached || renderedRows !== rows || rows.length === 0) return;
+    const scroller = scrollerElRef.current;
+    const fitsViewport =
+      scroller !== null &&
+      scroller.clientHeight > 0 &&
+      scroller.scrollHeight <= scroller.clientHeight + 120;
+    if (atBottom || fitsViewport) {
+      onEndReached();
     }
-  }, [atBottom, renderedRows, rows, onEndReached]);
+  }, [atBottom, renderedRows, rows, height, onEndReached]);
   const showAction = renderedRows === rows || rows.length === 0;
   const context = useMemo(
     () => ({
@@ -395,7 +409,7 @@ const VirtuosoShelf = ({
         defaultItemHeight={200}
         context={context}
         components={COMPONENTS}
-        scrollerRef={handleScrollerRef}
+        scrollerRef={onVirtuosoScrollerRef}
         itemsRendered={(items) => {
           if (items.length > 0) setRenderedRows(rows);
         }}

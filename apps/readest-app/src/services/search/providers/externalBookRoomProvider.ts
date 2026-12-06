@@ -19,10 +19,15 @@ export function createExternalBookRoomProvider(source: SearchSource): SearchSour
       let nextCursorFromDone: string | undefined;
       let streamError: ExternalSourceError | null = null;
 
+      const selectedSubSources = source.selectedSubSources
+        ?.map((s) => s.trim())
+        .filter((s) => s.length > 0);
       const page = await searchExternalBooksStream(
         source,
         {
           q: query,
+          sources:
+            selectedSubSources && selectedSubSources.length > 0 ? selectedSubSources : undefined,
           cursor: opts.cursor,
           limit: opts.pageSize ?? EXTERNAL_SEARCH_PAGE_SIZE,
           signal: opts.signal,

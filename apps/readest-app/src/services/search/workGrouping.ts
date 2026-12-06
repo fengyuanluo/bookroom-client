@@ -364,6 +364,7 @@ export function alternateToSearchCandidate(
     quality: alt.quality,
     filePath: alt.filePath,
     coverPath: alt.coverPath,
+    detailUrl: alt.detailUrl,
     hasCover,
     directDownload: alt.directDownload,
     tier: alt.tier,
@@ -400,12 +401,32 @@ export function serverBookToCandidates(
       : 'primary_server'
     : 'external';
 
+  let primaryFilePath = item.filePath;
+  let primaryCoverPath = item.coverPath;
+  let primaryDetailUrl = item.detailUrl;
+  let primaryDirectDownload: boolean | undefined;
+
   if (isSupportedServerFormat(item.format)) {
     const subSourceId = item.source?.id;
     const subSourceName = item.source?.name;
     const upstreamSourceName =
       (item.source as { upstreamSourceName?: string } | undefined)?.upstreamSourceName ||
       subSourceName;
+    const matchingAlt = Array.isArray(item.alternates)
+      ? item.alternates.find(
+          (alt) =>
+            (alt.sourceId || undefined) === subSourceId &&
+            (alt.format ?? item.format).toUpperCase() === item.format,
+        )
+      : undefined;
+    primaryFilePath = primaryFilePath ?? matchingAlt?.filePath;
+    primaryCoverPath =
+      primaryCoverPath ??
+      matchingAlt?.coverPath ??
+      item.alternates?.find((alt) => Boolean(alt.coverPath))?.coverPath;
+    primaryDetailUrl = primaryDetailUrl ?? matchingAlt?.detailUrl;
+    primaryDirectDownload = matchingAlt?.directDownload;
+
     const candidateId = [opts.topSourceId, subSourceId ?? '', item.hash, item.format].join(':');
 
     candidates.push({
@@ -422,7 +443,11 @@ export function serverBookToCandidates(
       size: item.size,
       title: item.title,
       authors: item.authors,
-      hasCover: Boolean(item.hasCover),
+      filePath: primaryFilePath,
+      coverPath: primaryCoverPath,
+      detailUrl: primaryDetailUrl,
+      hasCover: Boolean(item.hasCover || primaryCoverPath),
+      directDownload: primaryDirectDownload,
       tier: item.tier,
       cached: item.cached,
       sourceKind: item.sourceKind,
@@ -441,7 +466,18 @@ export function serverBookToCandidates(
   }
 
   if (Array.isArray(item.alternates)) {
+    const primarySubSourceId = item.source?.id;
     for (const alt of item.alternates) {
+      const altFormat = (alt.format ?? item.format ?? '').toUpperCase();
+      if (
+        isSupportedServerFormat(item.format) &&
+        (alt.sourceId || undefined) === primarySubSourceId &&
+        altFormat === item.format &&
+        alt.filePath === primaryFilePath &&
+        alt.detailUrl === primaryDetailUrl
+      ) {
+        continue;
+      }
       const altCandidate = alternateToSearchCandidate(alt, {
         topSourceId: opts.topSourceId,
         topSourceName: opts.topSourceName,
@@ -533,6 +569,7 @@ function enrichCandidateRecord(
     quality: existing.quality ?? incoming.quality,
     filePath: existing.filePath ?? incoming.filePath,
     coverPath: existing.coverPath ?? incoming.coverPath,
+    detailUrl: existing.detailUrl ?? incoming.detailUrl,
     hasCover: existing.hasCover || incoming.hasCover,
     directDownload: existing.directDownload ?? incoming.directDownload,
     tier: incoming.tier ?? existing.tier,

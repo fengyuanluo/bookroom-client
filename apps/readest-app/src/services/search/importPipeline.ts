@@ -1,3 +1,5 @@
+import { createBasicAuth, fetchWithAuth, upstreamAuthHeader } from '@/app/opds/utils/opdsReq';
+import { looksLikeXMLContent, resolveURL } from '@/app/opds/utils/opdsUtils';
 import { EXTS, type BookMetadata } from '@/libs/document';
 import {
   fetchServerBookCoverUrl,
@@ -20,12 +22,22 @@ import {
   refreshExternalTokenOn401,
 } from '@/services/bookroom/externalSession';
 import { getSession, getValidAccessToken, refreshSession } from '@/services/bookroom/session';
-import { getBaseUrl, isTauriAppPlatform } from '@/services/environment';
+import { getBaseUrl, isTauriAppPlatform, isWebAppPlatform } from '@/services/environment';
 import { ingestFile } from '@/services/ingestService';
+import {
+  getPopularCatalogCredentials,
+  POPULAR_OPDS_SOURCE_ID,
+} from '@/services/opds/popularCatalogs';
 import { getCurrentRemote, importRemote } from '@/services/remote';
+import {
+  detectOpdsAcquisitionFormat,
+  parseOPDSSearchFeed,
+  resolveResponseBaseUrl,
+} from '@/services/search/providers/opdsSearchProvider';
 import type { SearchCandidate } from '@/services/search/types';
 import { useLibraryStore } from '@/store/libraryStore';
 import type { Book, BookFormat, ReadingStatus } from '@/types/book';
+import type { OPDSCatalog } from '@/types/opds';
 import type { SystemSettings } from '@/types/settings';
 import type { AppService } from '@/types/system';
 import { getCoverFilename, formatTitle, setBookGroup } from '@/utils/book';
@@ -82,6 +94,140 @@ export const shouldFallbackImport = (status?: number, _problemType?: string): bo
   if (status === 404) return true;
   return false;
 };
+
+const shouldFallbackPopularOpdsImport = (status?: number): boolean => {
+  if (!status || status === 0) return true;
+  return status === 403 || status === 404 || status === 422 || status === 502 || status === 504;
+};
+
+const extractDirectDownloadFromHtml = (
+  html: string,
+  baseURL: string,
+): { url: string; format: BookFormat } | null => {
+  if (typeof DOMParser === 'undefined') return null;
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const anchors = Array.from(doc.querySelectorAll<HTMLAnchorElement>('a[href]'));
+  const candidates: Array<{ url: string; format: BookFormat; rank: number }> = [];
+  const rankMap: Record<string, number> = {
+    EPUB: 0,
+    AZW3: 1,
+    MOBI: 2,
+    AZW: 3,
+    FB2: 4,
+    FBZ: 5,
+    PDF: 6,
+    CBZ: 7,
+    TXT: 8,
+  };
+
+  for (const a of anchors) {
+    const rawHref = a.getAttribute('href')?.trim();
+    if (!rawHref || rawHref.startsWith('#') || rawHref.startsWith('javascript:')) continue;
+    const resolved = resolveURL(rawHref, baseURL);
+    if (!resolved) continue;
+    const label = `${a.textContent ?? ''} ${a.getAttribute('title') ?? ''}`.trim();
+    const fmt = detectOpdsAcquisitionFormat({
+      href: resolved,
+      type: a.getAttribute('type') ?? undefined,
+      title: label,
+    });
+    if (!fmt || fmt === 'HTML' || fmt === 'MD') continue;
+
+    const looksLikeFileOrDownload =
+      /\.(?:epub3?|azw3?|mobi|fb2(?:\.zip)?|fbz|pdf|cbz|txt)(?:[?#]|$)/i.test(resolved) ||
+      /[?&]format=/i.test(resolved) ||
+      a.hasAttribute('download') ||
+      /\/(?:download|get|ebooks)\//i.test(resolved);
+    if (!looksLikeFileOrDownload) continue;
+
+    candidates.push({ url: resolved, format: fmt, rank: rankMap[fmt] ?? 99 });
+  }
+
+  candidates.sort((a, b) => a.rank - b.rank);
+  return candidates[0] ? { url: candidates[0].url, format: candidates[0].format } : null;
+};
+
+async function resolvePopularOPDSCandidate(
+  candidate: SearchCandidate,
+  savedCatalogs: OPDSCatalog[] | undefined,
+  formatOverride?: 'txt' | 'epub',
+  signal?: AbortSignal,
+): Promise<SearchCandidate> {
+  if (!candidate.detailUrl || candidate.directDownload !== false) {
+    return candidate;
+  }
+  const detailUrl = candidate.detailUrl;
+  const creds = getPopularCatalogCredentials(detailUrl, savedCatalogs);
+  const useProxy = isWebAppPlatform();
+  const extraHeaders: Record<string, string> = {};
+  if (creds.username && !creds.password) {
+    extraHeaders[upstreamAuthHeader(useProxy)] = createBasicAuth(creds.username, '');
+  }
+
+  const res = await fetchWithAuth(
+    detailUrl,
+    creds.username,
+    creds.password,
+    useProxy,
+    { signal, headers: extraHeaders },
+    creds.customHeaders,
+    Boolean(creds.allowSelfSignedCert),
+  );
+  if (!res.ok) {
+    throw new BookImportError(
+      `Failed to resolve catalog entry (HTTP ${res.status})`,
+      res.status === 401 ? 401 : 400,
+    );
+  }
+
+  const text = await res.text();
+  const baseURL = resolveResponseBaseUrl(res, detailUrl);
+
+  if (looksLikeXMLContent(text)) {
+    const parsed = parseOPDSSearchFeed(text, baseURL, {
+      id: candidate.subSourceId || 'opds',
+      name: candidate.subSourceName || candidate.topSourceName,
+    });
+    const item = parsed.items[0];
+    const directAlts =
+      item?.alternates?.filter((a) => a.directDownload !== false && a.filePath) ?? [];
+    if (directAlts.length > 0) {
+      const preferredAlt =
+        (formatOverride
+          ? directAlts.find((a) => a.format?.toUpperCase() === formatOverride.toUpperCase())
+          : undefined) ?? directAlts[0]!;
+      return {
+        ...candidate,
+        format: (
+          preferredAlt.format ??
+          item?.format ??
+          candidate.format
+        ).toUpperCase() as BookFormat,
+        filePath: preferredAlt.filePath,
+        coverPath: candidate.coverPath ?? preferredAlt.coverPath ?? item?.coverPath,
+        hasCover: Boolean(candidate.coverPath ?? preferredAlt.coverPath ?? item?.coverPath),
+        directDownload: true,
+        detailUrl: undefined,
+      };
+    }
+  } else {
+    const direct = extractDirectDownloadFromHtml(text, baseURL);
+    if (direct) {
+      return {
+        ...candidate,
+        format: direct.format,
+        filePath: direct.url,
+        directDownload: true,
+        detailUrl: undefined,
+      };
+    }
+  }
+
+  throw new BookImportError(
+    'This catalog entry does not provide a direct download link. Please open it in the OPDS browser or publisher website.',
+    400,
+  );
+}
 
 export function buildImportMetadataPayload(
   candidate: SearchCandidate,
@@ -153,6 +299,7 @@ async function postPrimaryBookImport(
     shelfName?: string;
     readingStatus?: ReadingStatus;
     formatOverride?: 'txt' | 'epub';
+    savedOpdsCatalogs?: OPDSCatalog[];
     signal?: AbortSignal;
   },
 ): Promise<ServerBook> {
@@ -179,7 +326,16 @@ async function postPrimaryBookImport(
 
   let usedExtToken: string | null = null;
   let extHeaders: Record<string, string> | undefined;
-  if (!isAnonymousSearchSource(source)) {
+  if (candidate.topSourceId === POPULAR_OPDS_SOURCE_ID) {
+    const opdsCreds = getPopularCatalogCredentials(fileUrl, opts.savedOpdsCatalogs);
+    const merged: Record<string, string> = { ...(opdsCreds.customHeaders ?? {}) };
+    if (opdsCreds.username) {
+      merged['Authorization'] = createBasicAuth(opdsCreds.username, opdsCreds.password ?? '');
+    }
+    if (Object.keys(merged).length > 0) {
+      extHeaders = merged;
+    }
+  } else if (!isAnonymousSearchSource(source)) {
     usedExtToken = await getValidExternalAccessToken(source);
     if (usedExtToken) {
       extHeaders = { Authorization: `Bearer ${usedExtToken}` };
@@ -535,8 +691,14 @@ async function finalizePrimaryServerBook(
 export async function importExternalCandidate(
   params: ImportCandidateParams,
 ): Promise<ImportCandidateResult> {
-  const { candidate, appService, envConfig, settings, shelfName, groupId, readingStatus, signal } =
-    params;
+  const { appService, envConfig, settings, shelfName, groupId, readingStatus, signal } = params;
+  const effectiveFormatOverride = params.formatOverride ?? params.candidate.formatOverride;
+  const candidate = await resolvePopularOPDSCandidate(
+    params.candidate,
+    settings.opdsCatalogs,
+    effectiveFormatOverride,
+    signal,
+  );
   const source = candidate.source;
   if (!source) {
     throw new BookImportError('Missing external search source', 400);
@@ -544,7 +706,6 @@ export async function importExternalCandidate(
 
   const currentRemote = getCurrentRemote(settings);
   const isBookRoomTarget = currentRemote === 'bookroom' && !!getSession();
-  const effectiveFormatOverride = params.formatOverride ?? candidate.formatOverride;
 
   // 1. Primary path: server-side streaming import via POST /api/v1/books/import
   if (isBookRoomTarget) {
@@ -553,14 +714,19 @@ export async function importExternalCandidate(
         shelfName,
         readingStatus,
         formatOverride: effectiveFormatOverride,
+        savedOpdsCatalogs: settings.opdsCatalogs,
         signal,
       });
-      const book = await finalizePrimaryServerBook(returned, params);
+      const book = await finalizePrimaryServerBook(returned, { ...params, candidate });
       return { book, via: 'server-import' };
     } catch (err) {
       if (signal?.aborted) throw err;
       if (err instanceof BookImportError) {
-        if (!shouldFallbackImport(err.status, err.problemType)) {
+        const allowFallback =
+          candidate.topSourceId === POPULAR_OPDS_SOURCE_ID
+            ? shouldFallbackPopularOpdsImport(err.status)
+            : shouldFallbackImport(err.status, err.problemType);
+        if (!allowFallback) {
           throw err;
         }
       }
@@ -575,11 +741,13 @@ export async function importExternalCandidate(
       bookId: candidate.bookId,
       filePath: candidate.filePath,
       formatOverride: effectiveFormatOverride,
+      savedOpdsCatalogs: settings.opdsCatalogs,
       signal,
     }),
     candidate.hasCover
       ? fetchExternalBookCoverBlob(source, candidate.bookId, {
           coverPath: candidate.coverPath,
+          savedOpdsCatalogs: settings.opdsCatalogs,
           signal,
         }).catch(() => null)
       : Promise.resolve(null),
@@ -671,7 +839,7 @@ export async function importExternalCandidate(
 
       const book = await finalizePrimaryServerBook(
         returned,
-        params,
+        { ...params, candidate },
         ingested?.downloadedAt ?? Date.now(),
         localCoverMeta,
       );
