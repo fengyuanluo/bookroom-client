@@ -2801,5 +2801,7 @@
   "Exit In-Page": "ཤོག་ངོས་ནང་ནས་ཕྱིར་ཐོན།",
   "In-Page": "ཤོག་ངོས་ནང་།",
   "This PDF has no text to read": "PDF འདིའི་ནང་ཀློག་རྒྱུའི་ཡི་གེ་མེད།",
-  "Book Language": "དཔེ་ཆའི་སྐད་ཡིག"
+  "Book Language": "དཔེ་ཆའི་སྐད་ཡིག",
+  "Notebook Formatting": "ཟིན་དེབ་ཀྱི་རྣམ་གཞག",
+  "Bulleted List": "ཚེག་རྟགས་ཅན་གྱི་ཐོ།"
 }
