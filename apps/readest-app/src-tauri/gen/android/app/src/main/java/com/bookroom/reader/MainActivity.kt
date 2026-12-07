@@ -64,6 +64,7 @@ internal class ConsumedKeyTracker {
 class MainActivity : TauriActivity(), KeyDownInterceptor {
     private var wv: WebView? = null
     private val consumedVolumeKeys = ConsumedKeyTracker()
+    private val barrelEraser = StylusBarrelEraser()
     private var interceptVolumeKeysEnabled = false
     private var interceptBackKeyEnabled = false
     private var interceptPageTurnerKeysEnabled = false
@@ -262,7 +263,12 @@ class MainActivity : TauriActivity(), KeyDownInterceptor {
             )
         }
 
-        return super.dispatchTouchEvent(event)
+        val converted = barrelEraser.convert(event) ?: return super.dispatchTouchEvent(event)
+        return try {
+            super.dispatchTouchEvent(converted)
+        } finally {
+            converted.recycle()
+        }
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
