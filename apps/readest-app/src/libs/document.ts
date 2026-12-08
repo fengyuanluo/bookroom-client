@@ -188,6 +188,8 @@ export interface DocumentLoaderOptions {
    * EPUB when the prefetch cache is hit.
    */
   nativeFilePath?: string;
+  /** Content hash of the source book file (used to key converted TXT->EPUB cache). */
+  bookHash?: string;
   /**
    * Lay out each wide page of a comic (a double-page spread stored as one
    * image) as a spread of its own. The pages are measured up front, reading
@@ -374,11 +376,13 @@ const decodeTxtSample = (buffer: ArrayBuffer, isTruncated: boolean): string => {
 export class DocumentLoader {
   private file: File;
   private nativeFilePath?: string;
+  private bookHash?: string;
   private widePages?: WidePagesOptions;
 
   constructor(file: File, options: DocumentLoaderOptions = {}) {
     this.file = file;
     this.nativeFilePath = options.nativeFilePath;
+    this.bookHash = options.bookHash;
     this.widePages = options.widePages;
   }
 
@@ -731,9 +735,16 @@ export class DocumentLoader {
         return { book: await makeHtmlBook(this.file), format: 'HTML' };
       }
       if (this.isTxt()) {
-        const { convertTxtToEpubWithFallback } = await import('@/utils/txt-worker');
-        const { file: epubFile } = await convertTxtToEpubWithFallback({ file: this.file });
-        const { book } = await new DocumentLoader(epubFile).open();
+        const [{ convertTxtToEpubWithFallback }, { getOrConvertTxtToEpub }] = await Promise.all([
+          import('@/utils/txt-worker'),
+          import('@/utils/txtEpubCache'),
+        ]);
+        const bookHash = this.bookHash ?? (await partialMD5(this.file));
+        const { file: epubFile, nativeFilePath } = await getOrConvertTxtToEpub(
+          bookHash,
+          async () => (await convertTxtToEpubWithFallback({ file: this.file })).file,
+        );
+        const { book } = await new DocumentLoader(epubFile, { nativeFilePath }).open();
         return { book, format: 'TXT' };
       }
       if (await this.isZip()) {

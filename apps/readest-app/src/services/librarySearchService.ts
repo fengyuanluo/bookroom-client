@@ -27,14 +27,16 @@ import {
   buildSearchIndexNodes,
   checkpointSearchIndex,
   completeSearchIndex,
+  deleteSearchIndexBook,
   hashSearchToc,
   isSearchIndexFresh,
+  LIBRARY_SEARCH_DB_PATH,
   loadSearchIndexCandidates,
   loadSearchIndexSections,
   openLibrarySearchDb,
   readSearchIndexMeta,
   writeSearchIndexNodes,
-  writeSearchIndexSection,
+  writeSearchIndexSectionsBatch,
   type SearchIndexSection,
 } from './librarySearchIndex';
 import { hydrateBookNav, isBookNavCacheCurrent, type BookNav } from './nav';
@@ -295,13 +297,13 @@ interface CachedSearchBook {
 }
 
 const MAX_CACHED_BOOKS = 10;
-const MAX_OPEN_INDEX_DBS = 16;
+const INDEX_FLUSH_BATCH_SIZE = 50;
 
 export const createLibrarySearchSession = (appService: LibrarySearchAppService) => {
   const documents = new Map<string, { updatedAt: number; pending: Promise<CachedSearchBook> }>();
-  // One handle per search.db within the session: OPFS permits a single access
-  // handle per file per origin, so concurrent opens of the same DB would throw.
-  const indexDbs = new Map<string, Promise<DatabaseService | null>>();
+  // Single consolidated handle for library_search.db within the session: OPFS
+  // permits a single access handle per file per origin.
+  let sharedIndexDb: Promise<DatabaseService | null> | null = null;
   // Memoized per session: the hash of each book's current cached nav toc
   // (null when no current nav exists), used to detect stale node trees
   // without re-reading nav.json on every query.
@@ -329,6 +331,7 @@ export const createLibrarySearchSession = (appService: LibrarySearchAppService) 
       try {
         const bookDoc = (
           await new DocumentLoader(content.file, {
+            bookHash: book.hash,
             nativeFilePath: nativeFilePath ?? undefined,
           }).open()
         ).book as SearchableBookDoc;
@@ -353,22 +356,14 @@ export const createLibrarySearchSession = (appService: LibrarySearchAppService) 
     return pending;
   };
 
-  const getIndexDb = (book: Book): Promise<DatabaseService | null> => {
-    const existing = indexDbs.get(book.hash);
-    if (existing) {
-      indexDbs.delete(book.hash);
-      indexDbs.set(book.hash, existing);
-      return existing;
+  const getIndexDb = (_book?: Book): Promise<DatabaseService | null> => {
+    if (!sharedIndexDb) {
+      sharedIndexDb = openLibrarySearchDb(appService).catch(() => {
+        sharedIndexDb = null;
+        return null;
+      });
     }
-    const pending = openLibrarySearchDb(appService, book).catch(() => null);
-    indexDbs.set(book.hash, pending);
-    while (indexDbs.size > MAX_OPEN_INDEX_DBS) {
-      const oldestHash = indexDbs.keys().next().value!;
-      const oldest = indexDbs.get(oldestHash)!;
-      indexDbs.delete(oldestHash);
-      void oldest.then((db) => db?.close()).catch(() => {});
-    }
-    return pending;
+    return sharedIndexDb;
   };
 
   const getNavHash = (book: Book): Promise<string | null> => {
@@ -395,10 +390,10 @@ export const createLibrarySearchSession = (appService: LibrarySearchAppService) 
     }
   };
 
-  const dropIndexDb = (book: Book) => {
-    const pending = indexDbs.get(book.hash);
+  const dropIndexDb = (_book?: Book) => {
+    const pending = sharedIndexDb;
     if (!pending) return;
-    indexDbs.delete(book.hash);
+    sharedIndexDb = null;
     void pending.then((db) => db?.close()).catch(() => {});
   };
 
@@ -411,9 +406,9 @@ export const createLibrarySearchSession = (appService: LibrarySearchAppService) 
     searchWorker,
     async close() {
       const cachedBooks = [...documents.values()];
-      const cachedDbs = [...indexDbs.values()];
+      const cachedDb = sharedIndexDb;
       documents.clear();
-      indexDbs.clear();
+      sharedIndexDb = null;
       searchWorker.close();
       await Promise.all([
         ...cachedBooks.map(({ pending }) =>
@@ -425,15 +420,15 @@ export const createLibrarySearchSession = (appService: LibrarySearchAppService) 
         // Checkpoint before close so aborted or failed builds don't leave
         // their writes stranded in the wal (completeSearchIndex handles the
         // successful-build case).
-        ...cachedDbs.map((pending) =>
-          pending
-            .then(async (db) => {
-              if (!db) return;
-              await checkpointSearchIndex(db);
-              await db.close();
-            })
-            .catch(() => {}),
-        ),
+        cachedDb
+          ? cachedDb
+              .then(async (db) => {
+                if (!db) return;
+                await checkpointSearchIndex(db);
+                await db.close();
+              })
+              .catch(() => {})
+          : Promise.resolve(),
       ]);
     },
   };
@@ -623,13 +618,13 @@ export async function* searchLibraryBooks(
       yield { type: 'book-started', book, bookIndex, totalBooks: books.length };
       const locale = book.primaryLanguage || 'en';
 
-      // Opening (and thereby creating) a search.db is not free, so probe
+      // Opening (and thereby creating) library_search.db is not free, so probe
       // cheaply first: a book with neither a local file nor an existing index
       // is skipped without touching the database layer at all.
       const localSize = await appService.getBookFileSize(book).catch(() => null);
       if (localSize == null) {
         const hasIndex = await appService
-          .databaseExists(`${book.hash}/search.db`, 'Books')
+          .databaseExists(LIBRARY_SEARCH_DB_PATH, 'Books')
           .catch(() => false);
         if (!hasIndex) {
           skippedBooks++;
@@ -641,7 +636,7 @@ export async function* searchLibraryBooks(
       indexDb = options.session
         ? await options.session.getIndexDb(book)
         : await openLibrarySearchDb(appService, book).catch(() => null);
-      const meta = indexDb ? await readSearchIndexMeta(indexDb).catch(() => null) : null;
+      const meta = indexDb ? await readSearchIndexMeta(indexDb, book.hash).catch(() => null) : null;
 
       // Node trees follow the nav the reader shows (hydrateBookNav), which
       // can change without touching the book file — manual TOC edits or
@@ -665,8 +660,8 @@ export async function* searchLibraryBooks(
         if (options.session && localSize != null) await options.session.refresh(book, localSize);
         const usePrefilter = config.mode === 'contains' || config.mode === 'whole-words';
         let sections: SearchIndexSection[] = usePrefilter
-          ? await loadSearchIndexCandidates(indexDb, query)
-          : await loadSearchIndexSections(indexDb);
+          ? await loadSearchIndexCandidates(indexDb, book.hash, query)
+          : await loadSearchIndexSections(indexDb, book.hash);
         if (options.sectionIndex != null) {
           sections = sections.filter((section) => section.idx === options.sectionIndex);
         }
@@ -710,23 +705,19 @@ export async function* searchLibraryBooks(
           totalSections,
         };
       } else if (localSize == null) {
-        // A stale or incomplete index and no local file to rescan from: the
-        // db is a useless artifact that would cost a full database open on
-        // every future search, so delete it and skip.
+        // Stale/missing per-book entry in library_search.db and no local file
+        // to rescan from: delete only this book's rows without touching other books.
         if (indexDb) {
-          if (options.session) options.session.dropIndexDb(book);
-          else {
-            await indexDb.close().catch(() => {});
-            indexDb = null;
-          }
-          await appService.deleteDatabase(`${book.hash}/search.db`, 'Books').catch(() => {});
+          await deleteSearchIndexBook(indexDb, book.hash).catch(() => {});
         }
+        await appService.deleteDatabase(`${book.hash}/search.db`, 'Books').catch(() => {});
         skippedBooks++;
         yield { type: 'book-skipped', book, reason: 'unavailable' };
         continue;
       } else {
         // Live path: extract text section by section, persist it to the
-        // per-book index, and match the same extracted text.
+        // consolidated library_search.db, and match the same extracted text.
+        void appService.deleteDatabase(`${book.hash}/search.db`, 'Books').catch(() => {});
         if (options.session) {
           await options.session.refresh(book, localSize);
           const cached = await options.session.open(book);
@@ -739,7 +730,10 @@ export async function* searchLibraryBooks(
           ]);
           file = content.file;
           bookDoc = (
-            await new DocumentLoader(file, { nativeFilePath: nativeFilePath ?? undefined }).open()
+            await new DocumentLoader(file, {
+              bookHash: book.hash,
+              nativeFilePath: nativeFilePath ?? undefined,
+            }).open()
           ).book as SearchableBookDoc;
         }
         if (signal?.aborted) return;
@@ -760,9 +754,11 @@ export async function* searchLibraryBooks(
         if (indexDb) {
           // The opened file's own size, which matches the text indexed even if
           // the file changed again after it was measured above.
-          await beginSearchIndex(indexDb, file.size, totalSections, usedNavHash).catch(() => {
-            indexDb = null;
-          });
+          await beginSearchIndex(indexDb, book.hash, file.size, totalSections, usedNavHash).catch(
+            () => {
+              indexDb = null;
+            },
+          );
         }
         let indexComplete = true;
         if (indexDb) {
@@ -775,82 +771,95 @@ export async function* searchLibraryBooks(
             return id == null ? undefined : idToIndex.get(String(id));
           };
           const nodes = buildSearchIndexNodes(doc.toc, resolveSection, totalSections);
-          await writeSearchIndexNodes(indexDb, nodes).catch(() => {
+          await writeSearchIndexNodes(indexDb, book.hash, nodes).catch(() => {
             indexComplete = false;
           });
         }
 
-        for (const [sectionIndex, section] of bookDoc.sections.entries()) {
-          if (signal?.aborted) return;
-          if (typeof section.createDocument === 'function') {
-            const doc = await section.createDocument();
+        const pendingSections: SearchIndexSection[] = [];
+        const flushPendingSections = async () => {
+          if (!indexDb || pendingSections.length === 0) return;
+          const batch = pendingSections.splice(0, pendingSections.length);
+          await writeSearchIndexSectionsBatch(indexDb, book.hash, batch).catch(() => {
+            indexComplete = false;
+          });
+        };
+
+        try {
+          for (const [sectionIndex, section] of bookDoc.sections.entries()) {
             if (signal?.aborted) return;
-            if (doc) {
-              const prepared = prepareSearchSection(
-                `${book.hash}:${book.updatedAt}:${sectionIndex}`,
-                doc,
-                acceptNode,
-              );
-              const sectionLocale = doc.body?.lang || doc.documentElement?.lang || locale;
-              const label = tocProgress?.getProgress(sectionIndex, null)?.label ?? '';
-              if (indexDb) {
-                await writeSearchIndexSection(indexDb, sectionIndex, label, prepared.text).catch(
-                  () => {
-                    indexComplete = false;
-                  },
+            if (typeof section.createDocument === 'function') {
+              const doc = await section.createDocument();
+              if (signal?.aborted) return;
+              if (doc) {
+                const prepared = prepareSearchSection(
+                  `${book.hash}:${book.updatedAt}:${sectionIndex}`,
+                  doc,
+                  acceptNode,
                 );
-              }
-              const remaining = maxResultsPerBook - bookMatches;
-              if (options.sectionIndex != null && options.sectionIndex !== sectionIndex) {
-                // Scoped search: this section is only extracted for the index.
-              } else if (remaining <= 0) {
-                bookTruncated = true;
-              } else {
-                const outcome = await matchSectionText(
-                  book,
-                  sectionIndex,
-                  prepared.text,
-                  sectionLocale,
-                  remaining,
-                );
-                if (signal?.aborted) return;
-                if (outcome.truncated) bookTruncated = true;
-                if (outcome.matches.length) {
-                  const subitems = toSubitems(
-                    config.mode,
+                const sectionLocale = doc.body?.lang || doc.documentElement?.lang || locale;
+                const label = tocProgress?.getProgress(sectionIndex, null)?.label ?? '';
+                if (indexDb) {
+                  pendingSections.push({ idx: sectionIndex, label, text: prepared.text });
+                  if (pendingSections.length >= INDEX_FLUSH_BATCH_SIZE) {
+                    await flushPendingSections();
+                  }
+                }
+                const remaining = maxResultsPerBook - bookMatches;
+                if (options.sectionIndex != null && options.sectionIndex !== sectionIndex) {
+                  // Scoped search: this section is only extracted for the index.
+                } else if (remaining <= 0) {
+                  bookTruncated = true;
+                } else {
+                  const outcome = await matchSectionText(
+                    book,
                     sectionIndex,
                     prepared.text,
-                    outcome.matches,
+                    sectionLocale,
+                    remaining,
                   );
-                  bookMatches += subitems.length;
-                  totalMatches += subitems.length;
-                  yield {
-                    type: 'result',
-                    book,
-                    result: { index: sectionIndex, label, subitems },
-                  };
+                  if (signal?.aborted) return;
+                  if (outcome.truncated) bookTruncated = true;
+                  if (outcome.matches.length) {
+                    const subitems = toSubitems(
+                      config.mode,
+                      sectionIndex,
+                      prepared.text,
+                      outcome.matches,
+                    );
+                    bookMatches += subitems.length;
+                    totalMatches += subitems.length;
+                    yield {
+                      type: 'result',
+                      book,
+                      result: { index: sectionIndex, label, subitems },
+                    };
+                  }
                 }
               }
             }
+            if (signal?.aborted) return;
+            const sectionsCompleted = sectionIndex + 1;
+            const bookProgress = totalSections ? sectionsCompleted / totalSections : 1;
+            yield {
+              type: 'progress',
+              book,
+              bookProgress,
+              progress: (bookIndex + bookProgress) / books.length,
+              sectionsCompleted,
+              totalSections,
+            };
+            // Keep indexing the remaining sections even after the result cap so
+            // the cache ends complete; only the matcher work is skipped.
+            await yieldSlice();
           }
-          if (signal?.aborted) return;
-          const sectionsCompleted = sectionIndex + 1;
-          const bookProgress = totalSections ? sectionsCompleted / totalSections : 1;
-          yield {
-            type: 'progress',
-            book,
-            bookProgress,
-            progress: (bookIndex + bookProgress) / books.length,
-            sectionsCompleted,
-            totalSections,
-          };
-          // Keep indexing the remaining sections even after the result cap so
-          // the cache ends complete; only the matcher work is skipped.
-          await yieldSlice();
-        }
 
-        if (indexDb && indexComplete) {
-          await completeSearchIndex(indexDb).catch(() => {});
+          await flushPendingSections();
+          if (indexDb && indexComplete) {
+            await completeSearchIndex(indexDb, book.hash).catch(() => {});
+          }
+        } finally {
+          await flushPendingSections();
         }
       }
 

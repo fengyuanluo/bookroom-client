@@ -227,22 +227,16 @@ const migrations: Record<SchemaType, MigrationEntry[]> = {
       sql: `ALTER TABLE readest_reading_speed ADD COLUMN lang text NOT NULL DEFAULT ''`,
     },
   ],
-  // Per-book search index/cache: one search.db in each book's directory
-  // (beside cover.png), holding extracted section text so library full-text
-  // search never has to open the book file, unzip it, or parse section DOMs.
-  // `folded` is the case/diacritic-folded text used as a LIKE prefilter; NULL
-  // when folding leaves the text unchanged (typical for CJK) to halve storage.
-  // No Tantivy FTS index: benchmarked (bench/library-search-turso.bench.ts),
-  // at per-book granularity fan-out cost is dominated by DB open, so the
-  // index cannot beat LIKE (~2-3 ms vs ~1.6 ms per book) while costing 2.3x
-  // disk and 7x build time, token semantics cannot serve substring
-  // `contains`, and the ngram variant costs ~10x the text in disk.
+  // Consolidated library search index/cache: `<Books>/library_search.db`.
+  // Holds per-book section text, folded text, 4096-bit 2-gram Bloom prefilter
+  // blobs, and TOC node spans keyed by `book_hash` so repeat searches share
+  // a single SQLite handle instead of opening N per-book databases.
   'library-search': [
     {
       name: '2026080101_library_search_sections',
       sql: `
         CREATE TABLE IF NOT EXISTS search_meta (
-          id INTEGER PRIMARY KEY CHECK (id = 1),
+          book_hash TEXT PRIMARY KEY,
           updated_at INTEGER NOT NULL,
           version INTEGER NOT NULL,
           total_sections INTEGER NOT NULL,
@@ -251,20 +245,28 @@ const migrations: Record<SchemaType, MigrationEntry[]> = {
         );
 
         CREATE TABLE IF NOT EXISTS search_sections (
-          idx INTEGER PRIMARY KEY,
+          book_hash TEXT NOT NULL,
+          idx INTEGER NOT NULL,
           label TEXT NOT NULL DEFAULT '',
           text TEXT NOT NULL,
-          folded TEXT
+          folded TEXT,
+          ngram_bloom BLOB,
+          PRIMARY KEY (book_hash, idx)
         );
 
+        CREATE INDEX IF NOT EXISTS idx_search_sections_book
+        ON search_sections (book_hash, idx);
+
         CREATE TABLE IF NOT EXISTS search_nodes (
-          node_id INTEGER PRIMARY KEY,
+          book_hash TEXT NOT NULL,
+          node_id INTEGER NOT NULL,
           parent_id INTEGER,
           ord INTEGER NOT NULL,
           depth INTEGER NOT NULL,
           label TEXT NOT NULL DEFAULT '',
           section_start INTEGER NOT NULL,
-          section_end INTEGER NOT NULL
+          section_end INTEGER NOT NULL,
+          PRIMARY KEY (book_hash, node_id)
         );
       `,
     },

@@ -4,6 +4,11 @@ import { dirname, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  buildSectionNgramBloom,
+  LIBRARY_SEARCH_DB_PATH,
+  sectionBloomMatchesQuery,
+} from '@/services/librarySearchIndex';
+import {
   createLibrarySearchSession,
   resolveSearchResultCfi,
   resolveSearchResultCfis,
@@ -152,13 +157,14 @@ describe('searchLibraryBooks', () => {
     });
     // Books without a local file are skipped by the size probe before any
     // load attempt, so a cloud-only book never triggers a fetch, and no
-    // search.db is created for it.
+    // database open occurs for it (3 opens = invalid, first, second only).
     expect(service.loadBookContent).not.toHaveBeenCalledWith(unavailable);
-    expect(service.openDatabase).not.toHaveBeenCalledWith(
-      'library-search',
-      'missing/search.db',
-      'Books',
-    );
+    expect(service.databaseExists).toHaveBeenCalledWith(LIBRARY_SEARCH_DB_PATH, 'Books');
+    expect(service.openDatabase).toHaveBeenCalledTimes(3);
+    const missingOnly = makeService(new Map([['missing', null]]));
+    for await (const _ of searchLibraryBooks(missingOnly, [unavailable], 'needle', { config })) {
+    }
+    expect(missingOnly.openDatabase).not.toHaveBeenCalled();
 
     const abortFirst = makeBook('abort-first', 'Abort First');
     const abortSecond = makeBook('abort-second', 'Abort Second');
@@ -306,7 +312,7 @@ describe('searchLibraryBooks', () => {
       void event;
     }
 
-    const db = await service.openDatabase('library-search', 'tree/search.db', 'Books');
+    const db = await service.openDatabase('library-search', LIBRARY_SEARCH_DB_PATH, 'Books');
     const nodes = await db.select<{
       node_id: number;
       parent_id: number | null;
@@ -316,7 +322,8 @@ describe('searchLibraryBooks', () => {
       section_start: number;
       section_end: number;
     }>(
-      'SELECT node_id, parent_id, ord, depth, label, section_start, section_end FROM search_nodes ORDER BY node_id',
+      'SELECT node_id, parent_id, ord, depth, label, section_start, section_end FROM search_nodes WHERE book_hash = ? ORDER BY node_id',
+      [book.hash],
     );
 
     expect(nodes.map(({ label }) => label)).toEqual(['One', 'One A', 'Two']);
@@ -356,7 +363,7 @@ describe('searchLibraryBooks', () => {
         void event;
       }
 
-      const dbPath = join(dir, 'walbook/search.db');
+      const dbPath = join(dir, LIBRARY_SEARCH_DB_PATH);
       const walPath = `${dbPath}-wal`;
       // The indexed text must live in the main db file, not an uncheckpointed
       // wal that file-level copy or sync of the book directory could miss.
@@ -380,9 +387,10 @@ describe('searchLibraryBooks', () => {
     loadBookNav.mockResolvedValue(makeNav('Enriched One'));
 
     const labels = async () => {
-      const db = await service.openDatabase('library-search', 'nav/search.db', 'Books');
+      const db = await service.openDatabase('library-search', LIBRARY_SEARCH_DB_PATH, 'Books');
       const rows = await db.select<{ label: string }>(
-        'SELECT label FROM search_nodes ORDER BY node_id',
+        'SELECT label FROM search_nodes WHERE book_hash = ? ORDER BY node_id',
+        [book.hash],
       );
       return rows.map(({ label }) => label);
     };
@@ -867,5 +875,64 @@ describe('searchLibraryBooks', () => {
     const nearbyResolved = await resolveSearchResultCfis(session, book, nearby);
     expect(nearbyResolved[0]?.cfis?.length).toBe(2);
     await session.close();
+  });
+
+  it('keeps multiple books isolated in consolidated library_search.db when one book loses its local file', async () => {
+    const keepBook = makeBook('keep-1', 'Keep Book');
+    const goneBook = makeBook('gone-1', 'Gone Book');
+    const files = new Map<string, File | null>([
+      ['keep-1', makeFile('# Ch\nalpha preserved')],
+      ['gone-1', makeFile('# Ch\nbeta vanished')],
+    ]);
+    const service = makeService(files);
+
+    for await (const _ of searchLibraryBooks(service, [keepBook, goneBook], 'alpha', { config })) {
+    }
+    // Remove gone-1 local file and force stale meta on gone-1; keep-1 must stay cached in library_search.db
+    files.set('gone-1', null);
+    const db = await service.openDatabase('library-search', LIBRARY_SEARCH_DB_PATH, 'Books');
+    await db.execute('UPDATE search_meta SET complete = 0 WHERE book_hash = ?', ['gone-1']);
+
+    const events = [];
+    for await (const ev of searchLibraryBooks(service, [keepBook, goneBook], 'alpha', { config })) {
+      events.push(ev);
+    }
+    expect(events.filter((e) => e.type === 'result').map((e) => e.book.hash)).toEqual(['keep-1']);
+    expect(events.some((e) => e.type === 'book-skipped' && e.book.hash === 'gone-1')).toBe(true);
+    // keep-1 stayed served purely from cache without reopening content
+    expect(service.loadBookContent).toHaveBeenCalledTimes(2);
+  });
+
+  it('builds 4096-bit 2-gram Bloom prefilters with zero false negatives across chunk boundaries and regex/1-char bypass', async () => {
+    // Place needle right across the 2048-char chunk boundary
+    const paddingA = 'a'.repeat(2044);
+    const paddingB = 'b'.repeat(200);
+    const text = `${paddingA}boundaryneedle${paddingB}`;
+    const bloom = buildSectionNgramBloom(text)!;
+    expect(bloom.byteLength).toBe(1024); // 2 chunks * 512 bytes
+    expect(sectionBloomMatchesQuery(bloom, 'boundaryneedle')).toBe(true);
+    expect(sectionBloomMatchesQuery(bloom, 'a')).toBe(true); // 1-char query never rejected
+    expect(sectionBloomMatchesQuery(bloom, 'zzzzzz')).toBe(false);
+
+    // Full search flow: 1-char & regex queries bypass Bloom rejection and match accurately
+    const book = makeBook('bloom-1', 'Bloom Book');
+    const service = makeService(
+      new Map([['bloom-1', makeFile(`# S1\n${text}\n\n# S2\nonly x here`)]]),
+    );
+    for await (const _ of searchLibraryBooks(service, [book], 'boundaryneedle', { config })) {
+    }
+    const regexEvents = [];
+    for await (const ev of searchLibraryBooks(service, [book], 'only\\s+x', {
+      config: { ...config, mode: 'regex' },
+    })) {
+      if (ev.type === 'result') regexEvents.push(ev.result.index);
+    }
+    expect(regexEvents).toEqual([1]);
+
+    const oneCharEvents = [];
+    for await (const ev of searchLibraryBooks(service, [book], 'x', { config })) {
+      if (ev.type === 'result') oneCharEvents.push(ev.result.index);
+    }
+    expect(oneCharEvents).toEqual([1]);
   });
 });

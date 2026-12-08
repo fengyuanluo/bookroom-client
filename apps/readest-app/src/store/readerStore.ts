@@ -273,6 +273,7 @@ export const useReaderStore = create<ReaderStore>((set, get) => ({
           file = content.file;
           const config = await configPromise;
           const doc = await new DocumentLoader(file, {
+            bookHash: book.hash,
             nativeFilePath: nativeFilePath ?? undefined,
             widePages: makeWidePages(config),
           }).open();
