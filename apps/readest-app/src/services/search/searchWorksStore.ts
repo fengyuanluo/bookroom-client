@@ -25,26 +25,17 @@ interface SearchWorksStoreState {
   worksByKey: Map<string, AggregatedSearchWork>;
   precisionSearch: boolean;
   searchActive: boolean;
-  scrollerScrolledDeep: boolean;
-  pendingRerankCount: number;
-  rerankNonce: number;
   setWorks: (works: AggregatedSearchWork[]) => void;
   clearWorks: () => void;
   setPrecisionSearch: (enabled: boolean) => void;
   togglePrecisionSearch: () => void;
   setSearchActive: (active: boolean) => void;
-  setScrollerScrolledDeep: (deep: boolean) => void;
-  setPendingRerankCount: (count: number) => void;
-  requestImmediateRerank: () => void;
 }
 
 export const useSearchWorksStore = create<SearchWorksStoreState>((set) => ({
   worksByKey: new Map(),
   precisionSearch: readStoredPrecisionSearch(),
   searchActive: false,
-  scrollerScrolledDeep: false,
-  pendingRerankCount: 0,
-  rerankNonce: 0,
   setWorks: (works) => {
     const next = new Map<string, AggregatedSearchWork>();
     for (const w of works) {
@@ -65,14 +56,4 @@ export const useSearchWorksStore = create<SearchWorksStoreState>((set) => ({
     }),
   setSearchActive: (active) =>
     set((state) => (state.searchActive === active ? state : { searchActive: active })),
-  setScrollerScrolledDeep: (deep) =>
-    set((state) => (state.scrollerScrolledDeep === deep ? state : { scrollerScrolledDeep: deep })),
-  setPendingRerankCount: (count) =>
-    set((state) => (state.pendingRerankCount === count ? state : { pendingRerankCount: count })),
-  requestImmediateRerank: () =>
-    set((state) => ({
-      rerankNonce: state.rerankNonce + 1,
-      pendingRerankCount: 0,
-      scrollerScrolledDeep: false,
-    })),
 }));

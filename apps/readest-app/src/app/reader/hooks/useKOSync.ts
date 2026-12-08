@@ -4,9 +4,10 @@ import { useSettingsStore } from '@/store/settingsStore';
 import { useReaderStore } from '@/store/readerStore';
 import { useBookProgress } from '@/store/readerProgressStore';
 import { useBookDataStore } from '@/store/bookDataStore';
+import { useLibraryStore } from '@/store/libraryStore';
 import { useTranslation } from '@/hooks/useTranslation';
 import { recordFlow } from '@/services/sync/dataFlow/log';
-import { progressSyncOf } from '@/services/remote';
+import { isBookRoomHash, isOnBookRoom, progressSyncOf } from '@/services/remote';
 import { KOSyncClient, KoSyncProgress } from '@/services/sync/KOSyncClient';
 import { Book, BookProgress, FIXED_LAYOUT_FORMATS } from '@/types/book';
 import type { KOSyncSettings, SystemSettings } from '@/types/settings';
@@ -102,16 +103,28 @@ export const useKOSync = (bookKey: string, provider: KosyncProgressProvider = ko
   const getView = useReaderStore((s) => s.getView);
   const getBookData = useBookDataStore((s) => s.getBookData);
   const book = useBookDataStore((s) => s.getBookData(bookKey)?.book);
+  const libraryRemote = useLibraryStore((s) =>
+    book?.hash ? s.getBookByHash?.(book.hash)?.remote : undefined,
+  );
   const getConfig = useBookDataStore((s) => s.getConfig);
   const setConfig = useBookDataStore((s) => s.setConfig);
 
   // A book syncs progress only through the service its OPDS catalog names
   // (ADR 0010); every other book leaves this provider idle.
+  // CLI-SYNC-001: If either the reader snapshot or authoritative libraryStore
+  // marks the book as `remote === 'bookroom'`, KOSync MUST stay idle so BookRoom
+  // `/api/sync` and client-side OPDS+KOSync never claim the same book.
   const selectConfig = (s: SystemSettings): KosyncEngineConfig | null => {
     const current = getBookData(bookKey)?.book;
-    return current && progressSyncOf(s, current) === provider.name
-      ? provider.selectConfig(s)
-      : null;
+    if (!current) return null;
+    if (isOnBookRoom(current) || isBookRoomHash(current.hash)) {
+      return null;
+    }
+    const libraryBook = useLibraryStore.getState().getBookByHash?.(current.hash);
+    if (libraryBook && !libraryBook.deletedAt && isOnBookRoom(libraryBook)) {
+      return null;
+    }
+    return progressSyncOf(s, current) === provider.name ? provider.selectConfig(s) : null;
   };
 
   const [kosyncClient, setKOSyncClient] = useState<ProgressSyncClient | null>(null);
@@ -168,7 +181,7 @@ export const useKOSync = (bookKey: string, provider: KosyncProgressProvider = ko
       : new KOSyncClient({ ...config });
     setKOSyncClient(client);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settings, provider, checksumMethod, !!appService, book?.remote]);
+  }, [settings, provider, checksumMethod, !!appService, book?.remote, libraryRemote]);
 
   useEffect(() => {
     if (previousDocumentDigest.current === documentDigest) return;

@@ -16,8 +16,10 @@ import { toSimplifiedCJK } from './cjkNormalize';
 import {
   setSearchBookRuntimeData,
   type AggregatedSearchWork,
+  type SearchBookAlternate,
   type SearchBookOrigin,
   type SearchCandidate,
+  type SearchServerBook,
 } from './types';
 
 export const UNKNOWN_AUTHOR_VALUES = new Set([
@@ -101,6 +103,8 @@ const QUALITY_GOOD_RE = /精校|校对|无错|优质|完本|精排/;
 const normalizeNfkc = (value: string): string =>
   value.normalize('NFKC').trim().replace(/\s+/g, ' ');
 
+const CJK_CHAR_RE = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff]/;
+
 /**
  * Collapse punctuation/whitespace to single spaces and lowercase, while preserving
  * embedded tech suffixes like `C++` and `C#` without using lookbehind regexes.
@@ -129,6 +133,48 @@ export function collapseSearchText(raw: string): string {
     }
     out += ch;
     prevSpace = false;
+    prevTechBase = ASCII_ALNUM_RE.test(ch);
+  }
+
+  return out.trim();
+}
+
+/**
+ * SDK-aligned (`textnorm.CollapseMatchRunes`) collapsing for canonical `workKey`
+ * fallback generation: strips spaces adjacent to CJK characters so CJK titles
+ * and authors match Go `protocol.ComputeWorkKey` 1:1.
+ */
+export function collapseMatchRunes(raw: string): string {
+  const lower = raw.toLowerCase();
+  let out = '';
+  let prevSpace = true;
+  let prevCjk = false;
+  let prevTechBase = false;
+
+  for (let i = 0; i < lower.length; i++) {
+    const ch = lower[i]!;
+    if ((ch === '+' || ch === '#') && prevTechBase) {
+      out += ch;
+      prevSpace = false;
+      prevCjk = false;
+      prevTechBase = true;
+      continue;
+    }
+    if (/\s/.test(ch) || PUNCT_CHAR_RE.test(ch)) {
+      if (!prevSpace && !prevCjk && out.length > 0) {
+        out += ' ';
+      }
+      prevSpace = true;
+      prevTechBase = false;
+      continue;
+    }
+    const isCjk = CJK_CHAR_RE.test(ch);
+    if (isCjk && prevSpace && out.endsWith(' ')) {
+      out = out.slice(0, -1);
+    }
+    out += ch;
+    prevSpace = false;
+    prevCjk = isCjk;
     prevTechBase = ASCII_ALNUM_RE.test(ch);
   }
 
@@ -221,14 +267,25 @@ export const candidatePriorityScore = (c: SearchCandidate): number => {
 };
 
 /**
- * Deterministic 3-tier candidate ordering inside each work:
+ * Deterministic candidate ordering inside each work:
  * primary_library > primary_server > cached > file > online,
- * preserving relative insertion order within the same tier.
+ * ordered within the same tier by `candidatePriorityScore` DESC and `candidateId` ASC
+ * so `candidates[0]` and `primaryCandidate` always match without latency jitter.
  */
 export function sortCandidatesByTier(candidates: SearchCandidate[]): SearchCandidate[] {
   return candidates
-    .map((candidate, index) => ({ candidate, index, rank: TIER_RANK[getCandidateTier(candidate)] }))
-    .sort((a, b) => (b.rank !== a.rank ? b.rank - a.rank : a.index - b.index))
+    .map((candidate) => ({
+      candidate,
+      tierRank: TIER_RANK[getCandidateTier(candidate)],
+      priority: candidatePriorityScore(candidate),
+    }))
+    .sort((a, b) => {
+      if (b.tierRank !== a.tierRank) return b.tierRank - a.tierRank;
+      if (b.priority !== a.priority) return b.priority - a.priority;
+      if (a.candidate.candidateId < b.candidate.candidateId) return -1;
+      if (a.candidate.candidateId > b.candidate.candidateId) return 1;
+      return 0;
+    })
     .map((entry) => entry.candidate);
 }
 
@@ -246,11 +303,36 @@ export function getCandidateProviderOriginKey(c: SearchCandidate): string {
 
 export function computeUniqueProviderCount(candidates: readonly SearchCandidate[]): number {
   if (candidates.length === 0) return 0;
-  const origins = new Set<string>();
+  let hasPrimary = false;
+  const subOriginsByTopSource = new Map<string, Set<string>>();
+  const serverReportedByTopSource = new Map<string, number>();
+
   for (const c of candidates) {
-    origins.add(getCandidateProviderOriginKey(c));
+    if (c.origin === 'primary_library' || c.origin === 'primary_server') {
+      hasPrimary = true;
+      continue;
+    }
+    let set = subOriginsByTopSource.get(c.topSourceId);
+    if (!set) {
+      set = new Set<string>();
+      subOriginsByTopSource.set(c.topSourceId, set);
+    }
+    set.add(getCandidateProviderOriginKey(c));
+    const reported = c.serverBook?.uniqueSources;
+    if (typeof reported === 'number' && Number.isFinite(reported) && reported > 0) {
+      const prev = serverReportedByTopSource.get(c.topSourceId) ?? 0;
+      if (reported > prev) {
+        serverReportedByTopSource.set(c.topSourceId, Math.floor(reported));
+      }
+    }
   }
-  return origins.size;
+
+  let total = hasPrimary ? 1 : 0;
+  for (const [topSourceId, set] of subOriginsByTopSource) {
+    const serverReported = serverReportedByTopSource.get(topSourceId) ?? 0;
+    total += Math.max(set.size, serverReported);
+  }
+  return total;
 }
 
 /**
@@ -285,12 +367,7 @@ export const extractVolumeMarker = (title: string, seriesIndex?: number): string
   return markers.join('|');
 };
 
-/**
- * Normalize a book title for cross-source grouping and relevance matching:
- * applies NFKC + Traditional->Simplified CJK normalization, strips book marks,
- * non-volume bracketed tags, and edition suffixes while preserving volume markers.
- */
-export const normalizeWorkTitle = (title: string): string => {
+const normalizeWorkTitleCore = (title: string): string => {
   const simp = toSimplifiedCJK(normalizeNfkc(title));
   if (!simp) return '';
 
@@ -328,8 +405,24 @@ export const normalizeWorkTitle = (title: string): string => {
     candidate = trimmed;
   }
 
-  candidate = candidate.replace(EN_VOL_WORD_RE, 'vol $1');
-  return collapseSearchText(candidate);
+  return candidate.replace(EN_VOL_WORD_RE, 'vol $1');
+};
+
+/**
+ * Normalize a book title for relevance matching (preserving spaces between CJK/Latin query tokens).
+ */
+export const normalizeWorkTitle = (title: string): string => {
+  const candidate = normalizeWorkTitleCore(title);
+  return candidate ? collapseSearchText(candidate) : '';
+};
+
+/**
+ * SDK-aligned (`NormalizeTitleForMatch`) title normalization for `computeWorkKey`:
+ * strips spaces around CJK characters while keeping Latin word boundaries.
+ */
+export const normalizeWorkTitleForKey = (title: string): string => {
+  const candidate = normalizeWorkTitleCore(title);
+  return candidate ? collapseMatchRunes(candidate) : '';
 };
 
 export const splitAuthorSegments = (raw: string, language?: string): string[] =>
@@ -363,7 +456,7 @@ export const normalizeSingleAuthor = (rawAuthor: string, language?: string): str
     }
   }
 
-  const lower = step.replace(/[.,·]/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+  const lower = collapseMatchRunes(step.replace(/[.,·]/g, ' '));
   if (!lower || lower.length > 60 || UNKNOWN_AUTHOR_VALUES.has(lower)) return '';
   return lower;
 };
@@ -382,10 +475,56 @@ export const normalizeAuthorsForWorkKey = (authors: string[], language?: string)
   return parts.sort().join('|');
 };
 
+const isbn13CheckDigit = (first12: string): string => {
+  let sum = 0;
+  for (let i = 0; i < 12; i++) {
+    const d = first12.charCodeAt(i) - 48;
+    sum += i % 2 === 1 ? d * 3 : d;
+  }
+  return String((10 - (sum % 10)) % 10);
+};
+
+const isbn10CheckDigit = (first9: string): string => {
+  let sum = 0;
+  for (let i = 0; i < 9; i++) {
+    sum += (first9.charCodeAt(i) - 48) * (10 - i);
+  }
+  const c = (11 - (sum % 11)) % 11;
+  return c === 10 ? 'X' : String(c);
+};
+
 export const normalizeIsbn = (isbn?: string): string => {
   if (!isbn) return '';
-  const cleaned = isbn.replace(/[^0-9Xx]/g, '').toUpperCase();
-  return cleaned.length === 10 || cleaned.length === 13 ? cleaned : '';
+  const folded = normalizeNfkc(isbn);
+  let cleaned = '';
+  for (let i = 0; i < folded.length; i++) {
+    const ch = folded[i]!;
+    if (ch >= '0' && ch <= '9') {
+      cleaned += ch;
+    } else if (ch === 'x' || ch === 'X') {
+      cleaned += 'X';
+    } else if (ch !== '-' && ch !== ' ') {
+      return '';
+    }
+  }
+  if (cleaned.length === 13) {
+    if (
+      (cleaned.startsWith('978') || cleaned.startsWith('979')) &&
+      !cleaned.includes('X') &&
+      isbn13CheckDigit(cleaned.slice(0, 12)) === cleaned[12]
+    ) {
+      return cleaned;
+    }
+    return '';
+  }
+  if (cleaned.length === 10) {
+    if (!cleaned.slice(0, 9).includes('X') && isbn10CheckDigit(cleaned.slice(0, 9)) === cleaned[9]) {
+      const core = `978${cleaned.slice(0, 9)}`;
+      return `${core}${isbn13CheckDigit(core)}`;
+    }
+    return '';
+  }
+  return '';
 };
 
 export interface WorkKeyInput {
@@ -399,10 +538,9 @@ export interface WorkKeyInput {
 }
 
 /**
- * Compute a grouping key for cross-source deduplication.
- * - Unknown/empty/anonymous authors MUST NOT merge across sources by title alone:
- *   only same ISBN, same real hex hash, or Pass-2 reconciliation to a unique authored work may merge them.
- * - Volume markers & seriesIndex are preserved so different volumes never merge.
+ * Fallback grouping key computation aligned with Go SDK `protocol.ComputeWorkKey`
+ * (CJK space-stripped normalized title + sorted authors + volume marker, ISBN-13 normalization).
+ * Used ONLY when a server item lacks `serverBook.workKey` (local un-synced files / OPDS).
  */
 export function computeWorkKey(input: WorkKeyInput): string {
   const normAuthors = normalizeAuthorsForWorkKey(input.authors, input.language);
@@ -417,11 +555,11 @@ export function computeWorkKey(input: WorkKeyInput): string {
     if (hash && HEX_HASH_RE.test(hash)) {
       return `hash:${hash.toLowerCase()}`;
     }
-    const scopedId = `${input.topSourceId ?? 'local'}:${hash || normalizeWorkTitle(input.title)}`;
+    const scopedId = `${input.topSourceId ?? 'local'}:${hash || normalizeWorkTitleForKey(input.title)}`;
     return volMarker ? `anon:${scopedId}|${volMarker}` : `anon:${scopedId}`;
   }
 
-  const normTitle = normalizeWorkTitle(input.title);
+  const normTitle = normalizeWorkTitleForKey(input.title);
   if (!normTitle) {
     const scopedId = `${input.topSourceId ?? 'local'}:${hash}`;
     return `id:${scopedId}`;
@@ -432,19 +570,29 @@ export function computeWorkKey(input: WorkKeyInput): string {
     : `work:${normTitle}::${normAuthors}`;
 }
 
-const pickPrimaryCandidate = (candidates: SearchCandidate[]): SearchCandidate => {
-  let best = candidates[0]!;
-  let bestScore = candidatePriorityScore(best);
-  for (let i = 1; i < candidates.length; i++) {
-    const next = candidates[i]!;
-    const nextScore = candidatePriorityScore(next);
-    if (nextScore > bestScore) {
-      best = next;
-      bestScore = nextScore;
-    }
+/**
+ * Resolve the canonical `workKey` for a `ServerBook`:
+ * - Trusts `serverBook.workKey` directly whenever non-empty (`CLI-SEARCH-005`).
+ * - Falls back to SDK-aligned `computeWorkKey` only for OPDS / un-keyed items.
+ */
+export function resolveServerBookWorkKey(item: SearchServerBook, topSourceId?: string): string {
+  const serverWorkKey = item.workKey?.trim();
+  if (serverWorkKey) {
+    return serverWorkKey;
   }
-  return best;
-};
+  return computeWorkKey({
+    title: item.title,
+    authors: item.authors,
+    hash: item.hash,
+    isbn: item.isbn,
+    language: item.language,
+    seriesIndex: item.seriesIndex,
+    topSourceId,
+  });
+}
+
+const pickPrimaryCandidate = (candidates: SearchCandidate[]): SearchCandidate =>
+  sortCandidatesByTier(candidates)[0]!;
 
 const buildMetadataFromServerBook = (item: ServerBook): BookMetadata => {
   const author = item.authors.join(', ');
@@ -523,7 +671,7 @@ export function createExternalBookFromCandidate(
 }
 
 export function alternateToSearchCandidate(
-  alt: BookAlternate,
+  alt: SearchBookAlternate,
   opts: {
     topSourceId: string;
     topSourceName: string;
@@ -533,7 +681,7 @@ export function alternateToSearchCandidate(
     fallbackAuthors: string[];
     fallbackHasCover: boolean;
     source?: SearchSource;
-    serverBook?: ServerBook;
+    serverBook?: SearchServerBook;
   },
 ): SearchCandidate | null {
   const rawFormat = (alt.format ?? opts.serverBook?.format ?? '').toUpperCase();
@@ -544,9 +692,10 @@ export function alternateToSearchCandidate(
   const subSourceId = alt.sourceId || undefined;
   const subSourceName = alt.sourceName || undefined;
   const upstreamSourceName = alt.upstreamSourceName || subSourceName;
-  const hasCover = Boolean(alt.coverPath || opts.fallbackHasCover);
+  const hasCover = Boolean(alt.coverPath || alt.hasCover || opts.fallbackHasCover);
   const title = alt.title || opts.fallbackTitle;
   const authors = alt.authors?.length ? alt.authors : opts.fallbackAuthors;
+  const resolvedDetailPath = alt.detailPath ?? alt.detailUrl;
   const candidateId = [
     opts.topSourceId,
     subSourceId ?? '',
@@ -572,7 +721,8 @@ export function alternateToSearchCandidate(
     quality: alt.quality,
     filePath: alt.filePath,
     coverPath: alt.coverPath,
-    detailUrl: alt.detailUrl,
+    detailPath: resolvedDetailPath,
+    detailUrl: resolvedDetailPath,
     hasCover,
     directDownload: alt.directDownload,
     tier: alt.tier,
@@ -593,7 +743,7 @@ export function alternateToSearchCandidate(
 }
 
 export function serverBookToCandidates(
-  item: ServerBook,
+  item: SearchServerBook,
   opts: {
     topSourceId: string;
     topSourceName: string;
@@ -610,9 +760,10 @@ export function serverBookToCandidates(
       : 'primary_server'
     : 'external';
 
+  const alternates = item.alternates as SearchBookAlternate[] | undefined;
   let primaryFilePath = item.filePath;
   let primaryCoverPath = item.coverPath;
-  let primaryDetailUrl = item.detailUrl;
+  let primaryDetailPath = item.detailPath ?? item.detailUrl;
   let primaryDirectDownload: boolean | undefined;
 
   const normFormat = (item.format ?? '').toUpperCase();
@@ -622,8 +773,8 @@ export function serverBookToCandidates(
     const upstreamSourceName =
       (item.source as { upstreamSourceName?: string } | undefined)?.upstreamSourceName ||
       subSourceName;
-    const matchingAlt = Array.isArray(item.alternates)
-      ? item.alternates.find(
+    const matchingAlt = Array.isArray(alternates)
+      ? alternates.find(
           (alt) =>
             (alt.sourceId || undefined) === subSourceId &&
             (alt.format ?? normFormat).toUpperCase() === normFormat,
@@ -633,8 +784,8 @@ export function serverBookToCandidates(
     primaryCoverPath =
       primaryCoverPath ??
       matchingAlt?.coverPath ??
-      item.alternates?.find((alt) => Boolean(alt.coverPath))?.coverPath;
-    primaryDetailUrl = primaryDetailUrl ?? matchingAlt?.detailUrl;
+      alternates?.find((alt) => Boolean(alt.coverPath))?.coverPath;
+    primaryDetailPath = primaryDetailPath ?? matchingAlt?.detailPath ?? matchingAlt?.detailUrl;
     primaryDirectDownload = matchingAlt?.directDownload;
 
     const candidateId = [opts.topSourceId, subSourceId ?? '', item.hash, normFormat].join(':');
@@ -656,7 +807,8 @@ export function serverBookToCandidates(
       quality: matchingAlt?.quality,
       filePath: primaryFilePath,
       coverPath: primaryCoverPath,
-      detailUrl: primaryDetailUrl,
+      detailPath: primaryDetailPath,
+      detailUrl: primaryDetailPath,
       hasCover: Boolean(item.hasCover || primaryCoverPath),
       directDownload: primaryDirectDownload,
       tier: item.tier,
@@ -677,16 +829,17 @@ export function serverBookToCandidates(
     });
   }
 
-  if (Array.isArray(item.alternates)) {
+  if (Array.isArray(alternates)) {
     const primarySubSourceId = item.source?.id;
-    for (const alt of item.alternates) {
+    for (const alt of alternates) {
       const altFormat = (alt.format ?? normFormat).toUpperCase();
+      const altDetailPath = alt.detailPath ?? alt.detailUrl;
       if (
         isSupportedServerFormat(normFormat) &&
         (alt.sourceId || undefined) === primarySubSourceId &&
         altFormat === normFormat &&
         alt.filePath === primaryFilePath &&
-        alt.detailUrl === primaryDetailUrl
+        altDetailPath === primaryDetailPath
       ) {
         continue;
       }
@@ -783,7 +936,10 @@ function enrichCandidateRecord(
     quality: existing.quality ?? incoming.quality,
     filePath: existing.filePath ?? incoming.filePath,
     coverPath: existing.coverPath ?? incoming.coverPath,
-    detailUrl: existing.detailUrl ?? incoming.detailUrl,
+    detailPath:
+      existing.detailPath ?? incoming.detailPath ?? existing.detailUrl ?? incoming.detailUrl,
+    detailUrl:
+      existing.detailUrl ?? incoming.detailUrl ?? existing.detailPath ?? incoming.detailPath,
     hasCover: existing.hasCover || incoming.hasCover,
     directDownload: existing.directDownload ?? incoming.directDownload,
     tier: incoming.tier ?? existing.tier,
@@ -905,7 +1061,7 @@ const extractCandidateIdentity = (
     hints?.seriesIndex ??
     firstCandidate?.serverBook?.seriesIndex ??
     firstCandidate?.metadata?.seriesIndex;
-  const hintNormTitle = normalizeWorkTitle(hintTitle);
+  const hintNormTitle = normalizeWorkTitleForKey(hintTitle);
   const hintVol = extractVolumeMarker(hintTitle, hintSeriesIdx);
   if (hintNormTitle) {
     titleKey = hintVol ? `${hintNormTitle}::${hintVol}` : hintNormTitle;
@@ -917,7 +1073,7 @@ const extractCandidateIdentity = (
   for (const c of candidates) {
     const rawTitleValue = c.title || c.serverBook?.title || c.metadata?.title || '';
     const rawTitle = typeof rawTitleValue === 'string' ? rawTitleValue : formatTitle(rawTitleValue);
-    const normTitle = normalizeWorkTitle(rawTitle);
+    const normTitle = normalizeWorkTitleForKey(rawTitle);
     const seriesIdx = c.serverBook?.seriesIndex ?? c.metadata?.seriesIndex;
     const vol = extractVolumeMarker(rawTitle, seriesIdx);
     if (!titleKey && normTitle) {
@@ -954,11 +1110,35 @@ const extractCandidateIdentity = (
   };
 };
 
+const mergeProvenanceKeys = (
+  canonicalKey: string,
+  existing?: readonly string[],
+  ...additions: Array<string | readonly string[] | undefined>
+): string[] => {
+  const seen = new Set<string>();
+  const add = (val: string) => {
+    if (val && val !== canonicalKey) seen.add(val);
+  };
+  if (existing) {
+    for (const k of existing) add(k);
+  }
+  for (const item of additions) {
+    if (!item) continue;
+    if (typeof item === 'string') {
+      add(item);
+    } else {
+      for (const k of item) add(k);
+    }
+  }
+  return Array.from(seen);
+};
+
 const createAggregatedWork = (
   workKey: string,
   rawCandidates: SearchCandidate[],
   resolveDisplayBook?: (candidate: SearchCandidate) => Book,
   existingWork?: AggregatedSearchWork,
+  mergedFrom?: readonly string[],
 ): AggregatedSearchWork => {
   const candidates = sortCandidatesByTier(rawCandidates);
   const primaryCandidate = pickPrimaryCandidate(candidates);
@@ -977,9 +1157,11 @@ const createAggregatedWork = (
       ? { book: baseDisplayBook, changed: false }
       : enrichSyntheticDisplayBook(baseDisplayBook, candidates);
   const displayBook = enrichedDisplay.book;
+  const nextMergedFrom = mergeProvenanceKeys(workKey, existingWork?.mergedFrom, mergedFrom);
 
   const work: AggregatedSearchWork = {
     workKey,
+    ...(nextMergedFrom.length > 0 ? { mergedFrom: nextMergedFrom } : {}),
     displayBook,
     origin: primaryCandidate.origin,
     primaryCandidate,
@@ -1131,13 +1313,22 @@ export function mergeCandidatesIntoWorks(
       }
       const targetWork = slots[authoredSlotIdx]!;
       const merged = mergeCandidateList(targetWork.candidates, anonWork.candidates);
+      const nextMergedFrom = mergeProvenanceKeys(
+        targetWork.workKey,
+        targetWork.mergedFrom,
+        anonWork.workKey,
+        anonWork.mergedFrom,
+      );
       if (merged.changed) {
         slots[authoredSlotIdx] = createAggregatedWork(
           targetWork.workKey,
           merged.candidates,
           resolveDisplayBook,
           targetWork,
+          nextMergedFrom,
         );
+      } else if (nextMergedFrom.length !== (targetWork.mergedFrom?.length ?? 0)) {
+        slots[authoredSlotIdx] = { ...targetWork, mergedFrom: nextMergedFrom };
       }
       indexByKey.set(anonWork.workKey, authoredSlotIdx);
       slots[anonIdx] = null;
@@ -1194,13 +1385,24 @@ export function mergeCandidatesIntoWorks(
         !frozenKeys?.has(current.workKey)
           ? item.workKey
           : current.workKey;
+      const absorbedKeys = mergeProvenanceKeys(
+        nextWorkKey,
+        current.mergedFrom,
+        nextWorkKey !== current.workKey ? current.workKey : undefined,
+        item.workKey !== nextWorkKey ? item.workKey : undefined,
+      );
       const merged = mergeCandidateList(current.candidates, item.candidates);
-      if (merged.changed || nextWorkKey !== current.workKey) {
+      if (
+        merged.changed ||
+        nextWorkKey !== current.workKey ||
+        absorbedKeys.length !== (current.mergedFrom?.length ?? 0)
+      ) {
         const updated = createAggregatedWork(
           nextWorkKey,
           merged.candidates,
           resolveDisplayBook,
           current,
+          absorbedKeys,
         );
         slots[existingIdx] = updated;
         registerSlotAliases(
@@ -1233,7 +1435,18 @@ export function mergeCandidatesIntoWorks(
       if (unFrozenAnonIdx !== undefined) {
         const anonWork = slots[unFrozenAnonIdx]!;
         const merged = mergeCandidateList(anonWork.candidates, item.candidates);
-        const upgraded = createAggregatedWork(item.workKey, merged.candidates, resolveDisplayBook);
+        const absorbedKeys = mergeProvenanceKeys(
+          item.workKey,
+          anonWork.mergedFrom,
+          anonWork.workKey,
+        );
+        const upgraded = createAggregatedWork(
+          item.workKey,
+          merged.candidates,
+          resolveDisplayBook,
+          undefined,
+          absorbedKeys,
+        );
         slots[unFrozenAnonIdx] = upgraded;
         indexByKey.set(anonWork.workKey, unFrozenAnonIdx);
         registerSlotAliases(unFrozenAnonIdx, upgraded, identity);
@@ -1281,12 +1494,18 @@ export function mergeCandidatesIntoWorks(
     if (targetIdx !== undefined) {
       const current = slots[targetIdx]!;
       const merged = mergeCandidateList(current.candidates, item.candidates);
-      if (merged.changed) {
+      const absorbedKeys = mergeProvenanceKeys(
+        current.workKey,
+        current.mergedFrom,
+        item.workKey,
+      );
+      if (merged.changed || absorbedKeys.length !== (current.mergedFrom?.length ?? 0)) {
         const updated = createAggregatedWork(
           current.workKey,
           merged.candidates,
           resolveDisplayBook,
           current,
+          absorbedKeys,
         );
         slots[targetIdx] = updated;
         registerSlotAliases(

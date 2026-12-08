@@ -7,7 +7,7 @@ import {
   parseOPDSXML,
   resolveURL,
 } from '@/app/opds/utils/opdsUtils';
-import type { BookAlternate, ServerBook } from '@/services/bookroom/api';
+import type { ServerBook } from '@/services/bookroom/api';
 import { isAbortError } from '@/services/bookroom/externalTransport';
 import { getSession } from '@/services/bookroom/session';
 import { isWebAppPlatform } from '@/services/environment';
@@ -21,7 +21,12 @@ import {
   POPULAR_OPDS_SOURCE_ID,
   type PopularCatalogDefinition,
 } from '@/services/opds/popularCatalogs';
-import type { SearchProviderPage, SearchSourceProvider } from '@/services/search/types';
+import type {
+  SearchBookAlternate,
+  SearchProviderPage,
+  SearchServerBook,
+  SearchSourceProvider,
+} from '@/services/search/types';
 import { toSimplifiedCJK } from '@/services/search/cjkNormalize';
 import { MatchBucket, scoreWorkRelevanceDetail } from '@/services/search/relevance';
 import type { BookFormat } from '@/types/book';
@@ -385,7 +390,7 @@ const publicationToServerBook = (
   if (parsedAcqs.length > 0) {
     const primary = parsedAcqs[0]!;
     const seenUrls = new Set<string>();
-    const alternates: BookAlternate[] = [];
+    const alternates: SearchBookAlternate[] = [];
     for (const acq of parsedAcqs) {
       if (seenUrls.has(acq.url)) continue;
       seenUrls.add(acq.url);
@@ -400,7 +405,7 @@ const publicationToServerBook = (
         quality: acq.link.title?.trim() || undefined,
         filePath: acq.url,
         coverPath: resolvedCoverUrl,
-        ...(acq.directDownload ? {} : { detailUrl: acq.url }),
+        ...(acq.directDownload ? {} : { detailPath: acq.url, detailUrl: acq.url }),
         directDownload: acq.directDownload,
         tier: 'file',
         sourceKind: 'catalog',
@@ -422,14 +427,14 @@ const publicationToServerBook = (
       hasCover: Boolean(resolvedCoverUrl),
       filePath: primary.url,
       coverPath: resolvedCoverUrl,
-      ...(primary.directDownload ? {} : { detailUrl: primary.url }),
+      ...(primary.directDownload ? {} : { detailPath: primary.url, detailUrl: primary.url }),
       source: { id: catalog.id, name: catalog.name },
       alternates,
       tier: 'file',
       sourceKind: 'catalog',
       addedAt: nowIso,
       updatedAt: nowIso,
-    };
+    } as SearchServerBook;
   }
 
   // Detail-link only entry (e.g. ManyBooks HTML / Atom entry link)
@@ -453,6 +458,7 @@ const publicationToServerBook = (
     hasCover: Boolean(resolvedCoverUrl),
     filePath: resolvedDetailUrl,
     coverPath: resolvedCoverUrl,
+    detailPath: resolvedDetailUrl,
     detailUrl: resolvedDetailUrl,
     source: { id: catalog.id, name: catalog.name },
     alternates: [
@@ -466,17 +472,18 @@ const publicationToServerBook = (
         authors,
         filePath: resolvedDetailUrl,
         coverPath: resolvedCoverUrl,
+        detailPath: resolvedDetailUrl,
         detailUrl: resolvedDetailUrl,
         directDownload: false,
         tier: 'file',
         sourceKind: 'catalog',
-      },
+      } as SearchBookAlternate,
     ],
     tier: 'file',
     sourceKind: 'catalog',
     addedAt: nowIso,
     updatedAt: nowIso,
-  };
+  } as SearchServerBook;
 };
 
 export function parseOPDSSearchFeed(

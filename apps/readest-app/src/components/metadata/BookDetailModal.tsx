@@ -31,6 +31,7 @@ import {
 import {
   alternateToSearchCandidate,
   buildCandidateBookSnapshot,
+  computeUniqueProviderCount,
   sortCandidatesByTier,
 } from '@/services/search/workGrouping';
 import { useLibraryStore } from '@/store/libraryStore';
@@ -673,6 +674,11 @@ const BookDetailModal: React.FC<BookDetailModalProps> = ({
                 onMetadataValueClick={onMetadataValueClick}
                 candidates={candidates}
                 activeCandidate={activeCandidate}
+                uniqueProviderCount={
+                  (liveWork ?? initialWork)?.uniqueProviderCount ??
+                  computeUniqueProviderCount(candidates)
+                }
+                mergedFrom={(liveWork ?? initialWork)?.mergedFrom}
                 probingSources={probingSources}
                 onSelectCandidate={(candidate) => {
                   void handleSelectCandidate(candidate);
