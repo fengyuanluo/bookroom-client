@@ -1,5 +1,7 @@
-import type { SearchSource } from '@/types/searchSource';
+import { mintDelegatedSearchToken } from '@/services/bookroom/api';
+import { BookRoomAuthError } from '@/services/bookroom/session';
 import { ExternalSourceError, sendExternalRawRequest } from '@/services/bookroom/externalTransport';
+import { resolveSearchSourceAuthMode, type SearchSource } from '@/types/searchSource';
 
 export interface ExternalBookRoomSession {
   accessToken: string;
@@ -39,11 +41,15 @@ const bumpGeneration = (sourceId: string): number => {
 };
 
 export const isAnonymousSearchSource = (
-  source: Pick<SearchSource, 'anonymous' | 'username' | 'password'>,
-): boolean => source.anonymous || (!source.username?.trim() && !source.password);
+  source: Pick<
+    SearchSource,
+    'authMode' | 'anonymous' | 'apiToken' | 'username' | 'password' | 'recommendedId'
+  >,
+): boolean => resolveSearchSourceAuthMode(source) === 'public';
 
 export const getExternalSession = (sourceId: string): ExternalBookRoomSession | null => {
-  const raw = storage()?.getItem(sessionKey(sourceId));
+  const key = sessionKey(sourceId);
+  const raw = storage()?.getItem(key);
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as Partial<ExternalBookRoomSession>;
@@ -55,6 +61,8 @@ export const getExternalSession = (sourceId: string): ExternalBookRoomSession | 
       ...(typeof parsed.issuedAt === 'number' ? { issuedAt: parsed.issuedAt } : {}),
     };
   } catch {
+    console.warn(`Corrupted external BookRoom session in storage for ${sourceId}; clearing.`);
+    storage()?.removeItem(key);
     return null;
   }
 };
@@ -173,12 +181,44 @@ const isReusableRotatedSession = (
   return typeof session.issuedAt === 'number' && Date.now() - session.issuedAt < 5_000;
 };
 
+const mintDelegatedExternalSession = async (
+  source: SearchSource,
+): Promise<ExternalBookRoomSession> => {
+  const targetId = source.recommendedId?.trim() || source.id;
+  try {
+    const minted = await mintDelegatedSearchToken(targetId);
+    const now = Date.now();
+    const parsedExpiry = Date.parse(minted.expiresAt);
+    return {
+      accessToken: minted.accessToken,
+      refreshToken: '',
+      expiresAt: Number.isFinite(parsedExpiry) ? parsedExpiry : now + 300_000,
+      issuedAt: now,
+    };
+  } catch (err) {
+    if (err instanceof BookRoomAuthError) {
+      throw new ExternalSourceError(err.message, err.status, false);
+    }
+    throw err;
+  }
+};
+
 const runSingleFlightAuth = (
   source: SearchSource,
   failedToken?: string,
 ): Promise<ExternalBookRoomSession | null> => {
-  if (isAnonymousSearchSource(source)) {
+  const authMode = resolveSearchSourceAuthMode(source);
+  if (authMode === 'public') {
     return Promise.resolve(null);
+  }
+  if (authMode === 'token') {
+    const staticToken = source.apiToken?.trim();
+    if (!staticToken) return Promise.resolve(null);
+    return Promise.resolve({
+      accessToken: staticToken,
+      refreshToken: '',
+      expiresAt: Number.POSITIVE_INFINITY,
+    });
   }
 
   const current = getExternalSession(source.id);
@@ -199,6 +239,21 @@ const runSingleFlightAuth = (
     const latest = getExternalSession(source.id);
     if (latest && isReusableRotatedSession(latest, failedToken)) {
       return latest;
+    }
+
+    if (authMode === 'delegated') {
+      try {
+        const delegated = await mintDelegatedExternalSession(source);
+        if (gen !== getGeneration(source.id)) return null;
+        saveExternalSession(source.id, delegated);
+        return delegated;
+      } catch (err) {
+        if (gen !== getGeneration(source.id)) return null;
+        if (err instanceof ExternalSourceError && (err.status === 401 || err.status === 403)) {
+          saveExternalSession(source.id, null);
+        }
+        throw err;
+      }
     }
 
     // 1. Try single-use refreshToken if we have one.
@@ -256,10 +311,12 @@ const runSingleFlightAuth = (
 
 /**
  * Get a valid Bearer token for an external SearchSource, or null for anonymous public sources.
- * Automatically logs in or refreshes using per-source single-flight locking.
+ * Supports `public`, static `token`, `account` (login/refresh), and `delegated` (primary SRV mint).
  */
 export async function getValidExternalAccessToken(source: SearchSource): Promise<string | null> {
-  if (isAnonymousSearchSource(source)) return null;
+  const authMode = resolveSearchSourceAuthMode(source);
+  if (authMode === 'public') return null;
+  if (authMode === 'token') return source.apiToken?.trim() || null;
   const current = getExternalSession(source.id);
   if (current && isSessionFresh(current)) {
     return current.accessToken;
@@ -269,14 +326,15 @@ export async function getValidExternalAccessToken(source: SearchSource): Promise
 }
 
 /**
- * Handle an HTTP 401 from an external source using single-flight refresh/relogin
+ * Handle an HTTP 401 from an external source using single-flight refresh/relogin/re-mint
  * and `usedToken !== currentToken` reuse check to prevent concurrent refresh storms.
  */
 export async function refreshExternalTokenOn401(
   source: SearchSource,
   usedToken: string | null,
 ): Promise<string | null> {
-  if (isAnonymousSearchSource(source)) return null;
+  const authMode = resolveSearchSourceAuthMode(source);
+  if (authMode === 'public' || authMode === 'token') return null;
   const current = getExternalSession(source.id);
   if (current && isReusableRotatedSession(current, usedToken ?? undefined)) {
     return current.accessToken;
@@ -286,12 +344,25 @@ export async function refreshExternalTokenOn401(
 }
 
 /**
- * Explicitly verify credentials for a SearchSource by logging in (used by "Test Connection").
+ * Explicitly verify credentials for a SearchSource by logging in, validating
+ * static token presence, or minting a delegated search token (used by "Test Connection").
  */
 export async function authenticateExternalSource(
   source: SearchSource,
 ): Promise<ExternalBookRoomSession | null> {
-  if (isAnonymousSearchSource(source)) return null;
+  const authMode = resolveSearchSourceAuthMode(source);
+  if (authMode === 'public') return null;
+  if (authMode === 'token') {
+    const token = source.apiToken?.trim();
+    if (!token) {
+      throw new ExternalSourceError('Access token is required', 401, true);
+    }
+    return {
+      accessToken: token,
+      refreshToken: '',
+      expiresAt: Number.POSITIVE_INFINITY,
+    };
+  }
   clearSearchSourceSession(source.id);
   return runSingleFlightAuth(source);
 }

@@ -1,15 +1,29 @@
 import { create } from 'zustand';
+import {
+  fetchRecommendedSearchSources,
+  type RecommendedSearchSource,
+} from '@/services/bookroom/api';
+import { clearSearchSourceSession } from '@/services/bookroom/externalSession';
+import {
+  getServerUrl,
+  getSession,
+  onAccountReset,
+  onPostLogin,
+} from '@/services/bookroom/session';
 import type { EnvConfigType } from '@/services/environment';
-import type { SearchSource } from '@/types/searchSource';
-import { useSettingsStore } from './settingsStore';
-import { getReplicaPersistEnv } from '@/services/sync/replicaPersist';
-import { publishReplicaDelete, publishReplicaUpsert } from '@/services/sync/replicaPublish';
 import {
   computeSearchSourceContentId,
   normalizeSearchSourceUrl,
   SEARCH_SOURCE_KIND,
 } from '@/services/sync/adapters/searchSource';
-import { clearSearchSourceSession } from '@/services/bookroom/externalSession';
+import { getReplicaPersistEnv } from '@/services/sync/replicaPersist';
+import { publishReplicaDelete, publishReplicaUpsert } from '@/services/sync/replicaPublish';
+import {
+  resolveSearchSourceAuthMode,
+  type SearchSource,
+  type SearchSourceAuthMode,
+} from '@/types/searchSource';
+import { useSettingsStore } from './settingsStore';
 
 const publishSearchSourceUpsert = (
   source: SearchSource,
@@ -53,7 +67,9 @@ const backfillSyncFields = (sources: SearchSource[]): SearchSource[] => {
     const expectedContentId = s.contentId ?? computeSearchSourceContentId(normalizedUrl);
     const expectedId = s.id || expectedContentId;
     const expectedAddedAt = s.addedAt ?? baseTime - i;
-    const expectedAnonymous = s.anonymous ?? (!s.username && !s.password);
+    const expectedAnonymous =
+      s.anonymous ??
+      (!s.username && !s.password && !s.apiToken && s.authMode !== 'delegated');
     if (
       s.contentId === expectedContentId &&
       s.id === expectedId &&
@@ -85,6 +101,22 @@ const compareForDisplay = (a: SearchSource, b: SearchSource): number => {
   return ao - bo;
 };
 
+const resolveRecommendedAuthMode = (rec: RecommendedSearchSource): SearchSourceAuthMode => {
+  if (
+    rec.authMode === 'delegated' ||
+    (rec.delegatedTokenAvailable &&
+      rec.authMode !== 'public' &&
+      rec.authMode !== 'token' &&
+      rec.authMode !== 'account')
+  ) {
+    return 'delegated';
+  }
+  return rec.authMode;
+};
+
+const syncedRecommendationAccounts = new Set<string>();
+const inFlightRecommendationSync = new Map<string, Promise<RecommendedSearchSource[]>>();
+
 export interface AddSearchSourceInput
   extends Omit<SearchSource, 'id' | 'contentId' | 'enabled' | 'anonymous'> {
   id?: string;
@@ -96,6 +128,8 @@ export interface AddSearchSourceInput
 interface SearchSourceStoreState {
   sources: SearchSource[];
   loading: boolean;
+  recommendations: RecommendedSearchSource[];
+  loadingRecommendations: boolean;
 
   getAvailableSources(): SearchSource[];
   getEnabledSources(): SearchSource[];
@@ -111,6 +145,15 @@ interface SearchSourceStoreState {
   applyRemoteSource(source: SearchSource): void;
   softDeleteByContentId(contentId: string): void;
 
+  mountRecommendedSources(
+    recs: RecommendedSearchSource[],
+    opts?: { includeOptional?: boolean; respectDeleted?: boolean },
+  ): SearchSource[];
+  syncRecommendedSearchSources(
+    envConfig?: EnvConfigType,
+    opts?: { force?: boolean; signal?: AbortSignal },
+  ): Promise<RecommendedSearchSource[]>;
+
   loadSearchSources(envConfig: EnvConfigType): Promise<void>;
   saveSearchSources(envConfig: EnvConfigType): Promise<void>;
 }
@@ -118,6 +161,8 @@ interface SearchSourceStoreState {
 export const useSearchSourceStore = create<SearchSourceStoreState>((set, get) => ({
   sources: [],
   loading: false,
+  recommendations: [],
+  loadingRecommendations: false,
 
   getAvailableSources: () =>
     get()
@@ -148,9 +193,15 @@ export const useSearchSourceStore = create<SearchSourceStoreState>((set, get) =>
     const existing = get().sources.find((s) => s.contentId === contentId);
     const reincarnation =
       input.reincarnation ?? existing?.reincarnation ?? Math.random().toString(36).slice(2);
-    const username = input.username?.trim() ? input.username : undefined;
+    const username = input.username?.trim() ? input.username.trim() : undefined;
     const password = input.password ? input.password : undefined;
-    const anonymous = input.anonymous ?? (!username && !password);
+    const apiToken = input.apiToken?.trim() ? input.apiToken.trim() : undefined;
+    const recommendedId = input.recommendedId?.trim() ? input.recommendedId.trim() : undefined;
+    const authMode = input.authMode;
+    const anonymous =
+      authMode !== undefined
+        ? authMode === 'public'
+        : (input.anonymous ?? (!username && !password && !apiToken && !recommendedId));
     const source: SearchSource = {
       ...input,
       id: input.id || existing?.id || contentId,
@@ -158,9 +209,12 @@ export const useSearchSourceStore = create<SearchSourceStoreState>((set, get) =>
       url,
       enabled: input.enabled ?? true,
       anonymous,
+      ...(authMode !== undefined ? { authMode } : {}),
       allowSelfSignedCert: input.allowSelfSignedCert ?? true,
       username,
       password,
+      ...(apiToken !== undefined ? { apiToken } : {}),
+      ...(recommendedId !== undefined ? { recommendedId } : {}),
       selectedSubSources: normalizeSelectedSubSources(input.selectedSubSources),
       addedAt: input.addedAt ?? existing?.addedAt ?? Date.now(),
       deletedAt: undefined,
@@ -206,11 +260,37 @@ export const useSearchSourceStore = create<SearchSourceStoreState>((set, get) =>
         merged.password = undefined;
         if (old.password) clearedFields.push('password');
       }
+      if (patch.apiToken === '') {
+        merged.apiToken = undefined;
+      }
+      if (patch.recommendedId === '') {
+        merged.recommendedId = undefined;
+        if (old.recommendedId) clearedFields.push('recommendedId');
+      }
+      if (patch.authMode !== undefined) {
+        merged.anonymous = patch.authMode === 'public';
+        if (patch.authMode !== 'account') {
+          if (old.username && !patch.username) clearedFields.push('username');
+          if (old.password && !patch.password) clearedFields.push('password');
+          merged.username = undefined;
+          merged.password = undefined;
+        }
+        if (patch.authMode !== 'token' && !patch.apiToken) {
+          merged.apiToken = undefined;
+        }
+        if (patch.authMode !== 'delegated' && !patch.recommendedId) {
+          if (old.recommendedId) clearedFields.push('recommendedId');
+          merged.recommendedId = undefined;
+        }
+      }
       if (patch.anonymous === true) {
         if (old.username && !patch.username) clearedFields.push('username');
         if (old.password && !patch.password) clearedFields.push('password');
+        if (old.recommendedId && !patch.recommendedId) clearedFields.push('recommendedId');
         merged.username = undefined;
         merged.password = undefined;
+        merged.apiToken = undefined;
+        merged.recommendedId = undefined;
       }
       if (patch.url && nextUrl !== old.url) {
         merged.contentId = computeSearchSourceContentId(nextUrl);
@@ -231,7 +311,10 @@ export const useSearchSourceStore = create<SearchSourceStoreState>((set, get) =>
         patch.url !== undefined ||
         patch.username !== undefined ||
         patch.password !== undefined ||
-        patch.anonymous !== undefined
+        patch.anonymous !== undefined ||
+        patch.authMode !== undefined ||
+        patch.apiToken !== undefined ||
+        patch.recommendedId !== undefined
       ) {
         clearSearchSourceSession(id);
       }
@@ -295,11 +378,21 @@ export const useSearchSourceStore = create<SearchSourceStoreState>((set, get) =>
           source.username !== undefined ? source.username || undefined : old.username;
         const nextPassword =
           source.password !== undefined ? source.password || undefined : old.password;
+        const nextApiToken =
+          source.apiToken !== undefined ? source.apiToken || undefined : old.apiToken;
+        const nextAuthMode = source.authMode ?? old.authMode;
+        const nextRecommendedId =
+          source.recommendedId !== undefined
+            ? source.recommendedId || undefined
+            : old.recommendedId;
         if (
           old.url !== source.url ||
           old.anonymous !== source.anonymous ||
           old.username !== nextUsername ||
-          old.password !== nextPassword
+          old.password !== nextPassword ||
+          old.authMode !== nextAuthMode ||
+          old.apiToken !== nextApiToken ||
+          old.recommendedId !== nextRecommendedId
         ) {
           sessionIdToClear = old.id || source.id;
         }
@@ -308,6 +401,9 @@ export const useSearchSourceStore = create<SearchSourceStoreState>((set, get) =>
           id: old.id || source.id,
           username: nextUsername,
           password: nextPassword,
+          ...(nextApiToken !== undefined ? { apiToken: nextApiToken } : {}),
+          ...(nextAuthMode !== undefined ? { authMode: nextAuthMode } : {}),
+          ...(nextRecommendedId !== undefined ? { recommendedId: nextRecommendedId } : {}),
           selectedSubSources:
             'selectedSubSources' in source
               ? normalizeSelectedSubSources(source.selectedSubSources)
@@ -321,6 +417,7 @@ export const useSearchSourceStore = create<SearchSourceStoreState>((set, get) =>
         ...source,
         username: source.username || undefined,
         password: source.password || undefined,
+        ...(source.apiToken ? { apiToken: source.apiToken } : {}),
         selectedSubSources: normalizeSelectedSubSources(source.selectedSubSources),
       };
       return { sources: [...state.sources, normalizedNew] };
@@ -341,6 +438,92 @@ export const useSearchSourceStore = create<SearchSourceStoreState>((set, get) =>
     }));
     const env = getReplicaPersistEnv();
     if (env) void get().saveSearchSources(env);
+  },
+
+  mountRecommendedSources: (recs, opts) => {
+    const includeOptional = opts?.includeOptional ?? false;
+    const respectDeleted = opts?.respectDeleted ?? true;
+    const added: SearchSource[] = [];
+
+    for (const rec of recs) {
+      if (!includeOptional && !rec.enabledByDefault) continue;
+      const normalizedRecUrl = normalizeSearchSourceUrl(rec.url).toLowerCase();
+      if (!normalizedRecUrl) continue;
+
+      const currentSources = get().sources;
+      const duplicate = currentSources.find((s) => {
+        if (!respectDeleted && s.deletedAt) return false;
+        const sNorm = normalizeSearchSourceUrl(s.url).toLowerCase();
+        return sNorm === normalizedRecUrl || (rec.id && s.recommendedId === rec.id);
+      });
+      if (duplicate) continue;
+
+      const authMode = resolveRecommendedAuthMode(rec);
+      const mounted = get().addSource({
+        name: rec.name,
+        url: rec.url,
+        enabled: true,
+        anonymous: authMode === 'public',
+        authMode,
+        ...(authMode === 'delegated' ? { recommendedId: rec.id } : {}),
+        allowSelfSignedCert: true,
+      });
+      added.push(mounted);
+    }
+
+    return added;
+  },
+
+  syncRecommendedSearchSources: async (envConfig, opts) => {
+    const session = typeof getSession === 'function' ? getSession() : null;
+    const server = typeof getServerUrl === 'function' ? getServerUrl() : null;
+    if (!session || !server) {
+      if (get().recommendations.length > 0) {
+        set({ recommendations: [] });
+      }
+      return [];
+    }
+
+    const accountKey = `${server}\0${session.user?.id ?? ''}`;
+    if (!opts?.force && syncedRecommendationAccounts.has(accountKey)) {
+      return get().recommendations;
+    }
+
+    const existingInFlight = inFlightRecommendationSync.get(accountKey);
+    if (existingInFlight) {
+      return existingInFlight;
+    }
+
+    set({ loadingRecommendations: true });
+    let task: Promise<RecommendedSearchSource[]> | undefined;
+    task = (async (): Promise<RecommendedSearchSource[]> => {
+      try {
+        const recs = await fetchRecommendedSearchSources(opts?.signal);
+        syncedRecommendationAccounts.add(accountKey);
+        set({ recommendations: recs });
+        const added = get().mountRecommendedSources(recs, {
+          includeOptional: false,
+          respectDeleted: true,
+        });
+        if (added.length > 0) {
+          const persistEnv = envConfig ?? getReplicaPersistEnv();
+          if (persistEnv) {
+            await get().saveSearchSources(persistEnv).catch(() => {});
+          }
+        }
+        return recs;
+      } catch {
+        return get().recommendations;
+      } finally {
+        set({ loadingRecommendations: false });
+        if (inFlightRecommendationSync.get(accountKey) === task) {
+          inFlightRecommendationSync.delete(accountKey);
+        }
+      }
+    })();
+
+    inFlightRecommendationSync.set(accountKey, task);
+    return task;
   },
 
   loadSearchSources: async (_envConfig) => {
@@ -367,6 +550,9 @@ export const useSearchSourceStore = create<SearchSourceStoreState>((set, get) =>
           }
         }
       }
+      if (typeof getSession === 'function' && getSession()) {
+        void get().syncRecommendedSearchSources(_envConfig);
+      }
     } catch (error) {
       console.error('Failed to load search sources:', error);
     }
@@ -389,6 +575,24 @@ export const useSearchSourceStore = create<SearchSourceStoreState>((set, get) =>
   },
 }));
 
+if (typeof onPostLogin === 'function') {
+  onPostLogin(() => {
+    syncedRecommendationAccounts.clear();
+    void useSearchSourceStore
+      .getState()
+      .syncRecommendedSearchSources(getReplicaPersistEnv() ?? undefined);
+  });
+}
+
+if (typeof onAccountReset === 'function') {
+  onAccountReset(() => {
+    syncedRecommendationAccounts.clear();
+    if (useSearchSourceStore.getState().recommendations.length > 0) {
+      useSearchSourceStore.setState({ recommendations: [] });
+    }
+  });
+}
+
 export const findSearchSourceByContentId = (contentId: string): SearchSource | undefined => {
   if (!contentId) return undefined;
   const inMemory = useSearchSourceStore.getState().findByContentId(contentId);
@@ -396,3 +600,5 @@ export const findSearchSourceByContentId = (contentId: string): SearchSource | u
   const persisted = useSettingsStore.getState().settings?.searchSources ?? [];
   return persisted.find((s) => s.contentId === contentId && !s.deletedAt);
 };
+
+export { resolveSearchSourceAuthMode };

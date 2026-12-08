@@ -4,93 +4,54 @@ import {
   SERVER_CATALOG_PAGE_SIZE,
   type ServerBookPage,
 } from '@/services/bookroom/api';
+import type {
+  ExploreActionRequest as ContractExploreActionRequest,
+  ExploreActionResponse as ContractExploreActionResponse,
+  ExploreCatalogResponse as ContractExploreCatalogResponse,
+  ExploreFilterGroup as ContractExploreFilterGroup,
+  ExploreFilterOption as ContractExploreFilterOption,
+  ExploreKind as ContractExploreKind,
+  ExploreKindsResponse as ContractExploreKindsResponse,
+  ExploreKindType,
+  ExploreMode,
+  ExploreSource as ContractExploreSource,
+  FlexChildStyle as ContractFlexChildStyle,
+  SubSourceKind,
+} from '@/services/bookroom/contract.gen';
 import { sendExternalAuthedRequest } from '@/services/bookroom/externalClient';
 import { ExternalSourceError } from '@/services/bookroom/externalTransport';
 import type { SearchSource } from '@/types/searchSource';
 
-export type ExploreMode = 'library' | 'passthrough' | 'hybrid';
+export type { ExploreKindType, ExploreMode, SubSourceKind };
 
-export type ExploreKindType = 'url' | 'text' | 'button' | 'toggle' | 'select' | 'section';
+export type FlexChildStyle = Partial<ContractFlexChildStyle>;
 
-export type SubSourceKind = 'library' | 'catalog' | 'legado' | 'opds' | 'custom';
-
-export interface FlexChildStyle {
-  layout_flexGrow?: number;
-  layout_flexShrink?: number;
-  layout_alignSelf?: string;
-  layout_justifySelf?: string;
-  layout_flexBasisPercent?: number;
-  layout_wrapBefore?: boolean;
-  span?: number;
-}
-
-export interface ExploreKind {
-  id: string;
-  title: string;
-  displayName?: string;
-  type: ExploreKindType;
-  interactive?: boolean;
-  hasAction?: boolean;
-  chars?: string[];
-  default?: string;
-  value?: string;
-  error?: string;
+export type ExploreKind = Omit<ContractExploreKind, 'style'> & {
   style?: FlexChildStyle;
-  filterKey?: string;
-  filterValue?: string;
-}
+};
 
-export interface ExploreFilterOption {
-  value: string;
-  label: string;
-  count?: number;
-}
+export type ExploreFilterOption = ContractExploreFilterOption;
 
-export interface ExploreFilterGroup {
-  key: string;
-  label: string;
-  type?: string;
-  options: ExploreFilterOption[];
-}
+export type ExploreFilterGroup = ContractExploreFilterGroup;
 
-export interface ExploreSource {
-  id: string;
-  name: string;
-  group?: string;
+export type ExploreSource = Omit<ContractExploreSource, 'kind' | 'kinds'> & {
   kind: SubSourceKind | (string & {});
-  description?: string;
-  hasKinds: boolean;
   kinds?: ExploreKind[];
-}
+};
 
-export interface ExploreCatalogResponse {
-  protocolVersion: number;
-  mode: ExploreMode;
+export type ExploreCatalogResponse = Omit<ContractExploreCatalogResponse, 'sources'> & {
   sources: ExploreSource[];
-  filters?: ExploreFilterGroup[];
-}
+};
 
-export interface ExploreKindsResponse {
-  sourceId: string;
-  sourceName: string;
+export type ExploreKindsResponse = Omit<ContractExploreKindsResponse, 'kinds'> & {
   kinds: ExploreKind[];
-  values?: Record<string, string>;
-}
+};
 
-export interface ExploreActionRequest {
-  kindId?: string;
-  title?: string;
-  value?: string;
-  values?: Record<string, string>;
-}
+export type ExploreActionRequest = ContractExploreActionRequest;
 
-export interface ExploreActionResponse {
-  sourceId: string;
+export type ExploreActionResponse = Omit<ContractExploreActionResponse, 'kinds'> & {
   kinds?: ExploreKind[];
-  values?: Record<string, string>;
-  refreshed: boolean;
-  message?: string;
-}
+};
 
 export interface ExploreBooksQuery {
   sourceId?: string;
@@ -121,6 +82,12 @@ export interface ExploreKindSpan {
 
 const EXPLORE_MAX_PAGE_LIMIT = 500;
 
+interface DispatchedExploreResponse {
+  response: Response;
+  fromProxy: boolean;
+  upstreamStatus: number | null;
+}
+
 async function dispatchExploreRequest(
   target: ExploreTarget,
   path: string,
@@ -130,9 +97,11 @@ async function dispatchExploreRequest(
     body?: unknown;
     signal?: AbortSignal;
   } = {},
-): Promise<Response | null> {
+): Promise<DispatchedExploreResponse | null> {
   if (target.kind === 'primary') {
-    return sendAuthedRequest(path, options);
+    const response = await sendAuthedRequest(path, options);
+    if (!response) return null;
+    return { response, fromProxy: false, upstreamStatus: response.status };
   }
   return sendExternalAuthedRequest(target.source, path, options);
 }
@@ -152,23 +121,30 @@ async function parseErrorDetail(response: Response): Promise<string> {
   );
 }
 
-function isUnsupportedStatus(status: number): boolean {
+function isUnsupportedStatus(status: number | null): boolean {
   return status === 404 || status === 405 || status === 501;
 }
 
-function throwExploreHttpError(target: ExploreTarget, status: number, detail: string): never {
+function throwExploreHttpError(
+  target: ExploreTarget,
+  status: number,
+  detail: string,
+  isUpstreamAuth: boolean,
+): never {
   if (target.kind === 'external') {
-    throw new ExternalSourceError(detail, status, status === 401);
+    throw new ExternalSourceError(detail, status, isUpstreamAuth);
   }
   throw new Error(detail);
 }
 
 async function handleNonOkExploreResponse(
   target: ExploreTarget,
-  response: Response,
+  dispatched: DispatchedExploreResponse,
   opts?: { allowProxyInvalidEndpointNull?: boolean },
 ): Promise<null> {
-  if (isUnsupportedStatus(response.status)) {
+  const { response, fromProxy, upstreamStatus } = dispatched;
+  const effectiveStatus = fromProxy ? upstreamStatus : response.status;
+  if (isUnsupportedStatus(effectiveStatus)) {
     return null;
   }
   const detail = await parseErrorDetail(response);
@@ -179,12 +155,15 @@ async function handleNonOkExploreResponse(
   if (
     opts?.allowProxyInvalidEndpointNull &&
     response.status === 400 &&
-    !response.headers.get('X-Proxy-Upstream-Status') &&
+    upstreamStatus === null &&
     detail === 'Invalid endpoint'
   ) {
     return null;
   }
-  throwExploreHttpError(target, response.status, detail);
+  const isUpstreamAuth =
+    (response.status === 401 || response.status === 403) &&
+    (!fromProxy || upstreamStatus === 401 || upstreamStatus === 403);
+  throwExploreHttpError(target, response.status, detail, isUpstreamAuth);
 }
 
 /**
@@ -249,17 +228,17 @@ export async function getExploreCatalog(
   target: ExploreTarget,
   signal?: AbortSignal,
 ): Promise<ExploreCatalogResponse | null> {
-  const response = await dispatchExploreRequest(target, '/api/v1/explore/catalog', {
+  const dispatched = await dispatchExploreRequest(target, '/api/v1/explore/catalog', {
     method: 'GET',
     headers: { Accept: 'application/json' },
     signal,
   });
-  if (!response) return null;
-  if (!response.ok) {
-    return handleNonOkExploreResponse(target, response, { allowProxyInvalidEndpointNull: true });
+  if (!dispatched) return null;
+  if (!dispatched.response.ok) {
+    return handleNonOkExploreResponse(target, dispatched, { allowProxyInvalidEndpointNull: true });
   }
 
-  const data = (await response.json()) as Partial<ExploreCatalogResponse>;
+  const data = (await dispatched.response.json()) as Partial<ExploreCatalogResponse>;
   return {
     protocolVersion: data.protocolVersion ?? 1,
     mode: data.mode ?? 'library',
@@ -281,15 +260,15 @@ export async function getExploreKinds(
 
   const qs = opts?.refresh ? '?refresh=true' : '';
   const path = `/api/v1/explore/sources/${encodeURIComponent(trimmedId)}/kinds${qs}`;
-  const response = await dispatchExploreRequest(target, path, {
+  const dispatched = await dispatchExploreRequest(target, path, {
     method: 'GET',
     headers: { Accept: 'application/json' },
     signal: opts?.signal,
   });
-  if (!response) return null;
-  if (!response.ok) return handleNonOkExploreResponse(target, response);
+  if (!dispatched) return null;
+  if (!dispatched.response.ok) return handleNonOkExploreResponse(target, dispatched);
 
-  const data = (await response.json()) as Partial<ExploreKindsResponse>;
+  const data = (await dispatched.response.json()) as Partial<ExploreKindsResponse>;
   return {
     sourceId: data.sourceId || trimmedId,
     sourceName: data.sourceName || '',
@@ -311,7 +290,7 @@ export async function runExploreAction(
   if (!trimmedId) return null;
 
   const path = `/api/v1/explore/sources/${encodeURIComponent(trimmedId)}/action`;
-  const response = await dispatchExploreRequest(target, path, {
+  const dispatched = await dispatchExploreRequest(target, path, {
     method: 'POST',
     headers: {
       Accept: 'application/json',
@@ -320,10 +299,10 @@ export async function runExploreAction(
     body: req,
     signal,
   });
-  if (!response) return null;
-  if (!response.ok) return handleNonOkExploreResponse(target, response);
+  if (!dispatched) return null;
+  if (!dispatched.response.ok) return handleNonOkExploreResponse(target, dispatched);
 
-  const data = (await response.json()) as Partial<ExploreActionResponse>;
+  const data = (await dispatched.response.json()) as Partial<ExploreActionResponse>;
   return {
     sourceId: data.sourceId || trimmedId,
     kinds: Array.isArray(data.kinds) ? data.kinds : undefined,
@@ -343,15 +322,15 @@ export async function listExploreBooks(
 ): Promise<ServerBookPage | null> {
   const qs = buildExploreBooksQueryString(query);
   const path = qs ? `/api/v1/explore/books?${qs}` : '/api/v1/explore/books';
-  const response = await dispatchExploreRequest(target, path, {
+  const dispatched = await dispatchExploreRequest(target, path, {
     method: 'GET',
     headers: { Accept: 'application/json' },
     signal,
   });
-  if (!response) return null;
-  if (!response.ok) return handleNonOkExploreResponse(target, response);
+  if (!dispatched) return null;
+  if (!dispatched.response.ok) return handleNonOkExploreResponse(target, dispatched);
 
-  const data = (await response.json()) as Partial<ServerBookPage>;
+  const data = (await dispatched.response.json()) as Partial<ServerBookPage>;
   return {
     items: Array.isArray(data.items) ? data.items : [],
     total: typeof data.total === 'number' ? data.total : 0,

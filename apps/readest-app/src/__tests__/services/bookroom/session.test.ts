@@ -46,9 +46,45 @@ describe('bookroom/session hardening (SEC-P1-5 & FN-P1-2)', () => {
     expect(normalizeServerUrl('  http://localhost:8080/sub/api  ')).toBe(
       'http://localhost:8080/sub',
     );
+    expect(normalizeServerUrl('https://books.example.com/api/v1/')).toBe(
+      'https://books.example.com',
+    );
+    expect(normalizeServerUrl('https://books.example.com/sub/api/v2')).toBe(
+      'https://books.example.com/sub',
+    );
     expect(() => normalizeServerUrl('not a url')).toThrow(BookRoomAuthError);
     expect(() => normalizeServerUrl('javascript:alert(1)')).toThrow(BookRoomAuthError);
     expect(() => normalizeServerUrl('ftp://books.example.com')).toThrow(BookRoomAuthError);
+  });
+
+  it('reuses already-rotated fresh tokens across concurrent refreshSession(failedToken) waves without logging out (CLI-SEARCH-006)', async () => {
+    mockFetch.mockResolvedValueOnce(
+      authPayload({
+        accessToken: 'tok-1',
+        refreshToken: 'ref-1',
+        expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+      }),
+    );
+    await login('https://books.example.com', 'alice', 'pw');
+
+    // Wave 1 receives 401 on tok-1 and refreshes to tok-2 / ref-2.
+    mockFetch.mockResolvedValueOnce(
+      authPayload({
+        accessToken: 'tok-2',
+        refreshToken: 'ref-2',
+        expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+      }),
+    );
+    const wave1 = await refreshSession('tok-1');
+    expect(wave1).toBe(true);
+    expect(getSession()?.accessToken).toBe('tok-2');
+
+    // Wave 2 (which failed with the same stale tok-1 just after wave 1 finished)
+    // must reuse tok-2 WITHOUT sending a second /auth/refresh request.
+    const wave2 = await refreshSession('tok-1');
+    expect(wave2).toBe(true);
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    expect(getSession()?.accessToken).toBe('tok-2');
   });
 
   it('discards an in-flight refresh result if logout happens before it resolves', async () => {

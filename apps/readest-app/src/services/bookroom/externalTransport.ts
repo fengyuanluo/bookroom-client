@@ -5,11 +5,15 @@ import { getSession, getValidAccessToken, refreshSession } from '@/services/book
 import type { SearchSource } from '@/types/searchSource';
 import { allowsSelfSignedCert, tlsFetch } from '@/utils/tls';
 
+export const DEFAULT_EXTERNAL_TIMEOUT_MS = 30_000;
+
 export interface ExternalRequestOptions {
   method?: 'GET' | 'POST';
   headers?: Record<string, string>;
   body?: unknown;
   signal?: AbortSignal;
+  /** Request timeout in ms. Defaults to `DEFAULT_EXTERNAL_TIMEOUT_MS`; pass `null` to disable. */
+  timeoutMs?: number | null;
 }
 
 export interface ExternalTransportResult {
@@ -31,7 +35,60 @@ export class ExternalSourceError extends Error {
   }
 }
 
-export const normalizeExternalBaseUrl = (url: string): string => url.trim().replace(/\/+$/, '');
+export const normalizeExternalBaseUrl = (url: string): string =>
+  url
+    .trim()
+    .replace(/\/+$/, '')
+    .replace(/\/api(?:\/v\d+)?$/i, '');
+
+export const normalizeExternalRequestPath = (path: string): string => {
+  const withLeadingSlash = path.startsWith('/') ? path : `/${path}`;
+  const qIdx = withLeadingSlash.indexOf('?');
+  const pathPart = qIdx >= 0 ? withLeadingSlash.slice(0, qIdx) : withLeadingSlash;
+  const queryPart = qIdx >= 0 ? withLeadingSlash.slice(qIdx) : '';
+  const trimmedPath = pathPart.length > 1 ? pathPart.replace(/\/+$/, '') : pathPart;
+  return `${trimmedPath || '/'}${queryPart}`;
+};
+
+function createTimeoutCombinedSignal(
+  callerSignal: AbortSignal | undefined,
+  timeoutMs: number | null | undefined,
+): { signal: AbortSignal | undefined; cleanup: () => void } {
+  const effectiveTimeout = timeoutMs === undefined ? DEFAULT_EXTERNAL_TIMEOUT_MS : timeoutMs;
+  if (!effectiveTimeout || effectiveTimeout <= 0) {
+    return { signal: callerSignal, cleanup: () => {} };
+  }
+
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+    const timeoutSignal = AbortSignal.timeout(effectiveTimeout);
+    if (!callerSignal) {
+      return { signal: timeoutSignal, cleanup: () => {} };
+    }
+    if (typeof AbortSignal.any === 'function') {
+      return { signal: AbortSignal.any([callerSignal, timeoutSignal]), cleanup: () => {} };
+    }
+  }
+
+  const controller = new AbortController();
+  const onCallerAbort = () => controller.abort(callerSignal?.reason);
+  if (callerSignal) {
+    if (callerSignal.aborted) {
+      onCallerAbort();
+      return { signal: controller.signal, cleanup: () => {} };
+    }
+    callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+  }
+  const timer = setTimeout(() => {
+    controller.abort(new DOMException('Request timed out', 'TimeoutError'));
+  }, effectiveTimeout);
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      clearTimeout(timer);
+      callerSignal?.removeEventListener('abort', onCallerAbort);
+    },
+  };
+}
 
 /**
  * Detect cancellation errors uniformly across standard Fetch (`DOMException('AbortError')`),
@@ -110,81 +167,89 @@ export async function sendExternalRawRequest(
 ): Promise<ExternalTransportResult> {
   const serverUrl = normalizeExternalBaseUrl(source.url);
   const method = options.method ?? 'GET';
-  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  const normalizedPath = normalizeExternalRequestPath(path);
   const headers: Record<string, string> = { ...(options.headers ?? {}) };
+  const { signal: effectiveSignal, cleanup } = createTimeoutCombinedSignal(
+    options.signal,
+    options.timeoutMs,
+  );
 
-  if (shouldUseSearchSourceProxy(source)) {
-    const proxyUrl = `${getAPIBaseUrl()}/search-source/proxy`;
-    const sendViaProxy = async (mainToken: string): Promise<Response> => {
-      const payload: Record<string, unknown> = {
-        serverUrl,
-        path: normalizedPath,
-        method,
+  try {
+    if (shouldUseSearchSourceProxy(source)) {
+      const proxyUrl = `${getAPIBaseUrl()}/search-source/proxy`;
+      const sendViaProxy = async (mainToken: string): Promise<Response> => {
+        const payload: Record<string, unknown> = {
+          serverUrl,
+          path: normalizedPath,
+          method,
+        };
+        if (Object.keys(headers).length > 0) payload['headers'] = headers;
+        if (options.body !== undefined) payload['body'] = options.body;
+
+        return fetch(proxyUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${mainToken}`,
+          },
+          body: JSON.stringify(payload),
+          signal: effectiveSignal,
+        });
       };
-      if (Object.keys(headers).length > 0) payload['headers'] = headers;
-      if (options.body !== undefined) payload['body'] = options.body;
 
-      return fetch(proxyUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${mainToken}`,
-        },
-        body: JSON.stringify(payload),
-        signal: options.signal,
-      });
-    };
+      const mainToken = await getValidAccessToken();
+      if (!mainToken) {
+        throw new ExternalSourceError('Main BookRoom session required for web proxy', 401, false);
+      }
+      let response = await sendViaProxy(mainToken);
+      let upstreamStatus = parseUpstreamStatusHeader(response);
 
-    const mainToken = await getValidAccessToken();
-    if (!mainToken) {
-      throw new ExternalSourceError('Main BookRoom session required for web proxy', 401, false);
-    }
-    let response = await sendViaProxy(mainToken);
-    let upstreamStatus = parseUpstreamStatusHeader(response);
-
-    // If 401 came from main BookRoom itself (no X-Proxy-Upstream-Status header),
-    // try refreshing the main BookRoom session once and retry the proxy call.
-    if (response.status === 401 && upstreamStatus === null) {
-      const refreshed = await refreshSession();
-      if (refreshed) {
-        const nextMainToken = await getValidAccessToken();
-        if (nextMainToken) {
-          response = await sendViaProxy(nextMainToken);
-          upstreamStatus = parseUpstreamStatusHeader(response);
+      // If 401 came from main BookRoom itself (no X-Proxy-Upstream-Status header),
+      // try refreshing the main BookRoom session once and retry the proxy call.
+      if (response.status === 401 && upstreamStatus === null) {
+        const refreshed = await refreshSession(mainToken);
+        if (refreshed) {
+          const nextMainToken = await getValidAccessToken();
+          if (nextMainToken) {
+            response = await sendViaProxy(nextMainToken);
+            upstreamStatus = parseUpstreamStatusHeader(response);
+          }
+        }
+        if (response.status === 401 && upstreamStatus === null) {
+          throw new ExternalSourceError('Main BookRoom authentication failed', 401, false);
         }
       }
-      if (response.status === 401 && upstreamStatus === null) {
-        throw new ExternalSourceError('Main BookRoom authentication failed', 401, false);
+
+      return { response, fromProxy: true, upstreamStatus };
+    }
+
+    const fullUrl = `${serverUrl}${normalizedPath}`;
+    const reqHeaders = withOriginSuppressed(headers);
+    const init: RequestInit = {
+      method,
+      headers: reqHeaders,
+      signal: effectiveSignal,
+    };
+    if (options.body !== undefined) {
+      if (!Object.keys(reqHeaders).some((k) => k.toLowerCase() === 'content-type')) {
+        reqHeaders['Content-Type'] = 'application/json';
       }
+      init.body = typeof options.body === 'string' ? options.body : JSON.stringify(options.body);
     }
 
-    return { response, fromProxy: true, upstreamStatus };
+    const fetchImpl = isTauriAppPlatform() ? tauriFetch : fetch;
+    const response = await tlsFetch(
+      fetchImpl,
+      fullUrl,
+      init,
+      allowsSelfSignedCert({ allowSelfSignedCert: source.allowSelfSignedCert }),
+    );
+    return {
+      response,
+      fromProxy: false,
+      upstreamStatus: response.status,
+    };
+  } finally {
+    cleanup();
   }
-
-  const fullUrl = `${serverUrl}${normalizedPath}`;
-  const reqHeaders = withOriginSuppressed(headers);
-  const init: RequestInit = {
-    method,
-    headers: reqHeaders,
-    signal: options.signal,
-  };
-  if (options.body !== undefined) {
-    if (!Object.keys(reqHeaders).some((k) => k.toLowerCase() === 'content-type')) {
-      reqHeaders['Content-Type'] = 'application/json';
-    }
-    init.body = typeof options.body === 'string' ? options.body : JSON.stringify(options.body);
-  }
-
-  const fetchImpl = isTauriAppPlatform() ? tauriFetch : fetch;
-  const response = await tlsFetch(
-    fetchImpl,
-    fullUrl,
-    init,
-    allowsSelfSignedCert({ allowSelfSignedCert: source.allowSelfSignedCert }),
-  );
-  return {
-    response,
-    fromProxy: false,
-    upstreamStatus: response.status,
-  };
 }

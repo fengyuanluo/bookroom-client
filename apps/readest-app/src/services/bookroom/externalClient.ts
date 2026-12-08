@@ -23,19 +23,25 @@ import {
   type ServerBook,
   type ServerBookPage,
 } from '@/services/bookroom/api';
+import type {
+  ProblemCode,
+  StreamFrame as ContractStreamFrame,
+} from '@/services/bookroom/contract.gen';
 import {
   authenticateExternalSource,
   getValidExternalAccessToken,
   isAnonymousSearchSource,
   refreshExternalTokenOn401,
 } from '@/services/bookroom/externalSession';
-import { getSession } from '@/services/bookroom/session';
+import { getSession, refreshSession } from '@/services/bookroom/session';
 import {
+  DEFAULT_EXTERNAL_TIMEOUT_MS,
   ExternalSourceError,
   isAbortError,
   normalizeExternalBaseUrl,
   sendExternalRawRequest,
   type ExternalRequestOptions,
+  type ExternalTransportResult,
 } from '@/services/bookroom/externalTransport';
 import type { RemoteSubSourceList, SearchSource } from '@/types/searchSource';
 import { tlsFetch } from '@/utils/tls';
@@ -165,42 +171,82 @@ export function enqueueExternalCoverTask<T>(
   });
 }
 
+export const DEFAULT_EXTERNAL_STREAM_IDLE_TIMEOUT_MS = 45_000;
+
+const isGenuineUpstreamUnsupported = (
+  result: Pick<ExternalTransportResult, 'response' | 'fromProxy' | 'upstreamStatus'>,
+): boolean => {
+  const status = result.fromProxy ? result.upstreamStatus : result.response.status;
+  return status !== null && (status === 404 || status === 405 || status === 501);
+};
+
+const buildExternalHttpError = async (
+  result: ExternalTransportResult,
+): Promise<ExternalSourceError> => {
+  const { response, fromProxy, upstreamStatus } = result;
+  const problem = (await response.json().catch(() => null)) as {
+    detail?: string;
+    title?: string;
+  } | null;
+  const isUpstreamAuth =
+    (response.status === 401 || response.status === 403) &&
+    (!fromProxy || upstreamStatus === 401 || upstreamStatus === 403);
+  return new ExternalSourceError(
+    problem?.detail || problem?.title || response.statusText || `HTTP ${response.status}`,
+    response.status,
+    isUpstreamAuth,
+  );
+};
+
 /**
- * Send an authenticated (or anonymous) request to an external SearchSource.
- * Retries ONCE on external 401 via per-source single-flight token refresh/relogin.
+ * Send an authenticated (or anonymous) request to an external SearchSource,
+ * preserving `{ response, fromProxy, upstreamStatus }`.
+ * On 401, inspects `upstreamStatus` vs `fromProxy` so a BookRoom web proxy 401
+ * refreshes the primary BookRoom session while an upstream 401 refreshes the
+ * external source session.
  */
 export async function sendExternalAuthedRequest(
   source: SearchSource,
   path: string,
   options: ExternalRequestOptions = {},
-): Promise<Response> {
-  const sendOnce = async (token: string | null): Promise<Response> => {
+): Promise<ExternalTransportResult> {
+  const sendOnce = async (token: string | null): Promise<ExternalTransportResult> => {
     const headers: Record<string, string> = { ...(options.headers ?? {}) };
     if (token) {
       headers['Authorization'] = `Bearer ${token}`;
     }
-    const { response } = await sendExternalRawRequest(source, path, {
+    return sendExternalRawRequest(source, path, {
       ...options,
       headers,
     });
-    return response;
   };
 
   const usedToken = await getValidExternalAccessToken(source);
-  let response = await sendOnce(usedToken);
+  let result = await sendOnce(usedToken);
 
-  if (response.status === 401 && !isAnonymousSearchSource(source)) {
-    const nextToken = await refreshExternalTokenOn401(source, usedToken);
-    if (nextToken) {
-      response = await sendOnce(nextToken);
+  if (result.response.status === 401) {
+    if (result.fromProxy && result.upstreamStatus === null) {
+      const refreshed = await refreshSession();
+      if (refreshed) {
+        result = await sendOnce(usedToken);
+      }
+    } else if (
+      (result.upstreamStatus === 401 || !result.fromProxy) &&
+      !isAnonymousSearchSource(source)
+    ) {
+      const nextToken = await refreshExternalTokenOn401(source, usedToken);
+      if (nextToken) {
+        result = await sendOnce(nextToken);
+      }
     }
   }
 
-  return response;
+  return result;
 }
 
 export interface ExternalBooksQuery extends LibraryBooksQuery {
   sources?: string[];
+  streamIdleTimeoutMs?: number;
 }
 
 const buildBooksQueryString = (opts?: ExternalBooksQuery): string => {
@@ -242,56 +288,40 @@ const buildBooksQueryString = (opts?: ExternalBooksQuery): string => {
   return params.toString();
 };
 
-export interface ExternalStreamStartFrame {
+export type ExternalStreamStartFrame = {
   type: 'start';
-  protocolVersion?: number;
-  query?: string;
-  sourcesTotal?: number;
-  fastPhaseMs?: number;
-}
+} & Pick<ContractStreamFrame, 'protocolVersion' | 'query' | 'sourcesTotal' | 'fastPhaseMs'>;
 
-export interface ExternalStreamBatchFrame {
+export type ExternalStreamBatchFrame = {
   type: 'batch';
-  phase?: 'fast' | 'slow';
-  provider?: string;
-  providerName?: string;
-  sourcesDone?: number;
-  sourcesTotal?: number;
   items: ServerBook[];
-}
+} & Pick<
+  ContractStreamFrame,
+  'phase' | 'provider' | 'providerName' | 'sourcesDone' | 'sourcesTotal'
+>;
 
-export interface ExternalStreamProgressFrame {
+export type ExternalStreamProgressFrame = {
   type: 'progress';
-  provider?: string;
-  providerName?: string;
-  sourcesDone?: number;
-  sourcesTotal?: number;
-}
+} & Pick<ContractStreamFrame, 'provider' | 'providerName' | 'sourcesDone' | 'sourcesTotal'>;
 
-export interface ExternalStreamWarningFrame {
+export type ExternalStreamWarningFrame = {
   type: 'warning';
-  provider?: string;
-  providerName?: string;
-  code: string;
+  code: ProblemCode | (string & {});
   message: string;
-  sourcesDone?: number;
-  sourcesTotal?: number;
-}
+} & Pick<
+  ContractStreamFrame,
+  'provider' | 'providerName' | 'sourcesDone' | 'sourcesTotal' | 'challengeKind' | 'retryAfterSeconds'
+>;
 
-export interface ExternalStreamDoneFrame {
+export type ExternalStreamDoneFrame = {
   type: 'done';
-  sourcesDone?: number;
-  sourcesTotal?: number;
-  totalItems?: number;
-  elapsedMs?: number;
   nextCursor?: string | null;
-}
+} & Pick<ContractStreamFrame, 'sourcesDone' | 'sourcesTotal' | 'totalItems' | 'elapsedMs'>;
 
-export interface ExternalStreamErrorFrame {
+export type ExternalStreamErrorFrame = {
   type: 'error';
-  code?: string;
   message: string;
-}
+} & Pick<ContractStreamFrame, 'code' | 'challengeKind' | 'retryAfterSeconds'>;
 
 export interface ExternalStreamCallbacks {
   onStart?: (frame: ExternalStreamStartFrame) => void;
@@ -305,6 +335,7 @@ export interface ExternalStreamCallbacks {
 const dispatchNdjsonLine = (
   rawLine: string,
   callbacks: ExternalStreamCallbacks,
+  sourceMeta: { id: string; name: string },
   state: {
     accumulated: ServerBook[];
     total?: number;
@@ -319,9 +350,25 @@ const dispatchNdjsonLine = (
   try {
     parsed = JSON.parse(trimmed) as Record<string, unknown>;
   } catch {
+    callbacks.onWarning?.({
+      type: 'warning',
+      provider: sourceMeta.id,
+      providerName: sourceMeta.name,
+      code: 'malformed_frame',
+      message: 'Malformed NDJSON frame in search stream',
+    });
     return;
   }
-  if (!parsed || typeof parsed !== 'object') return;
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    callbacks.onWarning?.({
+      type: 'warning',
+      provider: sourceMeta.id,
+      providerName: sourceMeta.name,
+      code: 'malformed_frame',
+      message: 'Malformed NDJSON frame in search stream',
+    });
+    return;
+  }
   const type = parsed['type'];
   switch (type) {
     case 'start': {
@@ -329,7 +376,21 @@ const dispatchNdjsonLine = (
       break;
     }
     case 'batch': {
-      const items = Array.isArray(parsed['items']) ? (parsed['items'] as ServerBook[]) : [];
+      if (!Array.isArray(parsed['items'])) {
+        callbacks.onWarning?.({
+          type: 'warning',
+          provider:
+            typeof parsed['provider'] === 'string' ? parsed['provider'] : sourceMeta.id,
+          providerName:
+            typeof parsed['providerName'] === 'string'
+              ? parsed['providerName']
+              : sourceMeta.name,
+          code: 'malformed_frame',
+          message: 'Malformed batch frame in search stream',
+        });
+        return;
+      }
+      const items = parsed['items'] as ServerBook[];
       state.accumulated.push(...items);
       callbacks.onBatch?.({
         ...(parsed as unknown as ExternalStreamBatchFrame),
@@ -352,6 +413,14 @@ const dispatchNdjsonLine = (
         sourcesDone: typeof parsed['sourcesDone'] === 'number' ? parsed['sourcesDone'] : undefined,
         sourcesTotal:
           typeof parsed['sourcesTotal'] === 'number' ? parsed['sourcesTotal'] : undefined,
+        challengeKind:
+          typeof parsed['challengeKind'] === 'string'
+            ? (parsed['challengeKind'] as ExternalStreamWarningFrame['challengeKind'])
+            : undefined,
+        retryAfterSeconds:
+          typeof parsed['retryAfterSeconds'] === 'number'
+            ? parsed['retryAfterSeconds']
+            : undefined,
       });
       break;
     }
@@ -376,14 +445,69 @@ const dispatchNdjsonLine = (
       state.sawError = true;
       callbacks.onError?.({
         type: 'error',
-        code: typeof parsed['code'] === 'string' ? parsed['code'] : undefined,
+        code: typeof parsed['code'] === 'string' ? (parsed['code'] as ProblemCode) : undefined,
         message:
           typeof parsed['message'] === 'string' && parsed['message']
             ? parsed['message']
             : 'Stream error',
+        challengeKind:
+          typeof parsed['challengeKind'] === 'string'
+            ? (parsed['challengeKind'] as ExternalStreamErrorFrame['challengeKind'])
+            : undefined,
+        retryAfterSeconds:
+          typeof parsed['retryAfterSeconds'] === 'number'
+            ? parsed['retryAfterSeconds']
+            : undefined,
       });
       break;
     }
+    default: {
+      callbacks.onWarning?.({
+        type: 'warning',
+        provider: sourceMeta.id,
+        providerName: sourceMeta.name,
+        code: 'unknown_frame_type',
+        message: `Unknown stream frame type: ${String(type ?? 'missing')}`,
+      });
+      break;
+    }
+  }
+};
+
+const readChunkWithIdleTimeout = async (
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  idleTimeoutMs: number,
+  signal?: AbortSignal,
+): Promise<{ result: ReadableStreamReadResult<Uint8Array>; timedOut: boolean }> => {
+  if (!idleTimeoutMs || idleTimeoutMs <= 0) {
+    return { result: await reader.read(), timedOut: false };
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let timedOut = false;
+  const timeoutPromise = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      timedOut = true;
+      reject(new ExternalSourceError('Search stream timed out waiting for data', 504));
+    }, idleTimeoutMs);
+  });
+  const onAbort = () => {
+    if (timer) clearTimeout(timer);
+  };
+  signal?.addEventListener('abort', onAbort, { once: true });
+  try {
+    const result = await Promise.race([reader.read(), timeoutPromise]);
+    return { result, timedOut: false };
+  } catch (err) {
+    if (timedOut) {
+      return {
+        result: { value: undefined, done: true },
+        timedOut: true,
+      };
+    }
+    throw err;
+  } finally {
+    if (timer) clearTimeout(timer);
+    signal?.removeEventListener('abort', onAbort);
   }
 };
 
@@ -399,18 +523,49 @@ export async function searchExternalBooksStream(
 ): Promise<ServerBookPage> {
   const qs = buildBooksQueryString(opts);
   const streamQs = qs ? `${qs}&stream=1` : 'stream=1';
-  const response = await sendExternalAuthedRequest(source, `/api/v1/books?${streamQs}`, {
-    method: 'GET',
-    headers: { Accept: 'application/x-ndjson, application/json;q=0.9' },
-    signal: opts?.signal,
-  });
+  const connectController = new AbortController();
+  const onCallerAbort = () => connectController.abort(opts?.signal?.reason);
+  if (opts?.signal) {
+    if (opts.signal.aborted) {
+      onCallerAbort();
+    } else {
+      opts.signal.addEventListener('abort', onCallerAbort, { once: true });
+    }
+  }
+  let connectTimedOut = false;
+  const connectTimer = setTimeout(() => {
+    connectTimedOut = true;
+    connectController.abort(new DOMException('Search request timed out', 'TimeoutError'));
+  }, DEFAULT_EXTERNAL_TIMEOUT_MS);
+
+  let transportResult: ExternalTransportResult;
+  try {
+    transportResult = await sendExternalAuthedRequest(source, `/api/v1/books?${streamQs}`, {
+      method: 'GET',
+      headers: { Accept: 'application/x-ndjson, application/json;q=0.9' },
+      signal: connectController.signal,
+      timeoutMs: null,
+    });
+  } catch (err) {
+    if (connectTimedOut && !opts?.signal?.aborted) {
+      callbacks.onWarning?.({
+        type: 'warning',
+        provider: source.id,
+        providerName: source.name,
+        code: 'stream_interrupted',
+        message: 'Search request timed out',
+      });
+      throw new ExternalSourceError('Search request timed out', 504);
+    }
+    throw err;
+  } finally {
+    clearTimeout(connectTimer);
+    opts?.signal?.removeEventListener('abort', onCallerAbort);
+  }
+
+  const { response } = transportResult;
   if (!response.ok) {
-    const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
-    throw new ExternalSourceError(
-      problem?.detail || response.statusText || `HTTP ${response.status}`,
-      response.status,
-      response.status === 401,
-    );
+    throw await buildExternalHttpError(transportResult);
   }
 
   const contentType = (response.headers.get('content-type') ?? '').toLowerCase();
@@ -448,11 +603,12 @@ export async function searchExternalBooksStream(
     sawDone: false,
     sawError: false,
   };
+  const sourceMeta = { id: source.id, name: source.name };
 
   if (!response.body) {
     const text = await response.text();
     for (const line of text.split('\n')) {
-      dispatchNdjsonLine(line, callbacks, state);
+      dispatchNdjsonLine(line, callbacks, sourceMeta, state);
     }
     if (!state.sawDone && !state.sawError && !opts?.signal?.aborted) {
       callbacks.onWarning?.({
@@ -472,24 +628,57 @@ export async function searchExternalBooksStream(
 
   const reader = response.body.getReader();
   const decoder = new TextDecoder('utf-8');
+  const idleTimeoutMs = opts?.streamIdleTimeoutMs ?? DEFAULT_EXTERNAL_STREAM_IDLE_TIMEOUT_MS;
   let buffer = '';
 
   try {
     for (;;) {
-      const { value, done } = await reader.read();
+      const { result, timedOut } = await readChunkWithIdleTimeout(
+        reader,
+        idleTimeoutMs,
+        opts?.signal,
+      );
+      if (timedOut) {
+        callbacks.onWarning?.({
+          type: 'warning',
+          provider: source.id,
+          providerName: source.name,
+          code: 'stream_interrupted',
+          message: 'Search stream timed out waiting for data',
+        });
+        throw new ExternalSourceError('Search stream timed out', 504);
+      }
+      const { value, done } = result;
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
       let nlIdx = buffer.indexOf('\n');
       while (nlIdx >= 0) {
         const line = buffer.slice(0, nlIdx);
         buffer = buffer.slice(nlIdx + 1);
-        dispatchNdjsonLine(line, callbacks, state);
+        dispatchNdjsonLine(line, callbacks, sourceMeta, state);
         nlIdx = buffer.indexOf('\n');
       }
     }
     buffer += decoder.decode();
     if (buffer.trim()) {
-      dispatchNdjsonLine(buffer, callbacks, state);
+      let trailingValid = false;
+      try {
+        JSON.parse(buffer.trim());
+        trailingValid = true;
+      } catch {
+        trailingValid = false;
+      }
+      if (trailingValid) {
+        dispatchNdjsonLine(buffer, callbacks, sourceMeta, state);
+      } else {
+        callbacks.onWarning?.({
+          type: 'warning',
+          provider: source.id,
+          providerName: source.name,
+          code: 'truncated_frame',
+          message: 'Truncated NDJSON frame at end of search stream',
+        });
+      }
     }
     if (!state.sawDone && !state.sawError && !opts?.signal?.aborted) {
       callbacks.onWarning?.({
@@ -516,20 +705,15 @@ export async function listExternalBooks(
   opts?: ExternalBooksQuery,
 ): Promise<ServerBookPage> {
   const qs = buildBooksQueryString(opts);
-  const response = await sendExternalAuthedRequest(source, `/api/v1/books?${qs}`, {
+  const result = await sendExternalAuthedRequest(source, `/api/v1/books?${qs}`, {
     method: 'GET',
     headers: { Accept: 'application/json' },
     signal: opts?.signal,
   });
-  if (!response.ok) {
-    const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
-    throw new ExternalSourceError(
-      problem?.detail || response.statusText || `HTTP ${response.status}`,
-      response.status,
-      response.status === 401,
-    );
+  if (!result.response.ok) {
+    throw await buildExternalHttpError(result);
   }
-  return (await response.json()) as ServerBookPage;
+  return (await result.response.json()) as ServerBookPage;
 }
 
 export async function getExternalBook(
@@ -537,7 +721,7 @@ export async function getExternalBook(
   bookId: string,
   signal?: AbortSignal,
 ): Promise<ServerBook> {
-  const response = await sendExternalAuthedRequest(
+  const result = await sendExternalAuthedRequest(
     source,
     `/api/v1/books/${encodeURIComponent(bookId)}`,
     {
@@ -546,27 +730,22 @@ export async function getExternalBook(
       signal,
     },
   );
-  if (!response.ok) {
-    const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
-    throw new ExternalSourceError(
-      problem?.detail || response.statusText || `HTTP ${response.status}`,
-      response.status,
-      response.status === 401,
-    );
+  if (!result.response.ok) {
+    throw await buildExternalHttpError(result);
   }
-  return (await response.json()) as ServerBook;
+  return (await result.response.json()) as ServerBook;
 }
 
 /**
  * Optional on-demand endpoint (`GET /api/v1/books/{id}/sources`).
- * Standard BookRoom servers return 404, which is silently ignored as `[]`.
+ * Genuine upstream 404/405/501 responses are silently ignored as `[]`.
  */
 export async function getExternalBookSources(
   source: SearchSource,
   bookId: string,
   signal?: AbortSignal,
 ): Promise<BookAlternate[]> {
-  const response = await sendExternalAuthedRequest(
+  const result = await sendExternalAuthedRequest(
     source,
     `/api/v1/books/${encodeURIComponent(bookId)}/sources`,
     {
@@ -575,46 +754,38 @@ export async function getExternalBookSources(
       signal,
     },
   );
-  if (response.status === 404 || response.status === 405 || response.status === 501) {
+  if (isGenuineUpstreamUnsupported(result)) {
     return [];
   }
-  if (!response.ok) {
-    const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
-    throw new ExternalSourceError(
-      problem?.detail || response.statusText || `HTTP ${response.status}`,
-      response.status,
-      response.status === 401,
-    );
+  if (!result.response.ok) {
+    throw await buildExternalHttpError(result);
   }
-  const data = (await response.json().catch(() => null)) as { items?: BookAlternate[] } | null;
+  const data = (await result.response.json().catch(() => null)) as {
+    items?: BookAlternate[];
+  } | null;
   return Array.isArray(data?.items) ? data.items : [];
 }
 
 /**
  * List available sub-sources on an external BookRoom-compatible server (`GET /api/v1/sources`).
- * Returns `null` gracefully on 404/405/501 so older servers remain compatible.
+ * Returns `null` ONLY on genuine upstream 404/405/501 so proxy/auth errors always surface.
  */
 export async function listExternalSubSources(
   source: SearchSource,
   signal?: AbortSignal,
 ): Promise<RemoteSubSourceList | null> {
-  const response = await sendExternalAuthedRequest(source, '/api/v1/sources', {
+  const result = await sendExternalAuthedRequest(source, '/api/v1/sources', {
     method: 'GET',
     headers: { Accept: 'application/json' },
     signal,
   });
-  if (response.status === 404 || response.status === 405 || response.status === 501) {
+  if (isGenuineUpstreamUnsupported(result)) {
     return null;
   }
-  if (!response.ok) {
-    const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
-    throw new ExternalSourceError(
-      problem?.detail || response.statusText || `HTTP ${response.status}`,
-      response.status,
-      response.status === 401,
-    );
+  if (!result.response.ok) {
+    throw await buildExternalHttpError(result);
   }
-  const data = (await response.json().catch(() => null)) as Partial<RemoteSubSourceList> | null;
+  const data = (await result.response.json().catch(() => null)) as Partial<RemoteSubSourceList> | null;
   const items = Array.isArray(data?.items) ? data.items : [];
   return {
     items,
@@ -789,10 +960,10 @@ export async function fetchExternalBookCoverBlob(
           savedCatalogs: opts.savedOpdsCatalogs,
         });
       } else if (relativePath) {
-        response = await sendExternalAuthedRequest(source, relativePath, {
+        ({ response } = await sendExternalAuthedRequest(source, relativePath, {
           method: 'GET',
           signal: opts?.signal,
-        });
+        }));
       } else if (opts?.coverPath) {
         response = await fetchCrossOriginExternal(opts.coverPath, opts?.signal);
       } else {
@@ -885,24 +1056,35 @@ export async function downloadExternalBookResponse(
       signal: opts.signal,
       savedCatalogs: opts.savedOpdsCatalogs,
     });
+    if (!response.ok) {
+      const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
+      throw new ExternalSourceError(
+        problem?.detail || response.statusText || `HTTP ${response.status}`,
+        response.status,
+        response.status === 401,
+      );
+    }
   } else if (relativePath) {
-    response = await sendExternalAuthedRequest(source, relativePath, {
+    const result = await sendExternalAuthedRequest(source, relativePath, {
       method: 'GET',
       signal: opts.signal,
     });
+    if (!result.response.ok) {
+      throw await buildExternalHttpError(result);
+    }
+    response = result.response;
   } else if (effectiveRawPath) {
     response = await fetchCrossOriginExternal(effectiveRawPath, opts.signal);
+    if (!response.ok) {
+      const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
+      throw new ExternalSourceError(
+        problem?.detail || response.statusText || `HTTP ${response.status}`,
+        response.status,
+        response.status === 401,
+      );
+    }
   } else {
     throw new ExternalSourceError('Missing file path', 400);
-  }
-
-  if (!response.ok) {
-    const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
-    throw new ExternalSourceError(
-      problem?.detail || response.statusText || `HTTP ${response.status}`,
-      response.status,
-      response.status === 401,
-    );
   }
 
   const contentType = (response.headers.get('content-type') ?? '').toLowerCase();
@@ -987,10 +1169,14 @@ export async function testExternalSourceConnection(
       totalBooks: page.total,
     };
   } catch (err) {
+    let errorMessage = err instanceof Error ? err.message : String(err);
+    if (err instanceof ExternalSourceError && (err.status === 401 || err.status === 403)) {
+      errorMessage = 'Authentication required — configure access token or login credentials';
+    }
     return {
       ok: false,
       latencyMs: Math.max(1, Date.now() - startedAt),
-      error: err instanceof Error ? err.message : String(err),
+      error: errorMessage,
     };
   }
 }

@@ -50,6 +50,7 @@ import {
   fetchExternalBookCoverBlob,
   fetchExternalBookCoverUrl,
   getExternalBookSources,
+  listExternalSubSources,
   resolveExternalPath,
   searchExternalBooksStream,
   sendExternalAuthedRequest,
@@ -57,6 +58,7 @@ import {
 import {
   ExternalSourceError,
   isAbortError,
+  normalizeExternalBaseUrl,
   shouldUseSearchSourceProxy,
 } from '@/services/bookroom/externalTransport';
 import {
@@ -112,7 +114,9 @@ describe('externalSession & externalClient', () => {
     );
 
     const res = await sendExternalAuthedRequest(publicSource, '/api/v1/books?q=test');
-    expect(res.status).toBe(200);
+    expect(res.response.status).toBe(200);
+    expect(res.fromProxy).toBe(false);
+    expect(res.upstreamStatus).toBe(200);
     expect(h.tauriFetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = h.tauriFetchMock.mock.calls[0]!;
     expect(url).toBe('https://pub.example.com/api/v1/books?q=test');
@@ -163,7 +167,7 @@ describe('externalSession & externalClient', () => {
     );
 
     expect(refreshCount).toBe(1);
-    expect(results.every((r) => r.status === 200)).toBe(true);
+    expect(results.every((r) => r.response.status === 200)).toBe(true);
     expect(getExternalSession(authedSource.id)?.accessToken).toBe('fresh-tok');
     // Main BookRoom session must remain completely untouched
     expect(localStorage.getItem('bookroom:session')).toBeNull();
@@ -204,11 +208,16 @@ describe('externalSession & externalClient', () => {
           headers: { 'X-Proxy-Upstream-Status': '401' },
         });
       }
-      return new Response(JSON.stringify({ items: [], total: 0 }), { status: 200 });
+      return new Response(JSON.stringify({ items: [], total: 0 }), {
+        status: 200,
+        headers: { 'X-Proxy-Upstream-Status': '200' },
+      });
     });
 
     const res = await sendExternalAuthedRequest(authedSource, '/api/v1/books?q=dune');
-    expect(res.status).toBe(200);
+    expect(res.response.status).toBe(200);
+    expect(res.fromProxy).toBe(true);
+    expect(res.upstreamStatus).toBe(200);
     // Main BookRoom session must NOT be refreshed when X-Proxy-Upstream-Status is present!
     expect(h.refreshMainSession).not.toHaveBeenCalled();
 
@@ -220,11 +229,15 @@ describe('externalSession & externalClient', () => {
     h.fetchMock.mockImplementationOnce(async () => new Response('unauthorized', { status: 401 }));
     h.fetchMock.mockImplementationOnce(async (_u: string, init: RequestInit) => {
       expect((init.headers as Record<string, string>)['Authorization']).toBe('Bearer main-tok-2');
-      return new Response(JSON.stringify({ items: [], total: 0 }), { status: 200 });
+      return new Response(JSON.stringify({ items: [], total: 0 }), {
+        status: 200,
+        headers: { 'X-Proxy-Upstream-Status': '200' },
+      });
     });
 
     const res2 = await sendExternalAuthedRequest(authedSource, '/api/v1/books?q=dune');
-    expect(res2.status).toBe(200);
+    expect(res2.response.status).toBe(200);
+    expect(res2.fromProxy).toBe(true);
     expect(h.refreshMainSession).toHaveBeenCalledTimes(1);
   });
 
@@ -286,10 +299,110 @@ describe('externalSession & externalClient', () => {
       { ...publicSource, viaProxy: true },
       '/api/v1/books?q=dune',
     );
-    expect(res.status).toBe(200);
+    expect(res.response.status).toBe(200);
+    expect(res.fromProxy).toBe(true);
     expect(h.fetchMock).toHaveBeenCalledTimes(1);
     expect(h.fetchMock.mock.calls[0]![0]).toBe('https://main.example.com/api/search-source/proxy');
     expect(h.tauriFetchMock).not.toHaveBeenCalled();
+  });
+
+  test('supports token and delegated auth modes and normalizes /api/v1 base URLs (Product Decision 1, CLI-SS-013/014)', async () => {
+    expect(normalizeExternalBaseUrl('https://brs.example.com/api/v1/')).toBe(
+      'https://brs.example.com',
+    );
+    expect(normalizeExternalBaseUrl('https://brs.example.com/sub/api/')).toBe(
+      'https://brs.example.com/sub',
+    );
+
+    const tokenSource: SearchSource = {
+      id: 'ext-tok',
+      name: 'Token Source',
+      url: 'https://brs.example.com/api/v1',
+      enabled: true,
+      anonymous: false,
+      authMode: 'token',
+      apiToken: 'static-passcode-123',
+    };
+    h.tauriFetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ items: [], total: 0 }), { status: 200 }),
+    );
+    const tokRes = await sendExternalAuthedRequest(tokenSource, '/api/v1/sources/');
+    expect(tokRes.response.status).toBe(200);
+    expect(h.tauriFetchMock.mock.calls[0]![0]).toBe('https://brs.example.com/api/v1/sources');
+    expect((h.tauriFetchMock.mock.calls[0]![1] as RequestInit).headers).toMatchObject({
+      Authorization: 'Bearer static-passcode-123',
+    });
+
+    const delegatedSource: SearchSource = {
+      id: 'ext-del',
+      name: 'Delegated BRS',
+      url: 'https://brs.example.com',
+      enabled: true,
+      anonymous: false,
+      authMode: 'delegated',
+      recommendedId: 'brs-main',
+    };
+    h.fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          accessToken: 'delegated-jwt-1',
+          tokenType: 'Bearer',
+          expiresAt: new Date(Date.now() + 300_000).toISOString(),
+        }),
+        { status: 200 },
+      ),
+    );
+    h.tauriFetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ items: [], total: 0 }), { status: 200 }),
+    );
+    const delRes = await sendExternalAuthedRequest(delegatedSource, '/api/v1/sources');
+    expect(delRes.response.status).toBe(200);
+    expect(h.fetchMock.mock.calls[0]![0]).toBe(
+      'https://main.example.com/api/v1/search-sources/brs-main/token',
+    );
+    expect((h.fetchMock.mock.calls[0]![1] as RequestInit).headers).toMatchObject({
+      Authorization: 'Bearer main-tok',
+    });
+    expect((h.tauriFetchMock.mock.calls[1]![1] as RequestInit).headers).toMatchObject({
+      Authorization: 'Bearer delegated-jwt-1',
+    });
+  });
+
+  test('listExternalSubSources only maps genuine upstream 404/405/501 to null and surfaces 401/403 and proxy 404 (CLI-SEARCH-002, CLI-SS-005)', async () => {
+    // Direct upstream 404 -> null
+    h.tauriFetchMock.mockResolvedValueOnce(new Response('not found', { status: 404 }));
+    expect(await listExternalSubSources(publicSource)).toBeNull();
+
+    // Direct upstream 401 -> throws ExternalSourceError(401, isUpstreamAuthError: true)
+    h.tauriFetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ detail: 'missing auth' }), { status: 401 }),
+    );
+    await expect(listExternalSubSources(publicSource)).rejects.toMatchObject({
+      name: 'ExternalSourceError',
+      status: 401,
+      isUpstreamAuthError: true,
+    });
+
+    // Web proxy 404 WITHOUT X-Proxy-Upstream-Status -> proxy error, NOT notSupported null!
+    h.isWeb = true;
+    h.isTauri = false;
+    h.fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ detail: 'Invalid endpoint' }), { status: 404 }),
+    );
+    await expect(listExternalSubSources(publicSource)).rejects.toMatchObject({
+      name: 'ExternalSourceError',
+      status: 404,
+      isUpstreamAuthError: false,
+    });
+
+    // Web proxy 404 WITH X-Proxy-Upstream-Status: 404 -> genuine upstream 404 -> null!
+    h.fetchMock.mockResolvedValueOnce(
+      new Response('not found', {
+        status: 404,
+        headers: { 'X-Proxy-Upstream-Status': '404' },
+      }),
+    );
+    expect(await listExternalSubSources(publicSource)).toBeNull();
   });
 
   test('resolveExternalPath strips baseObj.pathname on same-origin subpath URLs (B11)', () => {
@@ -422,6 +535,61 @@ describe('externalSession & externalClient', () => {
       { onWarning: (w) => truncatedWarnings.push(w.code) },
     );
     expect(truncatedWarnings).toEqual(['stream_interrupted']);
+
+    // Malformed batch line, unknown frame type, and truncated trailing half-frame emit warnings (CLI-SEARCH-007/020)
+    const malformedStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(
+          encoder.encode(
+            [
+              '{"type":"batch","items":"not-an-array"}',
+              '{"type":"mystery","foo":1}',
+              '{"type":"done","totalItems":0}',
+            ].join('\n') + '\n{"type":"batch","trunc',
+          ),
+        );
+        controller.close();
+      },
+    });
+    h.tauriFetchMock.mockResolvedValueOnce(
+      new Response(malformedStream, {
+        status: 200,
+        headers: { 'Content-Type': 'application/x-ndjson' },
+      }),
+    );
+    const malformedWarnings: string[] = [];
+    await searchExternalBooksStream(
+      publicSource,
+      { q: 'bad-frames' },
+      { onWarning: (w) => malformedWarnings.push(w.code) },
+    );
+    expect(malformedWarnings).toEqual([
+      'malformed_frame',
+      'unknown_frame_type',
+      'truncated_frame',
+    ]);
+
+    // Idle stream timeout emits stream_interrupted warning and throws 504 (CLI-SEARCH-007/010)
+    const stalledStream = new ReadableStream<Uint8Array>({
+      start() {
+        // Never enqueue or close
+      },
+    });
+    h.tauriFetchMock.mockResolvedValueOnce(
+      new Response(stalledStream, {
+        status: 200,
+        headers: { 'Content-Type': 'application/x-ndjson' },
+      }),
+    );
+    const idleWarnings: string[] = [];
+    await expect(
+      searchExternalBooksStream(
+        publicSource,
+        { q: 'hang', streamIdleTimeoutMs: 25 },
+        { onWarning: (w) => idleWarnings.push(w.code) },
+      ),
+    ).rejects.toMatchObject({ name: 'ExternalSourceError', status: 504 });
+    expect(idleWarnings).toEqual(['stream_interrupted']);
 
     // Backward-compatible application/json fallback
     h.tauriFetchMock.mockResolvedValueOnce(
@@ -578,7 +746,7 @@ describe('SearchSourceManager JSON import/export helpers', () => {
       ),
     );
     expect(skewRefreshCalls).toBe(1);
-    expect(skewResponses.every((r) => r.status === 200)).toBe(true);
+    expect(skewResponses.every((r) => r.response.status === 200)).toBe(true);
 
     // 3. Refresh returning 400 or 422 clears wedged refreshToken and falls through to /login.
     for (const badStatus of [400, 422]) {

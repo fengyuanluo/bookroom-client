@@ -19,6 +19,8 @@ export interface BookRoomSession {
   refreshToken: string;
   /** Epoch ms when the access token expires. */
   expiresAt: number;
+  /** Epoch ms when this token pair was stored locally. */
+  issuedAt?: number;
   user: BookRoomUser;
 }
 
@@ -88,10 +90,33 @@ const runAccountCleanup = () => {
   }
 };
 
+type PostLoginHandler = (session: BookRoomSession) => void;
+const postLoginHandlers = new Set<PostLoginHandler>();
+
 /**
- * `books.example.com`, `https://books.example.com/`, `…/api` all mean the
- * same server: the origin (plus any path prefix) without a trailing slash or
- * the `/api` suffix the client appends itself.
+ * Register a callback invoked after a successful primary BookRoom login.
+ */
+export const onPostLogin = (handler: PostLoginHandler): (() => void) => {
+  postLoginHandlers.add(handler);
+  return () => {
+    postLoginHandlers.delete(handler);
+  };
+};
+
+const runPostLoginHandlers = (session: BookRoomSession) => {
+  for (const handler of postLoginHandlers) {
+    try {
+      handler(session);
+    } catch (error) {
+      console.error('BookRoom post-login handler failed:', error);
+    }
+  }
+};
+
+/**
+ * `books.example.com`, `https://books.example.com/`, `…/api`, `…/api/v1` all
+ * mean the same server: the origin (plus any path prefix) without a trailing
+ * slash or the `/api` / `/api/v<N>` suffix the client appends itself.
  */
 export const normalizeServerUrl = (input: string): string => {
   let url = input.trim();
@@ -114,7 +139,7 @@ export const normalizeServerUrl = (input: string): string => {
   if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || !parsed.hostname) {
     throw new BookRoomAuthError('Invalid server URL', 400);
   }
-  const path = parsed.pathname.replace(/\/+$/, '').replace(/\/api$/, '');
+  const path = parsed.pathname.replace(/\/+$/, '').replace(/\/api(?:\/v\d+)?$/i, '');
   return `${parsed.origin}${path}`;
 };
 
@@ -131,6 +156,8 @@ export const getSession = (): BookRoomSession | null => {
   try {
     return JSON.parse(raw) as BookRoomSession;
   } catch {
+    console.warn('Corrupted BookRoom session in storage; clearing.');
+    storage()?.removeItem(SESSION_KEY);
     return null;
   }
 };
@@ -177,8 +204,23 @@ const toSession = (pair: TokenPair): BookRoomSession => ({
   accessToken: pair.accessToken,
   refreshToken: pair.refreshToken,
   expiresAt: Date.parse(pair.expiresAt),
+  issuedAt: Date.now(),
   user: pair.user,
 });
+
+const effectiveRefreshMargin = (session: BookRoomSession): number => {
+  if (typeof session.issuedAt === 'number' && Number.isFinite(session.issuedAt)) {
+    const ttl = session.expiresAt - session.issuedAt;
+    if (ttl > 0) {
+      return Math.min(REFRESH_MARGIN_MS, Math.floor(ttl / 4));
+    }
+  }
+  return REFRESH_MARGIN_MS;
+};
+
+const isSessionFresh = (session: BookRoomSession): boolean =>
+  Number.isFinite(session.expiresAt) &&
+  session.expiresAt - Date.now() > effectiveRefreshMargin(session);
 
 const authRequest = async (server: string, path: string, body: unknown): Promise<Response> => {
   const response = await fetch(`${server}/api/v1/auth/${path}`, {
@@ -213,6 +255,7 @@ export const login = async (
   storage()?.setItem(SERVER_KEY, server);
   setLastAccountIdentity(nextIdentity);
   saveSession(session);
+  runPostLoginHandlers(session);
   return session;
 };
 
@@ -221,6 +264,10 @@ let refreshing: Promise<BookRoomSession | null> | null = null;
 const refresh = (current: BookRoomSession): Promise<BookRoomSession | null> => {
   const server = getServerUrl();
   if (!server) return Promise.resolve(null);
+  const storedBefore = getSession();
+  if (storedBefore && storedBefore.refreshToken !== current.refreshToken) {
+    return Promise.resolve(storedBefore);
+  }
   if (refreshing) return refreshing;
   const gen = sessionGeneration;
   const inFlight = authRequest(server, 'refresh', { refreshToken: current.refreshToken })
@@ -255,7 +302,7 @@ const refresh = (current: BookRoomSession): Promise<BookRoomSession | null> => {
 export const getValidAccessToken = async (): Promise<string | null> => {
   const session = getSession();
   if (!session) return null;
-  if (Number.isFinite(session.expiresAt) && session.expiresAt - Date.now() > REFRESH_MARGIN_MS) {
+  if (isSessionFresh(session)) {
     return session.accessToken;
   }
   return (await refresh(session))?.accessToken ?? null;
@@ -267,10 +314,22 @@ export const getValidAccessToken = async (): Promise<string | null> => {
  */
 export const getCurrentAccessToken = (): string | null => getSession()?.accessToken ?? null;
 
-/** Forces a refresh, e.g. after a 401 from a token the clock still trusted. */
-export const refreshSession = async (): Promise<boolean> => {
+/**
+ * Refreshes the session after a 401, reusing an already-rotated fresh session
+ * when `failedAccessToken` no longer matches the stored token.
+ */
+export const refreshSession = async (failedAccessToken?: string): Promise<boolean> => {
   const session = getSession();
-  return !!session && !!(await refresh(session));
+  if (!session) return false;
+  if (
+    failedAccessToken !== undefined &&
+    session.accessToken !== failedAccessToken &&
+    (isSessionFresh(session) ||
+      (typeof session.issuedAt === 'number' && Date.now() - session.issuedAt < 5_000))
+  ) {
+    return true;
+  }
+  return !!(await refresh(session));
 };
 
 export const logout = async () => {

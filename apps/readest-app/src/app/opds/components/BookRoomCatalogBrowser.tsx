@@ -113,6 +113,15 @@ export interface BookRoomCatalogBrowserProps {
   onShowDetails?: (book: Book) => void;
 }
 
+function isBrowseableExploreSource(
+  catalog: Pick<ExploreCatalogResponse, 'mode'>,
+  src: ExploreSource,
+): boolean {
+  if (src.hasKinds) return true;
+  if (Array.isArray(src.kinds) && src.kinds.length > 0) return true;
+  return catalog.mode === 'library' && src.kind === 'library';
+}
+
 function isPassthroughSubSource(
   catalog: ExploreCatalogResponse | null,
   subSource: ExploreSource | null,
@@ -444,15 +453,17 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
       const primaryCandidate = candidates[0]!;
       const book = createExternalBookFromCandidate(primaryCandidate, extSource, item);
       const work: AggregatedSearchWork = {
-        workKey: computeWorkKey({
-          title: item.title,
-          authors: item.authors,
-          hash: item.hash,
-          isbn: item.isbn,
-          language: item.language,
-          seriesIndex: item.seriesIndex,
-          topSourceId: extSource.id,
-        }),
+        workKey:
+          item.workKey ||
+          computeWorkKey({
+            title: item.title,
+            authors: item.authors,
+            hash: item.hash,
+            isbn: item.isbn,
+            language: item.language,
+            seriesIndex: item.seriesIndex,
+            topSourceId: extSource.id,
+          }),
         displayBook: book,
         origin: 'external',
         primaryCandidate,
@@ -533,9 +544,17 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
           return;
         }
 
+        const browseableSources = catalog.sources.filter((src) =>
+          isBrowseableExploreSource(catalog, src),
+        );
+        const filteredCatalog: ExploreCatalogResponse = {
+          ...catalog,
+          sources: browseableSources,
+        };
+
         const initialKinds = new Map<string, ExploreKind[]>();
         const initialValues = new Map<string, Record<string, string>>();
-        for (const src of catalog.sources) {
+        for (const src of browseableSources) {
           if (src.kinds && src.kinds.length > 0) {
             initialKinds.set(src.id, src.kinds);
             const vals = extractValuesFromKinds(src.kinds);
@@ -546,12 +565,12 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
         }
 
         const initialSource =
-          catalog.mode === 'passthrough'
-            ? (catalog.sources.find((s) => s.hasKinds) ?? catalog.sources[0] ?? null)
-            : (catalog.sources.find((s) => s.kind === 'library') ?? catalog.sources[0] ?? null);
+          filteredCatalog.mode === 'passthrough'
+            ? (browseableSources.find((s) => s.hasKinds) ?? browseableSources[0] ?? null)
+            : (browseableSources.find((s) => s.kind === 'library') ?? browseableSources[0] ?? null);
 
         let initialKindId: string | undefined;
-        if (initialSource && isPassthroughSubSource(catalog, initialSource)) {
+        if (initialSource && isPassthroughSubSource(filteredCatalog, initialSource)) {
           const inlineKinds = initialKinds.get(initialSource.id);
           initialKindId = inlineKinds?.find(isBrowsableExploreKind)?.id;
         }
@@ -560,7 +579,7 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
         setKindValuesBySource(initialValues);
         setActiveSubSourceId(initialSource?.id ?? '');
         setSelectedKindId(initialKindId);
-        setExploreCatalog(catalog);
+        setExploreCatalog(filteredCatalog);
         setCatalogResolved(true);
       } catch (err) {
         if (controller.signal.aborted) return;
@@ -1048,9 +1067,19 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
         if (explorePage) return explorePage;
       }
 
-      return isExternalSelected
-        ? await listExternalBooks(selectedExternalSource!, legacyArgs)
-        : await listLibraryBooks(legacyArgs);
+      if (isExternalSelected && selectedExternalSource) {
+        const selectedSubSources = selectedExternalSource.selectedSubSources
+          ?.map((s) => s.trim())
+          .filter(Boolean);
+        return await listExternalBooks(selectedExternalSource, {
+          ...legacyArgs,
+          ...(selectedSubSources && selectedSubSources.length > 0
+            ? { sources: selectedSubSources }
+            : {}),
+        });
+      }
+
+      return await listLibraryBooks(legacyArgs);
     },
     [
       appliedQuery,
@@ -1076,6 +1105,13 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
       !selectedKindId,
   );
 
+  const isSearchOnlyExternalCatalog = Boolean(
+    catalogResolved &&
+      isExternalSelected &&
+      exploreCatalog &&
+      exploreCatalog.sources.length === 0,
+  );
+
   // Fetch page 1 whenever catalog settles or filters/sort/search/kind change.
   useEffect(() => {
     if (waitingForExplicitExternalSource || missingExplicitExternalSource || !catalogResolved) {
@@ -1083,7 +1119,7 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
     }
     if (waitingForKinds || kindsLoading) return;
 
-    if (missingPassthroughKind) {
+    if (isSearchOnlyExternalCatalog || missingPassthroughKind) {
       loadMoreControllerRef.current?.abort();
       loadMoreControllerRef.current = null;
       loadingMoreRef.current = false;
@@ -1094,7 +1130,7 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
       setNextCursor(undefined);
       setLoading(false);
       setLoadingMore(false);
-      setError(kindsError);
+      setError(isSearchOnlyExternalCatalog ? null : kindsError);
       setLoadMoreError(null);
       return;
     }
@@ -1163,6 +1199,7 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
     waitingForKinds,
     kindsLoading,
     kindsError,
+    isSearchOnlyExternalCatalog,
     missingPassthroughKind,
     fetchBooksPage,
     booksReloadNonce,
@@ -1362,7 +1399,9 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
   const showFallbackFormat =
     !exploreCatalog || (!isPassthroughActive && !facetFilterGroups.some((g) => g.key === 'format'));
   const showSubSourcePicker = Boolean(
-    exploreCatalog && (exploreCatalog.mode === 'passthrough' || exploreCatalog.sources.length > 1),
+    exploreCatalog &&
+      !isSearchOnlyExternalCatalog &&
+      (exploreCatalog.mode === 'passthrough' || exploreCatalog.sources.length > 1),
   );
   const showFacetBar = Boolean(
     exploreCatalog && facetFilterGroups.length > 0 && !isPassthroughActive,
@@ -1453,6 +1492,7 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
               !catalogLoading &&
               !waitingForExplicitExternalSource &&
               !missingExplicitExternalSource &&
+              !isSearchOnlyExternalCatalog &&
               !error && (
                 <span className='badge badge-ghost text-base-content/70 shrink-0 text-xs tabular-nums'>
                   {_('{{count}} book(s)', { count: Math.max(total, resolvedRows.length) })}
@@ -1488,78 +1528,82 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
                 ))}
               </select>
             )}
-            <div className='relative flex min-w-[8rem] flex-1 items-center sm:min-w-[12rem]'>
-              <FaSearch
-                aria-hidden='true'
-                className='text-base-content/45 pointer-events-none absolute start-3 h-3.5 w-3.5'
-              />
-              <input
-                ref={searchInputRef}
-                type='text'
-                value={queryInput}
-                onChange={(e) => setQueryInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.nativeEvent.isComposing) return;
-                  if (e.key === 'Enter') {
-                    setAppliedQuery(queryInput.trim());
-                    if (
-                      appService?.isMobileApp ||
-                      (typeof window !== 'undefined' && window.innerWidth < 640)
-                    ) {
-                      searchInputRef.current?.blur();
-                    }
-                  }
-                }}
-                placeholder={_('Search title, author, or series…')}
-                aria-label={_('Search BookRoom Library')}
-                spellCheck='false'
-                className='input input-bordered input-sm bg-base-100 h-9 w-full rounded-lg ps-9 pe-8 text-sm'
-              />
-              {queryInput && (
-                <button
-                  type='button'
-                  aria-label={_('Clear Search')}
-                  onClick={() => {
-                    setQueryInput('');
-                    setAppliedQuery('');
-                    searchInputRef.current?.focus();
-                  }}
-                  className='text-base-content/45 hover:text-base-content/75 absolute end-2 flex h-6 w-6 items-center justify-center'
-                >
-                  <IoMdCloseCircle aria-hidden='true' className='h-4 w-4' />
-                </button>
-              )}
-            </div>
+            {!isSearchOnlyExternalCatalog && (
+              <>
+                <div className='relative flex min-w-[8rem] flex-1 items-center sm:min-w-[12rem]'>
+                  <FaSearch
+                    aria-hidden='true'
+                    className='text-base-content/45 pointer-events-none absolute start-3 h-3.5 w-3.5'
+                  />
+                  <input
+                    ref={searchInputRef}
+                    type='text'
+                    value={queryInput}
+                    onChange={(e) => setQueryInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.nativeEvent.isComposing) return;
+                      if (e.key === 'Enter') {
+                        setAppliedQuery(queryInput.trim());
+                        if (
+                          appService?.isMobileApp ||
+                          (typeof window !== 'undefined' && window.innerWidth < 640)
+                        ) {
+                          searchInputRef.current?.blur();
+                        }
+                      }
+                    }}
+                    placeholder={_('Search title, author, or series…')}
+                    aria-label={_('Search BookRoom Library')}
+                    spellCheck='false'
+                    className='input input-bordered input-sm bg-base-100 h-9 w-full rounded-lg ps-9 pe-8 text-sm'
+                  />
+                  {queryInput && (
+                    <button
+                      type='button'
+                      aria-label={_('Clear Search')}
+                      onClick={() => {
+                        setQueryInput('');
+                        setAppliedQuery('');
+                        searchInputRef.current?.focus();
+                      }}
+                      className='text-base-content/45 hover:text-base-content/75 absolute end-2 flex h-6 w-6 items-center justify-center'
+                    >
+                      <IoMdCloseCircle aria-hidden='true' className='h-4 w-4' />
+                    </button>
+                  )}
+                </div>
 
-            {showFallbackSort && (
-              <select
-                aria-label={_('Sort by')}
-                value={sortId}
-                onChange={(e) => setSortId(e.target.value as SortOptionId)}
-                className='select select-bordered select-sm bg-base-100 h-9 min-w-0 max-w-full rounded-lg text-xs sm:text-sm'
-              >
-                {SORT_OPTIONS.map((opt) => (
-                  <option key={opt.id} value={opt.id}>
-                    {sortLabel(opt.id)}
-                  </option>
-                ))}
-              </select>
-            )}
+                {showFallbackSort && (
+                  <select
+                    aria-label={_('Sort by')}
+                    value={sortId}
+                    onChange={(e) => setSortId(e.target.value as SortOptionId)}
+                    className='select select-bordered select-sm bg-base-100 h-9 min-w-0 max-w-full rounded-lg text-xs sm:text-sm'
+                  >
+                    {SORT_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {sortLabel(opt.id)}
+                      </option>
+                    ))}
+                  </select>
+                )}
 
-            {showFallbackFormat && (
-              <select
-                aria-label={_('Filter by format')}
-                value={formatFilter}
-                onChange={(e) => setFormatFilter(e.target.value)}
-                className='select select-bordered select-sm bg-base-100 h-9 min-w-0 max-w-full rounded-lg text-xs sm:text-sm'
-              >
-                <option value=''>{_('All Formats')}</option>
-                {CATALOG_FORMATS.map((fmt) => (
-                  <option key={fmt} value={fmt}>
-                    {fmt}
-                  </option>
-                ))}
-              </select>
+                {showFallbackFormat && (
+                  <select
+                    aria-label={_('Filter by format')}
+                    value={formatFilter}
+                    onChange={(e) => setFormatFilter(e.target.value)}
+                    className='select select-bordered select-sm bg-base-100 h-9 min-w-0 max-w-full rounded-lg text-xs sm:text-sm'
+                  >
+                    <option value=''>{_('All Formats')}</option>
+                    {CATALOG_FORMATS.map((fmt) => (
+                      <option key={fmt} value={fmt}>
+                        {fmt}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </>
             )}
           </div>
 
@@ -1811,6 +1855,25 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
               </button>
             </div>
           </div>
+        ) : isSearchOnlyExternalCatalog ? (
+          <div className='flex min-h-48 flex-col items-center justify-center gap-3 text-center'>
+            <FaSearch aria-hidden='true' className='text-base-content/40 h-8 w-8' />
+            <div className='space-y-1'>
+              <p className='text-base-content/85 text-sm font-medium'>
+                {_('This search source only supports keyword search.')}
+              </p>
+              <p className='text-base-content/60 max-w-md text-xs'>
+                {_('Use the library search bar to search books across its channels.')}
+              </p>
+            </div>
+            <button
+              type='button'
+              onClick={handleClose}
+              className='btn btn-outline btn-sm rounded-lg'
+            >
+              {_('Back to Library')}
+            </button>
+          </div>
         ) : resolvedRows.length === 0 ? (
           <div className='flex min-h-48 flex-col items-center justify-center gap-3 text-center'>
             <PiBooks aria-hidden='true' className='text-base-content/40 h-10 w-10' />
@@ -1948,7 +2011,9 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
       </main>
 
       {/* Footer Pagination */}
-      {!missingExplicitExternalSource && !waitingForExplicitExternalSource && (
+      {!missingExplicitExternalSource &&
+        !waitingForExplicitExternalSource &&
+        !isSearchOnlyExternalCatalog && (
         <footer
           className='border-base-300 bg-base-100 flex shrink-0 flex-wrap items-center justify-between gap-2 border-t px-4 py-3 text-xs sm:px-5'
           style={{

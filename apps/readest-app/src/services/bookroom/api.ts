@@ -7,6 +7,31 @@ import type { DBBook } from '@/types/records';
 import { EXTS, type BookMetadata } from '@/libs/document';
 import { getBaseUrl } from '@/services/environment';
 import * as bookroomSession from '@/services/bookroom/session';
+import type {
+  Book as ContractBook,
+  BookAlternate as ContractBookAlternate,
+  BookFile,
+  BookPage as ContractBookPage,
+  BookSourceLabel as ContractBookSourceLabel,
+  BookState as ContractBookState,
+  CandidateTier,
+  ChallengeKind,
+  components,
+  DelegatedSearchTokenResponse,
+  Problem,
+  ProblemCode,
+  QuotaInfo,
+  RecommendedSearchSource,
+  RecommendedSearchSourceAuthMode,
+  RecommendedSearchSourceList,
+  SearchWarning,
+  SourceKind,
+  SubSourceStatus,
+  WorkId,
+  WorkType,
+} from '@/services/bookroom/contract.gen';
+
+type ContractShelf = components['schemas']['Shelf'];
 import { SERVER_BOOK_SEARCH_MAX_RESULTS, SERVER_BOOK_SEARCH_PAGE_SIZE } from '@/services/constants';
 import { getPrimaryLanguage } from '@/utils/book';
 import { md5Fingerprint } from '@/utils/md5';
@@ -273,99 +298,60 @@ export function clearServerBookCoverCache(): void {
   serverBookSizes.clear();
 }
 
-export interface ServerBookState {
-  shelf?: string;
-  readingStatus?: string;
-  progress?: number[];
-  lastReadAt?: string;
-}
+export type {
+  BookFile,
+  CandidateTier,
+  ChallengeKind,
+  DelegatedSearchTokenResponse,
+  Problem,
+  ProblemCode,
+  QuotaInfo,
+  RecommendedSearchSource,
+  RecommendedSearchSourceAuthMode,
+  RecommendedSearchSourceList,
+  SearchWarning,
+  SourceKind,
+  SubSourceStatus,
+  WorkId,
+  WorkType,
+};
 
-export interface ServerBookSource {
-  id?: string;
-  name?: string;
-}
+export type ServerBookState = Omit<ContractBookState, 'readingStatus'> & {
+  readingStatus?: ContractBookState['readingStatus'] | (string & {});
+};
 
-export interface BookAlternateQuota {
-  cost?: number;
-  remaining?: number;
-  limit?: number;
-  resetAt?: string;
-  label?: string;
-}
+export type ServerBookSource = ContractBookSourceLabel;
 
-export interface BookAlternate {
-  id?: string;
-  sourceId?: string;
-  sourceName?: string;
-  upstreamSourceName?: string;
-  hash?: string;
-  format?: string;
-  size?: number;
-  title?: string;
-  authors?: string[];
-  quality?: string;
-  filePath?: string;
-  coverPath?: string;
-  detailUrl?: string;
-  directDownload?: boolean;
-  tier?: 'cached' | 'file' | 'online';
-  cached?: boolean;
-  sourceKind?: 'text' | 'manga' | 'file' | 'catalog';
-  quota?: BookAlternateQuota;
-  availableFormats?: string[];
-  score?: number;
-  chapterCount?: number;
-  latestChapter?: string;
-  wordCount?: number;
-  verifiedPartialMd5?: string;
-}
+export type BookAlternateQuota = QuotaInfo;
 
-// One item of GET /api/v1/books (api/openapi.yaml schema `Book`).
-export interface ServerBook {
-  hash: string;
-  workKey?: string;
-  format: string;
-  size: number;
-  title: string;
-  authors: string[];
-  series?: string;
-  seriesIndex?: number;
-  description?: string;
-  publisher?: string;
-  published?: string;
-  language?: string;
-  isbn?: string;
-  tags?: string[];
-  pageCount?: number;
-  workType?: string;
-  hasCover: boolean;
-  filePath?: string;
-  coverPath?: string;
-  detailUrl?: string;
+export type BookAlternate = Omit<
+  ContractBookAlternate,
+  'id' | 'sourceId' | 'sourceName' | 'hash' | 'format' | 'filePath' | 'directDownload'
+> &
+  Partial<
+    Pick<
+      ContractBookAlternate,
+      'id' | 'sourceId' | 'sourceName' | 'hash' | 'filePath' | 'directDownload'
+    >
+  > & {
+    format?: ContractBookAlternate['format'] | (string & {});
+    upstreamSourceName?: string;
+  };
+
+// One item of GET /api/v1/books (derived from contract.gen `Book`).
+export type ServerBook = Omit<
+  ContractBook,
+  'format' | 'tags' | 'workType' | 'lockedFields' | 'state' | 'alternates'
+> & {
+  format: ContractBook['format'] | (string & {});
+  tags?: ContractBook['tags'];
+  workType?: ContractBook['workType'] | (string & {});
+  lockedFields?: ContractBook['lockedFields'];
   state?: ServerBookState;
-  source?: ServerBookSource;
   alternates?: BookAlternate[];
-  tier?: 'cached' | 'file' | 'online';
-  cached?: boolean;
-  sourceKind?: 'text' | 'manga' | 'file' | 'catalog';
-  quota?: BookAlternateQuota;
-  availableFormats?: string[];
-  score?: number;
-  chapterCount?: number;
-  latestChapter?: string;
-  wordCount?: number;
-  verifiedPartialMd5?: string;
-  addedAt: string;
-  updatedAt: string;
-}
+};
 
-export interface ServerShelf {
-  path: string;
-  name: string;
-  depth: number;
-  count: number;
-  totalCount: number;
-}
+export type ServerShelf = ContractShelf;
 
 export type ServerLibrarySort = 'added' | 'updated' | 'title' | 'author' | 'lastRead';
 export type ServerLibraryOrder = 'asc' | 'desc';
@@ -384,11 +370,9 @@ export interface LibraryBooksQuery {
   signal?: AbortSignal;
 }
 
-export interface ServerBookPage {
+export type ServerBookPage = Omit<ContractBookPage, 'items'> & {
   items: ServerBook[];
-  total: number;
-  nextCursor?: string;
-}
+};
 
 export interface ServerSearchResult {
   items: ServerBook[];
@@ -442,7 +426,7 @@ export async function sendAuthedRequest(
 
   let response = await sendOnce(token);
   if (response.status === 401 && typeof bookroomSession.refreshSession === 'function') {
-    const refreshed = await bookroomSession.refreshSession();
+    const refreshed = await bookroomSession.refreshSession(token);
     if (refreshed) {
       const nextToken = await bookroomSession.getValidAccessToken();
       if (nextToken && nextToken !== token) {
@@ -451,6 +435,70 @@ export async function sendAuthedRequest(
     }
   }
   return response;
+}
+
+/**
+ * Fetch recommended external search sources from the primary BookRoom server
+ * (`GET /api/v1/search-sources/recommendations`). Returns `[]` cleanly when
+ * unauthenticated or when the primary server does not implement this endpoint.
+ */
+export async function fetchRecommendedSearchSources(
+  signal?: AbortSignal,
+): Promise<RecommendedSearchSource[]> {
+  const response = await sendAuthedRequest('/api/v1/search-sources/recommendations', {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+    signal,
+  });
+  if (!response) return [];
+  if (response.status === 404 || response.status === 405 || response.status === 501) {
+    return [];
+  }
+  if (!response.ok) {
+    const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
+    throw new Error(problem?.detail || response.statusText);
+  }
+  const data = (await response.json().catch(() => null)) as Partial<RecommendedSearchSourceList> | null;
+  return Array.isArray(data?.items) ? data.items : [];
+}
+
+/**
+ * Mint a short-lived delegated search token from the primary BookRoom server
+ * (`POST /api/v1/search-sources/{sourceId}/token`).
+ */
+export async function mintDelegatedSearchToken(
+  sourceId: string,
+  signal?: AbortSignal,
+): Promise<DelegatedSearchTokenResponse> {
+  const trimmed = sourceId.trim();
+  if (!trimmed) {
+    throw new bookroomSession.BookRoomAuthError('Missing recommended source ID', 400);
+  }
+  const response = await sendAuthedRequest(
+    `/api/v1/search-sources/${encodeURIComponent(trimmed)}/token`,
+    {
+      method: 'POST',
+      headers: { Accept: 'application/json' },
+      signal,
+    },
+  );
+  if (!response) {
+    throw new bookroomSession.BookRoomAuthError(
+      'Main BookRoom session required for delegated search token',
+      401,
+    );
+  }
+  if (!response.ok) {
+    const problem = (await response.json().catch(() => null)) as {
+      detail?: string;
+      title?: string;
+    } | null;
+    throw new bookroomSession.BookRoomAuthError(
+      problem?.detail || problem?.title || response.statusText || `HTTP ${response.status}`,
+      response.status,
+    );
+  }
+  return (await response.json()) as DelegatedSearchTokenResponse;
 }
 
 export const SERVER_CATALOG_PAGE_SIZE = 40;

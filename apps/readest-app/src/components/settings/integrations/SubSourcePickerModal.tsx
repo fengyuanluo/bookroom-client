@@ -7,9 +7,9 @@ import ModalPortal from '@/components/ModalPortal';
 import * as envContext from '@/context/EnvContext';
 import { useTranslation } from '@/hooks/useTranslation';
 import { listExternalSubSources } from '@/services/bookroom/externalClient';
-import { isAbortError } from '@/services/bookroom/externalTransport';
+import { ExternalSourceError, isAbortError } from '@/services/bookroom/externalTransport';
 import { useDeviceControlStore } from '@/store/deviceStore';
-import type { RemoteSubSource, SearchSource } from '@/types/searchSource';
+import type { ChallengeKind, RemoteSubSource, SearchSource } from '@/types/searchSource';
 import { eventDispatcher } from '@/utils/event';
 
 export interface SubSourcePickerModalProps {
@@ -20,6 +20,7 @@ export interface SubSourcePickerModalProps {
   staticSubSources?: RemoteSubSource[];
   initialSelectedIds?: string[];
   onSave: (selectedIds: string[] | undefined) => void;
+  onEditCredentials?: (source: SearchSource) => void;
   onClose: () => void;
 }
 
@@ -30,8 +31,58 @@ const useSubSourceEnv: () => { appService?: { isAndroidApp?: boolean } | null } 
       ? envContext.useEnv
       : () => undefined;
 
+export function splitSubSourceGroups(
+  item: Pick<RemoteSubSource, 'group' | 'groups'>,
+): string[] {
+  if (Array.isArray(item.groups) && item.groups.length > 0) {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const part of item.groups) {
+      const trimmed = typeof part === 'string' ? part.trim() : '';
+      if (trimmed && !seen.has(trimmed)) {
+        seen.add(trimmed);
+        out.push(trimmed);
+      }
+    }
+    if (out.length > 0) return out;
+  }
+  if (!item.group) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of item.group.split(/[,;，；]/)) {
+    const trimmed = part.trim();
+    if (trimmed && !seen.has(trimmed)) {
+      seen.add(trimmed);
+      out.push(trimmed);
+    }
+  }
+  return out;
+}
+
+const isSubSourceSelectable = (item: RemoteSubSource): boolean =>
+  item.enabled !== false && item.status !== 'disabled';
+
 const getDefaultEnabledItems = (items: RemoteSubSource[]): RemoteSubSource[] =>
-  items.filter((item) => item.enabled !== false);
+  items.filter(isSubSourceSelectable);
+
+const formatChallengeLabel = (kind: ChallengeKind, _: (key: string) => string): string => {
+  switch (kind) {
+    case 'cloudflare_turnstile':
+      return _('Turnstile challenge');
+    case 'cloudflare_iuam':
+      return _('Cloudflare check');
+    case 'captcha_image':
+      return _('CAPTCHA required');
+    case 'sms_code':
+      return _('SMS verification');
+    case 'two_factor_password':
+      return _('2FA required');
+    case 'login_required':
+      return _('Login required');
+    default:
+      return _('Challenge required');
+  }
+};
 
 const SubSourcePickerModal: React.FC<SubSourcePickerModalProps> = ({
   isOpen,
@@ -41,6 +92,7 @@ const SubSourcePickerModal: React.FC<SubSourcePickerModalProps> = ({
   staticSubSources,
   initialSelectedIds,
   onSave,
+  onEditCredentials,
   onClose,
 }) => {
   const _ = useTranslation();
@@ -52,6 +104,8 @@ const SubSourcePickerModal: React.FC<SubSourcePickerModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [notSupported, setNotSupported] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorDetail, setErrorDetail] = useState<string | null>(null);
+  const [authError, setAuthError] = useState(false);
   const [filterText, setFilterText] = useState('');
   const [activeGroup, setActiveGroup] = useState<string>('all');
   const [draftSelected, setDraftSelected] = useState<Set<string>>(() => new Set());
@@ -61,7 +115,7 @@ const SubSourcePickerModal: React.FC<SubSourcePickerModalProps> = ({
     (loadedItems: RemoteSubSource[]) => {
       if (initialSelectedIds && initialSelectedIds.length > 0) {
         const knownEnabledIds = new Set(
-          loadedItems.filter((i) => i.enabled !== false).map((i) => i.id),
+          loadedItems.filter(isSubSourceSelectable).map((i) => i.id),
         );
         const kept = initialSelectedIds.filter((id) => knownEnabledIds.has(id));
         setDraftSelected(
@@ -81,6 +135,8 @@ const SubSourcePickerModal: React.FC<SubSourcePickerModalProps> = ({
     setFilterText('');
     setActiveGroup('all');
     setError(null);
+    setErrorDetail(null);
+    setAuthError(false);
     setNotSupported(false);
 
     if (staticSubSources) {
@@ -116,7 +172,18 @@ const SubSourcePickerModal: React.FC<SubSourcePickerModalProps> = ({
       })
       .catch((err) => {
         if (isAbortError(err, controller.signal)) return;
-        setError(err instanceof Error ? err.message : 'Failed to load sub-sources');
+        const isAuth =
+          err instanceof ExternalSourceError &&
+          (err.status === 401 || err.status === 403 || err.isUpstreamAuthError);
+        if (isAuth) {
+          setAuthError(true);
+          setError(_('Authentication required — configure access token or login credentials'));
+          setErrorDetail(err instanceof Error && err.message ? err.message : null);
+        } else {
+          setAuthError(false);
+          setError(err instanceof Error ? err.message : _('Failed to load sub-sources'));
+          setErrorDetail(null);
+        }
       })
       .finally(() => {
         if (!controller.signal.aborted) {
@@ -127,7 +194,7 @@ const SubSourcePickerModal: React.FC<SubSourcePickerModalProps> = ({
     return () => {
       controller.abort();
     };
-  }, [isOpen, source, staticSubSources, seedDraftSelection, reloadNonce]);
+  }, [isOpen, source, staticSubSources, seedDraftSelection, reloadNonce, _]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -174,10 +241,11 @@ const SubSourcePickerModal: React.FC<SubSourcePickerModalProps> = ({
       }
     }
     for (const item of items) {
-      const trimmed = item.group?.trim();
-      if (trimmed && !seen.has(trimmed)) {
-        seen.add(trimmed);
-        out.push(trimmed);
+      for (const grp of splitSubSourceGroups(item)) {
+        if (!seen.has(grp)) {
+          seen.add(grp);
+          out.push(grp);
+        }
       }
     }
     return out;
@@ -186,14 +254,16 @@ const SubSourcePickerModal: React.FC<SubSourcePickerModalProps> = ({
   const filteredItems = useMemo(() => {
     const q = filterText.trim().toLowerCase();
     return items.filter((item) => {
-      if (activeGroup !== 'all' && (item.group?.trim() ?? '') !== activeGroup) {
+      const itemGroups = splitSubSourceGroups(item);
+      if (activeGroup !== 'all' && !itemGroups.includes(activeGroup)) {
         return false;
       }
       if (!q) return true;
       return (
         item.name.toLowerCase().includes(q) ||
-        (item.group ?? '').toLowerCase().includes(q) ||
+        itemGroups.some((g) => g.toLowerCase().includes(q)) ||
         (item.description ?? '').toLowerCase().includes(q) ||
+        (item.disabledReason ?? '').toLowerCase().includes(q) ||
         item.id.toLowerCase().includes(q)
       );
     });
@@ -201,7 +271,7 @@ const SubSourcePickerModal: React.FC<SubSourcePickerModalProps> = ({
 
   const defaultEnabledItems = useMemo(() => getDefaultEnabledItems(items), [items]);
   const visibleSelectableItems = useMemo(
-    () => filteredItems.filter((item) => item.enabled !== false),
+    () => filteredItems.filter(isSubSourceSelectable),
     [filteredItems],
   );
 
@@ -239,7 +309,7 @@ const SubSourcePickerModal: React.FC<SubSourcePickerModalProps> = ({
 
   const handleToggleGroup = (groupName: string) => {
     const targets = items.filter(
-      (item) => (item.group?.trim() ?? '') === groupName && item.enabled !== false,
+      (item) => splitSubSourceGroups(item).includes(groupName) && isSubSourceSelectable(item),
     );
     if (targets.length === 0) return;
 
@@ -263,7 +333,7 @@ const SubSourcePickerModal: React.FC<SubSourcePickerModalProps> = ({
       onSave(undefined);
     } else {
       const ordered = items
-        .filter((item) => item.enabled !== false && draftSelected.has(item.id))
+        .filter((item) => isSubSourceSelectable(item) && draftSelected.has(item.id))
         .map((item) => item.id);
       onSave(ordered);
     }
@@ -273,6 +343,7 @@ const SubSourcePickerModal: React.FC<SubSourcePickerModalProps> = ({
   if (!isOpen || typeof document === 'undefined') return null;
 
   const canSave = !loading && !error && !notSupported && items.length > 0 && draftSelected.size > 0;
+  const hasStaleSelection = Boolean(notSupported && initialSelectedIds && initialSelectedIds.length > 0);
 
   return (
     <ModalPortal>
@@ -310,22 +381,65 @@ const SubSourcePickerModal: React.FC<SubSourcePickerModalProps> = ({
               </div>
             ) : error ? (
               <div className='border-error/30 bg-error/10 flex flex-col items-center justify-center gap-3 rounded-xl border p-6 text-center text-sm'>
-                <p className='text-error'>{error}</p>
-                <button
-                  type='button'
-                  onClick={() => setReloadNonce((n) => n + 1)}
-                  className='btn btn-outline btn-xs h-8 min-h-8 px-3'
-                >
-                  {_('Retry')}
-                </button>
+                <p className='text-error font-medium'>{error}</p>
+                {errorDetail && errorDetail !== error && (
+                  <p className='text-base-content/65 text-xs'>{errorDetail}</p>
+                )}
+                {authError && !(onEditCredentials && source) && (
+                  <p className='text-base-content/70 text-xs'>
+                    {_('Open Search Sources settings to configure an access token or login credentials.')}
+                  </p>
+                )}
+                <div className='flex flex-wrap items-center justify-center gap-2'>
+                  {authError && onEditCredentials && source && (
+                    <button
+                      type='button'
+                      onClick={() => {
+                        onClose();
+                        onEditCredentials(source);
+                      }}
+                      className='btn btn-primary btn-xs h-8 min-h-8 px-3'
+                    >
+                      {_('Edit Credentials')}
+                    </button>
+                  )}
+                  <button
+                    type='button'
+                    onClick={() => setReloadNonce((n) => n + 1)}
+                    className='btn btn-outline btn-xs h-8 min-h-8 px-3'
+                  >
+                    {_('Retry')}
+                  </button>
+                </div>
               </div>
             ) : notSupported || items.length === 0 ? (
-              <div className='border-base-300 bg-base-200/40 text-base-content/70 rounded-xl border p-6 text-center text-sm'>
-                {notSupported
-                  ? _(
-                      'This server does not expose individual sub-sources; all upstream sources on it will be searched.',
-                    )
-                  : _('No sub-sources available.')}
+              <div className='border-base-300 bg-base-200/40 text-base-content/70 flex flex-col items-center gap-3 rounded-xl border p-6 text-center text-sm'>
+                <p>
+                  {notSupported
+                    ? _(
+                        'This server does not expose individual sub-sources; all upstream sources on it will be searched.',
+                      )
+                    : _('No sub-sources available.')}
+                </p>
+                {hasStaleSelection && (
+                  <div className='flex flex-col items-center gap-2'>
+                    <p className='text-warning text-xs'>
+                      {_('{{count}} saved sub-source filter(s) are no longer applicable.', {
+                        count: initialSelectedIds!.length,
+                      })}
+                    </p>
+                    <button
+                      type='button'
+                      onClick={() => {
+                        onSave(undefined);
+                        onClose();
+                      }}
+                      className='btn btn-outline btn-xs h-8 min-h-8 px-3'
+                    >
+                      {_('Clear Selection')}
+                    </button>
+                  </div>
+                )}
               </div>
             ) : (
               <>
@@ -437,7 +551,9 @@ const SubSourcePickerModal: React.FC<SubSourcePickerModalProps> = ({
                   ) : (
                     filteredItems.map((item) => {
                       const checked = draftSelected.has(item.id);
-                      const disabled = item.enabled === false;
+                      const disabled = !isSubSourceSelectable(item);
+                      const itemGroups = splitSubSourceGroups(item);
+                      const status = item.status;
                       return (
                         <label
                           key={item.id}
@@ -459,11 +575,11 @@ const SubSourcePickerModal: React.FC<SubSourcePickerModalProps> = ({
                           <div className='min-w-0 flex-1'>
                             <div className='flex flex-wrap items-center gap-1.5'>
                               <span className='truncate text-sm font-medium'>{item.name}</span>
-                              {item.group && (
-                                <span className='badge badge-ghost badge-xs shrink-0'>
-                                  {item.group}
+                              {itemGroups.map((grp) => (
+                                <span key={grp} className='badge badge-ghost badge-xs shrink-0'>
+                                  {grp}
                                 </span>
-                              )}
+                              ))}
                               <span className='badge badge-outline badge-xs shrink-0 uppercase'>
                                 {item.kind}
                               </span>
@@ -477,12 +593,31 @@ const SubSourcePickerModal: React.FC<SubSourcePickerModalProps> = ({
                                   {_('Explore')}
                                 </span>
                               )}
-                              {disabled && (
+                              {status === 'paused' && (
+                                <span className='badge badge-warning badge-xs shrink-0'>
+                                  {_('Paused')}
+                                </span>
+                              )}
+                              {status === 'unavailable' && (
+                                <span className='badge badge-error badge-outline badge-xs shrink-0'>
+                                  {_('Unavailable')}
+                                </span>
+                              )}
+                              {(status === 'disabled' ||
+                                (disabled && status !== 'paused' && status !== 'unavailable')) && (
                                 <span className='badge badge-warning badge-xs shrink-0'>
                                   {_('Disabled')}
                                 </span>
                               )}
+                              {item.challengeKind && (
+                                <span className='badge badge-warning badge-outline badge-xs shrink-0'>
+                                  {formatChallengeLabel(item.challengeKind, _)}
+                                </span>
+                              )}
                             </div>
+                            {item.disabledReason && (
+                              <p className='text-warning mt-0.5 text-xs'>{item.disabledReason}</p>
+                            )}
                             {item.description && (
                               <p className='text-base-content/65 mt-0.5 line-clamp-2 text-xs'>
                                 {_(item.description)}

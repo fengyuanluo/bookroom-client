@@ -19,11 +19,12 @@ import {
   testExternalSourceConnection,
   type ExternalConnectionTestResult,
 } from '@/services/bookroom/externalClient';
+import type { RecommendedSearchSource } from '@/services/bookroom/api';
 import {
   POPULAR_CATALOG_DEFINITIONS,
   POPULAR_CATALOG_SUB_SOURCES,
 } from '@/services/opds/popularCatalogs';
-import { normalizeServerUrl } from '@/services/bookroom/session';
+import { getSession, normalizeServerUrl } from '@/services/bookroom/session';
 import { isTauriAppPlatform } from '@/services/environment';
 import {
   computeSearchSourceContentId,
@@ -33,9 +34,12 @@ import { isCredentialsSyncEnabled } from '@/services/sync/syncCategories';
 import { ensurePassphraseUnlocked } from '@/services/sync/passphraseGate';
 import { cryptoSession } from '@/libs/crypto/session';
 import { isSyncError } from '@/libs/errors';
-import { useSearchSourceStore } from '@/store/searchSourceStore';
+import {
+  resolveSearchSourceAuthMode,
+  useSearchSourceStore,
+} from '@/store/searchSourceStore';
 import { useSettingsStore } from '@/store/settingsStore';
-import type { SearchSource } from '@/types/searchSource';
+import type { SearchSource, SearchSourceAuthMode } from '@/types/searchSource';
 import { eventDispatcher } from '@/utils/event';
 import { allowsSelfSignedCert } from '@/utils/tls';
 import SubPageHeader from '../SubPageHeader';
@@ -52,6 +56,9 @@ interface SourceFormState {
   name: string;
   url: string;
   group: string;
+  authMode: SearchSourceAuthMode;
+  apiToken: string;
+  recommendedId: string;
   username: string;
   password: string;
   allowSelfSignedCert: boolean;
@@ -62,11 +69,55 @@ const EMPTY_FORM: SourceFormState = {
   name: '',
   url: '',
   group: '',
+  authMode: 'public',
+  apiToken: '',
+  recommendedId: '',
   username: '',
   password: '',
   allowSelfSignedCert: true,
   viaProxy: false,
 };
+
+const VALID_AUTH_MODES = new Set<SearchSourceAuthMode>([
+  'public',
+  'token',
+  'account',
+  'delegated',
+]);
+
+export function buildSearchSourceInput(
+  form: SourceFormState,
+  normalizedUrl: string,
+  existing?: SearchSource,
+): Omit<SearchSource, 'id'> {
+  const authMode = form.authMode;
+  const username = authMode === 'account' ? form.username.trim() || undefined : undefined;
+  const password =
+    authMode === 'account'
+      ? form.password || (existing?.password && form.username.trim() ? existing.password : undefined)
+      : undefined;
+  const apiToken =
+    authMode === 'token'
+      ? form.apiToken.trim() || (existing?.apiToken ? existing.apiToken : undefined)
+      : undefined;
+  const recommendedId =
+    authMode === 'delegated' ? form.recommendedId.trim() || existing?.recommendedId || undefined : undefined;
+
+  return {
+    name: form.name.trim(),
+    url: normalizedUrl,
+    group: form.group.trim() || undefined,
+    enabled: existing?.enabled ?? true,
+    anonymous: authMode === 'public',
+    authMode,
+    username,
+    password,
+    apiToken,
+    recommendedId,
+    allowSelfSignedCert: form.allowSelfSignedCert,
+    viaProxy: form.viaProxy,
+  };
+}
 
 export interface ImportPreviewItem {
   status: 'new' | 'update' | 'existing' | 'invalid';
@@ -151,6 +202,18 @@ export function buildSearchSourceImportPreview(
       typeof rec['password'] === 'string' && rec['password'].length > 0
         ? rec['password']
         : undefined;
+    const apiToken =
+      typeof rec['apiToken'] === 'string' && rec['apiToken'].trim()
+        ? rec['apiToken'].trim()
+        : undefined;
+    const recommendedId =
+      typeof rec['recommendedId'] === 'string' && rec['recommendedId'].trim()
+        ? rec['recommendedId'].trim()
+        : undefined;
+    const rawAuthMode =
+      typeof rec['authMode'] === 'string' && VALID_AUTH_MODES.has(rec['authMode'] as SearchSourceAuthMode)
+        ? (rec['authMode'] as SearchSourceAuthMode)
+        : undefined;
     const group =
       typeof rec['group'] === 'string' && rec['group'].trim() ? rec['group'].trim() : undefined;
     const enabled = typeof rec['enabled'] === 'boolean' ? rec['enabled'] : true;
@@ -158,7 +221,12 @@ export function buildSearchSourceImportPreview(
       typeof rec['allowSelfSignedCert'] === 'boolean' ? rec['allowSelfSignedCert'] : true;
     const viaProxy = typeof rec['viaProxy'] === 'boolean' ? rec['viaProxy'] : undefined;
     const hasExplicitAnonymous = typeof rec['anonymous'] === 'boolean';
-    const anonymous = hasExplicitAnonymous ? (rec['anonymous'] as boolean) : !username && !password;
+    const anonymous =
+      rawAuthMode !== undefined
+        ? rawAuthMode === 'public'
+        : hasExplicitAnonymous
+          ? (rec['anonymous'] as boolean)
+          : !username && !password && !apiToken && !recommendedId;
     const rawSubSources = Array.isArray(rec['selectedSubSources'])
       ? rec['selectedSubSources']
           .filter((v): v is string => typeof v === 'string')
@@ -179,10 +247,13 @@ export function buildSearchSourceImportPreview(
         (existing.group ?? undefined) === group &&
         existing.enabled === enabled &&
         existing.anonymous === effectiveAnonymous &&
+        (rawAuthMode === undefined || existing.authMode === rawAuthMode) &&
+        (recommendedId === undefined || existing.recommendedId === recommendedId) &&
         Boolean(existing.viaProxy) === Boolean(viaProxy) &&
         sameSubSources &&
         (username === undefined || existing.username === username) &&
-        (password === undefined || existing.password === password);
+        (password === undefined || existing.password === password) &&
+        (apiToken === undefined || existing.apiToken === apiToken);
       status = sameFields ? 'existing' : 'update';
     }
 
@@ -192,7 +263,7 @@ export function buildSearchSourceImportPreview(
       rawUrl,
       normalizedUrl,
       contentId,
-      explicitAnonymous: hasExplicitAnonymous,
+      explicitAnonymous: hasExplicitAnonymous || rawAuthMode !== undefined,
       source: {
         contentId,
         name: rawName,
@@ -200,6 +271,9 @@ export function buildSearchSourceImportPreview(
         group,
         enabled,
         anonymous,
+        ...(rawAuthMode ? { authMode: rawAuthMode } : {}),
+        ...(recommendedId ? { recommendedId } : {}),
+        ...(apiToken ? { apiToken } : {}),
         allowSelfSignedCert,
         ...(viaProxy !== undefined ? { viaProxy } : {}),
         ...(selectedSubSources ? { selectedSubSources } : {}),
@@ -228,6 +302,10 @@ export function applySearchSourceImportItems(items: ImportPreviewItem[]): number
         url: normalizedUrl,
         group: item.source.group,
         enabled: item.source.enabled,
+        ...(item.source.authMode ? { authMode: item.source.authMode } : {}),
+        ...(item.source.recommendedId !== undefined
+          ? { recommendedId: item.source.recommendedId }
+          : {}),
         anonymous: switchedToAnonymous
           ? true
           : item.explicitAnonymous
@@ -238,6 +316,7 @@ export function applySearchSourceImportItems(items: ImportPreviewItem[]): number
         ...(subSourcesTouched ? { selectedSubSources: item.source.selectedSubSources } : {}),
         username: switchedToAnonymous ? '' : (item.source.username ?? existing.username),
         password: switchedToAnonymous ? '' : (item.source.password ?? existing.password),
+        apiToken: switchedToAnonymous ? '' : (item.source.apiToken ?? existing.apiToken),
         sortOrder: existing.sortOrder,
       });
     } else {
@@ -265,6 +344,8 @@ export function exportSearchSourcesToJson(
         anonymous: s.anonymous,
         allowSelfSignedCert: s.allowSelfSignedCert ?? true,
       };
+      if (s.authMode) entry['authMode'] = s.authMode;
+      if (s.recommendedId) entry['recommendedId'] = s.recommendedId;
       if (s.group) entry['group'] = s.group;
       if (s.viaProxy) entry['viaProxy'] = true;
       if (s.selectedSubSources && s.selectedSubSources.length > 0) {
@@ -273,6 +354,7 @@ export function exportSearchSourcesToJson(
       if (includeCredentials) {
         if (s.username) entry['username'] = s.username;
         if (s.password) entry['password'] = s.password;
+        if (s.apiToken) entry['apiToken'] = s.apiToken;
       }
       return entry;
     });
@@ -284,16 +366,22 @@ const SearchSourceManager: React.FC<SearchSourceManagerProps> = ({ onBack }) => 
   const { envConfig, appService } = useEnv();
   const { settings, setSettings, saveSettings } = useSettingsStore();
   const sourcesState = useSearchSourceStore((s) => s.sources);
+  const recommendations = useSearchSourceStore((s) => s.recommendations);
   const addSource = useSearchSourceStore((s) => s.addSource);
   const updateSource = useSearchSourceStore((s) => s.updateSource);
   const removeSource = useSearchSourceStore((s) => s.removeSource);
   const reorderSources = useSearchSourceStore((s) => s.reorderSources);
+  const mountRecommendedSources = useSearchSourceStore((s) => s.mountRecommendedSources);
+  const syncRecommendedSearchSources = useSearchSourceStore((s) => s.syncRecommendedSearchSources);
   const loadSearchSources = useSearchSourceStore((s) => s.loadSearchSources);
   const saveSearchSources = useSearchSourceStore((s) => s.saveSearchSources);
 
   useEffect(() => {
     void loadSearchSources(envConfig);
-  }, [envConfig, loadSearchSources]);
+    if (getSession()) {
+      void syncRecommendedSearchSources(envConfig, { force: true });
+    }
+  }, [envConfig, loadSearchSources, syncRecommendedSearchSources]);
 
   const sources = useMemo(
     () =>
@@ -332,7 +420,9 @@ const SearchSourceManager: React.FC<SearchSourceManagerProps> = ({ onBack }) => 
 
   const credentialsSyncOn = isCredentialsSyncEnabled();
   const hasEnteredCredentials = Boolean(
-    editingForm && (editingForm.username.trim() || editingForm.password),
+    editingForm &&
+      editingForm.authMode === 'account' &&
+      (editingForm.username.trim() || editingForm.password),
   );
 
   const importPreview = useMemo(
@@ -424,11 +514,29 @@ const SearchSourceManager: React.FC<SearchSourceManagerProps> = ({ onBack }) => 
       name: source.name,
       url: source.url,
       group: source.group ?? '',
+      authMode: resolveSearchSourceAuthMode(source),
+      apiToken: source.apiToken ?? '',
+      recommendedId: source.recommendedId ?? '',
       username: source.username ?? '',
       password: source.password ?? '',
       allowSelfSignedCert: allowsSelfSignedCert(source),
       viaProxy: Boolean(source.viaProxy),
     });
+  };
+
+  const handleMountRecommended = async (rec: RecommendedSearchSource) => {
+    const added = mountRecommendedSources([rec], {
+      includeOptional: true,
+      respectDeleted: false,
+    });
+    if (added.length > 0) {
+      await saveSearchSources(envConfig);
+      eventDispatcher.dispatch('toast', {
+        type: 'success',
+        timeout: 2500,
+        message: _('Mounted {{name}}', { name: rec.name }),
+      });
+    }
   };
 
   const handleSaveForm = async (e: React.FormEvent) => {
@@ -449,9 +557,22 @@ const SearchSourceManager: React.FC<SearchSourceManagerProps> = ({ onBack }) => 
       return;
     }
 
+    const existing = editingForm.id ? sources.find((s) => s.id === editingForm.id) : undefined;
     const username = editingForm.username.trim();
     const password = editingForm.password;
-    const hasCreds = Boolean(username || password);
+    const apiToken = editingForm.apiToken.trim();
+    if (editingForm.authMode === 'token' && !apiToken && !existing?.apiToken) {
+      setFormError(_('Access token is required'));
+      return;
+    }
+    if (editingForm.authMode === 'account' && !username && !password && !existing?.password) {
+      setFormError(_('Username or password is required'));
+      return;
+    }
+
+    const hasCreds = Boolean(
+      editingForm.authMode === 'account' && (username || password),
+    );
 
     if (hasCreds && credentialsSyncOn && !cryptoSession.isUnlocked()) {
       try {
@@ -467,30 +588,26 @@ const SearchSourceManager: React.FC<SearchSourceManagerProps> = ({ onBack }) => 
     setSavingForm(true);
     setFormError(null);
     try {
+      const built = buildSearchSourceInput(editingForm, normalizedUrl, existing);
       if (editingForm.id) {
-        const existing = sources.find((s) => s.id === editingForm.id);
         updateSource(editingForm.id, {
-          name,
-          url: normalizedUrl,
-          group: editingForm.group.trim() || undefined,
-          anonymous: !hasCreds,
-          username: username || '',
-          password: password || (existing?.password && !username ? '' : undefined),
-          allowSelfSignedCert: editingForm.allowSelfSignedCert,
-          viaProxy: editingForm.viaProxy,
+          name: built.name,
+          url: built.url,
+          group: built.group,
+          anonymous: built.anonymous,
+          authMode: built.authMode,
+          username: built.authMode === 'account' ? username || '' : '',
+          password:
+            built.authMode === 'account'
+              ? password || (existing?.password && !username ? '' : undefined)
+              : '',
+          apiToken: built.authMode === 'token' ? apiToken || '' : '',
+          recommendedId: built.authMode === 'delegated' ? built.recommendedId ?? '' : '',
+          allowSelfSignedCert: built.allowSelfSignedCert,
+          viaProxy: built.viaProxy,
         });
       } else {
-        addSource({
-          name,
-          url: normalizedUrl,
-          group: editingForm.group.trim() || undefined,
-          enabled: true,
-          anonymous: !hasCreds,
-          username: username || undefined,
-          password: password || undefined,
-          allowSelfSignedCert: editingForm.allowSelfSignedCert,
-          viaProxy: editingForm.viaProxy,
-        });
+        addSource(built);
       }
       await saveSearchSources(envConfig);
       setEditingForm(null);
@@ -599,36 +716,80 @@ const SearchSourceManager: React.FC<SearchSourceManagerProps> = ({ onBack }) => 
             />
           </label>
 
-          <div className='grid grid-cols-1 gap-3 sm:grid-cols-2'>
-            <label className='form-control w-full'>
-              <span className='label-text mb-1 text-xs font-medium'>
-                {_('Username (optional)')}
+          <label className='form-control block w-full'>
+            <span className='label-text mb-1 block text-xs font-medium'>{_('Authentication')}</span>
+            <select
+              aria-label={_('Authentication Mode')}
+              value={editingForm.authMode}
+              onChange={(e) =>
+                setEditingForm({
+                  ...editingForm,
+                  authMode: e.target.value as SearchSourceAuthMode,
+                })
+              }
+              className='select select-bordered select-sm w-full'
+            >
+              <option value='public'>{_('Public (No authentication)')}</option>
+              <option value='token'>{_('Access Token')}</option>
+              <option value='account'>{_('Account (Username & Password)')}</option>
+              {(editingForm.authMode === 'delegated' || editingForm.recommendedId) && (
+                <option value='delegated'>{_('Delegated (BookRoom Server)')}</option>
+              )}
+            </select>
+          </label>
+
+          {editingForm.authMode === 'token' && (
+            <label className='form-control block w-full'>
+              <span className='label-text mb-1 block text-xs font-medium'>
+                {_('Access Token')}
               </span>
               <input
-                type='text'
-                value={editingForm.username}
-                onChange={(e) => setEditingForm({ ...editingForm, username: e.target.value })}
-                placeholder={_('Leave blank for public source')}
+                type='password'
+                value={editingForm.apiToken}
+                onChange={(e) => setEditingForm({ ...editingForm, apiToken: e.target.value })}
+                placeholder={
+                  editingForm.id ? _('Unchanged if blank') : _('Enter server access token')
+                }
                 autoComplete='off'
                 className='input input-bordered input-sm w-full'
               />
             </label>
-            <label className='form-control w-full'>
-              <span className='label-text mb-1 text-xs font-medium'>
-                {_('Password (optional)')}
-              </span>
-              <input
-                type='password'
-                value={editingForm.password}
-                onChange={(e) => setEditingForm({ ...editingForm, password: e.target.value })}
-                placeholder={
-                  editingForm.id ? _('Unchanged if blank') : _('Leave blank for public source')
-                }
-                autoComplete='new-password'
-                className='input input-bordered input-sm w-full'
-              />
-            </label>
-          </div>
+          )}
+
+          {editingForm.authMode === 'account' && (
+            <div className='grid grid-cols-1 gap-3 sm:grid-cols-2'>
+              <label className='form-control w-full'>
+                <span className='label-text mb-1 text-xs font-medium'>{_('Username')}</span>
+                <input
+                  type='text'
+                  value={editingForm.username}
+                  onChange={(e) => setEditingForm({ ...editingForm, username: e.target.value })}
+                  placeholder={_('Enter username')}
+                  autoComplete='off'
+                  className='input input-bordered input-sm w-full'
+                />
+              </label>
+              <label className='form-control w-full'>
+                <span className='label-text mb-1 text-xs font-medium'>{_('Password')}</span>
+                <input
+                  type='password'
+                  value={editingForm.password}
+                  onChange={(e) => setEditingForm({ ...editingForm, password: e.target.value })}
+                  placeholder={editingForm.id ? _('Unchanged if blank') : _('Enter password')}
+                  autoComplete='new-password'
+                  className='input input-bordered input-sm w-full'
+                />
+              </label>
+            </div>
+          )}
+
+          {editingForm.authMode === 'delegated' && (
+            <p className='text-base-content/70 rounded-lg border border-base-300 bg-base-200/40 px-3 py-2 text-xs'>
+              {_(
+                'Uses short-lived search credentials minted automatically by your signed-in BookRoom server.',
+              )}
+            </p>
+          )}
 
           {hasEnteredCredentials && !credentialsSyncOn && (
             <div className='border-warning/40 bg-warning/10 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs'>
@@ -718,11 +879,35 @@ const SearchSourceManager: React.FC<SearchSourceManagerProps> = ({ onBack }) => 
                             {source.group}
                           </span>
                         )}
-                        {source.anonymous && (
-                          <span className='badge badge-outline badge-xs shrink-0'>
-                            {_('Public')}
-                          </span>
-                        )}
+                        {(() => {
+                          const mode = resolveSearchSourceAuthMode(source);
+                          if (mode === 'delegated') {
+                            return (
+                              <span className='badge badge-primary badge-outline badge-xs shrink-0'>
+                                {_('Delegated')}
+                              </span>
+                            );
+                          }
+                          if (mode === 'token') {
+                            return (
+                              <span className='badge badge-secondary badge-outline badge-xs shrink-0'>
+                                {_('Token')}
+                              </span>
+                            );
+                          }
+                          if (mode === 'account') {
+                            return (
+                              <span className='badge badge-outline badge-xs shrink-0'>
+                                {_('Account')}
+                              </span>
+                            );
+                          }
+                          return (
+                            <span className='badge badge-outline badge-xs shrink-0'>
+                              {_('Public')}
+                            </span>
+                          );
+                        })()}
                         {source.viaProxy && isTauriAppPlatform() && (
                           <span className='badge badge-info badge-outline badge-xs shrink-0'>
                             {_('Proxied')}
@@ -838,6 +1023,56 @@ const SearchSourceManager: React.FC<SearchSourceManagerProps> = ({ onBack }) => 
           </div>
         )}
       </div>
+
+      {recommendations.length > 0 && (
+        <div className='px-4'>
+          <div className='card eink-bordered border-base-200 bg-base-100 divide-base-200 divide-y overflow-hidden border'>
+            <div className='px-4 py-2.5'>
+              <div className='text-sm font-medium'>{_('Recommended Search Sources')}</div>
+              <p className='text-base-content/65 mt-0.5 text-xs'>
+                {_('Suggested by your primary BookRoom server for one-click mounting.')}
+              </p>
+            </div>
+            {recommendations.map((rec) => {
+              const normalizedRecUrl = normalizeSearchSourceUrl(rec.url).toLowerCase();
+              const isMounted = sources.some(
+                (s) =>
+                  normalizeSearchSourceUrl(s.url).toLowerCase() === normalizedRecUrl ||
+                  s.recommendedId === rec.id,
+              );
+              return (
+                <div
+                  key={rec.id}
+                  className='flex items-center justify-between gap-3 px-4 py-2.5'
+                >
+                  <div className='min-w-0 flex-1'>
+                    <div className='flex flex-wrap items-center gap-1.5'>
+                      <span className='truncate text-sm font-medium'>{rec.name}</span>
+                      <span className='badge badge-outline badge-xs shrink-0 capitalize'>
+                        {rec.authMode}
+                      </span>
+                    </div>
+                    <div className='text-base-content/60 mt-0.5 truncate text-xs'>{rec.url}</div>
+                  </div>
+                  {isMounted ? (
+                    <span className='badge badge-success badge-outline badge-xs shrink-0'>
+                      {_('Mounted')}
+                    </span>
+                  ) : (
+                    <button
+                      type='button'
+                      onClick={() => void handleMountRecommended(rec)}
+                      className='btn btn-primary btn-xs h-7 min-h-7 shrink-0 px-2.5 text-xs'
+                    >
+                      {_('Mount')}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {appService?.isOnlineCatalogsAccessible !== false && (
         <div className='px-4'>
@@ -995,7 +1230,11 @@ const SearchSourceManager: React.FC<SearchSourceManagerProps> = ({ onBack }) => 
 
       <div className='px-4'>
         <Tips>
-          <li>{_('Leave username and password empty for anonymous public BookRoom servers.')}</li>
+          <li>
+            {_(
+              'Choose Public, Access Token, or Account authentication depending on your search server.',
+            )}
+          </li>
           <li>
             {_(
               'Auth tokens stay device-local and are never synced; only source metadata and encrypted credentials sync when enabled.',
@@ -1033,6 +1272,7 @@ const SearchSourceManager: React.FC<SearchSourceManagerProps> = ({ onBack }) => 
               ? subSourcePickerTarget.source.selectedSubSources
               : undefined
         }
+        onEditCredentials={(src) => openEditForm(src)}
         onSave={(ids) => void handleSaveSelectedSubSources(ids)}
         onClose={() => setSubSourcePickerTarget(null)}
       />

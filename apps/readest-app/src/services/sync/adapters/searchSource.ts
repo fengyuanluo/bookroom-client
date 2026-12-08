@@ -1,6 +1,6 @@
 import { md5 } from '@/utils/md5';
 import { normalizeServerUrl } from '@/services/bookroom/session';
-import type { SearchSource } from '@/types/searchSource';
+import type { SearchSource, SearchSourceAuthMode } from '@/types/searchSource';
 import type { ReplicaAdapter } from '@/services/sync/replicaRegistry';
 import type { FieldsObject, ReplicaRow } from '@/types/replica';
 import { defaultComputeId, unwrap } from './helpers';
@@ -8,12 +8,26 @@ import { defaultComputeId, unwrap } from './helpers';
 export const SEARCH_SOURCE_KIND = 'search_source';
 export const SEARCH_SOURCE_SCHEMA_VERSION = 1;
 
+const VALID_AUTH_MODES = new Set<SearchSourceAuthMode>([
+  'public',
+  'token',
+  'account',
+  'delegated',
+]);
+
+const parseAuthMode = (raw: unknown): SearchSourceAuthMode | undefined =>
+  typeof raw === 'string' && VALID_AUTH_MODES.has(raw as SearchSourceAuthMode)
+    ? (raw as SearchSourceAuthMode)
+    : undefined;
+
 interface UnwrappedSearchSourceFields {
   name?: string;
   url?: string;
   group?: string;
   enabled?: boolean;
   anonymous?: boolean;
+  authMode?: SearchSourceAuthMode;
+  recommendedId?: string;
   allowSelfSignedCert?: boolean;
   viaProxy?: boolean;
   selectedSubSources?: string[];
@@ -65,6 +79,8 @@ const unwrapSearchSourceFields = (fields: FieldsObject): UnwrappedSearchSourceFi
   const group = unwrap(fields['group']);
   const enabled = unwrap(fields['enabled']);
   const anonymous = unwrap(fields['anonymous']);
+  const authMode = parseAuthMode(unwrap(fields['authMode']));
+  const recommendedId = unwrap(fields['recommendedId']);
   const allowSelfSignedCert = unwrap(fields['allowSelfSignedCert']);
   const viaProxy = unwrap(fields['viaProxy']);
   const selectedSubSources = unwrap(fields['selectedSubSources']);
@@ -78,6 +94,9 @@ const unwrapSearchSourceFields = (fields: FieldsObject): UnwrappedSearchSourceFi
     group: typeof group === 'string' ? group : undefined,
     enabled: typeof enabled === 'boolean' ? enabled : undefined,
     anonymous: typeof anonymous === 'boolean' ? anonymous : undefined,
+    authMode,
+    recommendedId:
+      typeof recommendedId === 'string' && recommendedId.length > 0 ? recommendedId : undefined,
     allowSelfSignedCert: typeof allowSelfSignedCert === 'boolean' ? allowSelfSignedCert : undefined,
     viaProxy: typeof viaProxy === 'boolean' ? viaProxy : undefined,
     selectedSubSources: normalizeSelectedSubSourcesPresence(selectedSubSources),
@@ -102,6 +121,12 @@ export const searchSourceAdapter: ReplicaAdapter<SearchSource> = {
     };
     if (source.group !== undefined && source.group !== '') {
       fields['group'] = source.group;
+    }
+    if (source.authMode !== undefined) {
+      fields['authMode'] = source.authMode;
+    }
+    if (source.recommendedId !== undefined && source.recommendedId !== '') {
+      fields['recommendedId'] = source.recommendedId;
     }
     if (source.allowSelfSignedCert !== undefined) {
       fields['allowSelfSignedCert'] = source.allowSelfSignedCert;
@@ -133,6 +158,11 @@ export const searchSourceAdapter: ReplicaAdapter<SearchSource> = {
       typeof fields['password'] === 'string' && fields['password'].length > 0
         ? fields['password']
         : undefined;
+    const authMode = parseAuthMode(fields['authMode']);
+    const recommendedId =
+      typeof fields['recommendedId'] === 'string' && fields['recommendedId'].length > 0
+        ? fields['recommendedId']
+        : undefined;
     return {
       id: '',
       name: String(fields['name'] ?? ''),
@@ -141,6 +171,8 @@ export const searchSourceAdapter: ReplicaAdapter<SearchSource> = {
       enabled: fields['enabled'] !== false,
       anonymous:
         typeof fields['anonymous'] === 'boolean' ? fields['anonymous'] : !username && !password,
+      ...(authMode ? { authMode } : {}),
+      ...(recommendedId ? { recommendedId } : {}),
       allowSelfSignedCert:
         typeof fields['allowSelfSignedCert'] === 'boolean'
           ? fields['allowSelfSignedCert']
@@ -168,6 +200,8 @@ export const searchSourceAdapter: ReplicaAdapter<SearchSource> = {
       anonymous: fields.anonymous ?? (!fields.username && !fields.password),
     };
     if (fields.group !== undefined) source.group = fields.group;
+    if (fields.authMode !== undefined) source.authMode = fields.authMode;
+    if (fields.recommendedId !== undefined) source.recommendedId = fields.recommendedId;
     if (fields.allowSelfSignedCert !== undefined) {
       source.allowSelfSignedCert = fields.allowSelfSignedCert;
     }
