@@ -7,7 +7,6 @@ import {
   parseOPDSXML,
   resolveURL,
 } from '@/app/opds/utils/opdsUtils';
-import type { ServerBook } from '@/services/bookroom/api';
 import { isAbortError } from '@/services/bookroom/externalTransport';
 import { getSession } from '@/services/bookroom/session';
 import { isWebAppPlatform } from '@/services/environment';
@@ -308,7 +307,7 @@ const publicationToServerBook = (
   baseURL: string,
   catalog: Pick<PopularCatalogDefinition, 'id' | 'name'>,
   overrideTitle?: string,
-): ServerBook | null => {
+): SearchServerBook | null => {
   const links = pub.links ?? [];
 
   // Collect usable direct acquisition links (excluding audio & indirect-only unless no direct exists)
@@ -490,7 +489,7 @@ export function parseOPDSSearchFeed(
   text: string,
   baseURL: string,
   catalog: Pick<PopularCatalogDefinition, 'id' | 'name'>,
-): { items: ServerBook[]; nextUrl?: string } {
+): { items: SearchServerBook[]; nextUrl?: string } {
   if (!text.trim()) return { items: [] };
 
   if (looksLikeXMLContent(text)) {
@@ -515,7 +514,7 @@ export function parseOPDSSearchFeed(
     const entryElements = Array.from(doc.documentElement.children).filter(
       (el) => el.localName === 'entry',
     );
-    const items: ServerBook[] = [];
+    const items: SearchServerBook[] = [];
     for (const entryEl of entryElements) {
       const pub = getPublication(entryEl) as OPDSPublication;
       const title = extractCleanXmlEntryTitle(entryEl, pub.metadata?.title);
@@ -532,7 +531,7 @@ export function parseOPDSSearchFeed(
       ...(feed.publications ?? []),
       ...(feed.groups?.flatMap((g) => g.publications ?? []) ?? []),
     ];
-    const items: ServerBook[] = [];
+    const items: SearchServerBook[] = [];
     for (const pub of allPubs) {
       const book = publicationToServerBook(pub, baseURL, catalog);
       if (book) items.push(book);
@@ -543,7 +542,7 @@ export function parseOPDSSearchFeed(
   }
 }
 
-const matchesFallbackQuery = (book: ServerBook, query: string): boolean => {
+const matchesFallbackQuery = (book: SearchServerBook, query: string): boolean => {
   const normQuery = toSimplifiedCJK(query.normalize('NFKC')).toLowerCase().trim();
   const tokens = normQuery.split(/\s+/).filter(Boolean);
   if (tokens.length === 0) return true;
@@ -556,10 +555,10 @@ const matchesFallbackQuery = (book: ServerBook, query: string): boolean => {
 };
 
 const filterOpdsPrecisionItems = (
-  items: ServerBook[],
+  items: SearchServerBook[],
   query: string,
   precision?: boolean,
-): ServerBook[] => {
+): SearchServerBook[] => {
   if (precision !== true || !query.trim() || items.length === 0) return items;
   return items.filter((book) => {
     const candidate = {
@@ -754,7 +753,7 @@ export function createPopularOPDSSearchProvider(
         }
 
         const nextByCatalog: Record<string, string> = {};
-        const allItems: ServerBook[] = [];
+        const allItems: SearchServerBook[] = [];
         let successCount = 0;
 
         await Promise.allSettled(
@@ -844,7 +843,7 @@ export function createPopularOPDSSearchProvider(
       opts.onStart?.({ sourcesTotal });
 
       let sourcesDone = 0;
-      const allItems: ServerBook[] = [];
+      const allItems: SearchServerBook[] = [];
       const nextByCatalog: Record<string, string> = {};
       const visited = new Set<string>();
 
@@ -856,7 +855,7 @@ export function createPopularOPDSSearchProvider(
           });
           visited.add(searchUrl);
 
-          let catItems: ServerBook[] = [];
+          let catItems: SearchServerBook[] = [];
           try {
             const { response, timedOut } = await fetchCatalogUrlWithTimeout(
               searchUrl,

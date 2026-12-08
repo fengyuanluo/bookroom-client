@@ -7,7 +7,6 @@ import {
   PRIMARY_SOURCE_ID,
   registerBookSourceMeta,
   serverBookToBook,
-  type BookAlternate,
   type ServerBook,
 } from '@/services/bookroom/api';
 import { formatTitle, isLastNameFirst } from '@/utils/book';
@@ -518,7 +517,10 @@ export const normalizeIsbn = (isbn?: string): string => {
     return '';
   }
   if (cleaned.length === 10) {
-    if (!cleaned.slice(0, 9).includes('X') && isbn10CheckDigit(cleaned.slice(0, 9)) === cleaned[9]) {
+    if (
+      !cleaned.slice(0, 9).includes('X') &&
+      isbn10CheckDigit(cleaned.slice(0, 9)) === cleaned[9]
+    ) {
       const core = `978${cleaned.slice(0, 9)}`;
       return `${core}${isbn13CheckDigit(core)}`;
     }
@@ -1494,11 +1496,7 @@ export function mergeCandidatesIntoWorks(
     if (targetIdx !== undefined) {
       const current = slots[targetIdx]!;
       const merged = mergeCandidateList(current.candidates, item.candidates);
-      const absorbedKeys = mergeProvenanceKeys(
-        current.workKey,
-        current.mergedFrom,
-        item.workKey,
-      );
+      const absorbedKeys = mergeProvenanceKeys(current.workKey, current.mergedFrom, item.workKey);
       if (merged.changed || absorbedKeys.length !== (current.mergedFrom?.length ?? 0)) {
         const updated = createAggregatedWork(
           current.workKey,
