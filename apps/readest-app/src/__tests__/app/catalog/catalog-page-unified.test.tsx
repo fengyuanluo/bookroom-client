@@ -213,17 +213,28 @@ describe('Unified /catalog page', () => {
     h.getExploreCatalog.mockResolvedValue({
       protocolVersion: 1,
       mode: 'passthrough',
-      sources: [{ id: 's1', name: 'Sub Source', kind: 'legado', hasKinds: false }],
+      sources: [
+        {
+          id: 's1',
+          name: 'Sub Source',
+          kind: 'legado',
+          hasKinds: true,
+          kinds: [{ id: 'k1', title: 'Featured', type: 'url' }],
+        },
+      ],
     });
 
     render(<CatalogPage />);
 
-    await waitFor(() => expect(screen.getByTestId('cover-ext-b1')).toBeTruthy());
+    const bubble = await screen.findByRole('button', { name: 'Featured' });
     expect(screen.getByRole('heading', { level: 1, name: 'External Library' })).toBeTruthy();
     expect(h.getExploreCatalog).toHaveBeenCalledWith(
       { kind: 'external', source: externalSource },
       expect.any(AbortSignal),
     );
+
+    fireEvent.click(bubble);
+    await waitFor(() => expect(screen.getByTestId('cover-ext-b1')).toBeTruthy());
 
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(h.closeOPDSBrowser).toHaveBeenCalledTimes(1);

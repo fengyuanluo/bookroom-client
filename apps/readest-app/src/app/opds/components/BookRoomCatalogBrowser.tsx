@@ -8,8 +8,8 @@ import { HiOutlineFolder } from 'react-icons/hi';
 import { IoMdCloseCircle } from 'react-icons/io';
 import { IoChevronBack } from 'react-icons/io5';
 import {
-  MdExpandLess,
-  MdExpandMore,
+  MdClose,
+  MdFilterList,
   MdMenuBook,
   MdOutlineCreateNewFolder,
   MdRefresh,
@@ -22,8 +22,15 @@ import ModalPortal from '@/components/ModalPortal';
 import Spinner from '@/components/Spinner';
 import { Toast } from '@/components/Toast';
 import WindowButtons from '@/components/WindowButtons';
+import {
+  ChipButton,
+  ChipGroup,
+  ChipSection,
+  SortMenu,
+  type SortMenuOption,
+} from '@/components/browse';
 import GroupingModal from '@/app/library/components/GroupingModal';
-import ExploreKindGrid, { isBrowsableExploreKind } from '@/app/library/components/ExploreKindGrid';
+import ExploreKindGrid from '@/app/library/components/ExploreKindGrid';
 import { useBookTransferActions } from '@/app/library/hooks/useBookTransferActions';
 import { useCatalogBookActions } from '@/app/library/hooks/useCatalogBookActions';
 import { useLibraryFileSync } from '@/app/library/hooks/useLibraryFileSync';
@@ -38,12 +45,16 @@ import { useTranslation } from '@/hooks/useTranslation';
 import {
   isSupportedServerFormat,
   listLibraryBooks,
+  listServerShelves,
+  listServerTags,
   PRIMARY_SOURCE_ID,
   SERVER_CATALOG_PAGE_SIZE,
   serverBookToBook,
   type ServerBook,
   type ServerLibraryOrder,
   type ServerLibrarySort,
+  type ServerShelf,
+  type ServerTag,
 } from '@/services/bookroom/api';
 import {
   getExploreCatalog,
@@ -52,13 +63,12 @@ import {
   runExploreAction,
   type ExploreBooksQuery,
   type ExploreCatalogResponse,
-  type ExploreFilterGroup,
   type ExploreFilterOption,
   type ExploreKind,
   type ExploreSource,
   type ExploreTarget,
 } from '@/services/bookroom/exploreClient';
-import { listExternalBooks } from '@/services/bookroom/externalClient';
+import { listExternalBooks, listExternalSubSources } from '@/services/bookroom/externalClient';
 import {
   isExternalSearchBook,
   setSearchBookRuntimeData,
@@ -77,26 +87,32 @@ import { useSearchSourceStore } from '@/store/searchSourceStore';
 import { useSettingsStore } from '@/store/settingsStore';
 import { useThemeStore } from '@/store/themeStore';
 import type { Book } from '@/types/book';
+import type { RemoteSubSource } from '@/types/searchSource';
 import { formatAuthors, formatBytes, formatTitle } from '@/utils/book';
 import { eventDispatcher } from '@/utils/event';
 import { getHorizontalInsetStyle } from '@/utils/insets';
 import { navigateToLogin } from '@/utils/nav';
 import { closeOPDSBrowser } from '../utils/opdsClose';
+import {
+  countBrowsableKinds,
+  extractPrimaryShelfOptions,
+  extractPrimaryTagOptions,
+  extractValuesFromKinds,
+  hasInteractiveActionKinds,
+  isBrowseableExploreSource,
+  isSubSourceCallable,
+  normalizeServerBookFormat,
+  pruneShadowedKindIds,
+  readCollapsePreference,
+  sortExternalResultRows,
+  splitSourceGroups,
+  UAA_FORMAT_BUBBLES,
+  writeCollapsePreference,
+  ZLIB_FORMAT_BUBBLES,
+  type ExternalResultSortId,
+} from './bookroomCatalogHelpers';
 
-const CATALOG_FORMATS = ['EPUB', 'PDF', 'MOBI', 'AZW3', 'FB2', 'CBZ', 'TXT'] as const;
-
-type SortOptionId = 'added:desc' | 'updated:desc' | 'title:asc' | 'author:asc';
-
-const SORT_OPTIONS: ReadonlyArray<{
-  id: SortOptionId;
-  sort: ServerLibrarySort;
-  order: ServerLibraryOrder;
-}> = [
-  { id: 'added:desc', sort: 'added', order: 'desc' },
-  { id: 'updated:desc', sort: 'updated', order: 'desc' },
-  { id: 'title:asc', sort: 'title', order: 'asc' },
-  { id: 'author:asc', sort: 'author', order: 'asc' },
-];
+const DEFAULT_EXPANDED_EXPLORE_SOURCES = 2;
 
 export interface BookRoomCatalogBrowserProps {
   /** Override the initial source ID (defaults to `?source=` query param). */
@@ -113,75 +129,9 @@ export interface BookRoomCatalogBrowserProps {
   onShowDetails?: (book: Book) => void;
 }
 
-function isBrowseableExploreSource(
-  catalog: Pick<ExploreCatalogResponse, 'mode'>,
-  src: ExploreSource,
-): boolean {
-  if (src.hasKinds) return true;
-  if (Array.isArray(src.kinds) && src.kinds.length > 0) return true;
-  return catalog.mode === 'library' && src.kind === 'library';
-}
-
-function isPassthroughSubSource(
-  catalog: ExploreCatalogResponse | null,
-  subSource: ExploreSource | null,
-): boolean {
-  if (!catalog) return false;
-  if (catalog.mode === 'passthrough') return true;
-  return subSource?.kind === 'legado';
-}
-
-function normalizeServerBookFormat(item: ServerBook): ServerBook {
-  const upper = item.format ? item.format.toUpperCase() : item.format;
-  return upper === item.format ? item : { ...item, format: upper };
-}
-
-function extractValuesFromKinds(kinds: ExploreKind[]): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const kind of kinds) {
-    const val = kind.value ?? kind.default;
-    if (val !== undefined && (val !== '' || (kind.chars ?? []).includes(''))) {
-      const key = kind.title || kind.id;
-      if (key) out[key] = val;
-    }
-  }
-  return out;
-}
-
-function pruneShadowedKindIds(
-  values: Record<string, string>,
-  kinds: ExploreKind[],
-  authoritativeValues?: Record<string, string>,
-): Record<string, string> {
-  if (kinds.length === 0) return values;
-  let next: Record<string, string> | null = null;
-  for (const kind of kinds) {
-    if (
-      kind.title &&
-      kind.id &&
-      kind.id !== kind.title &&
-      Object.hasOwn(values, kind.id) &&
-      !(authoritativeValues && Object.hasOwn(authoritativeValues, kind.id))
-    ) {
-      if (!next) next = { ...values };
-      delete next[kind.id];
-    }
-  }
-  return next ?? values;
-}
-
-function splitSourceGroups(group?: string): string[] {
-  if (!group) return [];
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const part of group.split(/[,;，；]/)) {
-    const trimmed = part.trim();
-    if (trimmed && !seen.has(trimmed)) {
-      seen.add(trimmed);
-      out.push(trimmed);
-    }
-  }
-  return out;
+interface ActiveExternalExplore {
+  source: ExploreSource;
+  kind: ExploreKind;
 }
 
 const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
@@ -325,35 +275,52 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
     return { kind: 'primary' };
   }, [isExternalSelected, selectedExternalSource]);
 
-  // Classic / shared search & filter state
+  // Shared search state
   const [queryInput, setQueryInput] = useState('');
   const [appliedQuery, setAppliedQuery] = useState('');
-  const [sortId, setSortId] = useState<SortOptionId>('added:desc');
-  const [formatFilter, setFormatFilter] = useState<string>('');
 
-  // Unified explore catalog / sub-source / facet state
+  // Primary BookRoom library discovery & sort state
+  const [fallbackShelves, setFallbackShelves] = useState<ServerShelf[]>([]);
+  const [fallbackTags, setFallbackTags] = useState<ServerTag[]>([]);
+  const [selectedShelf, setSelectedShelf] = useState<string | null>(null);
+  const [selectedTag, setSelectedTag] = useState<string | null>(null);
+  const [showAllPrimaryBooks, setShowAllPrimaryBooks] = useState(false);
+  const [showPrimaryFacetDrawer, setShowPrimaryFacetDrawer] = useState(false);
+  const [primarySortBy, setPrimarySortBy] = useState<ServerLibrarySort>('added');
+  const [primarySortAsc, setPrimarySortAsc] = useState(false);
+
+  // External UAA / ZLIB / Legado discovery & sort state
   const [exploreCatalog, setExploreCatalog] = useState<ExploreCatalogResponse | null>(null);
+  const [remoteSubSources, setRemoteSubSources] = useState<RemoteSubSource[]>([]);
   const [catalogResolved, setCatalogResolved] = useState(false);
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [catalogReloadNonce, setCatalogReloadNonce] = useState(0);
 
-  const [selectedGroup, setSelectedGroup] = useState('');
-  const [sourceSearchInput, setSourceSearchInput] = useState('');
-  const [activeSubSourceId, setActiveSubSourceId] = useState('');
+  const [selectedSourceGroup, setSelectedSourceGroup] = useState('');
+  const [searchScopeChannel, setSearchScopeChannel] = useState<RemoteSubSource | null>(null);
+  const [searchScopeFormat, setSearchScopeFormat] = useState('');
+  const [scopeHint, setScopeHint] = useState<string | null>(null);
+
   const [kindsBySource, setKindsBySource] = useState<Map<string, ExploreKind[]>>(() => new Map());
+  const [kindsLoadingBySource, setKindsLoadingBySource] = useState<Set<string>>(() => new Set());
+  const [kindsErrorBySource, setKindsErrorBySource] = useState<Map<string, string>>(
+    () => new Map(),
+  );
   const [kindValuesBySource, setKindValuesBySource] = useState<Map<string, Record<string, string>>>(
     () => new Map(),
   );
   const [pendingKindValuesBySource, setPendingKindValuesBySource] = useState<
     Map<string, Record<string, string>>
   >(() => new Map());
-  const [kindsLoading, setKindsLoading] = useState(false);
-  const [kindsError, setKindsError] = useState<string | null>(null);
-  const [selectedKindId, setSelectedKindId] = useState<string | undefined>(undefined);
+  const [collapsedBySource, setCollapsedBySource] = useState<Record<string, boolean>>({});
+  const [activeExternalExplore, setActiveExternalExplore] = useState<ActiveExternalExplore | null>(
+    null,
+  );
+  const [showExternalActionDrawer, setShowExternalActionDrawer] = useState(false);
   const [busyActionKindId, setBusyActionKindId] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
-  const [kindsExpanded, setKindsExpanded] = useState(true);
-  const [activeFilters, setActiveFilters] = useState<Record<string, string>>({});
+  const [externalSortBy, setExternalSortBy] = useState<ExternalResultSortId>('default');
+  const [externalSortAsc, setExternalSortAsc] = useState(true);
 
   // Books pagination state
   const [items, setItems] = useState<ServerBook[]>([]);
@@ -369,7 +336,7 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
   const loadMoreControllerRef = useRef<AbortController | null>(null);
   const loadingMoreRef = useRef(false);
   const itemsRef = useRef<ServerBook[]>([]);
-  const kindsControllerRef = useRef<AbortController | null>(null);
+  const kindsControllersRef = useRef<Map<string, AbortController>>(new Map());
   const actionControllerRef = useRef<AbortController | null>(null);
   const booksEpochRef = useRef(0);
   const consecutiveEmptyPagesRef = useRef(0);
@@ -377,17 +344,13 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
 
-  const sortConfig = useMemo(
-    () => SORT_OPTIONS.find((opt) => opt.id === sortId) ?? SORT_OPTIONS[0]!,
-    [sortId],
-  );
-
   // Debounce search input so typing doesn't fire a query on every keystroke.
   useEffect(() => {
     const trimmed = queryInput.trim();
     if (trimmed === appliedQuery) return;
     const timer = setTimeout(() => {
       setAppliedQuery(trimmed);
+      if (trimmed) setScopeHint(null);
     }, 250);
     return () => clearTimeout(timer);
   }, [queryInput, appliedQuery]);
@@ -491,7 +454,7 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
     [selectedExternalSource],
   );
 
-  // Step 1: Discover unified explore catalog whenever source settles or switches.
+  // Step 1: Discover unified explore catalog + sub-sources whenever top source switches.
   useEffect(() => {
     if (waitingForExplicitExternalSource || missingExplicitExternalSource) {
       setCatalogResolved(false);
@@ -503,28 +466,42 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
     loadMoreControllerRef.current = null;
     loadingMoreRef.current = false;
     itemsRef.current = [];
-    kindsControllerRef.current?.abort();
-    kindsControllerRef.current = null;
+    for (const ctrl of kindsControllersRef.current.values()) {
+      ctrl.abort();
+    }
+    kindsControllersRef.current.clear();
     actionControllerRef.current?.abort();
     actionControllerRef.current = null;
 
     const controller = new AbortController();
     setExploreCatalog(null);
+    setRemoteSubSources([]);
+    setFallbackShelves([]);
+    setFallbackTags([]);
     setCatalogResolved(false);
     setCatalogLoading(true);
-    setSelectedGroup('');
-    setSourceSearchInput('');
-    setActiveSubSourceId('');
+    setQueryInput('');
+    setAppliedQuery('');
+    setSelectedShelf(null);
+    setSelectedTag(null);
+    setShowAllPrimaryBooks(false);
+    setShowPrimaryFacetDrawer(false);
+    setSelectedSourceGroup('');
+    setSearchScopeChannel(null);
+    setSearchScopeFormat('');
+    setScopeHint(null);
     setKindsBySource(new Map());
+    setKindsLoadingBySource(new Set());
+    setKindsErrorBySource(new Map());
     setKindValuesBySource(new Map());
     setPendingKindValuesBySource(new Map());
-    setKindsLoading(false);
-    setKindsError(null);
-    setSelectedKindId(undefined);
+    setCollapsedBySource({});
+    setActiveExternalExplore(null);
+    setShowExternalActionDrawer(false);
     setBusyActionKindId(null);
     setActionMessage(null);
-    setKindsExpanded(true);
-    setActiveFilters({});
+    setExternalSortBy('default');
+    setExternalSortAsc(true);
     setItems([]);
     setSynthByHash(new Map());
     setTotal(0);
@@ -535,51 +512,95 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
 
     void (async () => {
       try {
+        if (activeTarget.kind === 'external') {
+          const [catalogRes, subSourcesRes] = await Promise.allSettled([
+            getExploreCatalog(activeTarget, controller.signal),
+            listExternalSubSources(activeTarget.source, controller.signal),
+          ]);
+          if (controller.signal.aborted) return;
+
+          if (catalogRes.status === 'rejected' && subSourcesRes.status === 'rejected') {
+            throw catalogRes.reason;
+          }
+
+          const catalog = catalogRes.status === 'fulfilled' ? catalogRes.value : null;
+          const subs =
+            subSourcesRes.status === 'fulfilled' && subSourcesRes.value
+              ? subSourcesRes.value.items
+              : [];
+          setRemoteSubSources(subs);
+
+          if (!catalog) {
+            setExploreCatalog(null);
+            setCatalogResolved(true);
+            return;
+          }
+
+          const browseableSources = catalog.sources.filter((src) =>
+            isBrowseableExploreSource(catalog, src),
+          );
+          const filteredCatalog: ExploreCatalogResponse = {
+            ...catalog,
+            sources: browseableSources,
+          };
+
+          const initialKinds = new Map<string, ExploreKind[]>();
+          const initialValues = new Map<string, Record<string, string>>();
+          const initialCollapsed: Record<string, boolean> = {};
+
+          let bookSourceIdx = 0;
+          for (const src of browseableSources) {
+            if (src.kinds && src.kinds.length > 0) {
+              initialKinds.set(src.id, src.kinds);
+              const vals = extractValuesFromKinds(src.kinds);
+              if (Object.keys(vals).length > 0) {
+                initialValues.set(src.id, vals);
+              }
+            }
+            const lowerId = src.id.toLowerCase();
+            const isDedicatedTop = lowerId === 'uaa' || lowerId === 'zlib';
+            const defaultCollapsed = isDedicatedTop
+              ? false
+              : bookSourceIdx >= DEFAULT_EXPANDED_EXPLORE_SOURCES;
+            if (!isDedicatedTop) bookSourceIdx += 1;
+            initialCollapsed[src.id] = readCollapsePreference(
+              `bookroom:catalog:ext:collapse:${activeTarget.source.id}:src:${src.id}`,
+              defaultCollapsed,
+            );
+          }
+
+          setKindsBySource(initialKinds);
+          setKindValuesBySource(initialValues);
+          setCollapsedBySource(initialCollapsed);
+          setExploreCatalog(filteredCatalog);
+          setCatalogResolved(true);
+          return;
+        }
+
+        // Primary BookRoom server
         const catalog = await getExploreCatalog(activeTarget, controller.signal);
         if (controller.signal.aborted) return;
 
         if (!catalog) {
+          const [shelvesRes, tagsRes] = await Promise.allSettled([
+            listServerShelves(controller.signal),
+            listServerTags(controller.signal),
+          ]);
+          if (controller.signal.aborted) return;
+          setFallbackShelves(
+            shelvesRes.status === 'fulfilled' && Array.isArray(shelvesRes.value)
+              ? shelvesRes.value
+              : [],
+          );
+          setFallbackTags(
+            tagsRes.status === 'fulfilled' && Array.isArray(tagsRes.value) ? tagsRes.value : [],
+          );
           setExploreCatalog(null);
           setCatalogResolved(true);
           return;
         }
 
-        const browseableSources = catalog.sources.filter((src) =>
-          isBrowseableExploreSource(catalog, src),
-        );
-        const filteredCatalog: ExploreCatalogResponse = {
-          ...catalog,
-          sources: browseableSources,
-        };
-
-        const initialKinds = new Map<string, ExploreKind[]>();
-        const initialValues = new Map<string, Record<string, string>>();
-        for (const src of browseableSources) {
-          if (src.kinds && src.kinds.length > 0) {
-            initialKinds.set(src.id, src.kinds);
-            const vals = extractValuesFromKinds(src.kinds);
-            if (Object.keys(vals).length > 0) {
-              initialValues.set(src.id, vals);
-            }
-          }
-        }
-
-        const initialSource =
-          filteredCatalog.mode === 'passthrough'
-            ? (browseableSources.find((s) => s.hasKinds) ?? browseableSources[0] ?? null)
-            : (browseableSources.find((s) => s.kind === 'library') ?? browseableSources[0] ?? null);
-
-        let initialKindId: string | undefined;
-        if (initialSource && isPassthroughSubSource(filteredCatalog, initialSource)) {
-          const inlineKinds = initialKinds.get(initialSource.id);
-          initialKindId = inlineKinds?.find(isBrowsableExploreKind)?.id;
-        }
-
-        setKindsBySource(initialKinds);
-        setKindValuesBySource(initialValues);
-        setActiveSubSourceId(initialSource?.id ?? '');
-        setSelectedKindId(initialKindId);
-        setExploreCatalog(filteredCatalog);
+        setExploreCatalog(catalog);
         setCatalogResolved(true);
       } catch (err) {
         if (controller.signal.aborted) return;
@@ -608,82 +629,97 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
   useEffect(() => {
     return () => {
       loadMoreControllerRef.current?.abort();
-      kindsControllerRef.current?.abort();
+      for (const ctrl of kindsControllersRef.current.values()) {
+        ctrl.abort();
+      }
+      kindsControllersRef.current.clear();
       actionControllerRef.current?.abort();
     };
   }, []);
 
-  const activeSubSource = useMemo<ExploreSource | null>(() => {
-    if (!exploreCatalog || !activeSubSourceId) return null;
-    return exploreCatalog.sources.find((s) => s.id === activeSubSourceId) ?? null;
-  }, [exploreCatalog, activeSubSourceId]);
+  // Primary shelves & tags options
+  const primaryShelves = useMemo<ExploreFilterOption[]>(
+    () => (isExternalSelected ? [] : extractPrimaryShelfOptions(exploreCatalog, fallbackShelves)),
+    [isExternalSelected, exploreCatalog, fallbackShelves],
+  );
+  const primaryTags = useMemo<ExploreFilterOption[]>(
+    () => (isExternalSelected ? [] : extractPrimaryTagOptions(exploreCatalog, fallbackTags)),
+    [isExternalSelected, exploreCatalog, fallbackTags],
+  );
+  const hasPrimaryFacets = primaryShelves.length > 0 || primaryTags.length > 0;
 
-  const groupOptions = useMemo<ExploreFilterOption[]>(() => {
-    if (!exploreCatalog) return [];
-    const fromFilter = exploreCatalog.filters?.find(
-      (f) => f.key === 'bookSourceGroup' || f.key === 'group',
-    )?.options;
-    if (fromFilter && fromFilter.length > 0) return fromFilter;
-    const seen = new Set<string>();
-    const derived: ExploreFilterOption[] = [];
-    for (const src of exploreCatalog.sources) {
+  // External UAA / ZLIB / Aggregator / Legado book source partitioning
+  const catalogChannels = useMemo(
+    () => (isExternalSelected ? remoteSubSources.filter((s) => s.kind === 'catalog') : []),
+    [isExternalSelected, remoteSubSources],
+  );
+  const allExternalExploreSources = useMemo(
+    () => (isExternalSelected ? (exploreCatalog?.sources ?? []) : []),
+    [isExternalSelected, exploreCatalog],
+  );
+  const uaaChannel = useMemo(
+    () => catalogChannels.find((c) => c.id.toLowerCase() === 'uaa') ?? null,
+    [catalogChannels],
+  );
+  const uaaExploreSource = useMemo(
+    () => allExternalExploreSources.find((s) => s.id.toLowerCase() === 'uaa') ?? null,
+    [allExternalExploreSources],
+  );
+  const zlibChannel = useMemo(
+    () => catalogChannels.find((c) => c.id.toLowerCase() === 'zlib') ?? null,
+    [catalogChannels],
+  );
+  const zlibExploreSource = useMemo(
+    () => allExternalExploreSources.find((s) => s.id.toLowerCase() === 'zlib') ?? null,
+    [allExternalExploreSources],
+  );
+  const bookSourceSections = useMemo(
+    () =>
+      allExternalExploreSources.filter((s) => {
+        const lower = s.id.toLowerCase();
+        return lower !== 'uaa' && lower !== 'zlib';
+      }),
+    [allExternalExploreSources],
+  );
+
+  const sourceGroupOptions = useMemo<ExploreFilterOption[]>(() => {
+    if (!isExternalSelected || bookSourceSections.length === 0) return [];
+    const counts = new Map<string, number>();
+    for (const src of bookSourceSections) {
       for (const grp of splitSourceGroups(src.group)) {
-        if (!seen.has(grp)) {
-          seen.add(grp);
-          derived.push({ value: grp, label: grp });
-        }
+        counts.set(grp, (counts.get(grp) ?? 0) + 1);
       }
     }
-    return derived;
-  }, [exploreCatalog]);
+    return Array.from(counts.entries())
+      .map(([grp, count]) => ({ value: grp, label: grp, count }))
+      .sort((a, b) => (b.count ?? 0) - (a.count ?? 0) || a.label.localeCompare(b.label));
+  }, [isExternalSelected, bookSourceSections]);
 
-  const filteredSubSources = useMemo(() => {
-    if (!exploreCatalog) return [];
-    const q = sourceSearchInput.trim().toLowerCase();
-    return exploreCatalog.sources.filter((src) => {
-      if (selectedGroup && !splitSourceGroups(src.group).includes(selectedGroup)) {
-        return false;
-      }
-      if (!q) return true;
-      return (
-        src.name.toLowerCase().includes(q) ||
-        (src.group?.toLowerCase().includes(q) ?? false) ||
-        (src.description?.toLowerCase().includes(q) ?? false)
-      );
-    });
-  }, [exploreCatalog, selectedGroup, sourceSearchInput]);
-
-  const facetFilterGroups = useMemo<ExploreFilterGroup[]>(() => {
-    if (!exploreCatalog?.filters) return [];
-    return exploreCatalog.filters.filter((f) => f.key !== 'bookSourceGroup' && f.key !== 'group');
-  }, [exploreCatalog]);
-
-  const currentKinds = useMemo<ExploreKind[]>(() => {
-    if (!activeSubSource) return [];
-    return kindsBySource.get(activeSubSource.id) ?? activeSubSource.kinds ?? [];
-  }, [activeSubSource, kindsBySource]);
-
-  const currentKindValues = useMemo<Record<string, string> | undefined>(() => {
-    if (!activeSubSource) return undefined;
-    return kindValuesBySource.get(activeSubSource.id);
-  }, [activeSubSource, kindValuesBySource]);
-
-  const displayKindValues = useMemo<Record<string, string> | undefined>(() => {
-    if (!activeSubSource) return undefined;
-    const pending = pendingKindValuesBySource.get(activeSubSource.id);
-    if (!pending) return currentKindValues;
-    return { ...(currentKindValues ?? {}), ...pending };
-  }, [activeSubSource, currentKindValues, pendingKindValuesBySource]);
-
-  const isPassthroughActive = isPassthroughSubSource(exploreCatalog, activeSubSource);
+  const filteredBookSourceSections = useMemo(() => {
+    if (!selectedSourceGroup) return bookSourceSections;
+    return bookSourceSections.filter((src) =>
+      splitSourceGroups(src.group).includes(selectedSourceGroup),
+    );
+  }, [bookSourceSections, selectedSourceGroup]);
 
   const fetchKindsForSubSource = useCallback(
     async (subSource: ExploreSource, refresh = false) => {
-      kindsControllerRef.current?.abort();
+      const existingCtrl = kindsControllersRef.current.get(subSource.id);
+      existingCtrl?.abort();
       const controller = new AbortController();
-      kindsControllerRef.current = controller;
-      setKindsLoading(true);
-      setKindsError(null);
+      kindsControllersRef.current.set(subSource.id, controller);
+
+      setKindsLoadingBySource((prev) => {
+        const next = new Set(prev);
+        next.add(subSource.id);
+        return next;
+      });
+      setKindsErrorBySource((prev) => {
+        if (!prev.has(subSource.id)) return prev;
+        const next = new Map(prev);
+        next.delete(subSource.id);
+        return next;
+      });
 
       try {
         const resp = await getExploreKinds(activeTarget, subSource.id, {
@@ -714,162 +750,146 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
             return next;
           });
         }
-        if (isPassthroughSubSource(exploreCatalog, subSource)) {
-          setSelectedKindId((prevKindId) => {
-            if (
-              prevKindId &&
-              nextKinds.some((k) => k.id === prevKindId && isBrowsableExploreKind(k))
-            ) {
-              return prevKindId;
-            }
-            return nextKinds.find(isBrowsableExploreKind)?.id;
-          });
-        }
       } catch (err) {
         if (controller.signal.aborted) return;
-        setKindsError(
+        const msg =
           err instanceof Error && err.message
             ? err.message
-            : translateRef.current('Failed to load explore categories.'),
-        );
+            : translateRef.current('Failed to load explore categories.');
+        setKindsErrorBySource((prev) => {
+          const next = new Map(prev);
+          next.set(subSource.id, msg);
+          return next;
+        });
       } finally {
-        if (kindsControllerRef.current === controller) {
-          kindsControllerRef.current = null;
-          setKindsLoading(false);
+        if (kindsControllersRef.current.get(subSource.id) === controller) {
+          kindsControllersRef.current.delete(subSource.id);
+          setKindsLoadingBySource((prev) => {
+            if (!prev.has(subSource.id)) return prev;
+            const next = new Set(prev);
+            next.delete(subSource.id);
+            return next;
+          });
         }
       }
     },
-    [activeTarget, exploreCatalog],
+    [activeTarget],
   );
 
-  // Lazy-fetch kinds when selecting a sub-source with hasKinds=true and no cached kinds yet.
+  // Lazy-fetch kinds for any currently expanded external explore source that hasn't loaded yet.
   useEffect(() => {
-    if (!catalogResolved || !exploreCatalog || !activeSubSource) return;
-    if (!activeSubSource.hasKinds) return;
-    if (kindsBySource.has(activeSubSource.id)) return;
+    if (!catalogResolved || !isExternalSelected || allExternalExploreSources.length === 0) return;
 
-    void fetchKindsForSubSource(activeSubSource, false);
-  }, [catalogResolved, exploreCatalog, activeSubSource, kindsBySource, fetchKindsForSubSource]);
+    const visibleSources: ExploreSource[] = [];
+    if (uaaExploreSource) visibleSources.push(uaaExploreSource);
+    if (zlibExploreSource) visibleSources.push(zlibExploreSource);
+    for (const src of filteredBookSourceSections) {
+      visibleSources.push(src);
+    }
 
-  const handleSelectSubSource = useCallback(
-    (nextSourceId: string) => {
-      if (!exploreCatalog || nextSourceId === activeSubSourceId) return;
-      loadMoreControllerRef.current?.abort();
-      loadMoreControllerRef.current = null;
-      loadingMoreRef.current = false;
-      itemsRef.current = [];
-      kindsControllerRef.current?.abort();
-      kindsControllerRef.current = null;
-      actionControllerRef.current?.abort();
-      actionControllerRef.current = null;
+    for (const src of visibleSources) {
+      if (!src.hasKinds) continue;
+      if (collapsedBySource[src.id]) continue;
+      if (
+        kindsBySource.has(src.id) ||
+        kindsLoadingBySource.has(src.id) ||
+        kindsErrorBySource.has(src.id)
+      ) {
+        continue;
+      }
+      void fetchKindsForSubSource(src, false);
+    }
+  }, [
+    catalogResolved,
+    isExternalSelected,
+    allExternalExploreSources,
+    uaaExploreSource,
+    zlibExploreSource,
+    filteredBookSourceSections,
+    collapsedBySource,
+    kindsBySource,
+    kindsLoadingBySource,
+    kindsErrorBySource,
+    fetchKindsForSubSource,
+  ]);
 
-      const targetSubSource = exploreCatalog.sources.find((s) => s.id === nextSourceId) ?? null;
-      setActiveSubSourceId(nextSourceId);
-      setBusyActionKindId(null);
-      setActiveFilters({});
-      setPendingKindValuesBySource(new Map());
-      setKindsError(null);
-      setKindsLoading(false);
-      setActionMessage(null);
-      setKindsExpanded(true);
-      setItems([]);
-      setSynthByHash(new Map());
-      setTotal(0);
-      setNextCursor(undefined);
-      setLoadingMore(false);
-      setError(null);
-      setLoadMoreError(null);
-
-      if (targetSubSource && isPassthroughSubSource(exploreCatalog, targetSubSource)) {
-        const cachedKinds = kindsBySource.get(nextSourceId) ?? targetSubSource.kinds ?? [];
-        setSelectedKindId(cachedKinds.find(isBrowsableExploreKind)?.id);
-      } else {
-        setSelectedKindId(undefined);
+  const handleToggleExploreSourceCollapse = useCallback(
+    (src: ExploreSource, nextCollapsed: boolean) => {
+      setCollapsedBySource((prev) => ({ ...prev, [src.id]: nextCollapsed }));
+      writeCollapsePreference(
+        `bookroom:catalog:ext:collapse:${selectedSourceId}:src:${src.id}`,
+        nextCollapsed,
+      );
+      if (
+        !nextCollapsed &&
+        src.hasKinds &&
+        !kindsBySource.has(src.id) &&
+        !kindsLoadingBySource.has(src.id)
+      ) {
+        void fetchKindsForSubSource(src, false);
       }
     },
-    [exploreCatalog, activeSubSourceId, kindsBySource],
+    [selectedSourceId, kindsBySource, kindsLoadingBySource, fetchKindsForSubSource],
   );
 
-  const handleSelectGroup = useCallback(
-    (nextGroup: string) => {
-      setSelectedGroup(nextGroup);
-      if (!exploreCatalog) return;
-      const q = sourceSearchInput.trim().toLowerCase();
-      const matching = exploreCatalog.sources.filter((src) => {
-        if (nextGroup && !splitSourceGroups(src.group).includes(nextGroup)) return false;
-        if (!q) return true;
-        return (
-          src.name.toLowerCase().includes(q) ||
-          (src.group?.toLowerCase().includes(q) ?? false) ||
-          (src.description?.toLowerCase().includes(q) ?? false)
-        );
+  const handleSelectExternalExploreKind = useCallback(
+    (source: ExploreSource, kind: ExploreKind) => {
+      setActionMessage(null);
+      setScopeHint(null);
+      setLoadMoreError(null);
+      setQueryInput('');
+      setAppliedQuery('');
+      setShowExternalActionDrawer(false);
+      setActiveExternalExplore((prev) => {
+        if (prev && prev.source.id === source.id && prev.kind.id === kind.id) {
+          setBooksReloadNonce((n) => n + 1);
+          return prev;
+        }
+        return { source, kind };
       });
-      if (matching.length > 0 && !matching.some((s) => s.id === activeSubSourceId)) {
-        handleSelectSubSource(matching[0]!.id);
-      }
     },
-    [exploreCatalog, sourceSearchInput, activeSubSourceId, handleSelectSubSource],
+    [],
   );
 
-  const handleSelectUrlKind = useCallback(
-    (kind: ExploreKind) => {
+  const handleSelectCatalogScopeBubble = useCallback(
+    (channel: RemoteSubSource | null, format = '') => {
+      setSearchScopeChannel(channel);
+      setSearchScopeFormat(format);
+      setActiveExternalExplore(null);
       setActionMessage(null);
-      setLoadMoreError(null);
-
-      if (!isPassthroughActive) {
-        const togglingOff = selectedKindId === kind.id;
-        const prevChip =
-          selectedKindId && selectedKindId !== 'all'
-            ? currentKinds.find((k) => k.id === selectedKindId)
-            : undefined;
-
-        setActiveFilters((prevFilters) => {
-          const nextFilters = { ...prevFilters };
-          if (kind.id === 'all' && !togglingOff) {
-            for (const chip of currentKinds) {
-              if (
-                chip.filterKey &&
-                chip.filterValue !== undefined &&
-                nextFilters[chip.filterKey] === chip.filterValue
-              ) {
-                delete nextFilters[chip.filterKey];
-              }
-            }
-            return nextFilters;
-          }
-          if (
-            prevChip?.filterKey &&
-            prevChip.filterValue !== undefined &&
-            nextFilters[prevChip.filterKey] === prevChip.filterValue
-          ) {
-            delete nextFilters[prevChip.filterKey];
-          }
-          if (!togglingOff && kind.filterKey && kind.filterValue !== undefined) {
-            nextFilters[kind.filterKey] = kind.filterValue;
-          }
-          return nextFilters;
-        });
-        setSelectedKindId(togglingOff ? undefined : kind.id);
-        return;
-      }
-
-      if (selectedKindId === kind.id) {
+      const trimmed = queryInput.trim();
+      if (trimmed) {
+        setScopeHint(null);
+        setAppliedQuery(trimmed);
         setBooksReloadNonce((n) => n + 1);
       } else {
-        setSelectedKindId(kind.id);
+        const scopeLabel = channel
+          ? format
+            ? `${channel.name} · ${format}`
+            : channel.name
+          : format || translateRef.current('All');
+        setScopeHint(
+          translateRef.current(
+            'Scope active: {{scope}}. Type a keyword above and press Enter to search.',
+            {
+              scope: scopeLabel,
+            },
+          ),
+        );
+        searchInputRef.current?.focus();
       }
     },
-    [isPassthroughActive, selectedKindId, currentKinds],
+    [queryInput],
   );
 
   const handleRunExploreAction = useCallback(
-    async (kind: ExploreKind, newValue?: string) => {
-      if (!activeSubSource) return;
+    async (subSource: ExploreSource, kind: ExploreKind, newValue?: string) => {
       actionControllerRef.current?.abort();
       const controller = new AbortController();
       actionControllerRef.current = controller;
 
-      const targetSourceId = activeSubSource.id;
+      const targetSourceId = subSource.id;
+      const existingKinds = kindsBySource.get(targetSourceId) ?? subSource.kinds ?? [];
       const prevCommitted = kindValuesBySource.get(targetSourceId) ?? {};
       const nextValues = { ...prevCommitted };
       if (newValue !== undefined) {
@@ -905,7 +925,7 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
           return next;
         });
 
-        const nextKindsForPruning = resp?.kinds?.length ? resp.kinds : currentKinds;
+        const nextKindsForPruning = resp?.kinds?.length ? resp.kinds : existingKinds;
         if (resp?.values || newValue !== undefined) {
           setKindValuesBySource((prev) => {
             const next = new Map(prev);
@@ -926,13 +946,15 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
               return next;
             });
           } else if (resp.refreshed) {
-            void fetchKindsForSubSource(activeSubSource, true);
+            void fetchKindsForSubSource(subSource, true);
           }
           if (resp.message) {
             setActionMessage(resp.message);
           }
         }
-        setBooksReloadNonce((n) => n + 1);
+        if (activeExternalExplore?.source.id === targetSourceId) {
+          setBooksReloadNonce((n) => n + 1);
+        }
       } catch (err) {
         if (!controller.signal.aborted) {
           setPendingKindValuesBySource((prev) => {
@@ -950,176 +972,127 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
         }
       }
     },
-    [activeSubSource, activeTarget, currentKinds, kindValuesBySource, fetchKindsForSubSource, _],
-  );
-
-  // Build unified query params for either /api/v1/explore/books or legacy fallback.
-  const buildUnifiedBooksQuery = useCallback(
-    (cursor?: string): ExploreBooksQuery => {
-      const filterMap: Record<string, string> = {};
-      for (const [key, val] of Object.entries(activeFilters)) {
-        if (
-          val !== '' &&
-          key !== 'format' &&
-          key !== 'workType' &&
-          key !== 'tag' &&
-          key !== 'sort' &&
-          key !== 'order'
-        ) {
-          filterMap[key] = val;
-        }
-      }
-
-      const hasCatalogSort = facetFilterGroups.some((g) => g.key === 'sort');
-      let resolvedSort: string | undefined = isPassthroughActive ? undefined : sortConfig.sort;
-      let resolvedOrder: string | undefined = isPassthroughActive ? undefined : sortConfig.order;
-      if (hasCatalogSort && !isPassthroughActive) {
-        const rawSort = activeFilters['sort'];
-        if (rawSort) {
-          filterMap['sort'] = rawSort;
-          if (rawSort.includes(':')) {
-            const [sPart, oPart] = rawSort.split(':');
-            resolvedSort = sPart || undefined;
-            resolvedOrder = oPart || undefined;
-          } else {
-            resolvedSort = rawSort;
-            resolvedOrder =
-              activeFilters['order'] ||
-              (rawSort === 'title' || rawSort === 'author' ? 'asc' : undefined);
-          }
-        } else {
-          resolvedSort = undefined;
-          resolvedOrder = undefined;
-        }
-      }
-      if (!isPassthroughActive && activeFilters['order']) {
-        filterMap['order'] = activeFilters['order'];
-        resolvedOrder = activeFilters['order'];
-      }
-
-      const activeKind = selectedKindId
-        ? currentKinds.find((k) => k.id === selectedKindId)
-        : undefined;
-      const shelfChipVal = selectedKindId?.startsWith('shelf:')
-        ? activeKind?.filterKey === 'shelf' && activeKind.filterValue !== undefined
-          ? activeKind.filterValue
-          : selectedKindId.slice('shelf:'.length)
-        : undefined;
-      const isShelfExploreChip = Boolean(
-        selectedKindId?.startsWith('shelf:') &&
-          (!activeFilters['shelf'] || activeFilters['shelf'] === shelfChipVal),
-      );
-      if (isShelfExploreChip) {
-        delete filterMap['shelf'];
-      }
-
-      const resolvedFormat = activeFilters['format'] || formatFilter || undefined;
-      return {
-        sourceId: activeSubSource?.id,
-        kindId: selectedKindId,
-        q: appliedQuery || undefined,
-        cursor,
-        limit: SERVER_CATALOG_PAGE_SIZE,
-        shelf: isShelfExploreChip ? undefined : activeFilters['shelf'] || undefined,
-        recursive: isShelfExploreChip && shelfChipVal ? true : undefined,
-        status: activeFilters['status'] || undefined,
-        format: resolvedFormat,
-        workType: activeFilters['workType'] || undefined,
-        tag: activeFilters['tag'] || undefined,
-        sort: resolvedSort,
-        order: resolvedOrder,
-        filters: Object.keys(filterMap).length > 0 ? filterMap : undefined,
-        values: currentKindValues,
-      };
-    },
     [
-      activeFilters,
-      facetFilterGroups,
-      isPassthroughActive,
-      sortConfig,
-      formatFilter,
-      activeSubSource,
-      selectedKindId,
-      currentKinds,
-      appliedQuery,
-      currentKindValues,
+      activeTarget,
+      kindsBySource,
+      kindValuesBySource,
+      fetchKindsForSubSource,
+      activeExternalExplore,
+      _,
     ],
   );
+
+  // Determine whether we are currently in Results View vs Discovery (Bubbles-Only) View.
+  const isSearchOnlyEmptyExternal = Boolean(
+    catalogResolved &&
+      isExternalSelected &&
+      catalogChannels.length === 0 &&
+      allExternalExploreSources.length === 0,
+  );
+  const isPrimaryResultsOpen = Boolean(
+    !isExternalSelected &&
+      catalogResolved &&
+      (selectedShelf !== null ||
+        selectedTag !== null ||
+        showAllPrimaryBooks ||
+        Boolean(appliedQuery) ||
+        !hasPrimaryFacets),
+  );
+  const isExternalResultsOpen = Boolean(
+    isExternalSelected &&
+      catalogResolved &&
+      (Boolean(activeExternalExplore) || Boolean(appliedQuery)),
+  );
+  const isResultsView = isPrimaryResultsOpen || isExternalResultsOpen;
+
+  const primaryOrder: ServerLibraryOrder = primarySortAsc ? 'asc' : 'desc';
 
   const fetchBooksPage = useCallback(
     async (cursor: string | undefined, signal: AbortSignal) => {
-      const legacyArgs = {
+      if (isExternalSelected && selectedExternalSource) {
+        if (appliedQuery) {
+          const explicitSources = searchScopeChannel
+            ? [searchScopeChannel.id]
+            : selectedExternalSource.selectedSubSources?.map((s) => s.trim()).filter(Boolean);
+          return await listExternalBooks(selectedExternalSource, {
+            q: appliedQuery,
+            format: searchScopeFormat || undefined,
+            cursor,
+            limit: SERVER_CATALOG_PAGE_SIZE,
+            signal,
+            ...(explicitSources && explicitSources.length > 0 ? { sources: explicitSources } : {}),
+          });
+        }
+        if (activeExternalExplore) {
+          const srcValues = kindValuesBySource.get(activeExternalExplore.source.id);
+          return await listExploreBooks(
+            activeTarget,
+            {
+              sourceId: activeExternalExplore.source.id,
+              kindId: activeExternalExplore.kind.id,
+              cursor,
+              limit: SERVER_CATALOG_PAGE_SIZE,
+              values: srcValues,
+            },
+            signal,
+          );
+        }
+        return null;
+      }
+
+      // Primary BookRoom server library
+      if (exploreCatalog) {
+        const query: ExploreBooksQuery = {
+          sourceId: exploreCatalog.sources[0]?.id,
+          q: appliedQuery || undefined,
+          shelf: selectedShelf ?? undefined,
+          recursive: selectedShelf ? true : undefined,
+          tag: selectedTag ?? undefined,
+          sort: primarySortBy,
+          order: primaryOrder,
+          cursor,
+          limit: SERVER_CATALOG_PAGE_SIZE,
+        };
+        const page = await listExploreBooks(activeTarget, query, signal);
+        if (page) return page;
+      }
+
+      return await listLibraryBooks({
         q: appliedQuery || undefined,
-        format: activeFilters['format'] || formatFilter || undefined,
-        sort: sortConfig.sort,
-        order: sortConfig.order,
+        shelf: selectedShelf ?? undefined,
+        recursive: selectedShelf ? true : undefined,
+        tag: selectedTag ?? undefined,
+        sort: primarySortBy,
+        order: primaryOrder,
         cursor,
         limit: SERVER_CATALOG_PAGE_SIZE,
         signal,
-      };
-
-      if (exploreCatalog) {
-        const explorePage = await listExploreBooks(
-          activeTarget,
-          buildUnifiedBooksQuery(cursor),
-          signal,
-        );
-        if (explorePage) return explorePage;
-      }
-
-      if (isExternalSelected && selectedExternalSource) {
-        const selectedSubSources = selectedExternalSource.selectedSubSources
-          ?.map((s) => s.trim())
-          .filter(Boolean);
-        return await listExternalBooks(selectedExternalSource, {
-          ...legacyArgs,
-          ...(selectedSubSources && selectedSubSources.length > 0
-            ? { sources: selectedSubSources }
-            : {}),
-        });
-      }
-
-      return await listLibraryBooks(legacyArgs);
+      });
     },
     [
-      appliedQuery,
-      activeFilters,
-      formatFilter,
-      sortConfig,
-      exploreCatalog,
-      activeTarget,
-      buildUnifiedBooksQuery,
       isExternalSelected,
       selectedExternalSource,
+      appliedQuery,
+      searchScopeChannel,
+      searchScopeFormat,
+      activeExternalExplore,
+      kindValuesBySource,
+      activeTarget,
+      exploreCatalog,
+      selectedShelf,
+      selectedTag,
+      primarySortBy,
+      primaryOrder,
     ],
   );
 
-  const waitingForKinds = Boolean(
-    exploreCatalog && activeSubSource?.hasKinds && !kindsBySource.has(activeSubSource.id),
-  );
-  const missingPassthroughKind = Boolean(
-    exploreCatalog &&
-      isPassthroughActive &&
-      activeSubSource?.hasKinds &&
-      !waitingForKinds &&
-      !selectedKindId,
-  );
-
-  const isSearchOnlyExternalCatalog = Boolean(
-    catalogResolved &&
-      isExternalSelected &&
-      exploreCatalog &&
-      exploreCatalog.sources.length === 0,
-  );
-
-  // Fetch page 1 whenever catalog settles or filters/sort/search/kind change.
+  // Fetch page 1 ONLY when in Results View (click bubble / search / fallback).
   useEffect(() => {
     if (waitingForExplicitExternalSource || missingExplicitExternalSource || !catalogResolved) {
       return;
     }
-    if (waitingForKinds || kindsLoading) return;
 
-    if (isSearchOnlyExternalCatalog || missingPassthroughKind) {
+    if (!isResultsView) {
       loadMoreControllerRef.current?.abort();
       loadMoreControllerRef.current = null;
       loadingMoreRef.current = false;
@@ -1130,7 +1103,7 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
       setNextCursor(undefined);
       setLoading(false);
       setLoadingMore(false);
-      setError(isSearchOnlyExternalCatalog ? null : kindsError);
+      setError(null);
       setLoadMoreError(null);
       return;
     }
@@ -1196,11 +1169,7 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
     waitingForExplicitExternalSource,
     missingExplicitExternalSource,
     catalogResolved,
-    waitingForKinds,
-    kindsLoading,
-    kindsError,
-    isSearchOnlyExternalCatalog,
-    missingPassthroughKind,
+    isResultsView,
     fetchBooksPage,
     booksReloadNonce,
     isExternalSelected,
@@ -1208,7 +1177,16 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
   ]);
 
   const handleLoadMore = useCallback(() => {
-    if (!nextCursor || loadingMoreRef.current || loadingMore || loading || catalogLoading) return;
+    if (
+      !isResultsView ||
+      !nextCursor ||
+      loadingMoreRef.current ||
+      loadingMore ||
+      loading ||
+      catalogLoading
+    ) {
+      return;
+    }
     loadingMoreRef.current = true;
     loadMoreControllerRef.current?.abort();
     const controller = new AbortController();
@@ -1284,6 +1262,7 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
       }
     })();
   }, [
+    isResultsView,
     nextCursor,
     loadingMore,
     loading,
@@ -1296,6 +1275,7 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
   // Trigger 1: IntersectionObserver sentinel (`rootMargin: '400px 0px'`).
   useEffect(() => {
     if (
+      !isResultsView ||
       !nextCursor ||
       loadingMore ||
       loading ||
@@ -1324,6 +1304,7 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
     observer.observe(sentinel);
     return () => observer.disconnect();
   }, [
+    isResultsView,
     nextCursor,
     loadingMore,
     loading,
@@ -1338,7 +1319,15 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
 
   // Trigger 2: Post-render viewport-fill check when short pages don't fill the scroll container yet.
   useEffect(() => {
-    if (!nextCursor || loadingMore || loading || catalogLoading || error || loadMoreError) {
+    if (
+      !isResultsView ||
+      !nextCursor ||
+      loadingMore ||
+      loading ||
+      catalogLoading ||
+      error ||
+      loadMoreError
+    ) {
       return;
     }
     const root = scrollContainerRef.current;
@@ -1347,6 +1336,7 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
       handleLoadMore();
     }
   }, [
+    isResultsView,
     nextCursor,
     loadingMore,
     loading,
@@ -1362,7 +1352,7 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
     const useStoreIndex = store.library === libraryBooks;
     const localMap = useStoreIndex ? null : new Map(libraryBooks.map((b) => [b.hash, b]));
 
-    return items.map((item) => {
+    const mapped = items.map((item) => {
       if (isExternalSelected) {
         const book = synthByHash.get(item.hash) ?? buildExternalCatalogBook(item);
         return { item, book, shelfName: undefined };
@@ -1373,52 +1363,55 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
       const shelfName = liveLocal ? liveLocal.groupName : item.state?.shelf;
       return { item, book, shelfName: shelfName || undefined };
     });
-  }, [items, synthByHash, libraryBooks, isExternalSelected, buildExternalCatalogBook]);
 
-  const sortLabel = (id: SortOptionId): string => {
-    switch (id) {
-      case 'added:desc':
-        return _('Recently Added');
-      case 'updated:desc':
-        return _('Recently Updated');
-      case 'title:asc':
-        return _('Title');
-      case 'author:asc':
-        return _('Author');
-    }
-  };
+    return isExternalSelected
+      ? sortExternalResultRows(mapped, externalSortBy, externalSortAsc)
+      : mapped;
+  }, [
+    items,
+    synthByHash,
+    libraryBooks,
+    isExternalSelected,
+    buildExternalCatalogBook,
+    externalSortBy,
+    externalSortAsc,
+  ]);
 
-  const hasFilters = Boolean(
-    appliedQuery ||
-      formatFilter ||
-      Object.values(activeFilters).some((v) => v !== '') ||
-      (!isPassthroughActive && selectedKindId),
-  );
-  const showFallbackSort =
-    !exploreCatalog || (!isPassthroughActive && !facetFilterGroups.some((g) => g.key === 'sort'));
-  const showFallbackFormat =
-    !exploreCatalog || (!isPassthroughActive && !facetFilterGroups.some((g) => g.key === 'format'));
-  const showSubSourcePicker = Boolean(
-    exploreCatalog &&
-      !isSearchOnlyExternalCatalog &&
-      (exploreCatalog.mode === 'passthrough' || exploreCatalog.sources.length > 1),
-  );
-  const showFacetBar = Boolean(
-    exploreCatalog && facetFilterGroups.length > 0 && !isPassthroughActive,
-  );
-  const showKindsSection = Boolean(
-    exploreCatalog && activeSubSource && (activeSubSource.hasKinds || currentKinds.length > 0),
+  const primarySortOptions = useMemo<ReadonlyArray<SortMenuOption<ServerLibrarySort>>>(
+    () => [
+      { id: 'added', label: _('Recently Added'), defaultAscending: false },
+      { id: 'updated', label: _('Recently Updated'), defaultAscending: false },
+      { id: 'lastRead', label: _('Recently Read'), defaultAscending: false },
+      { id: 'title', label: _('Title'), defaultAscending: true },
+      { id: 'author', label: _('Author'), defaultAscending: true },
+    ],
+    [_],
   );
 
-  const handleClearFilters = () => {
+  const externalSortOptions = useMemo<ReadonlyArray<SortMenuOption<ExternalResultSortId>>>(
+    () => [
+      { id: 'default', label: _('Default Order'), disableDirection: true },
+      { id: 'title', label: _('Title'), defaultAscending: true },
+      { id: 'author', label: _('Author'), defaultAscending: true },
+      { id: 'size', label: _('Size'), defaultAscending: false },
+      { id: 'format', label: _('Format'), defaultAscending: true },
+    ],
+    [_],
+  );
+
+  const handleBackToDiscovery = useCallback(() => {
     setQueryInput('');
     setAppliedQuery('');
-    setFormatFilter('');
-    setActiveFilters({});
-    if (!isPassthroughActive) {
-      setSelectedKindId(undefined);
-    }
-  };
+    setSelectedShelf(null);
+    setSelectedTag(null);
+    setShowAllPrimaryBooks(false);
+    setShowPrimaryFacetDrawer(false);
+    setActiveExternalExplore(null);
+    setShowExternalActionDrawer(false);
+    setActionMessage(null);
+    setError(null);
+    setLoadMoreError(null);
+  }, []);
 
   const triggerShowDetails = (book: Book) => {
     if (onShowDetails) {
@@ -1444,6 +1437,165 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
       void handleOpenExternalOrPrimaryBook(book);
     }
   };
+
+  const getDisplayValuesForSource = (sourceId: string): Record<string, string> | undefined => {
+    const committed = kindValuesBySource.get(sourceId);
+    const pending = pendingKindValuesBySource.get(sourceId);
+    if (!pending) return committed;
+    return { ...(committed ?? {}), ...pending };
+  };
+
+  const renderExploreSourceBody = (src: ExploreSource) => {
+    const loadedKinds = kindsBySource.get(src.id) ?? src.kinds ?? [];
+    const isLoadingKinds = kindsLoadingBySource.has(src.id);
+    const errMsg = kindsErrorBySource.get(src.id);
+
+    if (isLoadingKinds && loadedKinds.length === 0) {
+      return (
+        <div className='text-base-content/60 flex items-center gap-2 py-2 text-xs'>
+          <span className='loading loading-spinner loading-xs' aria-hidden='true' />
+          <span>{_('Loading…')}</span>
+        </div>
+      );
+    }
+
+    if (errMsg && loadedKinds.length === 0) {
+      return (
+        <div className='flex flex-wrap items-center gap-2 py-1'>
+          <ChipButton
+            label={errMsg}
+            variant='error'
+            onClick={() => void fetchKindsForSubSource(src, true)}
+            className='max-w-full!'
+          />
+          <button
+            type='button'
+            onClick={() => void fetchKindsForSubSource(src, true)}
+            className='btn btn-outline btn-xs eink-bordered h-8 min-h-8 gap-1 rounded-full px-3 text-xs'
+          >
+            <MdRefresh aria-hidden='true' className='h-3.5 w-3.5' />
+            <span>{_('Retry')}</span>
+          </button>
+        </div>
+      );
+    }
+
+    if (loadedKinds.length === 0) {
+      return (
+        <p className='text-base-content/55 py-1 text-xs'>{_('No explore categories available.')}</p>
+      );
+    }
+
+    return (
+      <ExploreKindGrid
+        kinds={loadedKinds}
+        selectedKindId={
+          activeExternalExplore?.source.id === src.id ? activeExternalExplore.kind.id : undefined
+        }
+        values={getDisplayValuesForSource(src.id)}
+        busyKindId={busyActionKindId}
+        onSelectUrlKind={(kind) => handleSelectExternalExploreKind(src, kind)}
+        onRunAction={(kind, val) => handleRunExploreAction(src, kind, val)}
+        onRetry={() => void fetchKindsForSubSource(src, true)}
+      />
+    );
+  };
+
+  const renderPrimaryDiscoverySections = () => (
+    <div className='flex w-full min-w-0 flex-col gap-2.5 sm:gap-3'>
+      <ChipSection
+        title={_('Categories')}
+        count={primaryShelves.length}
+        storageKey='bookroom:catalog:primary:collapse:categories'
+        data-testid='catalog-primary-categories'
+        headerActions={
+          !showAllPrimaryBooks ? (
+            <button
+              type='button'
+              onClick={() => {
+                setShowAllPrimaryBooks(true);
+                setSelectedShelf(null);
+                setSelectedTag(null);
+                setShowPrimaryFacetDrawer(false);
+              }}
+              className='btn btn-ghost btn-xs text-primary h-7 min-h-7 rounded-full px-2.5 text-xs font-medium'
+            >
+              {_('All Books')}
+            </button>
+          ) : undefined
+        }
+      >
+        {primaryShelves.length > 0 ? (
+          <ChipGroup aria-label={_('Categories')}>
+            {primaryShelves.map((opt) => {
+              const isSelected = selectedShelf === opt.value;
+              return (
+                <ChipButton
+                  key={opt.value}
+                  label={opt.label}
+                  count={opt.count}
+                  selected={isSelected}
+                  onClick={() => {
+                    setSelectedShelf(isSelected ? null : opt.value);
+                    setShowAllPrimaryBooks(false);
+                  }}
+                />
+              );
+            })}
+          </ChipGroup>
+        ) : (
+          <p className='text-base-content/55 py-1 text-xs'>{_('No categories yet')}</p>
+        )}
+      </ChipSection>
+
+      <ChipSection
+        title={_('Tags')}
+        count={primaryTags.length}
+        storageKey='bookroom:catalog:primary:collapse:tags'
+        data-testid='catalog-primary-tags'
+      >
+        {primaryTags.length > 0 ? (
+          <ChipGroup aria-label={_('Tags')}>
+            {primaryTags.map((opt) => {
+              const isSelected = selectedTag === opt.value;
+              return (
+                <ChipButton
+                  key={opt.value}
+                  label={opt.label}
+                  count={opt.count}
+                  selected={isSelected}
+                  onClick={() => {
+                    setSelectedTag(isSelected ? null : opt.value);
+                    setShowAllPrimaryBooks(false);
+                  }}
+                />
+              );
+            })}
+          </ChipGroup>
+        ) : (
+          <p className='text-base-content/55 py-1 text-xs'>{_('No tags yet')}</p>
+        )}
+      </ChipSection>
+    </div>
+  );
+
+  const searchPlaceholder = isExternalSelected
+    ? searchScopeChannel
+      ? searchScopeFormat
+        ? _('Search in {{source}} ({{format}})…', {
+            source: searchScopeChannel.name,
+            format: searchScopeFormat,
+          })
+        : _('Search in {{source}}…', { source: searchScopeChannel.name })
+      : _('Search across all sources…')
+    : _('Search title, author, or series…');
+
+  const activeExploreSourceKinds = activeExternalExplore
+    ? (kindsBySource.get(activeExternalExplore.source.id) ??
+      activeExternalExplore.source.kinds ??
+      [])
+    : [];
+  const activeExploreHasActions = hasInteractiveActionKinds(activeExploreSourceKinds);
 
   const isWebPwa = appService?.appPlatform === 'web' && appService.hasSafeAreaInset;
 
@@ -1488,11 +1640,11 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
                 ? selectedExternalSource.name
                 : _('BookRoom Library')}
             </h1>
-            {!loading &&
+            {isResultsView &&
+              !loading &&
               !catalogLoading &&
               !waitingForExplicitExternalSource &&
               !missingExplicitExternalSource &&
-              !isSearchOnlyExternalCatalog &&
               !error && (
                 <span className='badge badge-ghost text-base-content/70 shrink-0 text-xs tabular-nums'>
                   {_('{{count}} book(s)', { count: Math.max(total, resolvedRows.length) })}
@@ -1507,33 +1659,61 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
         </header>
       </div>
 
-      {/* Filter & Search Toolbar */}
+      {/* Minimal Top Search + Source Switcher Bar */}
       {!missingExplicitExternalSource && !waitingForExplicitExternalSource && (
-        <div className='border-base-300/70 bg-base-200/40 flex max-h-[50dvh] shrink-0 flex-col gap-2 overflow-y-auto border-b px-4 py-2.5 sm:max-h-none sm:overflow-visible sm:px-5 sm:py-3'>
-          <div className='flex flex-wrap items-center gap-2'>
+        <div className='border-base-300/70 bg-base-200/35 shrink-0 border-b px-3 py-2.5 sm:px-5 sm:py-3'>
+          <div className='mx-auto flex w-full max-w-6xl flex-col gap-2'>
             {selectableExternalSources.length > 0 && (
-              <select
+              <div
+                role='tablist'
                 aria-label={_('Browse source')}
-                value={selectedSourceId}
-                onChange={(e) => handleChangeTopSource(e.target.value)}
-                className='select select-bordered select-sm bg-base-100 h-9 min-w-0 max-w-full rounded-lg text-xs sm:max-w-[14rem] sm:text-sm'
+                className='no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5'
               >
                 {(user || selectedSourceId === PRIMARY_SOURCE_ID) && (
-                  <option value={PRIMARY_SOURCE_ID}>{_('Main Library')}</option>
+                  <button
+                    type='button'
+                    role='tab'
+                    aria-selected={selectedSourceId === PRIMARY_SOURCE_ID}
+                    onClick={() => handleChangeTopSource(PRIMARY_SOURCE_ID)}
+                    className={clsx(
+                      'inline-flex h-8 min-h-8 shrink-0 items-center rounded-full border px-3 text-xs font-medium whitespace-nowrap transition-colors',
+                      selectedSourceId === PRIMARY_SOURCE_ID
+                        ? 'border-primary not-eink:bg-primary not-eink:text-primary-content eink-contrast font-semibold'
+                        : 'eink-bordered border-base-300 bg-base-100 hover:bg-base-200 text-base-content/85',
+                    )}
+                  >
+                    {_('Main Library')}
+                  </button>
                 )}
-                {selectableExternalSources.map((src) => (
-                  <option key={src.id} value={src.id}>
-                    {src.name}
-                  </option>
-                ))}
-              </select>
+                {selectableExternalSources.map((src) => {
+                  const isActive = selectedSourceId === src.id;
+                  return (
+                    <button
+                      key={src.id}
+                      type='button'
+                      role='tab'
+                      aria-selected={isActive}
+                      onClick={() => handleChangeTopSource(src.id)}
+                      className={clsx(
+                        'inline-flex h-8 min-h-8 max-w-44 shrink-0 items-center rounded-full border px-3 text-xs font-medium transition-colors',
+                        isActive
+                          ? 'border-primary not-eink:bg-primary not-eink:text-primary-content eink-contrast font-semibold'
+                          : 'eink-bordered border-base-300 bg-base-100 hover:bg-base-200 text-base-content/85',
+                      )}
+                    >
+                      <span className='truncate'>{src.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
             )}
-            {!isSearchOnlyExternalCatalog && (
-              <>
-                <div className='relative flex min-w-[8rem] flex-1 items-center sm:min-w-[12rem]'>
+
+            {!isSearchOnlyEmptyExternal && (
+              <div className='flex items-center gap-2'>
+                <div className='relative flex min-w-0 flex-1 items-center'>
                   <FaSearch
                     aria-hidden='true'
-                    className='text-base-content/45 pointer-events-none absolute start-3 h-3.5 w-3.5'
+                    className='text-base-content/45 pointer-events-none absolute start-3.5 h-3.5 w-3.5'
                   />
                   <input
                     ref={searchInputRef}
@@ -1543,7 +1723,9 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
                     onKeyDown={(e) => {
                       if (e.nativeEvent.isComposing) return;
                       if (e.key === 'Enter') {
-                        setAppliedQuery(queryInput.trim());
+                        const trimmed = queryInput.trim();
+                        setAppliedQuery(trimmed);
+                        if (trimmed) setScopeHint(null);
                         if (
                           appService?.isMobileApp ||
                           (typeof window !== 'undefined' && window.innerWidth < 640)
@@ -1552,10 +1734,10 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
                         }
                       }
                     }}
-                    placeholder={_('Search title, author, or series…')}
+                    placeholder={searchPlaceholder}
                     aria-label={_('Search BookRoom Library')}
                     spellCheck='false'
-                    className='input input-bordered input-sm bg-base-100 h-9 w-full rounded-lg ps-9 pe-8 text-sm'
+                    className='input input-bordered input-sm eink-bordered bg-base-100 h-9 min-h-9 w-full rounded-full ps-9 pe-9 text-sm'
                   />
                   {queryInput && (
                     <button
@@ -1566,246 +1748,205 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
                         setAppliedQuery('');
                         searchInputRef.current?.focus();
                       }}
-                      className='text-base-content/45 hover:text-base-content/75 absolute end-2 flex h-6 w-6 items-center justify-center'
+                      className='text-base-content/45 hover:text-base-content/75 absolute end-2.5 flex h-6 w-6 items-center justify-center'
                     >
                       <IoMdCloseCircle aria-hidden='true' className='h-4 w-4' />
                     </button>
                   )}
                 </div>
+              </div>
+            )}
 
-                {showFallbackSort && (
-                  <select
-                    aria-label={_('Sort by')}
-                    value={sortId}
-                    onChange={(e) => setSortId(e.target.value as SortOptionId)}
-                    className='select select-bordered select-sm bg-base-100 h-9 min-w-0 max-w-full rounded-lg text-xs sm:text-sm'
-                  >
-                    {SORT_OPTIONS.map((opt) => (
-                      <option key={opt.id} value={opt.id}>
-                        {sortLabel(opt.id)}
-                      </option>
-                    ))}
-                  </select>
-                )}
-
-                {showFallbackFormat && (
-                  <select
-                    aria-label={_('Filter by format')}
-                    value={formatFilter}
-                    onChange={(e) => setFormatFilter(e.target.value)}
-                    className='select select-bordered select-sm bg-base-100 h-9 min-w-0 max-w-full rounded-lg text-xs sm:text-sm'
-                  >
-                    <option value=''>{_('All Formats')}</option>
-                    {CATALOG_FORMATS.map((fmt) => (
-                      <option key={fmt} value={fmt}>
-                        {fmt}
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </>
+            {isExternalSelected && (searchScopeChannel || searchScopeFormat) && !isResultsView && (
+              <div className='flex flex-wrap items-center gap-1.5 text-xs'>
+                <button
+                  type='button'
+                  onClick={() => {
+                    setSearchScopeChannel(null);
+                    setSearchScopeFormat('');
+                    setScopeHint(null);
+                  }}
+                  className='border-primary/40 bg-primary/10 text-primary inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-xs font-medium'
+                >
+                  <span className='truncate'>
+                    {[searchScopeChannel?.name, searchScopeFormat].filter(Boolean).join(' · ')}
+                  </span>
+                  <MdClose aria-hidden='true' className='h-3.5 w-3.5 shrink-0' />
+                </button>
+                {scopeHint && <span className='text-base-content/65'>{scopeHint}</span>}
+              </div>
             )}
           </div>
-
-          {/* Structured Facet Filters from ExploreCatalog (Library / Hybrid Mode) */}
-          {showFacetBar && (
-            <div className='flex flex-wrap items-center gap-2'>
-              {facetFilterGroups.map((group) => {
-                const hasEmptyOpt = group.options.some((o) => o.value === '');
-                const selectedVal = activeFilters[group.key] ?? '';
-                return (
-                  <select
-                    key={group.key}
-                    aria-label={group.label}
-                    value={selectedVal}
-                    onChange={(e) => {
-                      const nextVal = e.target.value;
-                      setActiveFilters((prev) => {
-                        const next = { ...prev };
-                        if (nextVal === '') {
-                          delete next[group.key];
-                        } else {
-                          next[group.key] = nextVal;
-                        }
-                        return next;
-                      });
-                      if (selectedKindId) {
-                        const activeKind = currentKinds.find((k) => k.id === selectedKindId);
-                        if (activeKind?.filterKey === group.key) {
-                          setSelectedKindId(undefined);
-                        }
-                      }
-                    }}
-                    className='select select-bordered select-sm eink-bordered bg-base-100 h-8 min-h-8 min-w-0 max-w-full rounded-lg text-xs'
-                  >
-                    {!hasEmptyOpt && (
-                      <option value=''>
-                        {group.key === 'format' ? _('All Formats') : group.label}
-                      </option>
-                    )}
-                    {group.options.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.count != null ? `${opt.label} (${opt.count})` : opt.label}
-                      </option>
-                    ))}
-                  </select>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Pass-Through / Multi-Source Group Chips + Sub-Source Picker */}
-          {showSubSourcePicker && exploreCatalog && (
-            <div className='flex flex-col gap-2 pt-0.5'>
-              {groupOptions.length > 0 && (
-                <div className='no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5'>
-                  <button
-                    type='button'
-                    onClick={() => handleSelectGroup('')}
-                    aria-pressed={selectedGroup === ''}
-                    className={clsx(
-                      'shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
-                      selectedGroup === ''
-                        ? 'border-primary not-eink:bg-primary not-eink:text-primary-content eink-contrast'
-                        : 'eink-bordered border-base-300 bg-base-100 hover:bg-base-200 text-base-content',
-                    )}
-                  >
-                    {_('All')}
-                  </button>
-                  {groupOptions.map((grp) => {
-                    const isActive = selectedGroup === grp.value;
-                    return (
-                      <button
-                        key={grp.value}
-                        type='button'
-                        onClick={() => handleSelectGroup(grp.value)}
-                        aria-pressed={isActive}
-                        className={clsx(
-                          'shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
-                          isActive
-                            ? 'border-primary not-eink:bg-primary not-eink:text-primary-content eink-contrast'
-                            : 'eink-bordered border-base-300 bg-base-100 hover:bg-base-200 text-base-content',
-                        )}
-                      >
-                        {grp.count != null ? `${grp.label} (${grp.count})` : grp.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
-              <div className='flex flex-wrap items-center gap-2'>
-                <input
-                  type='text'
-                  value={sourceSearchInput}
-                  onChange={(e) => setSourceSearchInput(e.target.value)}
-                  placeholder={_('Filter sources…')}
-                  aria-label={_('Filter sources…')}
-                  spellCheck='false'
-                  className='input input-bordered input-sm eink-bordered bg-base-100 h-8 min-h-8 w-32 min-w-0 shrink-0 rounded-lg text-xs sm:w-44'
-                />
-                <select
-                  aria-label={_('Explore source')}
-                  value={activeSubSourceId}
-                  onChange={(e) => handleSelectSubSource(e.target.value)}
-                  className='select select-bordered select-sm eink-bordered bg-base-100 h-8 min-h-8 w-full min-w-0 max-w-full flex-1 rounded-lg text-xs sm:w-auto sm:min-w-[10rem] sm:max-w-xs'
-                >
-                  {filteredSubSources.map((src) => (
-                    <option key={src.id} value={src.id}>
-                      {src.group ? `${src.name} (${src.group})` : src.name}
-                    </option>
-                  ))}
-                  {activeSubSource &&
-                    !filteredSubSources.some((s) => s.id === activeSubSource.id) && (
-                      <option value={activeSubSource.id}>{activeSubSource.name}</option>
-                    )}
-                </select>
-
-                {activeSubSource?.hasKinds && (
-                  <button
-                    type='button'
-                    onClick={() => void fetchKindsForSubSource(activeSubSource, true)}
-                    disabled={kindsLoading}
-                    aria-label={_('Refresh')}
-                    title={_('Refresh')}
-                    className='btn btn-ghost btn-sm eink-bordered border-base-300 h-8 min-h-8 gap-1 rounded-lg border px-2 text-xs'
-                  >
-                    <MdRefresh
-                      aria-hidden='true'
-                      className={clsx('h-4 w-4', kindsLoading && 'animate-spin')}
-                    />
-                    <span className='hidden sm:inline'>{_('Refresh')}</span>
-                  </button>
-                )}
-
-                {showKindsSection && (
-                  <button
-                    type='button'
-                    onClick={() => setKindsExpanded((v) => !v)}
-                    aria-expanded={kindsExpanded}
-                    className='btn btn-ghost btn-sm eink-bordered border-base-300 h-8 min-h-8 gap-1 rounded-lg border px-2 text-xs'
-                  >
-                    <span>{kindsExpanded ? _('Hide categories') : _('Show categories')}</span>
-                    {kindsExpanded ? (
-                      <MdExpandLess aria-hidden='true' className='h-4 w-4' />
-                    ) : (
-                      <MdExpandMore aria-hidden='true' className='h-4 w-4' />
-                    )}
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* ExploreKindGrid Panel */}
-          {showKindsSection && kindsExpanded && (
-            <div className='border-base-300/60 bg-base-100/70 max-h-[28dvh] overflow-y-auto rounded-xl border p-2 sm:max-h-52'>
-              {kindsLoading && currentKinds.length === 0 ? (
-                <div className='text-base-content/65 flex items-center justify-center gap-2 py-3 text-xs'>
-                  <span className='loading loading-spinner loading-xs' aria-hidden='true' />
-                  <span>{_('Loading…')}</span>
-                </div>
-              ) : kindsError && currentKinds.length === 0 ? (
-                <div className='flex items-center justify-between gap-2 px-1 py-1.5 text-xs'>
-                  <span className='text-error truncate'>{kindsError}</span>
-                  {activeSubSource && (
-                    <button
-                      type='button'
-                      onClick={() => void fetchKindsForSubSource(activeSubSource, true)}
-                      className='btn btn-outline btn-xs shrink-0 rounded-lg'
-                    >
-                      {_('Retry')}
-                    </button>
-                  )}
-                </div>
-              ) : currentKinds.length === 0 ? (
-                <p className='text-base-content/60 py-2 text-center text-xs'>
-                  {_('No explore categories available.')}
-                </p>
-              ) : (
-                <ExploreKindGrid
-                  kinds={currentKinds}
-                  selectedKindId={selectedKindId}
-                  values={displayKindValues}
-                  busyKindId={busyActionKindId}
-                  onSelectUrlKind={handleSelectUrlKind}
-                  onRunAction={handleRunExploreAction}
-                />
-              )}
-              {actionMessage && (
-                <p role='status' className='text-base-content/70 mt-1.5 px-1 text-xs'>
-                  {actionMessage}
-                </p>
-              )}
-            </div>
-          )}
         </div>
       )}
 
-      {/* Content */}
+      {/* Results View Compact Header Bar (Back + Active Filters + Single Sort Button) */}
+      {isResultsView && !missingExplicitExternalSource && !waitingForExplicitExternalSource && (
+        <div
+          data-testid='catalog-results-bar'
+          className='border-base-300/70 bg-base-100 shrink-0 border-b px-3 py-2 sm:px-5'
+        >
+          <div className='mx-auto flex w-full max-w-6xl flex-col gap-2'>
+            <div className='flex flex-wrap items-center justify-between gap-2'>
+              <div className='flex min-w-0 flex-1 flex-wrap items-center gap-1.5'>
+                {(isExternalSelected || hasPrimaryFacets) && (
+                  <button
+                    type='button'
+                    onClick={handleBackToDiscovery}
+                    className={clsx(
+                      'eink-bordered border-base-300 bg-base-100 hover:bg-base-200/80 text-base-content',
+                      'inline-flex h-8 min-h-8 shrink-0 items-center gap-1 rounded-full border px-2.5 text-xs font-medium transition-colors',
+                    )}
+                  >
+                    <IoChevronBack aria-hidden='true' className='h-3.5 w-3.5 shrink-0' />
+                    <span>
+                      {isExternalSelected ? _('Back to Discover') : _('Back to Categories')}
+                    </span>
+                  </button>
+                )}
+
+                {!isExternalSelected && selectedShelf && (
+                  <button
+                    type='button'
+                    onClick={() => setSelectedShelf(null)}
+                    className='border-primary/40 bg-primary/10 text-primary inline-flex h-7 max-w-44 items-center gap-1 rounded-full border px-2.5 text-xs font-medium'
+                  >
+                    <span className='truncate'>
+                      {_('Category')}: {selectedShelf}
+                    </span>
+                    <MdClose aria-hidden='true' className='h-3.5 w-3.5 shrink-0' />
+                  </button>
+                )}
+
+                {!isExternalSelected && selectedTag && (
+                  <button
+                    type='button'
+                    onClick={() => setSelectedTag(null)}
+                    className='border-primary/40 bg-primary/10 text-primary inline-flex h-7 max-w-44 items-center gap-1 rounded-full border px-2.5 text-xs font-medium'
+                  >
+                    <span className='truncate'>
+                      {_('Tag')}: {selectedTag}
+                    </span>
+                    <MdClose aria-hidden='true' className='h-3.5 w-3.5 shrink-0' />
+                  </button>
+                )}
+
+                {!isExternalSelected && hasPrimaryFacets && (
+                  <button
+                    type='button'
+                    aria-expanded={showPrimaryFacetDrawer}
+                    onClick={() => setShowPrimaryFacetDrawer((v) => !v)}
+                    className={clsx(
+                      'eink-bordered border-base-300 inline-flex h-7 min-h-7 items-center gap-1 rounded-full border px-2.5 text-xs font-medium transition-colors',
+                      showPrimaryFacetDrawer
+                        ? 'border-primary bg-primary/10 text-primary'
+                        : 'bg-base-100 hover:bg-base-200 text-base-content/80',
+                    )}
+                  >
+                    <MdFilterList aria-hidden='true' className='h-3.5 w-3.5' />
+                    <span>{_('Filters')}</span>
+                  </button>
+                )}
+
+                {isExternalSelected && activeExternalExplore && !appliedQuery && (
+                  <span className='border-primary/40 bg-primary/10 text-primary inline-flex h-7 max-w-56 items-center gap-1 rounded-full border px-2.5 text-xs font-medium'>
+                    <span className='truncate'>
+                      {activeExternalExplore.source.name} ·{' '}
+                      {activeExternalExplore.kind.displayName || activeExternalExplore.kind.title}
+                    </span>
+                  </span>
+                )}
+
+                {isExternalSelected && appliedQuery && (
+                  <span className='border-primary/40 bg-primary/10 text-primary inline-flex h-7 max-w-56 items-center gap-1 rounded-full border px-2.5 text-xs font-medium'>
+                    <span className='truncate'>
+                      {[searchScopeChannel?.name, searchScopeFormat, appliedQuery]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
+                  </span>
+                )}
+
+                {isExternalSelected &&
+                  activeExternalExplore &&
+                  !appliedQuery &&
+                  activeExploreHasActions && (
+                    <button
+                      type='button'
+                      aria-expanded={showExternalActionDrawer}
+                      onClick={() => setShowExternalActionDrawer((v) => !v)}
+                      className={clsx(
+                        'eink-bordered border-base-300 inline-flex h-7 min-h-7 items-center gap-1 rounded-full border px-2.5 text-xs font-medium transition-colors',
+                        showExternalActionDrawer
+                          ? 'border-primary bg-primary/10 text-primary'
+                          : 'bg-base-100 hover:bg-base-200 text-base-content/80',
+                      )}
+                    >
+                      <MdFilterList aria-hidden='true' className='h-3.5 w-3.5' />
+                      <span>{_('Filters')}</span>
+                    </button>
+                  )}
+
+                {!loading && !error && (
+                  <span className='text-base-content/60 text-xs tabular-nums'>
+                    {_('{{count}} book(s)', { count: Math.max(total, resolvedRows.length) })}
+                  </span>
+                )}
+              </div>
+
+              {isExternalSelected ? (
+                <SortMenu
+                  options={externalSortOptions}
+                  value={externalSortBy}
+                  ascending={externalSortAsc}
+                  onChange={(nextBy, nextAsc) => {
+                    setExternalSortBy(nextBy);
+                    setExternalSortAsc(nextAsc);
+                  }}
+                  ariaLabel={_('Sort by')}
+                />
+              ) : (
+                <SortMenu
+                  options={primarySortOptions}
+                  value={primarySortBy}
+                  ascending={primarySortAsc}
+                  onChange={(nextBy, nextAsc) => {
+                    setPrimarySortBy(nextBy);
+                    setPrimarySortAsc(nextAsc);
+                  }}
+                  ariaLabel={_('Sort by')}
+                />
+              )}
+            </div>
+
+            {!isExternalSelected && showPrimaryFacetDrawer && (
+              <div className='max-h-[34dvh] overflow-y-auto pt-1'>
+                {renderPrimaryDiscoverySections()}
+              </div>
+            )}
+
+            {isExternalSelected &&
+              activeExternalExplore &&
+              !appliedQuery &&
+              showExternalActionDrawer && (
+                <div className='border-base-300/60 bg-base-200/35 max-h-[30dvh] overflow-y-auto rounded-xl border p-2.5'>
+                  {renderExploreSourceBody(activeExternalExplore.source)}
+                </div>
+              )}
+
+            {actionMessage && (
+              <p role='status' className='text-base-content/70 text-xs'>
+                {actionMessage}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Main Content Area: Discovery Bubble Hub OR Book Results Gallery */}
       <main
         ref={scrollContainerRef}
-        className='min-h-0 flex-1 overflow-y-auto p-4 sm:p-5'
+        className='min-h-0 flex-1 overflow-y-auto px-3 py-3 sm:px-5 sm:py-4'
         style={getHorizontalInsetStyle(safeAreaInsets, isIPhoneDuo)}
       >
         {missingExplicitExternalSource ? (
@@ -1820,7 +1961,8 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
             </button>
           </div>
         ) : waitingForExplicitExternalSource ||
-          ((loading || catalogLoading) && resolvedRows.length === 0) ? (
+          catalogLoading ||
+          (isResultsView && loading && resolvedRows.length === 0) ? (
           <div className='flex min-h-48 flex-col items-center justify-center gap-3 text-center'>
             <span className='loading loading-spinner loading-md' aria-hidden='true' />
             <p className='text-base-content/65 text-sm'>{_('Loading BookRoom library…')}</p>
@@ -1843,8 +1985,6 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
                 onClick={() => {
                   if (!catalogResolved) {
                     setCatalogReloadNonce((n) => n + 1);
-                  } else if (kindsError && activeSubSource) {
-                    void fetchKindsForSubSource(activeSubSource, true);
                   } else {
                     setBooksReloadNonce((n) => n + 1);
                   }
@@ -1855,7 +1995,7 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
               </button>
             </div>
           </div>
-        ) : isSearchOnlyExternalCatalog ? (
+        ) : isSearchOnlyEmptyExternal ? (
           <div className='flex min-h-48 flex-col items-center justify-center gap-3 text-center'>
             <FaSearch aria-hidden='true' className='text-base-content/40 h-8 w-8' />
             <div className='space-y-1'>
@@ -1874,27 +2014,339 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
               {_('Back to Library')}
             </button>
           </div>
+        ) : !isResultsView ? (
+          /* Discovery View (Bubbles Only — NO Books Rendered Until Clicked) */
+          <div
+            data-testid='catalog-discovery-view'
+            className='mx-auto flex w-full max-w-6xl flex-col gap-3'
+          >
+            {!isExternalSelected ? (
+              <>
+                {renderPrimaryDiscoverySections()}
+                <div className='text-base-content/60 flex flex-col items-center justify-center gap-2 px-4 py-5 text-center'>
+                  <PiBooks aria-hidden='true' className='text-base-content/35 h-8 w-8' />
+                  <p className='max-w-md text-xs sm:text-sm'>
+                    {_('Select a category or tag above to view books, or search from the top bar.')}
+                  </p>
+                  <button
+                    type='button'
+                    onClick={() => setShowAllPrimaryBooks(true)}
+                    className='btn btn-outline btn-sm eink-bordered h-8 min-h-8 rounded-full px-3.5 text-xs font-medium'
+                  >
+                    {_('Browse All Books')}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                {/* 1. 【聚合搜索源】 */}
+                {catalogChannels.length > 0 && (
+                  <ChipSection
+                    title={_('Aggregated Search Sources')}
+                    count={catalogChannels.length + 1}
+                    storageKey={`bookroom:catalog:ext:collapse:${selectedSourceId}:aggregator`}
+                    data-testid='catalog-section-aggregator'
+                  >
+                    <ChipGroup aria-label={_('Aggregated Search Sources')}>
+                      <ChipButton
+                        label={_('All')}
+                        selected={searchScopeChannel === null && !searchScopeFormat}
+                        onClick={() => handleSelectCatalogScopeBubble(null, '')}
+                      />
+                      {catalogChannels.map((ch) => {
+                        const callable = isSubSourceCallable(ch);
+                        const isPaused = ch.status === 'paused';
+                        const isSelected = searchScopeChannel?.id === ch.id && !searchScopeFormat;
+                        return (
+                          <ChipButton
+                            key={ch.id}
+                            label={ch.name}
+                            selected={isSelected}
+                            disabled={!callable}
+                            variant={!callable || isPaused ? 'muted' : 'default'}
+                            title={ch.disabledReason || ch.description || ch.name}
+                            trailing={
+                              isPaused ? (
+                                <span
+                                  aria-hidden='true'
+                                  className='bg-warning inline-block h-1.5 w-1.5 rounded-full'
+                                />
+                              ) : undefined
+                            }
+                            onClick={() => handleSelectCatalogScopeBubble(ch, '')}
+                          />
+                        );
+                      })}
+                    </ChipGroup>
+                  </ChipSection>
+                )}
+
+                {/* 2. 【UAA】 */}
+                {(uaaExploreSource || uaaChannel) && (
+                  <ChipSection
+                    title={uaaExploreSource?.name || uaaChannel?.name || 'UAA'}
+                    count={
+                      uaaExploreSource
+                        ? countBrowsableKinds(
+                            kindsBySource.get(uaaExploreSource.id) ?? uaaExploreSource.kinds,
+                          )
+                        : UAA_FORMAT_BUBBLES.length + 1
+                    }
+                    collapsed={
+                      uaaExploreSource ? Boolean(collapsedBySource[uaaExploreSource.id]) : undefined
+                    }
+                    onCollapsedChange={
+                      uaaExploreSource
+                        ? (next) => handleToggleExploreSourceCollapse(uaaExploreSource, next)
+                        : undefined
+                    }
+                    storageKey={
+                      uaaExploreSource
+                        ? undefined
+                        : `bookroom:catalog:ext:collapse:${selectedSourceId}:uaa`
+                    }
+                    data-testid='catalog-section-uaa'
+                    headerActions={
+                      uaaExploreSource?.hasKinds ? (
+                        <button
+                          type='button'
+                          aria-label={_('Refresh')}
+                          title={_('Refresh')}
+                          disabled={kindsLoadingBySource.has(uaaExploreSource.id)}
+                          onClick={() => void fetchKindsForSubSource(uaaExploreSource, true)}
+                          className='btn btn-ghost btn-xs h-7 min-h-7 w-7 rounded-full p-0'
+                        >
+                          <MdRefresh
+                            aria-hidden='true'
+                            className={clsx(
+                              'h-4 w-4',
+                              kindsLoadingBySource.has(uaaExploreSource.id) && 'animate-spin',
+                            )}
+                          />
+                        </button>
+                      ) : undefined
+                    }
+                  >
+                    {uaaExploreSource ? (
+                      renderExploreSourceBody(uaaExploreSource)
+                    ) : (
+                      <ChipGroup aria-label={uaaChannel?.name || 'UAA'}>
+                        <ChipButton
+                          label={_('All Categories')}
+                          selected={searchScopeChannel?.id === uaaChannel!.id && !searchScopeFormat}
+                          disabled={!isSubSourceCallable(uaaChannel!)}
+                          variant={isSubSourceCallable(uaaChannel!) ? 'default' : 'muted'}
+                          onClick={() => handleSelectCatalogScopeBubble(uaaChannel!, '')}
+                        />
+                        {UAA_FORMAT_BUBBLES.map((fmt) => (
+                          <ChipButton
+                            key={fmt}
+                            label={fmt}
+                            selected={
+                              searchScopeChannel?.id === uaaChannel!.id && searchScopeFormat === fmt
+                            }
+                            disabled={!isSubSourceCallable(uaaChannel!)}
+                            variant={isSubSourceCallable(uaaChannel!) ? 'default' : 'muted'}
+                            onClick={() => handleSelectCatalogScopeBubble(uaaChannel!, fmt)}
+                          />
+                        ))}
+                      </ChipGroup>
+                    )}
+                  </ChipSection>
+                )}
+
+                {/* 3. 【ZLIB】 */}
+                {(zlibExploreSource || zlibChannel) && (
+                  <ChipSection
+                    title={zlibExploreSource?.name || 'ZLIB'}
+                    badge={
+                      zlibChannel && zlibChannel.name !== 'ZLIB' ? (
+                        <span className='badge badge-ghost badge-xs text-base-content/60'>
+                          {zlibChannel.name}
+                        </span>
+                      ) : undefined
+                    }
+                    count={
+                      zlibExploreSource
+                        ? countBrowsableKinds(
+                            kindsBySource.get(zlibExploreSource.id) ?? zlibExploreSource.kinds,
+                          )
+                        : ZLIB_FORMAT_BUBBLES.length + 1
+                    }
+                    collapsed={
+                      zlibExploreSource
+                        ? Boolean(collapsedBySource[zlibExploreSource.id])
+                        : undefined
+                    }
+                    onCollapsedChange={
+                      zlibExploreSource
+                        ? (next) => handleToggleExploreSourceCollapse(zlibExploreSource, next)
+                        : undefined
+                    }
+                    storageKey={
+                      zlibExploreSource
+                        ? undefined
+                        : `bookroom:catalog:ext:collapse:${selectedSourceId}:zlib`
+                    }
+                    data-testid='catalog-section-zlib'
+                    headerActions={
+                      zlibExploreSource?.hasKinds ? (
+                        <button
+                          type='button'
+                          aria-label={_('Refresh')}
+                          title={_('Refresh')}
+                          disabled={kindsLoadingBySource.has(zlibExploreSource.id)}
+                          onClick={() => void fetchKindsForSubSource(zlibExploreSource, true)}
+                          className='btn btn-ghost btn-xs h-7 min-h-7 w-7 rounded-full p-0'
+                        >
+                          <MdRefresh
+                            aria-hidden='true'
+                            className={clsx(
+                              'h-4 w-4',
+                              kindsLoadingBySource.has(zlibExploreSource.id) && 'animate-spin',
+                            )}
+                          />
+                        </button>
+                      ) : undefined
+                    }
+                  >
+                    {zlibExploreSource ? (
+                      renderExploreSourceBody(zlibExploreSource)
+                    ) : (
+                      <ChipGroup aria-label='ZLIB'>
+                        <ChipButton
+                          label={_('All Formats')}
+                          selected={
+                            searchScopeChannel?.id === zlibChannel!.id && !searchScopeFormat
+                          }
+                          disabled={!isSubSourceCallable(zlibChannel!)}
+                          variant={isSubSourceCallable(zlibChannel!) ? 'default' : 'muted'}
+                          onClick={() => handleSelectCatalogScopeBubble(zlibChannel!, '')}
+                        />
+                        {ZLIB_FORMAT_BUBBLES.map((fmt) => (
+                          <ChipButton
+                            key={fmt}
+                            label={fmt}
+                            selected={
+                              searchScopeChannel?.id === zlibChannel!.id &&
+                              searchScopeFormat === fmt
+                            }
+                            disabled={!isSubSourceCallable(zlibChannel!)}
+                            variant={isSubSourceCallable(zlibChannel!) ? 'default' : 'muted'}
+                            onClick={() => handleSelectCatalogScopeBubble(zlibChannel!, fmt)}
+                          />
+                        ))}
+                      </ChipGroup>
+                    )}
+                  </ChipSection>
+                )}
+
+                {/* Optional source-group filter pills when multiple Legado groups exist */}
+                {sourceGroupOptions.length > 1 && (
+                  <ChipGroup aria-label={_('Book Source')} className='px-0.5'>
+                    <ChipButton
+                      label={_('All')}
+                      count={bookSourceSections.length}
+                      selected={selectedSourceGroup === ''}
+                      onClick={() => setSelectedSourceGroup('')}
+                    />
+                    {sourceGroupOptions.map((grp) => (
+                      <ChipButton
+                        key={grp.value}
+                        label={grp.label}
+                        count={grp.count}
+                        selected={selectedSourceGroup === grp.value}
+                        onClick={() =>
+                          setSelectedSourceGroup(selectedSourceGroup === grp.value ? '' : grp.value)
+                        }
+                      />
+                    ))}
+                  </ChipGroup>
+                )}
+
+                {/* 4. 【阅读书源 · <书源名>】 — each Legado / SDK explore source as an independent collapsible section */}
+                {filteredBookSourceSections.map((src) => {
+                  const loadedKinds = kindsBySource.get(src.id) ?? src.kinds;
+                  const isCollapsed = Boolean(collapsedBySource[src.id]);
+                  const isLoadingKinds = kindsLoadingBySource.has(src.id);
+                  const badgeText =
+                    src.kind === 'legado'
+                      ? src.group
+                        ? `${_('Book Source')} · ${src.group}`
+                        : _('Book Source')
+                      : src.group;
+                  return (
+                    <ChipSection
+                      key={src.id}
+                      title={src.name}
+                      badge={
+                        badgeText ? (
+                          <span className='badge badge-ghost badge-xs text-base-content/60 max-w-28 truncate'>
+                            {badgeText}
+                          </span>
+                        ) : undefined
+                      }
+                      count={countBrowsableKinds(loadedKinds)}
+                      collapsed={isCollapsed}
+                      onCollapsedChange={(next) => handleToggleExploreSourceCollapse(src, next)}
+                      data-testid={`catalog-section-source-${src.id}`}
+                      headerActions={
+                        src.hasKinds ? (
+                          <button
+                            type='button'
+                            aria-label={`${_('Refresh')} ${src.name}`}
+                            title={_('Refresh')}
+                            disabled={isLoadingKinds}
+                            onClick={() => void fetchKindsForSubSource(src, true)}
+                            className='btn btn-ghost btn-xs h-7 min-h-7 w-7 rounded-full p-0'
+                          >
+                            <MdRefresh
+                              aria-hidden='true'
+                              className={clsx('h-4 w-4', isLoadingKinds && 'animate-spin')}
+                            />
+                          </button>
+                        ) : undefined
+                      }
+                    >
+                      {renderExploreSourceBody(src)}
+                    </ChipSection>
+                  );
+                })}
+
+                {actionMessage && (
+                  <p role='status' className='text-base-content/70 px-1 text-xs'>
+                    {actionMessage}
+                  </p>
+                )}
+
+                <div className='text-base-content/55 flex flex-col items-center justify-center gap-1.5 px-4 py-4 text-center'>
+                  <p className='max-w-md text-xs'>
+                    {_(
+                      'Select a source bubble above to browse books, or enter a keyword in the top search bar.',
+                    )}
+                  </p>
+                </div>
+              </>
+            )}
+          </div>
         ) : resolvedRows.length === 0 ? (
           <div className='flex min-h-48 flex-col items-center justify-center gap-3 text-center'>
             <PiBooks aria-hidden='true' className='text-base-content/40 h-10 w-10' />
             <p className='text-base-content/70 text-sm'>
-              {missingPassthroughKind
-                ? _('Select a category to browse books.')
-                : hasFilters
-                  ? _('No matching books found in BookRoom library.')
-                  : _('The BookRoom library has no books yet.')}
+              {_('No matching books found in BookRoom library.')}
             </p>
-            {hasFilters && (
+            {(isExternalSelected || hasPrimaryFacets) && (
               <button
                 type='button'
-                onClick={handleClearFilters}
-                className='btn btn-outline btn-sm rounded-lg'
+                onClick={handleBackToDiscovery}
+                className='btn btn-outline btn-sm rounded-full px-4'
               >
-                {_('Clear filters')}
+                {isExternalSelected ? _('Back to Discover') : _('Clear filters')}
               </button>
             )}
           </div>
         ) : (
+          /* Book Results Gallery */
           <>
             <div className='mx-auto grid max-w-6xl grid-cols-1 gap-3 md:grid-cols-2'>
               {resolvedRows.map(({ item, book, shelfName }, index) => (
@@ -2000,9 +2452,20 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
                 <button
                   type='button'
                   onClick={handleLoadMore}
-                  className='btn btn-outline btn-xs eink-bordered rounded-lg'
+                  className='btn btn-outline btn-xs rounded-lg'
                 >
                   {_('Retry')}
+                </button>
+              </div>
+            )}
+            {nextCursor && !loadingMore && !loadMoreError && (
+              <div className='flex justify-center pt-3 pb-2'>
+                <button
+                  type='button'
+                  onClick={handleLoadMore}
+                  className='btn btn-outline btn-sm rounded-lg'
+                >
+                  {_('Load more')}
                 </button>
               </div>
             )}
@@ -2010,45 +2473,10 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
         )}
       </main>
 
-      {/* Footer Pagination */}
-      {!missingExplicitExternalSource &&
-        !waitingForExplicitExternalSource &&
-        !isSearchOnlyExternalCatalog && (
-        <footer
-          className='border-base-300 bg-base-100 flex shrink-0 flex-wrap items-center justify-between gap-2 border-t px-4 py-3 text-xs sm:px-5'
-          style={{
-            paddingBottom: `${(safeAreaInsets?.bottom || 0) + 12}px`,
-            ...getHorizontalInsetStyle(safeAreaInsets, isIPhoneDuo),
-          }}
-        >
-          <span className='text-base-content/65 tabular-nums'>
-            {resolvedRows.length > 0
-              ? _('Showing {{shown}} of {{total}} books', {
-                  shown: resolvedRows.length,
-                  total: Math.max(total, resolvedRows.length),
-                })
-              : _('Add books to a shelf to sync them to this device.')}
-          </span>
-          {nextCursor && (
-            <button
-              type='button'
-              onClick={handleLoadMore}
-              disabled={loadingMore}
-              className='btn btn-outline btn-sm eink-bordered h-8 min-h-8 rounded-lg px-3 text-xs font-medium'
-            >
-              {loadingMore ? (
-                <>
-                  <span className='loading loading-spinner loading-xs' aria-hidden='true' />
-                  <span>{_('Loading more…')}</span>
-                </>
-              ) : loadMoreError ? (
-                _('Retry')
-              ) : (
-                _('Load more')
-              )}
-            </button>
-          )}
-        </footer>
+      {openingBook && (
+        <div className='fixed inset-0 z-50 flex items-center justify-center'>
+          <Spinner loading />
+        </div>
       )}
 
       {showDetailsBook && (
@@ -2083,12 +2511,6 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
             onConfirm={() => setShelfBook(null)}
           />
         </ModalPortal>
-      )}
-
-      {openingBook && (
-        <div className='fixed inset-0 z-50 flex items-center justify-center'>
-          <Spinner loading />
-        </div>
       )}
 
       <Toast />

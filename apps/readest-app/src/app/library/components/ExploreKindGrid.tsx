@@ -5,11 +5,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { MdCheck, MdChevronRight, MdContentCopy, MdErrorOutline, MdRefresh } from 'react-icons/md';
 
 import { useTranslation } from '@/hooks/useTranslation';
-import {
-  calculateExploreKindRows,
-  type ExploreKind,
-  type ExploreKindSpan,
-} from '@/services/bookroom/exploreClient';
+import type { ExploreKind } from '@/services/bookroom/exploreClient';
 
 export interface ExploreKindGridProps {
   kinds: ExploreKind[];
@@ -19,17 +15,10 @@ export interface ExploreKindGridProps {
   busyKindId?: string | null;
   onSelectUrlKind: (kind: ExploreKind) => void;
   onRunAction?: (kind: ExploreKind, newValue?: string) => void | Promise<void>;
+  /** Optional retry callback invoked from expanded error bubbles (e.g. refresh source kinds). */
+  onRetry?: () => void;
   className?: string;
 }
-
-const COL_SPAN_CLASS: Record<number, string> = {
-  1: 'col-span-1 sm:col-span-1',
-  2: 'col-span-1 sm:col-span-2',
-  3: 'col-span-1 sm:col-span-3',
-  4: 'col-span-2 sm:col-span-4',
-  5: 'col-span-2 sm:col-span-5',
-  6: 'col-span-2 sm:col-span-6',
-};
 
 const TEXT_ACTION_DEBOUNCE_MS = 500;
 
@@ -166,7 +155,7 @@ const TextKindItem: React.FC<TextKindItemProps> = ({
       spellCheck='false'
       className={clsx(
         'input input-bordered input-sm eink-bordered bg-base-100 text-base-content',
-        'placeholder:text-base-content/45 h-9 min-h-9 w-full min-w-0 rounded-xl px-2.5 text-xs',
+        'placeholder:text-base-content/45 h-8 min-h-8 w-[calc(50%-0.375rem)] max-w-[calc(50%-0.375rem)] min-w-0 shrink-0 rounded-full px-3 text-xs sm:w-44 sm:max-w-[14rem]',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50',
       )}
     />
@@ -224,11 +213,11 @@ const ToggleKindItem: React.FC<ToggleKindItemProps> = ({
       aria-label={displayText}
       className={clsx(
         'eink-bordered border-base-300 bg-base-200/70 hover:bg-base-200 text-base-content',
-        'flex h-9 min-h-9 w-full min-w-0 items-center justify-between gap-1 rounded-xl border px-2 text-xs font-medium transition-colors sm:px-2.5',
+        'inline-flex h-8 min-h-8 max-w-[calc(50%-0.375rem)] shrink-0 items-center gap-1 rounded-full border px-2.5 text-xs font-medium transition-colors sm:max-w-[14rem] sm:px-3',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-55',
       )}
     >
-      <span className='min-w-0 flex-1 truncate text-center'>{displayText}</span>
+      <span className='min-w-0 truncate'>{displayText}</span>
       {busy ? (
         <span className='loading loading-spinner loading-xs shrink-0' aria-hidden='true' />
       ) : (
@@ -273,14 +262,12 @@ const SelectKindItem: React.FC<SelectKindItemProps> = ({
     <div
       className={clsx(
         'eink-bordered border-base-300 bg-base-100 text-base-content',
-        'flex h-9 min-h-9 w-full min-w-0 items-center gap-1 rounded-xl border px-1.5 text-xs sm:px-2',
+        'inline-flex h-8 min-h-8 max-w-[calc(50%-0.375rem)] shrink-0 items-center gap-1 rounded-full border px-2.5 text-xs sm:max-w-[14rem]',
         'focus-within:ring-2 focus-within:ring-primary/50',
       )}
     >
       {label && (
-        <span className='text-base-content/60 max-w-[45%] shrink-0 truncate text-[11px]'>
-          {label}
-        </span>
+        <span className='text-base-content/60 max-w-16 shrink-0 truncate text-[11px]'>{label}</span>
       )}
       <select
         aria-label={label || kind.title}
@@ -291,7 +278,7 @@ const SelectKindItem: React.FC<SelectKindItemProps> = ({
           setSelected(nextValue);
           onSelect(kind, nextValue);
         }}
-        className='min-w-0 max-w-full flex-1 cursor-pointer bg-transparent py-1 text-xs font-medium outline-none disabled:cursor-default disabled:opacity-55'
+        className='min-w-0 max-w-full cursor-pointer bg-transparent py-0.5 text-xs font-medium outline-none disabled:cursor-default disabled:opacity-55'
       >
         {options.map((opt) => (
           <option key={opt} value={opt}>
@@ -303,6 +290,17 @@ const SelectKindItem: React.FC<SelectKindItemProps> = ({
   );
 };
 
+interface ExploreKindGroup {
+  key: string;
+  section?: ExploreKind;
+  items: ExploreKind[];
+}
+
+/**
+ * Renders Legado `exploreUrl` kinds as responsive bubble chips grouped by non-clickable
+ * gray section headers. Guarantees >= 2 bubbles per row on mobile viewports (`<= 480px`)
+ * via `inline-flex` + `max-w-[calc(50%-0.375rem)]` + `flex-wrap`.
+ */
 const ExploreKindGrid: React.FC<ExploreKindGridProps> = ({
   kinds,
   selectedKindId,
@@ -311,6 +309,7 @@ const ExploreKindGrid: React.FC<ExploreKindGridProps> = ({
   busyKindId = null,
   onSelectUrlKind,
   onRunAction,
+  onRetry,
   className,
 }) => {
   const _ = useTranslation();
@@ -330,32 +329,24 @@ const ExploreKindGrid: React.FC<ExploreKindGridProps> = ({
     setExpandedErrorId((prev) => (prev && kinds.some((k) => k.id === prev) ? prev : null));
   }, [kinds]);
 
-  const rows = useMemo<ExploreKindSpan[][]>(() => {
+  const groups = useMemo<ExploreKindGroup[]>(() => {
     if (!kinds.length) return [];
-    const originalByRef = new WeakMap<ExploreKind, ExploreKind>();
-    const layoutKinds = kinds.map((kind) => {
-      if (!isSectionExploreKind(kind)) {
-        originalByRef.set(kind, kind);
-        return kind;
+    const out: ExploreKindGroup[] = [];
+    let current: ExploreKindGroup | null = null;
+
+    kinds.forEach((kind, idx) => {
+      if (isSectionExploreKind(kind)) {
+        current = { key: `sec-${kind.id}-${idx}`, section: kind, items: [] };
+        out.push(current);
+        return;
       }
-      const normalized: ExploreKind = {
-        ...kind,
-        style: {
-          ...kind.style,
-          layout_wrapBefore: true,
-          layout_flexBasisPercent: 1,
-          span: 6,
-        },
-      };
-      originalByRef.set(normalized, kind);
-      return normalized;
+      if (!current) {
+        current = { key: `grp-top-${idx}`, items: [] };
+        out.push(current);
+      }
+      current.items.push(kind);
     });
-    return calculateExploreKindRows(layoutKinds, 6).map((row) =>
-      row.map(({ kind, span }) => ({
-        kind: originalByRef.get(kind) ?? kind,
-        span,
-      })),
-    );
+    return out;
   }, [kinds]);
 
   const handleCopyError = async (kindId: string, text: string) => {
@@ -369,63 +360,55 @@ const ExploreKindGrid: React.FC<ExploreKindGridProps> = ({
     }
   };
 
-  if (rows.length === 0) return null;
+  if (groups.length === 0) return null;
 
   return (
-    <div className={clsx('flex flex-col gap-1.5 sm:gap-2', className)}>
-      {rows.map((row, rowIndex) => {
+    <div className={clsx('flex w-full min-w-0 flex-col gap-2.5', className)}>
+      {groups.map((group) => {
         const expandedErrorKind =
-          row.find(({ kind }) => kind.id === expandedErrorId && Boolean(kind.error))?.kind ?? null;
+          group.items.find((kind) => kind.id === expandedErrorId && Boolean(kind.error)) ?? null;
 
         return (
-          <React.Fragment key={`row-${rowIndex}-${row[0]?.kind.id ?? rowIndex}`}>
-            <div className='grid grid-cols-2 gap-1.5 sm:grid-cols-6 sm:gap-2'>
-              {row.map(({ kind, span }, itemIdx) => {
-                const spanClass = COL_SPAN_CLASS[span] ?? 'col-span-2';
-                const label = getKindLabel(kind);
-                const resolvedValue = resolveKindInitialValue(kind, values);
-                const isBusy = busyKindId === kind.id;
+          <div key={group.key} className='flex min-w-0 flex-col gap-1.5'>
+            {group.section && (
+              <h4 className='text-base-content/55 border-base-300/60 flex min-w-0 items-center gap-1.5 border-b pb-1 text-[11px] font-semibold tracking-wide'>
+                <span className='truncate'>{getKindLabel(group.section)}</span>
+              </h4>
+            )}
 
-                if (kind.error) {
-                  const isExpanded = expandedErrorId === kind.id;
-                  return (
-                    <div key={`${kind.id}-${itemIdx}`} className={clsx(spanClass, 'min-w-0')}>
+            {group.items.length > 0 && (
+              <div className='flex w-full min-w-0 max-w-full flex-wrap items-center gap-1.5 sm:gap-2'>
+                {group.items.map((kind, itemIdx) => {
+                  const label = getKindLabel(kind);
+                  const resolvedValue = resolveKindInitialValue(kind, values);
+                  const isBusy = busyKindId === kind.id;
+                  const itemKey = `${kind.id}-${itemIdx}`;
+
+                  if (kind.error) {
+                    const isExpanded = expandedErrorId === kind.id;
+                    return (
                       <button
+                        key={itemKey}
                         type='button'
                         aria-expanded={isExpanded}
                         onClick={() => setExpandedErrorId(isExpanded ? null : kind.id)}
                         title={label || _('Error')}
                         className={clsx(
                           'eink-bordered border-error/50 bg-error/10 text-error hover:bg-error/15',
-                          'flex h-9 min-h-9 w-full min-w-0 items-center justify-center gap-1 rounded-xl border px-2 text-xs font-medium transition-colors',
+                          'inline-flex h-8 min-h-8 max-w-[calc(50%-0.375rem)] shrink-0 items-center gap-1 rounded-full border px-2.5 text-xs font-medium transition-colors sm:max-w-[14rem] sm:px-3',
                           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error/50',
                         )}
                       >
                         <MdErrorOutline aria-hidden='true' className='h-3.5 w-3.5 shrink-0' />
                         <span className='min-w-0 truncate'>{label || _('Error')}</span>
                       </button>
-                    </div>
-                  );
-                }
+                    );
+                  }
 
-                if (isSectionExploreKind(kind)) {
-                  return (
-                    <h4
-                      key={`${kind.id}-${itemIdx}`}
-                      className={clsx(
-                        spanClass,
-                        'border-base-300/80 text-primary flex min-w-0 items-center gap-2 border-b pt-1.5 pb-1 text-xs font-semibold tracking-wide',
-                      )}
-                    >
-                      <span className='truncate'>{label}</span>
-                    </h4>
-                  );
-                }
-
-                if (kind.type === 'text') {
-                  return (
-                    <div key={`${kind.id}-${itemIdx}`} className={clsx(spanClass, 'min-w-0')}>
+                  if (kind.type === 'text') {
+                    return (
                       <TextKindItem
+                        key={itemKey}
                         kind={kind}
                         label={label}
                         externalValue={resolvedValue}
@@ -434,14 +417,13 @@ const ExploreKindGrid: React.FC<ExploreKindGridProps> = ({
                           void onRunAction?.(k, val);
                         }}
                       />
-                    </div>
-                  );
-                }
+                    );
+                  }
 
-                if (kind.type === 'toggle') {
-                  return (
-                    <div key={`${kind.id}-${itemIdx}`} className={clsx(spanClass, 'min-w-0')}>
+                  if (kind.type === 'toggle') {
+                    return (
                       <ToggleKindItem
+                        key={itemKey}
                         kind={kind}
                         label={label}
                         externalValue={resolvedValue}
@@ -451,14 +433,13 @@ const ExploreKindGrid: React.FC<ExploreKindGridProps> = ({
                           void onRunAction?.(k, val);
                         }}
                       />
-                    </div>
-                  );
-                }
+                    );
+                  }
 
-                if (kind.type === 'select') {
-                  return (
-                    <div key={`${kind.id}-${itemIdx}`} className={clsx(spanClass, 'min-w-0')}>
+                  if (kind.type === 'select') {
+                    return (
                       <SelectKindItem
+                        key={itemKey}
                         kind={kind}
                         label={label}
                         externalValue={resolvedValue}
@@ -467,14 +448,13 @@ const ExploreKindGrid: React.FC<ExploreKindGridProps> = ({
                           void onRunAction?.(k, val);
                         }}
                       />
-                    </div>
-                  );
-                }
+                    );
+                  }
 
-                if (kind.type === 'button') {
-                  return (
-                    <div key={`${kind.id}-${itemIdx}`} className={clsx(spanClass, 'min-w-0')}>
+                  if (kind.type === 'button') {
+                    return (
                       <button
+                        key={itemKey}
                         type='button'
                         disabled={disabled || isBusy}
                         onClick={() => {
@@ -483,11 +463,11 @@ const ExploreKindGrid: React.FC<ExploreKindGridProps> = ({
                         title={label}
                         className={clsx(
                           'eink-bordered border-base-300 bg-base-200/70 hover:bg-base-200 text-base-content',
-                          'flex h-9 min-h-9 w-full min-w-0 items-center justify-between gap-1 rounded-xl border px-2 text-xs font-medium transition-colors sm:px-2.5',
+                          'inline-flex h-8 min-h-8 max-w-[calc(50%-0.375rem)] shrink-0 items-center gap-1 rounded-full border px-2.5 text-xs font-medium transition-colors sm:max-w-[14rem] sm:px-3',
                           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-55',
                         )}
                       >
-                        <span className='min-w-0 flex-1 truncate text-center'>{label}</span>
+                        <span className='min-w-0 truncate'>{label}</span>
                         {isBusy ? (
                           <span
                             className='loading loading-spinner loading-xs shrink-0'
@@ -496,38 +476,37 @@ const ExploreKindGrid: React.FC<ExploreKindGridProps> = ({
                         ) : (
                           <MdChevronRight
                             aria-hidden='true'
-                            className='text-base-content/50 h-4 w-4 shrink-0 rtl:rotate-180'
+                            className='text-base-content/50 h-3.5 w-3.5 shrink-0 rtl:rotate-180'
                           />
                         )}
                       </button>
-                    </div>
-                  );
-                }
+                    );
+                  }
 
-                // Default: type === 'url'
-                const isSelected = selectedKindId === kind.id;
-                return (
-                  <div key={`${kind.id}-${itemIdx}`} className={clsx(spanClass, 'min-w-0')}>
+                  // Default: clickable URL bubble
+                  const isSelected = selectedKindId === kind.id;
+                  return (
                     <button
+                      key={itemKey}
                       type='button'
                       disabled={disabled}
                       aria-pressed={isSelected}
                       onClick={() => onSelectUrlKind(kind)}
                       title={label}
                       className={clsx(
-                        'flex h-9 min-h-9 w-full min-w-0 items-center justify-center rounded-xl border px-2 text-xs font-medium transition-colors sm:px-2.5',
+                        'inline-flex h-8 min-h-8 max-w-[calc(50%-0.375rem)] shrink-0 items-center justify-center rounded-full border px-2.5 text-xs font-medium transition-colors sm:max-w-[14rem] sm:px-3 sm:text-[13px]',
                         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-55',
                         isSelected
                           ? 'border-primary not-eink:bg-primary not-eink:text-primary-content eink-contrast font-semibold shadow-xs'
-                          : 'eink-bordered border-base-300 bg-base-200/65 hover:bg-base-200 text-base-content',
+                          : 'eink-bordered border-base-300 bg-base-100 hover:bg-base-200/85 text-base-content',
                       )}
                     >
                       <span className='min-w-0 truncate'>{label}</span>
                     </button>
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+            )}
 
             {expandedErrorKind && expandedErrorKind.error && (
               <div
@@ -535,11 +514,21 @@ const ExploreKindGrid: React.FC<ExploreKindGridProps> = ({
                 aria-label={_('Error Details')}
                 className='eink-bordered border-error/40 bg-error/5 text-base-content rounded-xl border p-3 text-xs'
               >
-                <div className='mb-1.5 flex items-center justify-between gap-2'>
+                <div className='mb-1.5 flex flex-wrap items-center justify-between gap-2'>
                   <span className='text-error font-semibold'>
                     {getKindLabel(expandedErrorKind) || _('Error Details')}
                   </span>
                   <div className='flex items-center gap-1.5'>
+                    {onRetry && (
+                      <button
+                        type='button'
+                        onClick={onRetry}
+                        className='btn btn-outline btn-xs eink-bordered h-7 min-h-7 gap-1 rounded-lg px-2 text-xs'
+                      >
+                        <MdRefresh aria-hidden='true' className='h-3.5 w-3.5' />
+                        <span>{_('Retry')}</span>
+                      </button>
+                    )}
                     <button
                       type='button'
                       onClick={() =>
@@ -573,7 +562,7 @@ const ExploreKindGrid: React.FC<ExploreKindGridProps> = ({
                 </pre>
               </div>
             )}
-          </React.Fragment>
+          </div>
         );
       })}
     </div>

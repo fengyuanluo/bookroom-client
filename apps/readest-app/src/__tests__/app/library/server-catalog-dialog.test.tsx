@@ -144,11 +144,11 @@ describe('BookRoomCatalogBrowser', () => {
     expect(onOpenBook).toHaveBeenCalledWith(expect.objectContaining({ hash: 'b2' }));
   });
 
-  it('recovers from network errors via Retry and filters by format and sort', async () => {
+  it('recovers from network errors via Retry and switches sort via single SortMenu', async () => {
     h.listLibraryBooks
       .mockRejectedValueOnce(new Error('Server unreachable'))
       .mockResolvedValueOnce({ items: [makeItem('b1')], total: 1 })
-      .mockResolvedValueOnce({ items: [makeItem('p1', { format: 'PDF' })], total: 1 });
+      .mockResolvedValueOnce({ items: [makeItem('p1', { title: 'Alpha Book' })], total: 1 });
 
     render(
       <BookRoomCatalogBrowser onClose={vi.fn()} onAddToShelf={vi.fn()} onOpenBook={vi.fn()} />,
@@ -158,9 +158,12 @@ describe('BookRoomCatalogBrowser', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(screen.getByTestId('cover-b1')).toBeTruthy());
 
-    fireEvent.change(screen.getByLabelText('Filter by format'), { target: { value: 'PDF' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sort by' }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Title' }));
     await waitFor(() => expect(screen.getByTestId('cover-p1')).toBeTruthy());
-    expect(h.listLibraryBooks).toHaveBeenLastCalledWith(expect.objectContaining({ format: 'PDF' }));
+    expect(h.listLibraryBooks).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sort: 'title', order: 'asc' }),
+    );
   });
 
   it('automatically loads the next page when the bottom sentinel intersects', async () => {

@@ -257,4 +257,29 @@ describe('ExploreKindGrid', () => {
     });
     expect(onRunAction).not.toHaveBeenCalled();
   });
+
+  it('renders mobile-safe bubble chips and invokes onRetry from expanded error details', () => {
+    const onRetry = vi.fn();
+    const kinds: ExploreKind[] = [
+      { id: 'url-a', title: 'Fantasy', type: 'url' },
+      { id: 'err-a', title: 'Script failed', type: 'url', error: 'TypeError: boom' },
+    ];
+    render(
+      <ExploreKindGrid
+        kinds={kinds}
+        onSelectUrlKind={vi.fn()}
+        onRunAction={vi.fn()}
+        onRetry={onRetry}
+      />,
+    );
+
+    const chip = screen.getByRole('button', { name: 'Fantasy' });
+    expect(chip.className).toContain('inline-flex');
+    expect(chip.className).toContain('max-w-[calc(50%-0.375rem)]');
+    expect(chip.className).toContain('rounded-full');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Script failed' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
 });

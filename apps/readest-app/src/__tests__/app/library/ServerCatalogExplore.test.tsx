@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import BookRoomCatalogBrowser from '@/app/opds/components/BookRoomCatalogBrowser';
@@ -22,7 +22,10 @@ const h = vi.hoisted(() => ({
   runExploreAction: vi.fn(),
   listExploreBooks: vi.fn(),
   listLibraryBooks: vi.fn(),
+  listServerShelves: vi.fn(),
+  listServerTags: vi.fn(),
   listExternalBooks: vi.fn(),
+  listExternalSubSources: vi.fn(),
 }));
 
 vi.mock('next/navigation', () => ({
@@ -55,7 +58,7 @@ vi.mock('@/app/library/hooks/useOpenBook', () => ({
 vi.mock('@/hooks/useTranslation', () => ({
   useTranslation: () => (key: string, options?: Record<string, string | number>) => {
     if (!options) return key;
-    return key.replace(/{{(\w+)}}/g, (_match, name) => String(options[name] ?? ''));
+    return key.replace(/\{\{(\w+)\}\}/g, (_match, name) => String(options[name] ?? ''));
   },
 }));
 
@@ -83,6 +86,8 @@ vi.mock('@/services/bookroom/api', async (importOriginal) => {
   return {
     ...actual,
     listLibraryBooks: (...args: unknown[]) => h.listLibraryBooks(...args),
+    listServerShelves: (...args: unknown[]) => h.listServerShelves(...args),
+    listServerTags: (...args: unknown[]) => h.listServerTags(...args),
   };
 });
 
@@ -91,6 +96,7 @@ vi.mock('@/services/bookroom/externalClient', async (importOriginal) => {
   return {
     ...actual,
     listExternalBooks: (...args: unknown[]) => h.listExternalBooks(...args),
+    listExternalSubSources: (...args: unknown[]) => h.listExternalSubSources(...args),
   };
 });
 
@@ -116,13 +122,20 @@ const externalSearchSource: SearchSource = {
 };
 
 beforeEach(() => {
+  localStorage.clear();
   h.user = { id: 'u1', username: 'reader', isAdmin: false, createdAt: '' };
   h.getExploreCatalog.mockReset();
   h.getExploreKinds.mockReset();
   h.runExploreAction.mockReset();
   h.listExploreBooks.mockReset();
   h.listLibraryBooks.mockReset();
+  h.listServerShelves.mockReset();
+  h.listServerTags.mockReset();
   h.listExternalBooks.mockReset();
+  h.listExternalSubSources.mockReset();
+  h.listServerShelves.mockResolvedValue([]);
+  h.listServerTags.mockResolvedValue([]);
+  h.listExternalSubSources.mockResolvedValue({ items: [], total: 0 });
   useLibraryStore.getState().setLibrary([]);
   useSearchSourceStore.setState({ sources: [] });
 });
@@ -131,8 +144,8 @@ afterEach(() => {
   cleanup();
 });
 
-describe('BookRoomCatalogBrowser unified explore & infinite scroll', () => {
-  it('renders structured facet filters & quick chips in Library mode and supports Pass-Through Legado mode', async () => {
+describe('BookRoomCatalogBrowser unified bubble discovery & infinite scroll', () => {
+  it('renders collapsible Categories & Tags in Primary mode, fetches books only after clicking a bubble, supports Category+Tag AND + SortMenu, and switches to External Legado sections', async () => {
     useSearchSourceStore.setState({ sources: [externalSearchSource] });
 
     h.getExploreCatalog.mockImplementation(async (target: { kind: string }) => {
@@ -140,48 +153,22 @@ describe('BookRoomCatalogBrowser unified explore & infinite scroll', () => {
         return {
           protocolVersion: 1,
           mode: 'library',
-          sources: [
-            {
-              id: 'library',
-              name: 'Main Library',
-              kind: 'library',
-              hasKinds: true,
-              kinds: [
-                {
-                  id: 'all',
-                  title: 'All Books',
-                  type: 'url',
-                },
-                {
-                  id: 'qk_unread',
-                  title: 'Unread',
-                  type: 'url',
-                  filterKey: 'status',
-                  filterValue: 'unread',
-                },
-              ],
-            },
-          ],
+          sources: [{ id: 'library', name: 'Main Library', kind: 'library', hasKinds: true }],
           filters: [
             {
               key: 'shelf',
               label: 'Shelf',
-              options: [{ value: 'SciFi', label: 'SciFi', count: 5 }],
-            },
-            {
-              key: 'status',
-              label: 'Status',
               options: [
-                { value: 'unread', label: 'Unread' },
-                { value: 'reading', label: 'Reading' },
+                { value: 'SciFi', label: 'SciFi', count: 5 },
+                { value: 'Fantasy', label: 'Fantasy', count: 3 },
               ],
             },
             {
-              key: 'sort',
-              label: 'Sort',
+              key: 'tag',
+              label: 'Tag',
               options: [
-                { value: 'added', label: 'Added' },
-                { value: 'title', label: 'Title' },
+                { value: 'Classic', label: 'Classic', count: 4 },
+                { value: 'Complete', label: 'Complete', count: 2 },
               ],
             },
           ],
@@ -190,16 +177,6 @@ describe('BookRoomCatalogBrowser unified explore & infinite scroll', () => {
       return {
         protocolVersion: 1,
         mode: 'passthrough',
-        filters: [
-          {
-            key: 'bookSourceGroup',
-            label: 'Group',
-            options: [
-              { value: 'Novel', label: 'Novel', count: 1 },
-              { value: 'Comic', label: 'Comic', count: 1 },
-            ],
-          },
-        ],
         sources: [
           { id: 'leg_1', name: 'Source One', group: 'Novel', kind: 'legado', hasKinds: true },
           { id: 'leg_2', name: 'Source Two', group: 'Comic', kind: 'legado', hasKinds: true },
@@ -245,8 +222,10 @@ describe('BookRoomCatalogBrowser unified explore & infinite scroll', () => {
     h.listExploreBooks.mockImplementation(
       async (target: { kind: string }, query: Record<string, unknown>) => {
         if (target.kind === 'primary') {
-          const filters = (query['filters'] as Record<string, string> | undefined) ?? {};
-          if (filters['shelf'] === 'SciFi') {
+          if (query['shelf'] === 'SciFi' && query['tag'] === 'Classic') {
+            return { items: [makeBook('lib-sf-cl', 'Dune Classic')], total: 1 };
+          }
+          if (query['shelf'] === 'SciFi') {
             return { items: [makeBook('lib-sf', 'Dune')], total: 1 };
           }
           return { items: [makeBook('lib-1', 'Primary Book')], total: 1 };
@@ -277,7 +256,6 @@ describe('BookRoomCatalogBrowser unified explore & infinite scroll', () => {
     );
 
     const onShowDetails = vi.fn();
-
     render(
       <BookRoomCatalogBrowser
         onClose={vi.fn()}
@@ -287,91 +265,73 @@ describe('BookRoomCatalogBrowser unified explore & infinite scroll', () => {
       />,
     );
 
-    // Primary Library mode loads via listExploreBooks and displays facets + quick chips.
-    await waitFor(() => expect(screen.getByTestId('cover-lib-1')).toBeTruthy());
-    fireEvent.change(screen.getByRole('combobox', { name: 'Shelf' }), {
-      target: { value: 'SciFi' },
-    });
+    // 1. Primary Discovery View: shows Categories + Tags bubbles, does NOT fetch books yet.
+    await waitFor(() => expect(screen.getByTestId('catalog-primary-categories')).toBeTruthy());
+    expect(screen.getByTestId('catalog-primary-tags')).toBeTruthy();
+    expect(h.listExploreBooks).not.toHaveBeenCalled();
+
+    // Click SciFi bubble -> enters Results View with recursive=true
+    fireEvent.click(screen.getByRole('button', { name: /SciFi/ }));
     await waitFor(() => expect(screen.getByTestId('cover-lib-sf')).toBeTruthy());
-
-    // Quick chip syncs with status filter and forwards both top-level and filter.* params.
-    fireEvent.click(screen.getByRole('button', { name: 'Unread' }));
-    await waitFor(() =>
-      expect(h.listExploreBooks).toHaveBeenLastCalledWith(
-        { kind: 'primary' },
-        expect.objectContaining({
-          kindId: 'qk_unread',
-          shelf: 'SciFi',
-          status: 'unread',
-          filters: expect.objectContaining({ status: 'unread', shelf: 'SciFi' }),
-        }),
-        expect.any(AbortSignal),
-      ),
-    );
-
-    // Selecting Sort=title automatically sets asc order when no explicit order is present.
-    fireEvent.change(screen.getByRole('combobox', { name: 'Sort' }), {
-      target: { value: 'title' },
-    });
-    await waitFor(() =>
-      expect(h.listExploreBooks).toHaveBeenLastCalledWith(
-        { kind: 'primary' },
-        expect.objectContaining({
-          sort: 'title',
-          order: 'asc',
-        }),
-        expect.any(AbortSignal),
-      ),
-    );
-
-    // Clicking "All Books" clears the previous chip's filter while preserving explicit shelf filter.
-    fireEvent.click(screen.getByRole('button', { name: 'All Books' }));
-    await waitFor(() =>
-      expect(h.listExploreBooks).toHaveBeenLastCalledWith(
-        { kind: 'primary' },
-        expect.objectContaining({
-          kindId: 'all',
-          shelf: 'SciFi',
-          status: undefined,
-        }),
-        expect.any(AbortSignal),
-      ),
-    );
-
-    // Switch top-level source to External BookRoom Search (Pass-Through Mode).
-    fireEvent.change(screen.getByRole('combobox', { name: 'Browse source' }), {
-      target: { value: 'ext-brs' },
-    });
-
-    // Lazy-loads kinds for leg_1, auto-selects first browsable URL kind ('k_hot'), and fetches books!
-    await waitFor(() => expect(screen.getByTestId('cover-leg-b1')).toBeTruthy());
-    expect(screen.getByText('Cached')).toBeTruthy();
     expect(h.listExploreBooks).toHaveBeenLastCalledWith(
-      { kind: 'external', source: externalSearchSource },
-      expect.objectContaining({ sourceId: 'leg_1', kindId: 'k_hot' }),
+      { kind: 'primary' },
+      expect.objectContaining({ shelf: 'SciFi', recursive: true, tag: undefined }),
       expect.any(AbortSignal),
     );
 
-    // Refresh button invokes getExploreKinds with refresh: true.
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Hot Refreshed' })).toBeTruthy());
+    // Open inline Filters drawer to stack Tag (Category + Tag AND)
+    fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
+    fireEvent.click(screen.getByRole('button', { name: /Classic/ }));
+    await waitFor(() => expect(screen.getByTestId('cover-lib-sf-cl')).toBeTruthy());
+    expect(h.listExploreBooks).toHaveBeenLastCalledWith(
+      { kind: 'primary' },
+      expect.objectContaining({ shelf: 'SciFi', recursive: true, tag: 'Classic' }),
+      expect.any(AbortSignal),
+    );
 
-    // Select action triggers runExploreAction and reloads books with updated values.
-    fireEvent.change(screen.getByRole('combobox', { name: 'Sort' }), {
+    // Single SortMenu button switches to Title asc
+    fireEvent.click(screen.getByRole('button', { name: 'Sort by' }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Title' }));
+    await waitFor(() =>
+      expect(h.listExploreBooks).toHaveBeenLastCalledWith(
+        { kind: 'primary' },
+        expect.objectContaining({ sort: 'title', order: 'asc' }),
+        expect.any(AbortSignal),
+      ),
+    );
+
+    // 2. Switch top tab to External BookRoom Search
+    fireEvent.click(screen.getByRole('tab', { name: 'BookRoom Search' }));
+
+    // Both Legado sources render as independent collapsible sections and load kinds without fetching books
+    const srcOneSection = await screen.findByTestId('catalog-section-source-leg_1');
+    const srcTwoSection = await screen.findByTestId('catalog-section-source-leg_2');
+    await waitFor(() =>
+      expect(within(srcOneSection).getByRole('button', { name: 'Hot' })).toBeTruthy(),
+    );
+    await waitFor(() =>
+      expect(within(srcTwoSection).getByRole('button', { name: 'Manga Top' })).toBeTruthy(),
+    );
+
+    // Refresh Source One kinds
+    fireEvent.click(within(srcOneSection).getByRole('button', { name: 'Refresh Source One' }));
+    await waitFor(() =>
+      expect(within(srcOneSection).getByRole('button', { name: 'Hot Refreshed' })).toBeTruthy(),
+    );
+
+    // Select action triggers runExploreAction
+    fireEvent.change(within(srcOneSection).getByRole('combobox', { name: 'Sort' }), {
       target: { value: 'New' },
     });
     await waitFor(() => expect(h.runExploreAction).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(screen.getByText('Sorted by New')).toBeTruthy());
 
-    // Group chip filters sub-sources; selecting leg_2 loads Manga Top and CBZ comic book.
-    fireEvent.click(screen.getByRole('button', { name: 'Comic (1)' }));
-    fireEvent.change(screen.getByRole('combobox', { name: 'Explore source' }), {
-      target: { value: 'leg_2' },
-    });
+    // Click Manga Top bubble under Source Two -> loads comic book
+    fireEvent.click(within(srcTwoSection).getByRole('button', { name: 'Manga Top' }));
     await waitFor(() => expect(screen.getByTestId('cover-comic-1')).toBeTruthy());
     expect(screen.getByText('42 ch')).toBeTruthy();
 
-    // Clicking a returned external book passes an external-annotated Book to detail pipeline.
+    // Clicking external book opens detail pipeline with external-annotated Book
     fireEvent.click(screen.getAllByRole('button', { name: 'Comic Book' })[0]!);
     expect(onShowDetails).toHaveBeenCalledWith(expect.objectContaining({ hash: 'comic-1' }));
     const passedBook = onShowDetails.mock.calls[0]![0] as Book;
@@ -416,11 +376,9 @@ describe('BookRoomCatalogBrowser unified explore & infinite scroll', () => {
         <BookRoomCatalogBrowser onClose={vi.fn()} onAddToShelf={vi.fn()} onOpenBook={vi.fn()} />,
       );
 
-      // Page 1 loads, viewport-fill immediately attempts page 2, fails cleanly while keeping p1 visible!
       await waitFor(() => expect(screen.getByText('Transient page 2 error')).toBeTruthy());
       expect(screen.getByTestId('cover-p1')).toBeTruthy();
 
-      // Clicking Retry loads page 2 without losing page 1.
       const retryButtons = screen.getAllByRole('button', { name: 'Retry' });
       fireEvent.click(retryButtons[0]!);
       await waitFor(() => expect(screen.getByTestId('cover-p2')).toBeTruthy());
@@ -437,171 +395,6 @@ describe('BookRoomCatalogBrowser unified explore & infinite scroll', () => {
         delete (HTMLElement.prototype as { scrollHeight?: unknown }).scrollHeight;
       }
     }
-  });
-
-  it('sends recursive=true without shelf when clicking a parent shelf: explore chip', async () => {
-    h.getExploreCatalog.mockResolvedValue({
-      protocolVersion: 1,
-      mode: 'library',
-      sources: [
-        {
-          id: 'library',
-          name: 'Main Library',
-          kind: 'library',
-          hasKinds: true,
-          kinds: [
-            {
-              id: 'shelf:Novel',
-              title: 'Novel',
-              type: 'url',
-              filterKey: 'shelf',
-              filterValue: 'Novel',
-            },
-          ],
-        },
-      ],
-      filters: [
-        {
-          key: 'shelf',
-          label: 'Shelf',
-          options: [{ value: 'Novel', label: 'Novel', count: 3 }],
-        },
-      ],
-    });
-    h.listExploreBooks.mockResolvedValue({ items: [makeBook('n1', 'Novel Book')], total: 1 });
-
-    render(
-      <BookRoomCatalogBrowser onClose={vi.fn()} onAddToShelf={vi.fn()} onOpenBook={vi.fn()} />,
-    );
-
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Novel' })).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: 'Novel' }));
-
-    await waitFor(() =>
-      expect(h.listExploreBooks).toHaveBeenLastCalledWith(
-        { kind: 'primary' },
-        expect.objectContaining({
-          kindId: 'shelf:Novel',
-          recursive: true,
-          shelf: undefined,
-        }),
-        expect.any(AbortSignal),
-      ),
-    );
-  });
-
-  it('waits for POST /action before fetching books, strips shadowed kind.id values, and clears busyActionKindId & filters on sub-source switch', async () => {
-    useSearchSourceStore.setState({ sources: [externalSearchSource] });
-    h.user = null;
-
-    let resolveAction!: (val: unknown) => void;
-    const actionPromise = new Promise((resolve) => {
-      resolveAction = resolve;
-    });
-
-    h.getExploreCatalog.mockResolvedValue({
-      protocolVersion: 1,
-      mode: 'passthrough',
-      filters: [
-        {
-          key: 'group',
-          label: '分组',
-          options: [
-            { value: 'Novel', label: 'Novel', count: 2 },
-            { value: 'Featured', label: 'Featured', count: 1 },
-          ],
-        },
-      ],
-      sources: [
-        {
-          id: 'leg_1',
-          name: 'Source One',
-          group: 'Novel, Featured',
-          kind: 'legado',
-          hasKinds: true,
-        },
-        { id: 'leg_2', name: 'Source Two', group: 'Novel', kind: 'legado', hasKinds: true },
-      ],
-    });
-    h.getExploreKinds.mockImplementation(async (_t: unknown, sourceId: string) => ({
-      sourceId,
-      sourceName: sourceId,
-      kinds: [
-        { id: 'k_hot', title: 'Hot', type: 'url' },
-        { id: 'k_mode', title: 'Mode', type: 'toggle', chars: ['A', 'B'], value: 'A' },
-      ],
-      values: { Mode: 'A' },
-    }));
-    h.runExploreAction.mockImplementationOnce(() => actionPromise);
-    h.listExploreBooks.mockResolvedValue({
-      items: [makeBook('b1', 'Book 1')],
-      total: 1,
-      nextCursor: 'c2',
-    });
-
-    render(
-      <BookRoomCatalogBrowser onClose={vi.fn()} onAddToShelf={vi.fn()} onOpenBook={vi.fn()} />,
-    );
-
-    await waitFor(() => expect(screen.getByTestId('cover-b1')).toBeTruthy());
-    // Passthrough hides dead fallback Sort selector and uses "group" filter key + comma-split groups.
-    expect(screen.queryByRole('combobox', { name: 'Sort by' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Featured (1)' }));
-    const subSelect = screen.getByRole('combobox', { name: 'Explore source' });
-    expect(subSelect.querySelectorAll('option')).toHaveLength(1);
-
-    // Active group pill drops eink-bordered and uses eink-contrast
-    const activeGroupPill = screen.getByRole('button', { name: 'Featured (1)' });
-    expect(activeGroupPill.className).toContain('eink-contrast');
-    expect(activeGroupPill.className).not.toContain('eink-bordered');
-
-    const bookCallsBeforeAction = h.listExploreBooks.mock.calls.length;
-    fireEvent.click(screen.getByRole('button', { name: 'AMode' }));
-    expect(h.runExploreAction).toHaveBeenCalledTimes(1);
-    // Must NOT trigger GET /explore/books before POST /action resolves.
-    expect(h.listExploreBooks).toHaveBeenCalledTimes(bookCallsBeforeAction);
-
-    // Resolve action with server-mutated value for Mode; stale k_mode must not shadow it.
-    resolveAction({
-      sourceId: 'leg_1',
-      refreshed: false,
-      values: { Mode: 'ServerX' },
-    });
-
-    await waitFor(() =>
-      expect(h.listExploreBooks).toHaveBeenCalledTimes(bookCallsBeforeAction + 1),
-    );
-    expect(h.listExploreBooks).toHaveBeenLastCalledWith(
-      { kind: 'external', source: externalSearchSource },
-      expect.objectContaining({
-        values: { Mode: 'ServerX' },
-      }),
-      expect.any(AbortSignal),
-    );
-    expect(screen.getByRole('button', { name: 'ServerXMode' })).toBeTruthy();
-
-    // Switching sub-source while another action is pending resets busy state.
-    let neverResolves!: (v: unknown) => void;
-    h.runExploreAction.mockImplementationOnce(
-      () =>
-        new Promise((r) => {
-          neverResolves = r;
-        }),
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'ServerXMode' }));
-    expect((screen.getByRole('button', { name: 'AMode' }) as HTMLButtonElement).disabled).toBe(
-      true,
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'All' }));
-    fireEvent.change(screen.getByRole('combobox', { name: 'Explore source' }), {
-      target: { value: 'leg_2' },
-    });
-    await waitFor(() =>
-      expect((screen.getByRole('button', { name: 'AMode' }) as HTMLButtonElement).disabled).toBe(
-        false,
-      ),
-    );
-    void neverResolves;
   });
 
   it('accumulates header total across passthrough loadMore pages, deduplicates concurrent loadMore clicks, and ignores IME Escape', async () => {
@@ -637,6 +430,8 @@ describe('BookRoomCatalogBrowser unified explore & infinite scroll', () => {
       <BookRoomCatalogBrowser onClose={onClose} onAddToShelf={vi.fn()} onOpenBook={vi.fn()} />,
     );
 
+    const hotBtn = await screen.findByRole('button', { name: 'Hot' });
+    fireEvent.click(hotBtn);
     await waitFor(() => expect(screen.getByTestId('cover-p1-a')).toBeTruthy());
 
     // Rapid double-click on Load more triggers only ONE fetch because of loadingMoreRef.
@@ -647,13 +442,12 @@ describe('BookRoomCatalogBrowser unified explore & infinite scroll', () => {
 
     resolvePage2({
       items: [makeBook('p2-a', 'Book 3')],
-      total: 1, // passthrough page reports current page length, less than cumulative 3
+      total: 1,
       nextCursor: undefined,
     });
 
     await waitFor(() => expect(screen.getByTestId('cover-p2-a')).toBeTruthy());
-    // Header count badge must show cumulative count (3), not overwrite with 1.
-    expect(screen.getByText('3 book(s)')).toBeTruthy();
+    expect(screen.getAllByText('3 book(s)').length).toBeGreaterThan(0);
 
     // IME composing Escape (isComposing or keyCode=229) must not close dialog.
     fireEvent.keyDown(window, { key: 'Escape', keyCode: 229, isComposing: true });

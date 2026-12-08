@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { PiUserCircle, PiUserCircleCheck, PiGear, PiChartBar, PiCardsThree } from 'react-icons/pi';
 import { PiSun, PiMoon } from 'react-icons/pi';
 import { TbSunMoon } from 'react-icons/tb';
+import { LuLibrary } from 'react-icons/lu';
 import { MdCloudSync, MdSync, MdSyncProblem, MdOutlineSensors } from 'react-icons/md';
 
 import { useAppRouter } from '@/hooks/useAppRouter';
@@ -229,6 +230,11 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ onPullLibrary, setIsDropdow
     setSettingsDialogOpen(true);
   };
 
+  const handleOpenOnlineLibrary = () => {
+    setIsDropdownOpen?.(false);
+    router.push('/catalog?protocol=bookroom');
+  };
+
   const handleSetSavedBookCoverForLockScreen = async () => {
     if (!(await requestStoragePermission())) return;
 
@@ -333,6 +339,7 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ onPullLibrary, setIsDropdow
         <MenuItem label={_('Sign In')} Icon={PiUserCircle} onClick={handleUserLogin}></MenuItem>
       )}
 
+      <MenuItem label={_('Online Library')} Icon={LuLibrary} onClick={handleOpenOnlineLibrary} />
       <MenuItem
         label={_('Cloud File Transfers')}
         Icon={MdCloudSync}

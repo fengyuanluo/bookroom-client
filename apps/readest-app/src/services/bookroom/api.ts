@@ -33,6 +33,7 @@ import type {
 } from '@/services/bookroom/contract.gen';
 
 type ContractShelf = components['schemas']['Shelf'];
+type ContractTag = components['schemas']['Tag'];
 import { SERVER_BOOK_SEARCH_MAX_RESULTS, SERVER_BOOK_SEARCH_PAGE_SIZE } from '@/services/constants';
 import { getPrimaryLanguage } from '@/utils/book';
 import { md5Fingerprint } from '@/utils/md5';
@@ -490,6 +491,7 @@ export type ServerBook = Omit<
 };
 
 export type ServerShelf = ContractShelf;
+export type ServerTag = ContractTag;
 
 export type ServerLibrarySort = 'added' | 'updated' | 'title' | 'author' | 'lastRead';
 export type ServerLibraryOrder = 'asc' | 'desc';
@@ -715,6 +717,27 @@ export async function listServerShelves(signal?: AbortSignal): Promise<ServerShe
     throw new Error(problem?.detail || response.statusText);
   }
   const data = (await response.json()) as { items?: ServerShelf[] };
+  return data.items ?? [];
+}
+
+/**
+ * List the shared library's tags with work counts on BookRoom (`GET /api/v1/tags`).
+ */
+export async function listServerTags(signal?: AbortSignal): Promise<ServerTag[] | null> {
+  const base = getBaseUrl();
+  const token = await bookroomSession.getValidAccessToken();
+  if (!base || !token) return null;
+
+  const response = await fetch(`${base}/api/v1/tags`, {
+    method: 'GET',
+    headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+    signal,
+  });
+  if (!response.ok) {
+    const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
+    throw new Error(problem?.detail || response.statusText);
+  }
+  const data = (await response.json()) as { items?: ServerTag[] };
   return data.items ?? [];
 }
 

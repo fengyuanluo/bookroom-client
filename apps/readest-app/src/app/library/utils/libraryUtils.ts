@@ -620,6 +620,11 @@ const compareBookByKey = (
       return getBookReadRatio(a) - getBookReadRatio(b);
     case LibrarySortByType.Pages:
       return (getBookPageCount(a) ?? 0) - (getBookPageCount(b) ?? 0);
+    case LibrarySortByType.Size: {
+      const aSize = (a as Book & { size?: number }).size ?? getBookPageCount(a) ?? 0;
+      const bSize = (b as Book & { size?: number }).size ?? getBookPageCount(b) ?? 0;
+      return aSize - bSize;
+    }
     case LibrarySortByType.Series: {
       // Group by series name first so books of the same series stay consecutive,
       // then order within a series by index. Comparing index alone would interleave

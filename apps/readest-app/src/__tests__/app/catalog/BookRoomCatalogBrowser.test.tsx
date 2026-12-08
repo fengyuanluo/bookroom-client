@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import BookRoomCatalogBrowser from '@/app/opds/components/BookRoomCatalogBrowser';
@@ -13,6 +13,7 @@ const h = vi.hoisted(() => ({
   listExploreBooks: vi.fn(),
   listLibraryBooks: vi.fn(),
   listExternalBooks: vi.fn(),
+  listExternalSubSources: vi.fn(),
 }));
 
 vi.mock('next/navigation', () => ({
@@ -42,7 +43,10 @@ vi.mock('@/app/library/hooks/useOpenBook', () => ({
   useOpenBook: () => ({ openBook: vi.fn() }),
 }));
 vi.mock('@/hooks/useTranslation', () => ({
-  useTranslation: () => (key: string) => key,
+  useTranslation: () => (key: string, options?: Record<string, string | number>) => {
+    if (!options) return key;
+    return key.replace(/\{\{(\w+)\}\}/g, (_match, name) => String(options[name] ?? ''));
+  },
 }));
 vi.mock('@/context/AuthContext', () => ({
   useOptionalAuth: () => null,
@@ -74,6 +78,7 @@ vi.mock('@/services/bookroom/externalClient', async (importOriginal) => {
   return {
     ...actual,
     listExternalBooks: (...args: unknown[]) => h.listExternalBooks(...args),
+    listExternalSubSources: (...args: unknown[]) => h.listExternalSubSources(...args),
   };
 });
 
@@ -85,13 +90,16 @@ const externalSource: SearchSource = {
   anonymous: true,
 };
 
-describe('BookRoomCatalogBrowser clean online library (Product Decision 2, CLI-SS-004/007)', () => {
+describe('BookRoomCatalogBrowser UAA discovery & clean online library', () => {
   beforeEach(() => {
+    localStorage.clear();
     h.getExploreCatalog.mockReset();
     h.getExploreKinds.mockReset();
     h.listExploreBooks.mockReset();
     h.listLibraryBooks.mockReset();
     h.listExternalBooks.mockReset();
+    h.listExternalSubSources.mockReset();
+    h.listExternalSubSources.mockResolvedValue({ items: [], total: 0 });
     useLibraryStore.getState().setLibrary([]);
     useSearchSourceStore.setState({ sources: [externalSource] });
   });
@@ -100,7 +108,7 @@ describe('BookRoomCatalogBrowser clean online library (Product Decision 2, CLI-S
     cleanup();
   });
 
-  it('shows a clean non-error empty state when explore/catalog returns sources: []', async () => {
+  it('shows a clean non-error empty state when explore/catalog and /sources are both empty', async () => {
     h.getExploreCatalog.mockResolvedValueOnce({
       protocolVersion: 1,
       mode: 'passthrough',
@@ -123,31 +131,110 @@ describe('BookRoomCatalogBrowser clean online library (Product Decision 2, CLI-S
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('filters out non-interactive search-only channels (hasKinds: false) from /catalog', async () => {
+  it('renders Aggregated Search Sources, UAA, ZLIB, and each Legado book source as collapsible bubble sections without preloading books', async () => {
+    h.listExternalSubSources.mockResolvedValueOnce({
+      items: [
+        {
+          id: 'uaa',
+          name: 'UAA小说',
+          kind: 'catalog',
+          enabled: true,
+          status: 'active',
+          supportsSearch: true,
+          supportsExplore: false,
+        },
+        {
+          id: 'zlib',
+          name: 'Z-Library',
+          kind: 'catalog',
+          enabled: true,
+          status: 'active',
+          supportsSearch: true,
+          supportsExplore: false,
+        },
+        {
+          id: 'qm1000',
+          name: '阡陌居',
+          kind: 'catalog',
+          enabled: true,
+          status: 'active',
+          supportsSearch: true,
+          supportsExplore: false,
+        },
+        {
+          id: 'leg_1',
+          name: '笔趣阁',
+          kind: 'legado',
+          group: '小说',
+          enabled: true,
+          status: 'active',
+          supportsSearch: true,
+          supportsExplore: true,
+        },
+      ],
+      total: 4,
+    });
     h.getExploreCatalog.mockResolvedValueOnce({
       protocolVersion: 1,
       mode: 'passthrough',
       sources: [
         { id: 'zlib', name: 'Z-Library', kind: 'catalog', hasKinds: false },
         { id: 'uaa', name: 'UAA', kind: 'catalog', hasKinds: false },
-        { id: 'leg_1', name: 'Browseable Novel', kind: 'legado', hasKinds: true },
+        { id: 'leg_1', name: '笔趣阁', group: '小说', kind: 'legado', hasKinds: true },
       ],
     });
     h.getExploreKinds.mockResolvedValueOnce({
       sourceId: 'leg_1',
-      sourceName: 'Browseable Novel',
-      kinds: [{ id: 'k_hot', title: 'Hot', type: 'url' }],
+      sourceName: '笔趣阁',
+      kinds: [
+        { id: 'sec_1', title: '排行榜', type: 'section' },
+        { id: 'k_hot', title: '玄幻排行', type: 'url' },
+        { id: 'k_new', title: '最新完结', type: 'url' },
+      ],
     });
-    h.listExploreBooks.mockResolvedValueOnce({ items: [], total: 0 });
+    h.listExploreBooks.mockResolvedValueOnce({
+      items: [
+        {
+          hash: 'leg-1',
+          format: 'TXT',
+          size: 1024,
+          title: '凡人修仙传',
+          authors: ['忘语'],
+          tags: [],
+          hasCover: false,
+          addedAt: '2026-01-01T00:00:00Z',
+          updatedAt: '2026-01-01T00:00:00Z',
+        },
+      ],
+      total: 1,
+    });
 
     render(<BookRoomCatalogBrowser onClose={vi.fn()} />);
 
+    // Renders all 4 sections cleanly and NEVER preloads books before clicking a bubble!
+    await waitFor(() => expect(screen.getByTestId('catalog-section-aggregator')).toBeTruthy());
+    expect(screen.getByTestId('catalog-section-uaa')).toBeTruthy();
+    expect(screen.getByTestId('catalog-section-zlib')).toBeTruthy();
+    const legadoSection = screen.getByTestId('catalog-section-source-leg_1');
     await waitFor(() =>
-      expect(screen.getByRole('combobox', { name: 'Explore source' })).toBeTruthy(),
+      expect(within(legadoSection).getByRole('button', { name: '玄幻排行' })).toBeTruthy(),
     );
-    const options = Array.from(
-      screen.getByRole('combobox', { name: 'Explore source' }).querySelectorAll('option'),
-    ).map((o) => o.textContent);
-    expect(options).toEqual(['Browseable Novel']);
+
+    expect(h.listExploreBooks).not.toHaveBeenCalled();
+    expect(h.listExternalBooks).not.toHaveBeenCalled();
+
+    // Clicking a Legado explore bubble loads books and shows results bar + single SortMenu
+    fireEvent.click(within(legadoSection).getByRole('button', { name: '玄幻排行' }));
+    await waitFor(() => expect(screen.getByText('凡人修仙传')).toBeTruthy());
+    expect(h.listExploreBooks).toHaveBeenCalledWith(
+      { kind: 'external', source: externalSource },
+      expect.objectContaining({ sourceId: 'leg_1', kindId: 'k_hot' }),
+      expect.any(AbortSignal),
+    );
+    expect(screen.getByRole('button', { name: 'Sort by' })).toBeTruthy();
+
+    // Clicking Back to Discover returns cleanly to the bubbles view
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Discover' }));
+    expect(screen.getByTestId('catalog-discovery-view')).toBeTruthy();
   });
 });

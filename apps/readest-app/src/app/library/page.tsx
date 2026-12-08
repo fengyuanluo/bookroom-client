@@ -32,9 +32,18 @@ import { saveBookMetadataEdit } from '@/services/bookMetadataEdit';
 import { eventDispatcher } from '@/utils/event';
 import { transferManager } from '@/services/transferManager';
 import { purgeCloudBookData } from '@/services/purgeCloudBookData';
-import { catalogOfRemote, getCurrentRemote, isOnBookRoom } from '@/services/remote';
+import { bookRemote, catalogOfRemote, getCurrentRemote, isOnBookRoom } from '@/services/remote';
 import { hasBookSyncTarget } from '@/services/sync/cloudSyncProvider';
-import { PRIMARY_SOURCE_ID } from '@/services/bookroom/api';
+import {
+  isSupportedServerFormat,
+  listLibraryBooks,
+  listServerShelves,
+  listServerTags,
+  PRIMARY_SOURCE_ID,
+  serverBookToBook,
+  type ServerShelf,
+  type ServerTag,
+} from '@/services/bookroom/api';
 import { getSession } from '@/services/bookroom/session';
 import { getFilename, getFolderImportGroupName, joinScannedPath } from '@/utils/path';
 import {
@@ -70,7 +79,7 @@ import { useAutoImportFolders } from './hooks/useAutoImportFolders';
 import { useBookDataStore } from '@/store/bookDataStore';
 import { useTransferStore } from '@/store/transferStore';
 import { useBackgroundTexture } from '@/hooks/useBackgroundTexture';
-import { getLibraryViewSettings } from '@/helpers/settings';
+import { getLibraryViewSettings, saveSysSettings } from '@/helpers/settings';
 import { useAppUrlIngress } from '@/hooks/useAppUrlIngress';
 import { useOpenWithBooks } from '@/hooks/useOpenWithBooks';
 import { useOpenLaunchLinks } from '@/hooks/useOpenLaunchLinks';
@@ -96,11 +105,16 @@ import {
 } from '@/utils/window';
 
 import { getActiveBookshelfGroupBy } from '@/services/bookshelves/grouping';
+import { getGlobalBookshelfSort, resolveLibrarySortOrder } from '@/services/bookshelves/sorting';
 import {
   BookshelfGroupRecoveryError,
   recoverBookshelfGroupChanges,
 } from '@/services/bookshelves/groupChanges';
-import { LibraryGroupByType } from '@/types/settings';
+import {
+  LibraryGroupByType,
+  LibrarySortByType,
+  type LibraryMetadataSortByType,
+} from '@/types/settings';
 import { BookMetadata } from '@/libs/document';
 import { AboutWindow } from '@/components/AboutWindow';
 import ReadingStatsDialog from '@/components/stats/ReadingStatsDialog';
@@ -122,6 +136,10 @@ import { createBookGroups, findGroupById, getBreadcrumbs } from './utils/library
 import Spinner from '@/components/Spinner';
 import LibraryHeader from './components/LibraryHeader';
 import Bookshelf from './components/Bookshelf';
+import LibraryDiscoveryPanel, {
+  filterLibraryBooksByFacets,
+  UNCATEGORIZED_CATEGORY_ID,
+} from './components/LibraryDiscoveryPanel';
 import ImportMenuPopup from './components/ImportMenuPopup';
 import GroupHeader from './components/GroupHeader';
 import FailedImportsDialog, { FailedImport } from './components/FailedImportsDialog';
@@ -330,6 +348,13 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     localized?: boolean;
   } | null>(null);
   const [pendingNavigationBookIds, setPendingNavigationBookIds] = useState<string[] | null>(null);
+  const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
+  const [selectedTag, setSelectedTag] = useState<string | null>(null);
+  const [showAllBooks, setShowAllBooks] = useState(false);
+  const [serverShelves, setServerShelves] = useState<ServerShelf[] | undefined>(undefined);
+  const [serverTags, setServerTags] = useState<ServerTag[] | undefined>(undefined);
+  const [serverFacetBooks, setServerFacetBooks] = useState<Book[]>([]);
+  const [loadingServerFacetBooks, setLoadingServerFacetBooks] = useState(false);
   const isInitiating = useRef(false);
 
   const iconSize = useResponsiveSize(18);
@@ -1905,6 +1930,205 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     handleLibraryNavigation(group);
   };
 
+  const currentRemote = getCurrentRemote(settings);
+  const remoteVisibleBooks = useMemo(
+    () => libraryBooks.filter((book) => !book.deletedAt && bookRemote(book) === currentRemote),
+    [libraryBooks, currentRemote],
+  );
+
+  useEffect(() => {
+    setSelectedCategory(null);
+    setSelectedTag(null);
+    setShowAllBooks(false);
+    setServerFacetBooks([]);
+  }, [currentRemote]);
+
+  useEffect(() => {
+    if (currentRemote !== 'bookroom' || !user) {
+      setServerShelves(undefined);
+      setServerTags(undefined);
+      return;
+    }
+    const controller = new AbortController();
+    void Promise.allSettled([
+      listServerShelves(controller.signal),
+      listServerTags(controller.signal),
+    ]).then(([shelvesRes, tagsRes]) => {
+      if (controller.signal.aborted) return;
+      setServerShelves(
+        shelvesRes.status === 'fulfilled' && Array.isArray(shelvesRes.value)
+          ? shelvesRes.value
+          : undefined,
+      );
+      setServerTags(
+        tagsRes.status === 'fulfilled' && Array.isArray(tagsRes.value) ? tagsRes.value : undefined,
+      );
+    });
+    return () => controller.abort();
+  }, [currentRemote, user]);
+
+  const localFacetBooks = useMemo(() => {
+    if (selectedCategory === null && selectedTag === null) {
+      return remoteVisibleBooks;
+    }
+    return filterLibraryBooksByFacets(remoteVisibleBooks, selectedCategory, selectedTag);
+  }, [remoteVisibleBooks, selectedCategory, selectedTag]);
+
+  useEffect(() => {
+    if (
+      currentRemote !== 'bookroom' ||
+      !user ||
+      (selectedCategory === null && selectedTag === null) ||
+      selectedCategory === UNCATEGORIZED_CATEGORY_ID
+    ) {
+      setServerFacetBooks([]);
+      setLoadingServerFacetBooks(false);
+      return;
+    }
+
+    const expectedShelfCount = selectedCategory
+      ? (serverShelves?.find((s) => s.path === selectedCategory)?.totalCount ?? 0)
+      : 0;
+    const expectedTagCount = selectedTag
+      ? (serverTags?.find((t) => t.name.toLocaleLowerCase() === selectedTag.toLocaleLowerCase())
+          ?.count ?? 0)
+      : 0;
+    const needsServerBackfill =
+      localFacetBooks.length === 0 ||
+      (selectedCategory !== null &&
+        selectedTag === null &&
+        expectedShelfCount > localFacetBooks.length) ||
+      (selectedTag !== null &&
+        selectedCategory === null &&
+        expectedTagCount > localFacetBooks.length);
+
+    if (!needsServerBackfill) {
+      setServerFacetBooks([]);
+      setLoadingServerFacetBooks(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    setLoadingServerFacetBooks(true);
+    void listLibraryBooks({
+      shelf: selectedCategory ?? undefined,
+      recursive: selectedCategory ? true : undefined,
+      tag: selectedTag ?? undefined,
+      limit: 100,
+      signal: controller.signal,
+    })
+      .then((page) => {
+        if (controller.signal.aborted) return;
+        const items = (page?.items ?? [])
+          .filter((item) => isSupportedServerFormat(item.format.toUpperCase()))
+          .map((item) => serverBookToBook({ ...item, format: item.format.toUpperCase() }));
+        setServerFacetBooks(items);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setServerFacetBooks([]);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoadingServerFacetBooks(false);
+      });
+    return () => controller.abort();
+  }, [
+    currentRemote,
+    user,
+    selectedCategory,
+    selectedTag,
+    serverShelves,
+    serverTags,
+    localFacetBooks.length,
+  ]);
+
+  const effectiveGalleryBooks = useMemo(() => {
+    if (serverFacetBooks.length === 0) return localFacetBooks;
+    const seen = new Set(localFacetBooks.map((b) => b.hash));
+    const merged = [...localFacetBooks];
+    for (const srvBook of serverFacetBooks) {
+      if (!seen.has(srvBook.hash)) {
+        seen.add(srvBook.hash);
+        merged.push(srvBook);
+      }
+    }
+    return merged;
+  }, [localFacetBooks, serverFacetBooks]);
+
+  const discoveryGlobalSort = useMemo(
+    () => getGlobalBookshelfSort(settings, searchParams),
+    [settings, searchParams],
+  );
+
+  const handleDiscoverySortChange = useCallback(
+    (nextBy: LibrarySortByType, nextAscending: boolean) => {
+      const currentOrder = resolveLibrarySortOrder(settings, discoveryGlobalSort, searchParams);
+      const isMetadataSort =
+        nextBy !== LibrarySortByType.Size && nextBy !== LibrarySortByType.Custom;
+      const rest = currentOrder.filter((c) => c.by !== nextBy);
+      const nextOrder = isMetadataSort
+        ? [{ by: nextBy as LibraryMetadataSortByType, ascending: nextAscending }, ...rest]
+        : currentOrder;
+      const secondary = isMetadataSort ? nextOrder[1] : currentOrder[0];
+
+      void (async () => {
+        await saveSysSettings(envConfig, 'librarySortCustom', false);
+        await saveSysSettings(envConfig, 'librarySortByAuto', false);
+        await saveSysSettings(envConfig, 'librarySortBy', nextBy);
+        await saveSysSettings(envConfig, 'librarySortAscending', nextAscending);
+        await saveSysSettings(envConfig, 'libraryThenSortBy', secondary ? secondary.by : 'none');
+        await saveSysSettings(
+          envConfig,
+          'libraryThenSortAscending',
+          secondary ? secondary.ascending : true,
+        );
+        if (isMetadataSort) {
+          await saveSysSettings(envConfig, 'librarySortOrder', nextOrder);
+        }
+
+        const params = new URLSearchParams(window.location.search);
+        params.set('sort', nextBy);
+        params.set('order', nextAscending ? 'asc' : 'desc');
+        if (secondary) {
+          params.set('thenSort', secondary.by);
+          params.set('thenOrder', secondary.ascending ? 'asc' : 'desc');
+        } else {
+          params.delete('thenSort');
+          params.delete('thenOrder');
+        }
+        navigateToLibrary(router, params.toString());
+      })();
+    },
+    [settings, discoveryGlobalSort, searchParams, envConfig, router],
+  );
+
+  const handleSelectCategory = useCallback((category: string | null) => {
+    setSelectedCategory(category);
+    if (category !== null) setShowAllBooks(false);
+  }, []);
+
+  const handleSelectTag = useCallback((tag: string | null) => {
+    setSelectedTag(tag);
+    if (tag !== null) setShowAllBooks(false);
+  }, []);
+
+  const handleShowAllBooks = useCallback((show: boolean) => {
+    setShowAllBooks(show);
+    if (show) {
+      setSelectedCategory(null);
+      setSelectedTag(null);
+    }
+  }, []);
+
+  const handleClearDiscoveryFilters = useCallback(() => {
+    setSelectedCategory(null);
+    setSelectedTag(null);
+    setShowAllBooks(false);
+  }, []);
+
+  const handleOpenOnlineLibrary = useCallback(() => {
+    router.push('/catalog?protocol=bookroom');
+  }, [router]);
+
   const isWebPwa = appService?.appPlatform === 'web' && appService.hasSafeAreaInset;
   const libraryBgClass = viewSettings?.isEink ? 'bg-base-100' : 'bg-base-200';
 
@@ -1923,6 +2147,15 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
   ).find((s) => !s.deletedAt && s.enabled);
   const browseCatalogSourceId = user ? PRIMARY_SOURCE_ID : firstEnabledExternalSource?.id;
   const showBookshelf = libraryLoaded || libraryBooks.length > 0;
+  const hasActiveSearch = Boolean(librarySearchQuery.trim() || librarySearchTarget === 'text');
+  const hasUrlGroupDrilldown = Boolean(currentGroupPath || currentVirtualGroup);
+  const hasAnyDiscoveryData =
+    remoteVisibleBooks.length > 0 ||
+    (serverShelves?.length ?? 0) > 0 ||
+    (serverTags?.length ?? 0) > 0;
+  const useDiscoveryUi =
+    showBookshelf && !hasActiveSearch && !hasUrlGroupDrilldown && hasAnyDiscoveryData;
+  const isDiscoveryGalleryOpen = selectedCategory !== null || selectedTag !== null || showAllBooks;
 
   return (
     <div
@@ -2032,56 +2265,79 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
       <BookshelvesDialog />
       {showBookshelf && (
         <div aria-label={_('Your Bookshelf')} className='flex min-h-0 grow flex-col'>
-          <div
-            ref={containerRef}
-            className={clsx(
-              'scroll-container drop-zone flex min-h-0 grow flex-col',
-              isDragging && 'drag-over',
-            )}
-            style={{
-              paddingRight: `${insets.right}px`,
-              paddingLeft: `${insets.left}px`,
-            }}
-          >
-            <DropIndicator />
-            <Bookshelf
-              libraryBooks={libraryBooks}
-              isSelectMode={isSelectMode}
-              isSelectAll={isSelectAll}
-              isSelectNone={isSelectNone}
-              onScrollerRef={handleScrollerRef}
-              handleImportBooks={handleAddBooks}
-              handleBookUpload={handleBookUpload}
-              handleBookDownload={handleBookDownload}
-              handleBookDelete={handleBookDeleteBoth}
-              handleBookPurge={handleBookDeletePurge}
-              handleBookDeleteLocalCopy={handleBookDeleteLocal}
-              handleSetSelectMode={handleSetSelectMode}
-              handleShowDetailsBook={handleShowDetailsBook}
-              handleLibraryNavigation={handleLibraryNavigation}
-              handlePushLibrary={pushLibrary}
-              onSearchContents={() => handleSearchTargetChange('text')}
-              onSearchProgress={setLibrarySearchProgress}
-              onBrowseServerLibrary={
-                browseCatalogSourceId
-                  ? () =>
-                      router.push(
-                        `/catalog?${new URLSearchParams({
-                          protocol: 'bookroom',
-                          source: browseCatalogSourceId,
-                        }).toString()}`,
-                      )
-                  : undefined
-              }
-              searchQuery={librarySearchQuery}
-              searchImmediateNonce={searchApplyNonce}
-              contentSearch={
-                librarySearchTarget === 'text'
-                  ? { query: searchParams?.get('q') ?? '', config: librarySearchConfig }
-                  : null
-              }
+          {useDiscoveryUi && (
+            <LibraryDiscoveryPanel
+              books={remoteVisibleBooks}
+              serverShelves={serverShelves}
+              serverTags={serverTags}
+              selectedCategory={selectedCategory}
+              selectedTag={selectedTag}
+              showAllBooks={showAllBooks}
+              galleryCount={effectiveGalleryBooks.length}
+              loadingServerBooks={loadingServerFacetBooks}
+              sortBy={discoveryGlobalSort.by}
+              sortAscending={discoveryGlobalSort.ascending}
+              onSelectCategory={handleSelectCategory}
+              onSelectTag={handleSelectTag}
+              onShowAllBooks={handleShowAllBooks}
+              onClearFilters={handleClearDiscoveryFilters}
+              onChangeSort={handleDiscoverySortChange}
+              onOpenOnlineLibrary={browseCatalogSourceId ? handleOpenOnlineLibrary : undefined}
             />
-          </div>
+          )}
+          {(!useDiscoveryUi || isDiscoveryGalleryOpen) && (
+            <div
+              ref={containerRef}
+              className={clsx(
+                'scroll-container drop-zone flex min-h-0 grow flex-col',
+                isDragging && 'drag-over',
+              )}
+              style={{
+                paddingRight: `${insets.right}px`,
+                paddingLeft: `${insets.left}px`,
+              }}
+            >
+              <DropIndicator />
+              <Bookshelf
+                libraryBooks={useDiscoveryUi ? effectiveGalleryBooks : libraryBooks}
+                flatGalleryMode={useDiscoveryUi && isDiscoveryGalleryOpen}
+                isSelectMode={isSelectMode}
+                isSelectAll={isSelectAll}
+                isSelectNone={isSelectNone}
+                onScrollerRef={handleScrollerRef}
+                handleImportBooks={handleAddBooks}
+                handleBookUpload={handleBookUpload}
+                handleBookDownload={handleBookDownload}
+                handleBookDelete={handleBookDeleteBoth}
+                handleBookPurge={handleBookDeletePurge}
+                handleBookDeleteLocalCopy={handleBookDeleteLocal}
+                handleSetSelectMode={handleSetSelectMode}
+                handleShowDetailsBook={handleShowDetailsBook}
+                handleLibraryNavigation={handleLibraryNavigation}
+                handlePushLibrary={pushLibrary}
+                onSearchContents={() => handleSearchTargetChange('text')}
+                onSearchProgress={setLibrarySearchProgress}
+                onBrowseServerLibrary={
+                  browseCatalogSourceId
+                    ? () =>
+                        router.push(
+                          `/catalog?${new URLSearchParams({
+                            protocol: 'bookroom',
+                            source: browseCatalogSourceId,
+                          }).toString()}`,
+                        )
+                    : undefined
+                }
+                searchQuery={librarySearchQuery}
+                searchImmediateNonce={searchApplyNonce}
+                contentSearch={
+                  librarySearchTarget === 'text'
+                    ? { query: searchParams?.get('q') ?? '', config: librarySearchConfig }
+                    : null
+                }
+              />
+            </div>
+          )}
         </div>
       )}
       {importMenuAnchor && (

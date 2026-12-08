@@ -139,3 +139,13 @@ it('drops Data Sync from Advanced Settings, now Sync Settings under Account', ()
   expect(screen.queryByText('Data Sync')).toBeNull();
   expect(screen.queryByText('Browse Library')).toBeNull();
 });
+
+it('includes Online Library entry that navigates to /catalog?protocol=bookroom', () => {
+  render(<SettingsMenu onPullLibrary={vi.fn()} setIsDropdownOpen={mocks.setIsDropdownOpen} />);
+
+  const onlineLibItem = screen.getByText('Online Library');
+  expect(onlineLibItem).toBeTruthy();
+  fireEvent.click(onlineLibItem);
+  expect(mocks.router.push).toHaveBeenCalledWith('/catalog?protocol=bookroom');
+  expect(mocks.setIsDropdownOpen).toHaveBeenCalledWith(false);
+});

@@ -135,6 +135,8 @@ interface BookshelfProps {
   onSearchContents: () => void;
   onSearchProgress?: (value: number | null) => void;
   onBrowseServerLibrary?: () => void;
+  /** When true, renders the passed books as a flat sorted gallery without preset carousels or folder wrapping. */
+  flatGalleryMode?: boolean;
 }
 
 const DEFAULT_FOOTER_HEIGHT = 34;
@@ -162,6 +164,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   onSearchContents,
   onSearchProgress,
   onBrowseServerLibrary,
+  flatGalleryMode = false,
 }) => {
   const _ = useTranslation();
   const router = useRouter();
@@ -557,6 +560,29 @@ const Bookshelf: React.FC<BookshelfProps> = ({
         },
       ];
     }
+    if (flatGalleryMode) {
+      return [
+        {
+          definition: {
+            ...defaultShelf,
+            sort: globalSort,
+            layout: viewMode === 'list' ? 'list' : 'grid',
+          },
+          hideHeading: true,
+          items: [...visibleBooks].sort(
+            createBookSorter(
+              globalSort.by,
+              uiLanguage,
+              globalSort.thenBy,
+              globalSort.ascending,
+              globalSort.thenAscending,
+              pageDurations,
+              globalSort.by === LibrarySortByType.Size ? undefined : globalSortOrder,
+            ),
+          ),
+        },
+      ];
+    }
     return (
       unscopedGroup
         ? [
@@ -611,6 +637,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
     uiLanguage,
     pageDurations,
     manualGroupName,
+    flatGalleryMode,
     _,
   ]);
   const sortedBookshelfItems = useMemo(
