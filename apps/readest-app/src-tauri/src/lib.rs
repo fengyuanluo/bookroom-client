@@ -29,6 +29,14 @@ use tauri_plugin_biometric as _;
 use tauri_plugin_haptics as _;
 #[cfg(not(target_os = "ios"))]
 use tauri_plugin_sign_in_with_apple as _;
+// Registration removed; kept in Cargo.toml until `cargo` regenerates Cargo.lock / Cargo.cef.lock.
+use tauri_plugin_oauth as _;
+#[cfg(target_os = "macos")]
+use objc2 as _;
+#[cfg(target_os = "macos")]
+use objc2_authentication_services as _;
+#[cfg(target_os = "macos")]
+use objc2_foundation as _;
 
 #[cfg(desktop)]
 use tauri::{Listener, Url};
@@ -71,12 +79,11 @@ mod web_browser;
 mod window_state;
 #[cfg(target_os = "windows")]
 use tauri::webview::ScrollBarStyle;
-use tauri::{command, Emitter, WebviewUrl, WebviewWindowBuilder, Window};
+use tauri::{command, Emitter, WebviewUrl, WebviewWindowBuilder};
 #[cfg(target_os = "android")]
 use tauri_plugin_native_bridge::register_select_directory_callback;
 #[cfg(target_os = "android")]
 use tauri_plugin_native_bridge::{NativeBridgeExt, OpenExternalUrlRequest};
-use tauri_plugin_oauth::start;
 #[cfg(not(target_os = "android"))]
 use tauri_plugin_opener::OpenerExt;
 use transfer_file::{download_file, upload_file};
@@ -256,16 +263,6 @@ fn set_window_open_with_files<R: tauri::Runtime>(app: &AppHandle<R>, files: Vec<
     if let Err(e) = window.eval(&script) {
         eprintln!("Failed to set open files variable: {e}");
     }
-}
-
-#[command]
-async fn start_server<R: tauri::Runtime>(window: Window<R>) -> Result<u16, String> {
-    start(move |url| {
-        // Because of the unprotected localhost port, you must verify the URL here.
-        // Preferebly send back only the token, or nothing at all if you can handle everything else in Rust.
-        let _ = window.emit("redirect_uri", url);
-    })
-    .map_err(|err| err.to_string())
 }
 
 #[tauri::command]
@@ -671,9 +668,7 @@ pub fn run() {
         )
         .plugin(tauri_plugin_websocket::init())
         .plugin(tauri_plugin_process::init())
-        .plugin(tauri_plugin_oauth::init())
         .invoke_handler(tauri::generate_handler![
-            start_server,
             download_file,
             upload_file,
             get_environment_variable,
@@ -704,8 +699,6 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             macos::safari_auth::auth_with_safari,
             #[cfg(target_os = "macos")]
-            macos::apple_auth::start_apple_sign_in,
-            #[cfg(target_os = "macos")]
             macos::traffic_light::set_traffic_lights,
             #[cfg(target_os = "macos")]
             macos::traffic_light::set_window_title,
@@ -718,7 +711,6 @@ pub fn run() {
             clip_url::clip_url,
             web_browser::open_web_browser,
             browser_fetch::fetch_web_browser_resource,
-            media_proxy::get_media_proxy_base,
             media_proxy::get_media_file_url,
             web_browser::set_web_browser_status,
             web_browser::extract_web_browser_archive,

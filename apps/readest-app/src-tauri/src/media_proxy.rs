@@ -13,7 +13,7 @@
 // the `Range` header intact and streams the body back.
 //
 // Security: loopback only; every request must carry the per-launch secret
-// (only this WebView learns it, via `get_media_proxy_base`); the destination
+// (only this WebView learns it); the destination
 // must be an http(s) URL without credentials AND its origin must be one of the
 // configured Audiobookshelf servers (the secret authenticates the caller, the
 // allowlist authorizes the destination - so a leaked secret cannot turn the
@@ -119,32 +119,6 @@ async fn proxy() -> Result<&'static Proxy, String> {
 
 static PROXY: OnceCell<Proxy> = OnceCell::const_new();
 
-/// Base URL (`http://127.0.0.1:<port>/<secret>`) of the media proxy, started
-/// on first use and kept for the life of the process. `origins` are the
-/// configured server origins the caller may stream from, `auth` the
-/// `Authorization` header to send to any of them that needs one, and
-/// `self_signed` the origins the user opted into self-signed certificates. All
-/// are merged into the allowlist on every call, so a server added mid-session
-/// is reachable without restarting the proxy, a refreshed token replaces the
-/// one it supersedes, and a changed certificate choice takes effect.
-#[tauri::command]
-pub async fn get_media_proxy_base(
-    origins: Vec<String>,
-    auth: Option<HashMap<String, String>>,
-    self_signed: Option<Vec<String>>,
-) -> Result<String, String> {
-    let proxy = proxy().await?;
-    if let Ok(mut allow) = proxy.origins.write() {
-        register(
-            &mut allow,
-            origins,
-            auth.unwrap_or_default(),
-            self_signed.unwrap_or_default(),
-        );
-    }
-    Ok(proxy.base.clone())
-}
-
 /// URL of the media proxy serving bytes [start, end) of the local file at
 /// `path` as `content_type`, with `Range` support. Only paths the asset
 /// protocol may read are accepted; registering the same window again returns
@@ -203,6 +177,7 @@ fn register_file(
 
 /// Merge one call's origins into the allowlist. Every listed origin's
 /// certificate choice is replaced, so turning the option off takes effect.
+#[cfg(test)]
 fn register(
     allow: &mut HashMap<String, Grant>,
     origins: Vec<String>,

@@ -33,7 +33,6 @@ fn main() {
     // Keep this list in sync with the generate_handler! list in lib.rs.
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[
-            "start_server",
             "download_file",
             "upload_file",
             "get_environment_variable",
@@ -58,7 +57,6 @@ fn main() {
             "parse_pdf_metadata",
             "render_pdf_cover",
             "auth_with_safari",
-            "start_apple_sign_in",
             "set_traffic_lights",
             "set_window_title",
             "show_lookup_popover",
@@ -67,7 +65,6 @@ fn main() {
             "clip_url",
             "open_web_browser",
             "fetch_web_browser_resource",
-            "get_media_proxy_base",
             "get_media_file_url",
             "set_web_browser_status",
             "extract_web_browser_archive",
