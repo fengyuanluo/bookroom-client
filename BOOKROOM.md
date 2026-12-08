@@ -69,3 +69,10 @@ npx vitest run                 # 单元测试；浏览器测试另跑 vitest.bro
 ```
 
 测试约定：删除功能的用例随功能删除；契约变更（`Book.remote`、按远程同步闸门 `resolveBookSyncGate`、BookRoom 代理头 `X-Upstream-Authorization`、品牌字符串）按新契约更新。`vitest.setup.ts` 把 Node `Response.blob()` 的跨 realm Blob 包回 jsdom Blob，否则 zip.js 解出的 EPUB 封面、CBZ 页面在测试里全部损坏。
+
+## Agent Skills
+
+面向 AI Agent 与维护者的操作手册位于仓库根目录 [`AGENTS.md`](AGENTS.md) 与 `.agents/skills/`：
+
+- **使用端（配置 / 托管 / 排障）**：[`.agents/skills/bookroom-reader-setup/SKILL.md`](.agents/skills/bookroom-reader-setup/SKILL.md) — 覆盖 Web 静态导出（COOP/COEP + `out/sw.js`）、Tauri/Android/KOReader（`readest.koplugin`）接入、搜索源/AI 配置与 `409`/跨标签刷新/缓存排障。
+- **开发端（契约 / 性能红线 / 维护）**：[`.agents/skills/bookroom-reader-dev/SKILL.md`](.agents/skills/bookroom-reader-dev/SKILL.md) — 覆盖 `ADR 0009` 分叉边界、`generate:api` / `check:api` 契约同步、Track A1–A4 性能与缓存约束及 LuaJIT/Vitest 验证流程。

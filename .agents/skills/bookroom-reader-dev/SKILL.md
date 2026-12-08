@@ -1,0 +1,64 @@
+---
+name: bookroom-reader-dev
+description: Develop, test, and maintain BookRoom-Reader (Next.js 16 + Tauri v2) and its OpenAPI contract sync, ADR 0009 fork boundaries, Track A1-A4 frontend/search/cache invariants, and readest.koplugin verification. Activate when editing BookRoom-Reader, syncing OpenAPI types from BookRoom/bookroom-search, or preparing upstream readest merges.
+---
+
+# BookRoom Reader Developer & Fork Guide
+
+Engineering playbook for maintaining **BookRoom-Reader** (`apps/readest-app`, `apps/readest.koplugin`) above upstream Readest `4a2a7b43b`.
+
+> Detailed Track A1–A4 architecture & invariant checklists: [track-a-and-contract-invariants.md](./references/track-a-and-contract-invariants.md)
+
+## 1. Fork Hygiene & Strict Boundaries (`ADR 0009`)
+
+1. **Docs & Rules Placement**: Keep BookRoom fork rules at repo root (`AGENTS.md`, `BOOKROOM.md`, `.agents/skills/`). **Do not** overwrite upstream `apps/readest-app/AGENTS.md`, `apps/readest-app/CLAUDE.md`, or `apps/readest-app/.claude/`.
+2. **Never Delete Retained Features**:
+   - AI Assistant / `Reedy` (`OllamaProvider`, `OpenRouterProvider`, `Notebook` `AIAssistant`, `AgentThread.tsx`)
+   - `apps/readest.koplugin/` (KOReader sync/LocalSend/stats plugin)
+   - `src-tauri/src/macos/safari_auth.rs` (`auth_with_safari`) & `src-tauri/src/media_proxy.rs` (`get_media_file_url`)
+   - `apps/readest-app/src/services/nodeAppService.ts`
+   - All 7 reader connectors (`BookOrbit`, `Grimmory`, `Hardcover`, `Pagebound`, `Readwise`, `Notion`, `Obsidian`)
+   - `react-window` (`FontDropDown.tsx`) & `virtua` (`AgentThread.tsx`)
+   - Upstream tests (`multiSourceSearch.test.tsx:316,605` and `library.test.tsx:1170` are known upstream baseline failures on `9e44fe220`; keep untouched unless explicitly tasked)
+3. **Hard-Fork Surface (`BOOKROOM.md`)**: Server auth lives in `src/services/bookroom/session.ts` (`/api/v1/auth/*`); native API client is `src/services/bookroom/api.ts`; external BookRoom/OPDS search adapters live in `src/services/bookroom/externalClient.ts` and `src/services/search/`.
+
+## 2. OpenAPI Contract Workflow (`generate:api` / `check:api`)
+
+`apps/readest-app/src/services/bookroom/contract.gen.ts` is generated from `../BookRoom/api/openapi.yaml` (`BOOKROOM_SRV_OPENAPI`) and `../bookroom-search/api/openapi.yaml` (`BOOKROOM_BRS_OPENAPI`).
+
+```bash
+# Check for OpenAPI drift (CI / pre-commit gate)
+pnpm --filter @readest/readest-app check:api
+
+# Regenerate contract.gen.ts after Go API changes
+pnpm --filter @readest/readest-app generate:api
+```
+
+- Root `biome.json` excludes `!apps/readest-app/src/services/bookroom/contract.gen.ts` in both `formatter.includes` and `linter.includes`. Never re-run `biome format --write` against `contract.gen.ts` or hand-edit it.
+
+## 3. Core Verification Commands
+
+```bash
+# TypeScript + Biome lint/format (from repo root or apps/readest-app)
+pnpm --filter @readest/readest-app exec tsc --noEmit -p tsconfig.json
+pnpm exec biome check <changed-files-excluding-contract.gen.ts>
+pnpm format:check
+
+# Unit tests (Vitest)
+pnpm --filter @readest/readest-app exec vitest run <test-files>
+
+# KOReader plugin LuaJIT specs (soft-skips locally without luajit/busted; fails in CI=1)
+pnpm test:lua
+pnpm lint:lua
+
+# Web static export + Service Worker (use >= 8 GiB RAM, unset NODE_OPTIONS)
+unset NODE_OPTIONS
+NEXT_TELEMETRY_DISABLED=1 pnpm --filter @readest/readest-app build-web
+ls -lh apps/readest-app/out/sw.js
+```
+
+## 4. Upstream & Cross-Repo Invariants
+
+- **Author Work-Key Parity (`INV-2.4` / `bookroom-sdk@19c6435`)**: `normalizeAuthorsForWorkKey` (`src/services/search/workGrouping.ts`) checks `isJunkPlaceholder(raw)` **before** `splitAuthorSegments(raw, language)`, matching Go SDK `NormalizeAuthorForMatchWithLang` so `'N/A'` does not split on `/` into `'a|n'`. Keep `testdata/golden_vectors.json` aligned on any `textnorm` bump.
+- **`HTTP 409` Integrity Conflicts (`INV-2.1`)**: Preserve `isUploadIntegrityConflictError` (`src/utils/uploadErrors.ts`) so `transferManager.ts` and `syncbooks.lua` treat server content-hash `409` responses as non-retryable.
+- **`next build --webpack`**: Required by `build-web` (`apps/readest-app/package.json`) because `@serwist/next` only hooks webpack in Next 16; keep `experimental.webpackMemoryOptimizations: true` in `next.config.mjs`.
