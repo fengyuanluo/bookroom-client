@@ -80,13 +80,12 @@ const serverItem = (hash: string, title: string, over: Record<string, unknown> =
   ...over,
 });
 
-describe('useServerBookSearch precision forwarding, T2S ranking & scroll safety', () => {
+describe('useServerBookSearch precision forwarding, T2S ranking & real-time auto-rerank', () => {
   beforeEach(() => {
     window.localStorage.clear();
     useSearchWorksStore.getState().setPrecisionSearch(true);
-    useSearchWorksStore.getState().setScrollerScrolledDeep(false);
     useSearchWorksStore.getState().setSearchActive(false);
-    useSearchWorksStore.getState().setPendingRerankCount(0);
+    useSearchWorksStore.getState().clearWorks();
     Object.defineProperty(window, 'scrollY', { value: 0, writable: true, configurable: true });
     h.fetchMock.mockReset();
     h.extFetchMock.mockReset();
@@ -202,15 +201,19 @@ describe('useServerBookSearch precision forwarding, T2S ranking & scroll safety'
     expect(offHashes.indexOf('pri-fanfic')).toBeLessThan(offHashes.indexOf('pri-spam'));
   });
 
-  it('protects deeply scrolled viewports from jumping during streaming and applies pending rerank on request', async () => {
+  it('automatically re-ranks in real time when slower sources arrive without scroll-freeze or pendingRerank deferral', async () => {
     h.fetchMock.mockResolvedValueOnce(
       new Response(
         JSON.stringify({
           items: [
-            serverItem('noisy', '三体同人解析', { authors: ['路人'] }),
-            serverItem('exact', '三体', { authors: ['刘慈欣'] }),
+            serverItem('noisy', '三体同人解析', {
+              authors: ['路人'],
+              workKey: 'work:三体同人解析::路人',
+              matchTier: 2,
+              score: 300,
+            }),
           ],
-          total: 2,
+          total: 1,
         }),
         { status: 200 },
       ),
@@ -224,8 +227,8 @@ describe('useServerBookSearch precision forwarding, T2S ranking & scroll safety'
         }),
     );
 
-    // Simulate user already scrolled deep (> 120px)
-    useSearchWorksStore.getState().setScrollerScrolledDeep(true);
+    // Even when the viewport is scrolled down, streaming batches re-rank live without freezing.
+    Object.defineProperty(window, 'scrollY', { value: 1500, writable: true, configurable: true });
 
     const { result } = renderHook(() =>
       useServerBookSearch('三体', true, [], {
@@ -235,15 +238,20 @@ describe('useServerBookSearch precision forwarding, T2S ranking & scroll safety'
       }),
     );
 
-    await waitFor(() => expect(result.current.books.length).toBe(2));
-    // Order stays preserved without jumping while scrolled deep
-    expect(result.current.books.map((b) => b.hash)).toEqual(['noisy', 'exact']);
+    await waitFor(() => expect(result.current.books.map((b) => b.hash)).toEqual(['noisy']));
 
-    // Slow external settles: still does NOT jump while scrolled deep, marks pendingRerankCount
+    // Slow external settles with an exact match: immediately promotes ahead of 'noisy' without manual rerank.
     resolveSlowExt(
       new Response(
         JSON.stringify({
-          items: [serverItem('ext-canon', '三体', { authors: ['刘慈欣'] })],
+          items: [
+            serverItem('ext-canon', '三体', {
+              authors: ['刘慈欣'],
+              workKey: 'work:三体::刘慈欣',
+              matchTier: 4,
+              score: 1050,
+            }),
+          ],
           total: 1,
         }),
         { status: 200 },
@@ -251,18 +259,9 @@ describe('useServerBookSearch precision forwarding, T2S ranking & scroll safety'
     );
 
     await waitFor(() => expect(result.current.status).toBe('ready'));
-    expect(result.current.books.map((b) => b.hash)).toEqual(['noisy', 'exact']);
-    expect(useSearchWorksStore.getState().pendingRerankCount).toBeGreaterThan(0);
-
-    // Requesting immediate rerank (or scrolling back to top) applies full relevance ranking
-    act(() => {
-      useSearchWorksStore.getState().requestImmediateRerank();
-    });
-
-    await waitFor(() =>
-      expect(result.current.books.map((b) => b.hash)).toEqual(['exact', 'noisy']),
-    );
-    expect(useSearchWorksStore.getState().pendingRerankCount).toBe(0);
+    expect(result.current.books.map((b) => b.hash)).toEqual(['ext-canon', 'noisy']);
+    expect('pendingRerankCount' in useSearchWorksStore.getState()).toBe(false);
+    expect('scrollerScrolledDeep' in useSearchWorksStore.getState()).toBe(false);
   });
 
   it('preserves localFallbackMatches even for fielded queries when primaryEnabled is false', async () => {

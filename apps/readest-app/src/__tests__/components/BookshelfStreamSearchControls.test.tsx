@@ -34,13 +34,12 @@ const makeSections = (): ShelfSection[] => [
   },
 ];
 
-describe('BookshelfStream search controls (precision toggle & deferred rerank banner)', () => {
+describe('BookshelfStream search controls (precision toggle & zero scroll-freeze banner)', () => {
   beforeEach(() => {
     window.localStorage.clear();
     useSearchWorksStore.getState().setPrecisionSearch(true);
     useSearchWorksStore.getState().setSearchActive(false);
-    useSearchWorksStore.getState().setScrollerScrolledDeep(false);
-    useSearchWorksStore.getState().setPendingRerankCount(0);
+    useSearchWorksStore.getState().clearWorks();
   });
 
   afterEach(() => {
@@ -80,12 +79,10 @@ describe('BookshelfStream search controls (precision toggle & deferred rerank ba
     expect(screen.queryByTestId('bookshelf-search-controls')).toBeNull();
   });
 
-  it('renders Precision toggle pill when search is active, persists bookroom:searchPrecision, and triggers Update order rerank', () => {
+  it('renders Precision toggle pill when search is active, persists bookroom:searchPrecision, and never shows a deferred rerank banner', () => {
     act(() => {
       useSearchWorksStore.getState().setSearchActive(true);
     });
-
-    const initialNonce = useSearchWorksStore.getState().rerankNonce;
 
     render(
       <div style={{ width: 800, height: 600 }}>
@@ -111,16 +108,9 @@ describe('BookshelfStream search controls (precision toggle & deferred rerank ba
     expect(toggle.getAttribute('aria-pressed')).toBe('true');
     expect(window.localStorage.getItem(SEARCH_PRECISION_STORAGE_KEY)).toBe('true');
 
-    // Deferred rerank banner appears when pendingRerankCount > 0 and triggers immediate rerank
+    // Product Decision 4: real-time auto-rerank never freezes scroll or renders a pending-rerank banner
     expect(screen.queryByTestId('search-rerank-banner')).toBeNull();
-    act(() => {
-      useSearchWorksStore.getState().setPendingRerankCount(1);
-    });
-    const rerankBtn = screen.getByTestId('search-rerank-banner');
-    expect(rerankBtn.textContent).toContain('Update order');
-
-    fireEvent.click(rerankBtn);
-    expect(useSearchWorksStore.getState().rerankNonce).toBe(initialNonce + 1);
-    expect(useSearchWorksStore.getState().pendingRerankCount).toBe(0);
+    expect('pendingRerankCount' in useSearchWorksStore.getState()).toBe(false);
+    expect('scrollerScrolledDeep' in useSearchWorksStore.getState()).toBe(false);
   });
 });
