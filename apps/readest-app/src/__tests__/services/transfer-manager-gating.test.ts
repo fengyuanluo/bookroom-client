@@ -13,6 +13,7 @@ vi.mock('@/utils/event', () => ({
 
 import { transferManager } from '@/services/transferManager';
 import { eventDispatcher } from '@/utils/event';
+import { UploadHttpError } from '@/utils/uploadErrors';
 import type { Book } from '@/types/book';
 
 function makeBook(overrides: Partial<Book> = {}): Book {
@@ -487,6 +488,83 @@ describe('quota failure handling', () => {
     const transfer = Object.values(useTransferStore.getState().transfers)[0];
     expect(transfer?.status).toBe('failed');
     expect(transfer?.retryCount).toBe(3);
+  });
+
+  // regression: INV-2.1
+  test('HTTP 409 integrity conflict fails immediately with zero retries, surfaces detail, and skips Retry All', async () => {
+    const conflictErr = new UploadHttpError(
+      409,
+      'Upload failed with status 409: partial MD5 collision: existing book has different content',
+      'partial MD5 collision: existing book has different content',
+    );
+    const appService = makeAppService({
+      uploadBook: vi.fn().mockRejectedValue(conflictErr),
+    });
+    const book = makeBook({ hash: 'h409', title: 'Collision Book', uploadedAt: undefined });
+    await initManager(appService, [book]);
+
+    transferManager.queueUpload(book);
+    await flushAsync(60000);
+
+    const transfers = Object.values(useTransferStore.getState().transfers);
+    expect(transfers).toHaveLength(1);
+    expect(transfers[0]?.status).toBe('failed');
+    expect(transfers[0]?.retryCount).toBe(0);
+    expect(transfers[0]?.error).toContain('409');
+    expect(transfers[0]?.error).toContain(
+      'partial MD5 collision: existing book has different content',
+    );
+    expect(appService['uploadBook']).toHaveBeenCalledTimes(1);
+    expect(book.uploadedAt).toBeUndefined();
+
+    const errorToasts = vi
+      .mocked(eventDispatcher.dispatch)
+      .mock.calls.filter(
+        ([event, payload]) => event === 'toast' && (payload as { type?: string })?.type === 'error',
+      );
+    expect(errorToasts).toHaveLength(1);
+    const toastMessage = String((errorToasts[0]![1] as { message: string }).message);
+    expect(toastMessage).toContain('Collision Book');
+    expect(toastMessage).toContain('409');
+    expect(toastMessage).toContain('partial MD5 collision');
+
+    // Retry All must not re-attempt non-retryable 409 integrity conflicts.
+    transferManager.retryAllFailed();
+    await flushAsync(60000);
+    expect(appService['uploadBook']).toHaveBeenCalledTimes(1);
+  });
+
+  // regression: INV-2.1
+  test('replica upload HTTP 409 fails immediately with zero retries and clear error', async () => {
+    const appService = makeAppService({
+      uploadReplicaFile: vi
+        .fn()
+        .mockRejectedValue(
+          new UploadHttpError(
+            409,
+            'Upload failed with status 409: integrity mismatch',
+            'integrity mismatch',
+          ),
+        ),
+    });
+    await initManager(appService, []);
+
+    transferManager.queueReplicaUpload(
+      'dict',
+      'd1',
+      'Dictionary',
+      [{ logical: 'd1.bin', lfp: 'dicts/d1.bin', byteSize: 128 }],
+      'Cache',
+    );
+    await flushAsync(60000);
+
+    const transfers = Object.values(useTransferStore.getState().transfers);
+    expect(transfers).toHaveLength(1);
+    expect(transfers[0]?.status).toBe('failed');
+    expect(transfers[0]?.retryCount).toBe(0);
+    expect(transfers[0]?.error).toContain('409');
+    expect(transfers[0]?.error).toContain('integrity mismatch');
+    expect(appService['uploadReplicaFile']).toHaveBeenCalledTimes(1);
   });
 });
 

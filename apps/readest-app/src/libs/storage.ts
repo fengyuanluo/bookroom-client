@@ -10,6 +10,7 @@ import {
   ProgressHandler,
   ProgressPayload,
 } from '@/utils/transfer';
+import { normalizeUploadError } from '@/utils/uploadErrors';
 
 // Resolved per call: the server is chosen at sign-in, after this module loads.
 const storageUrl = (route: 'upload' | 'download' | 'delete' | 'list') =>
@@ -67,10 +68,7 @@ export const uploadFile = async (
     return temp || media ? downloadUrl : undefined;
   } catch (error) {
     console.error('File upload failed:', error);
-    if (error instanceof Error) {
-      throw error;
-    }
-    throw new Error('File upload failed');
+    throw normalizeUploadError(error);
   }
 };
 
@@ -110,8 +108,7 @@ export const uploadReplicaFile = async (
     }
   } catch (error) {
     console.error('Replica file upload failed:', error);
-    if (error instanceof Error) throw error;
-    throw new Error('Replica file upload failed');
+    throw normalizeUploadError(error);
   }
 };
 

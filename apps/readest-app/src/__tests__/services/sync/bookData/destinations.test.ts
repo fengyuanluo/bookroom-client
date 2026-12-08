@@ -14,6 +14,7 @@ import { createFileSyncDestination } from '@/services/sync/bookData/fileSyncDest
 import { createReadestCloudDestination } from '@/services/sync/bookData/cloudDestination';
 import { FileSyncError } from '@/services/sync/file/provider';
 import type { AppService } from '@/types/system';
+import { UploadHttpError } from '@/utils/uploadErrors';
 import { FakeFileSyncProvider } from './fakeFileSyncProvider';
 
 const bytes = (s: string) => new TextEncoder().encode(s).buffer as ArrayBuffer;
@@ -160,6 +161,22 @@ describe('Readest Cloud destination', () => {
       cloud().write('h', 'tts', 'a.json', bytes('{}'), 'application/json'),
     ).rejects.toThrow('Network error');
     expect(deleteCloudFileMock).toHaveBeenCalledWith('Readest/Books/h/tts/a.json');
+  });
+
+  // regression: INV-2.1
+  test('HTTP 409 integrity conflict on write cleans reservation, removes outbox, and throws without retry', async () => {
+    const conflictErr = new UploadHttpError(
+      409,
+      'Upload failed with status 409: partial MD5 collision',
+      'partial MD5 collision',
+    );
+    appService.uploadFileToCloud.mockRejectedValueOnce(conflictErr);
+    await expect(
+      cloud().write('h', 'tts', 'a.json', bytes('{}'), 'application/json'),
+    ).rejects.toThrow(conflictErr);
+    expect(appService.uploadFileToCloud).toHaveBeenCalledTimes(1);
+    expect(deleteCloudFileMock).toHaveBeenCalledWith('Readest/Books/h/tts/a.json');
+    expect(calls).toContain('deleteFile:Cache:book-data-outbox/a.json');
   });
 
   test('a successful upload deletes nothing in the cloud', async () => {

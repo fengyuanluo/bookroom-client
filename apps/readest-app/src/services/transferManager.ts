@@ -10,6 +10,7 @@ import { isSyncCategoryEnabled } from '@/services/sync/syncCategories';
 import { TranslationFunc } from '@/hooks/useTranslation';
 import { createProgressThrottle, ProgressHandler, ProgressPayload } from '@/utils/transfer';
 import { eventDispatcher } from '@/utils/event';
+import { formatUploadConflictMessage, isUploadIntegrityConflictError } from '@/utils/uploadErrors';
 import { getTransferMessages } from './transferMessages';
 
 const TRANSFER_QUEUE_KEY = 'readest_transfer_queue';
@@ -472,6 +473,7 @@ class TransferManager {
     const store = useTransferStore.getState();
     const failed = store.getFailedTransfers();
     failed.forEach((transfer) => {
+      if (isUploadIntegrityConflictError(transfer.error)) return;
       store.retryTransfer(transfer.id);
     });
     this.persistQueue();
@@ -620,12 +622,15 @@ class TransferManager {
       const currentStore = useTransferStore.getState();
       const currentTransfer = currentStore.transfers[transfer.id];
 
-      // Quota exhaustion is permanent for this account state; retrying
-      // burns three backoff rounds per book for the same 403.
+      // Quota exhaustion and HTTP 409 content/hash conflicts are permanent;
+      // retrying burns backoff rounds on an unrecoverable rejection.
       const isQuotaError = errorMessage.includes('Insufficient storage quota');
+      const isConflictError = isUploadIntegrityConflictError(error);
+      const surfacedError = isConflictError ? formatUploadConflictMessage(error, _) : errorMessage;
 
       if (
         !isQuotaError &&
+        !isConflictError &&
         currentTransfer &&
         currentTransfer.retryCount < currentTransfer.maxRetries
       ) {
@@ -655,6 +660,11 @@ class TransferManager {
             });
           } else if (isQuotaError) {
             this.recordQuotaFailure();
+          } else if (isConflictError) {
+            eventDispatcher.dispatch('toast', {
+              type: 'error',
+              message: `${transfer.bookTitle}: ${surfacedError}`,
+            });
           } else {
             const errorMessages = getTransferMessages(transfer, _).failure;
 
@@ -665,8 +675,8 @@ class TransferManager {
           }
         }
 
-        useTransferStore.getState().setTransferStatus(transfer.id, 'failed', errorMessage);
-        this.recordBookFile(transfer, errorMessage);
+        useTransferStore.getState().setTransferStatus(transfer.id, 'failed', surfacedError);
+        this.recordBookFile(transfer, surfacedError);
       }
     } finally {
       // Drop any pending throttled progress + its trailing timer (a

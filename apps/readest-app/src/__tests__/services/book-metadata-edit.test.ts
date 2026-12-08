@@ -7,6 +7,8 @@ vi.mock('@/services/environment', () => ({
 }));
 
 import { saveBookMetadataEdit, saveKOSyncFilename } from '@/services/bookMetadataEdit';
+import { eventDispatcher } from '@/utils/event';
+import { UploadHttpError } from '@/utils/uploadErrors';
 import { useLibraryStore } from '@/store/libraryStore';
 import { useBookDataStore } from '@/store/bookDataStore';
 import type { Book } from '@/types/book';
@@ -80,6 +82,48 @@ describe('saveBookMetadataEdit (#6584)', () => {
     const readerBook = useBookDataStore.getState().getBookData('h1')!.book!;
     expect(readerBook.tags).toEqual(['read']);
     expect(readerBook.title).toBe('New Title');
+  });
+
+  // regression: INV-2.1
+  test('surfaces HTTP 409 cover upload conflict via toast and skips bumping coverUpdatedAt', async () => {
+    const dispatchSpy = vi.spyOn(eventDispatcher, 'dispatch');
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const seededBook = makeBook({ uploadedAt: 1234, coverHash: 'old-cover-hash' });
+      useLibraryStore.getState().setLibrary([seededBook]);
+      appService.computeCoverHash = vi.fn().mockResolvedValue('new-cover-hash');
+      appService.uploadBookCover = vi
+        .fn()
+        .mockRejectedValue(
+          new UploadHttpError(
+            409,
+            'Upload failed with status 409: partial MD5 collision',
+            'partial MD5 collision',
+          ),
+        );
+
+      await saveBookMetadataEdit(
+        envConfig,
+        seededBook,
+        { ...metadata, coverImageUrl: 'https://example.com/new.png' },
+        [],
+        true,
+      );
+
+      const saved = useLibraryStore.getState().library[0]!;
+      expect(saved.coverHash).toBe('old-cover-hash');
+      expect(saved.coverUpdatedAt).toBeUndefined();
+      expect(dispatchSpy).toHaveBeenCalledWith(
+        'toast',
+        expect.objectContaining({
+          type: 'error',
+          message: expect.stringContaining('409'),
+        }),
+      );
+    } finally {
+      dispatchSpy.mockRestore();
+      errorSpy.mockRestore();
+    }
   });
 });
 

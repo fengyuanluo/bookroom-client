@@ -23,11 +23,25 @@ export const fetchWithAuth = async (url: string, options: RequestInit) => {
   const response = await fetch(url, { ...options, headers });
 
   if (!response.ok) {
-    const errorData = (await response.json().catch(() => null)) as { error?: string } | null;
+    const errorData = (await response.json().catch(() => null)) as {
+      error?: string;
+      detail?: string;
+    } | null;
     const statusLabel = [response.status, response.statusText].filter(Boolean).join(' ');
-    const message = errorData?.error || (errorData === null ? statusLabel : '') || 'Request failed';
-    console.error('Error:', errorData?.error || statusLabel || response.statusText);
-    throw new Error(message);
+    const message =
+      errorData?.error ||
+      errorData?.detail ||
+      (errorData === null ? statusLabel : '') ||
+      'Request failed';
+    console.error(
+      'Error:',
+      errorData?.error || errorData?.detail || statusLabel || response.statusText,
+    );
+    const err = new Error(message);
+    if (typeof response.status === 'number') {
+      (err as { status?: number }).status = response.status;
+    }
+    throw err;
   }
 
   return response;

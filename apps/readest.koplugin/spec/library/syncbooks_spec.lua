@@ -599,4 +599,125 @@ describe("library.syncbooks", function()
             store:close()
         end)
     end)
+
+    -- =====================================================================
+    -- uploadBook / uploadAndRecord HTTP 409 Conflict (INV-2.1)
+    -- =====================================================================
+    describe("uploadBook HTTP 409 handling (INV-2.1)", function()
+        local saved_mods = {}
+        local mod_names = {
+            "libs/libkoreader-lfs",
+            "socket",
+            "socket.http",
+            "socketutil",
+            "ltn12",
+        }
+        local tmp_file
+
+        before_each(function()
+            for _, name in ipairs(mod_names) do
+                saved_mods[name] = package.loaded[name]
+            end
+            tmp_file = os.tmpname()
+            local f = assert(io.open(tmp_file, "wb"))
+            f:write("fake-epub-bytes")
+            f:close()
+        end)
+
+        after_each(function()
+            for _, name in ipairs(mod_names) do
+                package.loaded[name] = saved_mods[name]
+            end
+            if tmp_file then
+                os.remove(tmp_file)
+                tmp_file = nil
+            end
+        end)
+
+        it("surfaces server 409 collision detail with zero retries and zero cloud_present DB writes", function()
+            local put_calls = 0
+            local upserts, pushes = 0, 0
+            local fake_store = {
+                upsertBook = function() upserts = upserts + 1 end,
+            }
+
+            package.loaded["libs/libkoreader-lfs"] = {
+                attributes = function(p, field)
+                    if p ~= tmp_file then return nil end
+                    if field == "mode" then return "file" end
+                    return { mode = "file", size = 15 }
+                end,
+                mkdir = function() return true end,
+            }
+            package.loaded["socket"] = {
+                skip = function(n, ...) return select(n + 1, ...) end,
+            }
+            package.loaded["socket.http"] = {
+                request = function(req)
+                    put_calls = put_calls + 1
+                    assert.are.equal("PUT", req.method)
+                    local body = '{"error":"partial MD5 collision: existing book has different content"}'
+                    req.sink(body)
+                    return 1, 409, { ["content-type"] = "application/json" }, "HTTP/1.1 409 Conflict"
+                end,
+            }
+            package.loaded["socketutil"] = {
+                FILE_BLOCK_TIMEOUT = 10,
+                FILE_TOTAL_TIMEOUT = 60,
+                set_timeout = function() end,
+                reset_timeout = function() end,
+            }
+            package.loaded["ltn12"] = {
+                source = {
+                    file = function(fh)
+                        if fh then fh:close() end
+                        return function() return nil end
+                    end,
+                },
+                sink = {
+                    table = function(t)
+                        return function(chunk)
+                            if chunk then t[#t + 1] = chunk end
+                            return 1
+                        end
+                    end,
+                },
+            }
+
+            local fake_sync_auth = {
+                withFreshToken = function(_self, _settings, _path, cb) cb(true) end,
+                getAuthenticatedClient = function()
+                    return {
+                        getUploadUrl = function(_self, _params, cb)
+                            cb(true, { uploadUrl = "https://books.example/api/storage/objects/tok123" }, 200)
+                        end,
+                    }
+                end,
+            }
+
+            syncbooks.pushBook = function() pushes = pushes + 1 end
+
+            local got_ok, got_msg, got_status
+            syncbooks.uploadAndRecord({
+                hash = "abcd1234",
+                title = "Colliding Book",
+                format = "EPUB",
+                file_path = tmp_file,
+            }, {
+                sync_auth = fake_sync_auth,
+                sync_path = "/tmp",
+                settings = { user_id = "u1", access_token = "tok" },
+                store = fake_store,
+            }, function(ok, msg, status)
+                got_ok, got_msg, got_status = ok, msg, status
+            end)
+
+            assert.is_false(got_ok)
+            assert.are.equal(409, got_status)
+            assert.are.equal("partial MD5 collision: existing book has different content", got_msg)
+            assert.are.equal(1, put_calls)
+            assert.are.equal(0, upserts)
+            assert.are.equal(0, pushes)
+        end)
+    end)
 end)

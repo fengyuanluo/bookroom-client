@@ -1,4 +1,9 @@
 import { invoke, Channel } from '@tauri-apps/api/core';
+import {
+  formatUploadStatusMessage,
+  parseUploadErrorDetail,
+  UploadHttpError,
+} from '@/utils/uploadErrors';
 
 export type UploadMethod = 'POST' | 'PUT';
 
@@ -110,7 +115,10 @@ export const webUpload = (file: File, uploadUrl: string, onProgress?: ProgressHa
       if (xhr.status >= 200 && xhr.status < 300) {
         resolve();
       } else {
-        reject(new Error(`Upload failed with status ${xhr.status}`));
+        const detail = parseUploadErrorDetail(xhr.responseText);
+        reject(
+          new UploadHttpError(xhr.status, formatUploadStatusMessage(xhr.status, detail), detail),
+        );
       }
     };
 
@@ -178,7 +186,7 @@ export const tauriUpload = async (
   headers?: Map<string, string>,
 ): Promise<string> => {
   const ids = new Uint32Array(1);
-  window.crypto.getRandomValues(ids);
+  globalThis.crypto.getRandomValues(ids);
   const id = ids[0];
 
   const onProgress = new Channel<ProgressPayload>();
@@ -206,7 +214,7 @@ export const tauriDownload = async (
   skipSslVerification?: boolean,
 ): Promise<Record<string, string>> => {
   const ids = new Uint32Array(1);
-  window.crypto.getRandomValues(ids);
+  globalThis.crypto.getRandomValues(ids);
   const id = ids[0];
 
   const onProgress = new Channel<ProgressPayload>();

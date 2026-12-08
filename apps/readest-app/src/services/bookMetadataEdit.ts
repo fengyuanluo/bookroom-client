@@ -4,6 +4,8 @@ import { EnvConfigType, isWebAppPlatform } from '@/services/environment';
 import { useLibraryStore } from '@/store/libraryStore';
 import { useBookDataStore } from '@/store/bookDataStore';
 import { getBookWithUpdatedMetadata } from '@/utils/book';
+import { eventDispatcher } from '@/utils/event';
+import { formatUploadConflictMessage, isUploadIntegrityConflictError } from '@/utils/uploadErrors';
 
 /**
  * Saves a Book Details metadata edit, from the library or from inside the
@@ -51,7 +53,15 @@ export const saveBookMetadataEdit = async (
           try {
             await appService.uploadBookCover(updatedBook);
           } catch (uploadError) {
-            console.warn('Failed to upload updated cover:', uploadError);
+            if (isUploadIntegrityConflictError(uploadError)) {
+              console.error('Failed to upload updated cover due to conflict:', uploadError);
+              eventDispatcher.dispatch('toast', {
+                type: 'error',
+                message: formatUploadConflictMessage(uploadError),
+              });
+            } else {
+              console.warn('Failed to upload updated cover:', uploadError);
+            }
             coverUploaded = false;
           }
         }

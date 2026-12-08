@@ -49,6 +49,25 @@ describe("SyncError.reason", function()
             reason({ error = "invalid_grant", error_description = "Invalid login credentials" }, 400))
         assert.are.equal("Storage quota exceeded.", reason("Insufficient storage quota", 403))
     end)
+    -- regression: INV-2.1
+    it("explains HTTP 409 integrity conflicts clearly without suggesting retry", function()
+        local collision_msg = "partial MD5 collision: existing book has different content"
+        assert.are.equal(
+            "HTTP 409: " .. collision_msg,
+            SyncError.describe({ error = collision_msg }, 409)
+        )
+        local r_collision = reason(collision_msg, 409)
+        assert.is_truthy(r_collision:find("conflict", 1, true))
+        assert.is_nil(r_collision:find("Please try again", 1, true))
+
+        local r_fallback = reason("book upload failed", 409)
+        assert.is_truthy(r_fallback:find("Conflict", 1, true))
+        assert.is_nil(r_fallback:find("Please try again", 1, true))
+
+        local r_empty = reason(nil, 409)
+        assert.is_truthy(r_empty:find("Conflict", 1, true))
+        assert.is_nil(r_empty:find("Please try again", 1, true))
+    end)
     it("replaces internal codes and auth stages with plain reasons", function()
         assert.are.equal("The request failed. Please try again.", reason("url-fetch-failed"))
         assert.are.equal("The request failed. Please try again.", reason("push failed"))

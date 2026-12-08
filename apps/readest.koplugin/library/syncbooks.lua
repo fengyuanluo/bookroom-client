@@ -927,6 +927,34 @@ function M.uploadBook(book, opts, cb)
         return ok, code, body
     end
 
+    local function extract_http_error_detail(raw_body, decoded_body)
+        local tbl = type(decoded_body) == "table" and decoded_body or nil
+        if not tbl and type(raw_body) == "string" and #raw_body > 0 then
+            local ok_req, json = pcall(require, "json")
+            if ok_req and json then
+                local ok_dec, parsed = pcall(json.decode, raw_body)
+                if ok_dec and type(parsed) == "table" then
+                    tbl = parsed
+                end
+            end
+        end
+        if tbl then
+            local msg = tbl.error or tbl.detail or tbl.message
+            if type(msg) == "table" then
+                msg = msg.message or msg.msg or msg.error
+            end
+            if type(msg) == "string" then
+                msg = msg:gsub("%s+", " "):match("^%s*(.-)%s*$")
+                if msg and msg ~= "" then return msg end
+            end
+        end
+        if type(raw_body) == "string" and #raw_body > 0 then
+            local s3code = raw_body:match("<Code>(.-)</Code>")
+            if s3code and s3code ~= "" then return s3code end
+        end
+        return nil
+    end
+
     SyncAuth:withFreshToken(opts.settings, opts.sync_path, function(ok)
         if not ok then
             if cb then cb(false, "auth refresh failed") end
@@ -943,9 +971,14 @@ function M.uploadBook(book, opts, cb)
             bookHash = book.hash,
         }, function(s, body, status)
             if not s or not body or not body.uploadUrl then
+                local detail = extract_http_error_detail(nil, body)
                 local msg
                 if status == 403 and body and body.error then
                     msg = body.error  -- "Insufficient storage quota"
+                elseif detail then
+                    msg = detail
+                elseif status == 409 then
+                    msg = "conflict"
                 else
                     msg = "upload-url-failed"
                 end
@@ -965,12 +998,16 @@ function M.uploadBook(book, opts, cb)
             logger.info("ReadestLibrary uploadBook: book PUT code=" .. tostring(put_code)
                 .. " ok=" .. tostring(put_ok))
             if not put_ok then
-                local err = "book upload failed"
-                if put_body and #put_body > 0 then
+                local detail = extract_http_error_detail(put_body)
+                local err
+                if put_code == 409 then
+                    err = detail or "integrity conflict"
+                elseif detail and put_body and put_body:match("<Code>") then
                     -- S3/R2 returns XML on error; surface the <Code>...</Code> tag
                     -- if present so the caller's toast can show something useful.
-                    local s3code = put_body:match("<Code>(.-)</Code>")
-                    if s3code then err = err .. " (" .. s3code .. ")" end
+                    err = "book upload failed (" .. detail .. ")"
+                else
+                    err = detail or "book upload failed"
                 end
                 if cb then cb(false, err, put_code) end
                 return
@@ -987,9 +1024,15 @@ function M.uploadBook(book, opts, cb)
                     bookHash = book.hash,
                 }, function(s2, b2, status2)
                     if s2 and b2 and b2.uploadUrl then
-                        local c_ok, c_code = put_bytes(b2.uploadUrl, cover_path, cover_size)
-                        logger.info("ReadestLibrary uploadBook: cover PUT code="
-                            .. tostring(c_code) .. " ok=" .. tostring(c_ok))
+                        local c_ok, c_code, c_body = put_bytes(b2.uploadUrl, cover_path, cover_size)
+                        if not c_ok then
+                            logger.warn("ReadestLibrary uploadBook: cover PUT failed code="
+                                .. tostring(c_code)
+                                .. " detail=" .. tostring(extract_http_error_detail(c_body) or "<none>"))
+                        else
+                            logger.info("ReadestLibrary uploadBook: cover PUT code="
+                                .. tostring(c_code) .. " ok=" .. tostring(c_ok))
+                        end
                     else
                         logger.info("ReadestLibrary uploadBook: cover URL skipped status="
                             .. tostring(status2))

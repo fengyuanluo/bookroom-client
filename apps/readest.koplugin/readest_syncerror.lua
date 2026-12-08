@@ -53,6 +53,8 @@ local KNOWN = {
         "auth refresh failed", "invalid refresh token", "invalid jwt",
         function() return _("Authentication failed. Please log in again.") end },
     { "session changed", function() return _("The account changed during sync.") end },
+    { "partial md5 collision", "full_sha256", "integrity conflict", "already belongs to another work",
+        function() return _("File integrity conflict: another book with the same fingerprint has different content.") end },
     { "quota", function() return _("Storage quota exceeded.") end },
     { "cloud-not-found", "no-cover", function() return _("The file was not found in the cloud.") end },
     { "local file missing", function() return _("The local file is missing.") end },
@@ -79,6 +81,7 @@ local function fromStatus(status)
     if status == 403 then return _("Access denied.") end
     if status == 404 then return _("Not found on the server.") end
     if status == 408 then return _("The connection timed out. Please try again.") end
+    if status == 409 then return _("Conflict: this file conflicts with another book on the server.") end
     if status == 413 then return _("The file is too large.") end
     if status == 429 then return _("Too many requests. Please try again later.") end
     if type(status) == "number" and status >= 500 then
