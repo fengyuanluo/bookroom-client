@@ -17,10 +17,19 @@ interface TokenPairResponse {
 }
 
 const EXT_SESSION_PREFIX = 'bookroom:extSession:';
+const EXT_AUTH_LOCK_PREFIX = 'bookroom:extAuth:';
 const REFRESH_MARGIN_MS = 60_000;
 
 const inFlightAuthBySource = new Map<string, Promise<ExternalBookRoomSession | null>>();
 const generationBySource = new Map<string, number>();
+
+const withCrossTabAuthLock = async <T>(sourceId: string, task: () => Promise<T>): Promise<T> => {
+  const locks = globalThis.navigator?.locks;
+  if (!locks || typeof locks.request !== 'function') {
+    return task();
+  }
+  return (await locks.request(`${EXT_AUTH_LOCK_PREFIX}${sourceId}`, () => task())) as T;
+};
 
 const storage = (): Storage | null => {
   try {
@@ -170,6 +179,9 @@ const isSessionFresh = (session: ExternalBookRoomSession): boolean =>
   Number.isFinite(session.expiresAt) &&
   session.expiresAt - Date.now() > effectiveRefreshMargin(session);
 
+const isRecentlyIssued = (session: ExternalBookRoomSession): boolean =>
+  typeof session.issuedAt === 'number' && Date.now() - session.issuedAt < 5_000;
+
 const isReusableRotatedSession = (
   session: ExternalBookRoomSession | null,
   failedToken: string | undefined,
@@ -177,9 +189,88 @@ const isReusableRotatedSession = (
   if (!session || failedToken === undefined || session.accessToken === failedToken) {
     return false;
   }
-  if (isSessionFresh(session)) return true;
-  return typeof session.issuedAt === 'number' && Date.now() - session.issuedAt < 5_000;
+  return isSessionFresh(session) || isRecentlyIssued(session);
 };
+
+/**
+ * Checks whether `stored` was rotated or written by another tab/context relative to the
+ * session snapshot we started with, so we reuse it rather than clobbering `localStorage`.
+ */
+const isReusablePeerSession = (
+  stored: ExternalBookRoomSession | null,
+  attemptedAccessToken: string | undefined,
+  attemptedRefreshToken: string | undefined,
+  failedToken: string | undefined,
+): boolean => {
+  if (!stored) return false;
+  if (failedToken !== undefined && stored.accessToken === failedToken) {
+    return false;
+  }
+  const refreshRotated =
+    Boolean(attemptedRefreshToken) &&
+    Boolean(stored.refreshToken) &&
+    stored.refreshToken !== attemptedRefreshToken;
+  const accessRotated =
+    attemptedAccessToken !== undefined
+      ? stored.accessToken !== attemptedAccessToken
+      : failedToken !== undefined
+        ? stored.accessToken !== failedToken
+        : true;
+  if (!refreshRotated && !accessRotated) {
+    return false;
+  }
+  return refreshRotated || isSessionFresh(stored) || isRecentlyIssued(stored);
+};
+
+/**
+ * CAS delete guard: only removes the stored session if `localStorage` still holds the exact
+ * failed token pair we attempted, never wiping a session freshly rotated by another tab.
+ */
+const clearExternalSessionIfUnchanged = (
+  sourceId: string,
+  expectedAccessToken: string | undefined,
+  expectedRefreshToken: string | undefined,
+): void => {
+  const current = getExternalSession(sourceId);
+  if (!current) return;
+  if (expectedAccessToken === undefined && expectedRefreshToken === undefined) {
+    return;
+  }
+  if (expectedAccessToken !== undefined && current.accessToken !== expectedAccessToken) {
+    return;
+  }
+  if (expectedRefreshToken !== undefined && current.refreshToken !== expectedRefreshToken) {
+    return;
+  }
+  saveExternalSession(sourceId, null);
+};
+
+const recoverRotatedOrClearUnchanged = (
+  sourceId: string,
+  attemptedAccessToken: string | undefined,
+  attemptedRefreshToken: string | undefined,
+  failedToken: string | undefined,
+  shouldClear: boolean,
+): ExternalBookRoomSession | null => {
+  const stored = getExternalSession(sourceId);
+  if (
+    stored &&
+    isReusablePeerSession(stored, attemptedAccessToken, attemptedRefreshToken, failedToken)
+  ) {
+    return stored;
+  }
+  if (shouldClear) {
+    clearExternalSessionIfUnchanged(sourceId, attemptedAccessToken, attemptedRefreshToken);
+  }
+  return null;
+};
+
+const isAuthRejection = (err: unknown): boolean =>
+  err instanceof ExternalSourceError && (err.status === 401 || err.status === 403);
+
+const isInvalidRefreshError = (err: unknown): boolean =>
+  err instanceof ExternalSourceError &&
+  (err.status === 400 || err.status === 401 || err.status === 403 || err.status === 422);
 
 const mintDelegatedExternalSession = async (
   source: SearchSource,
@@ -234,72 +325,104 @@ const runSingleFlightAuth = (
   }
 
   const gen = getGeneration(source.id);
-  const work = (async (): Promise<ExternalBookRoomSession | null> => {
-    // Re-check inside single-flight entry.
-    const latest = getExternalSession(source.id);
-    if (latest && isReusableRotatedSession(latest, failedToken)) {
-      return latest;
-    }
+  const preLockAccessToken = current?.accessToken;
+  const preLockRefreshToken = current?.refreshToken;
+  const work = withCrossTabAuthLock(
+    source.id,
+    async (): Promise<ExternalBookRoomSession | null> => {
+      if (gen !== getGeneration(source.id)) return null;
 
-    if (authMode === 'delegated') {
-      try {
-        const delegated = await mintDelegatedExternalSession(source);
-        if (gen !== getGeneration(source.id)) return null;
-        saveExternalSession(source.id, delegated);
-        return delegated;
-      } catch (err) {
-        if (gen !== getGeneration(source.id)) return null;
-        if (err instanceof ExternalSourceError && (err.status === 401 || err.status === 403)) {
-          saveExternalSession(source.id, null);
-        }
-        throw err;
+      // Re-check inside the cross-tab Web Lock: if another tab rotated the session while we
+      // waited, reuse its fresh/newly issued token instead of invalidating a single-use RT.
+      const latest = getExternalSession(source.id);
+      if (
+        latest &&
+        ((failedToken === undefined && isSessionFresh(latest)) ||
+          isReusablePeerSession(latest, preLockAccessToken, preLockRefreshToken, failedToken))
+      ) {
+        return latest;
       }
-    }
 
-    // 1. Try single-use refreshToken if we have one.
-    if (latest?.refreshToken) {
-      try {
-        const refreshed = await postExternalAuth(source, '/api/v1/auth/refresh', {
-          refreshToken: latest.refreshToken,
-        });
-        if (gen !== getGeneration(source.id)) return null;
-        saveExternalSession(source.id, refreshed);
-        return refreshed;
-      } catch (err) {
-        if (gen !== getGeneration(source.id)) return null;
-        // Treat 400/401/403/422 from /refresh as an invalid/expired refresh token
-        // so we clear the dead session and fall through to /login rather than wedging.
-        const isInvalidRefresh =
-          err instanceof ExternalSourceError &&
-          (err.status === 400 || err.status === 401 || err.status === 403 || err.status === 422);
-        if (!isInvalidRefresh) {
+      const attemptedAccessToken = latest?.accessToken;
+      const attemptedRefreshToken = latest?.refreshToken;
+
+      if (authMode === 'delegated') {
+        try {
+          const delegated = await mintDelegatedExternalSession(source);
+          if (gen !== getGeneration(source.id)) return null;
+          saveExternalSession(source.id, delegated);
+          return delegated;
+        } catch (err) {
+          if (gen !== getGeneration(source.id)) return null;
+          const peer = recoverRotatedOrClearUnchanged(
+            source.id,
+            attemptedAccessToken,
+            attemptedRefreshToken,
+            failedToken,
+            isAuthRejection(err),
+          );
+          if (peer) return peer;
           throw err;
         }
-        saveExternalSession(source.id, null);
       }
-    }
 
-    // 2. Re-login using configured username/password.
-    if (!source.username?.trim() || !source.password) {
-      saveExternalSession(source.id, null);
-      return null;
-    }
-    try {
-      const loggedIn = await postExternalAuth(source, '/api/v1/auth/login', {
-        username: source.username.trim(),
-        password: source.password,
-      });
-      if (gen !== getGeneration(source.id)) return null;
-      saveExternalSession(source.id, loggedIn);
-      return loggedIn;
-    } catch (err) {
-      if (gen !== getGeneration(source.id)) return null;
-      if (err instanceof ExternalSourceError && (err.status === 401 || err.status === 403)) {
-        saveExternalSession(source.id, null);
+      // 1. Try single-use refreshToken if we have one.
+      if (attemptedRefreshToken) {
+        try {
+          const refreshed = await postExternalAuth(source, '/api/v1/auth/refresh', {
+            refreshToken: attemptedRefreshToken,
+          });
+          if (gen !== getGeneration(source.id)) return null;
+          saveExternalSession(source.id, refreshed);
+          return refreshed;
+        } catch (err) {
+          if (gen !== getGeneration(source.id)) return null;
+          if (!isInvalidRefreshError(err)) {
+            throw err;
+          }
+          const peer = recoverRotatedOrClearUnchanged(
+            source.id,
+            attemptedAccessToken,
+            attemptedRefreshToken,
+            failedToken,
+            true,
+          );
+          if (peer) return peer;
+        }
       }
-      throw err;
-    }
-  })().finally(() => {
+
+      // 2. Re-login using configured username/password.
+      if (!source.username?.trim() || !source.password) {
+        return recoverRotatedOrClearUnchanged(
+          source.id,
+          attemptedAccessToken,
+          attemptedRefreshToken,
+          failedToken,
+          true,
+        );
+      }
+      try {
+        const loggedIn = await postExternalAuth(source, '/api/v1/auth/login', {
+          username: source.username.trim(),
+          password: source.password,
+        });
+        if (gen !== getGeneration(source.id)) return null;
+        saveExternalSession(source.id, loggedIn);
+        return loggedIn;
+      } catch (err) {
+        if (gen !== getGeneration(source.id)) return null;
+        const peer = recoverRotatedOrClearUnchanged(
+          source.id,
+          attemptedAccessToken,
+          attemptedRefreshToken,
+          failedToken,
+          isAuthRejection(err),
+        );
+        if (peer) return peer;
+        throw err;
+      }
+    },
+  ).finally(() => {
     if (inFlightAuthBySource.get(source.id) === work) {
       inFlightAuthBySource.delete(source.id);
     }
