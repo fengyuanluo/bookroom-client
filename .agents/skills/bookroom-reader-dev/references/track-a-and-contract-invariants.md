@@ -6,7 +6,7 @@ Technical specification and regression guardrails for commits `066ace80b..02be37
 
 - **EnvContext & System Type Decoupling**: Keep `import type` for `EnvConfigType` and `AppService` in `src/types/system.ts` and `src/context/EnvContext.tsx`.
 - **Route & Panel Lazy Loading (`next/dynamic(..., { ssr: false })`)**:
-  - `SettingsDialog.tsx`: dynamically imports all 9 settings panels (`FontPanel`, `LayoutPanel`, `ThemePanel`, `ControlPanel`, `LangPanel`, `TTSPanel`, `MiscPanel`, `AIPanel`, `DialogMenu` / `CustomFonts`).
+  - `SettingsDialog.tsx`: dynamically imports all 9 settings panels (`FontPanel`, `LayoutPanel`, `ThemePanel`, `IntegrationsPanel`, `ControlPanel`, `LangPanel`, `MiscPanel`, `AIPanel`, `TTSPanel`), keeping `DialogMenu` static.
   - `LangPanel.tsx`: dynamically imports `CustomDictionaries`, `CustomTranslators`, `WordLensPanel`.
   - `Providers.tsx`: mounts `CommandPalette` via `CommandPaletteMount` gated on `isOpen`.
   - `ReaderContent.tsx`: dynamically imports `SettingsDialog`, `AudiobookPairingDialog`, `HardcoverLinkDialog`, `PageboundLinkDialog`, `BookDetailModal`; `Notebook.tsx` dynamically imports `AIAssistant`.
@@ -43,6 +43,6 @@ Technical specification and regression guardrails for commits `066ace80b..02be37
 
 - **Immutable Query Parameters**: Propagate `Book.coverHash` across `serverBookToBook`, `SearchCandidate`, `workGrouping.ts`, `importPipeline.ts`, `BookCover.tsx`, and `BookCoverViewer.tsx`. Primary covers request `?v=<coverHash>&w=320` on shelves and `width: 0` (full-res) in `BookCoverViewer`.
 - **Caching & Concurrency**:
-  - `SERVER_COVER_CACHE_MAX = 2_000` for both RAM Blob URL LRU and per-account `CacheStorage` (`readest-covers-v1`), cleared on `onAccountReset`.
+  - `SERVER_COVER_CACHE_MAX = 2_000` for in-memory Blob URL LRU (`serverCoverCache`) and the shared persistent `CacheStorage` (`readest-covers-v1`, namespaced per `accountScope` = `${userId}@${baseUrl}`). `onAccountReset` calls `clearServerBookCoverCache()`, clearing in-memory Blob URLs/in-flight/meta/queue while persistent `CacheStorage` relies on `accountScope` isolation.
   - Shared `createCoverQueue` (`src/services/bookroom/coverQueue.ts`): 6-slot priority queue in `api.ts` (`'high'` viewport, `'low'` preview), 5-slot queue in `externalClient.ts`. Aborted signals purge pending entries before claiming a slot.
   - `getOrCreateInFlightCoverFetch` validates `(expectedCoverHash, expectedWidth)` against `serverCoverCache` and keys `serverCoverInFlight` by `${sourceId}:${hash}:${coverHash ?? ''}:${width ?? ''}`.

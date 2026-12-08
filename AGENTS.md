@@ -20,7 +20,7 @@ Read [BOOKROOM.md](BOOKROOM.md) before editing fork behavior, and keep repo-leve
   - `node apps/readest-app/scripts/generate-bookroom-contract.mjs --check`
   - `pnpm exec biome check ...` / `pnpm format:check`
   - `pnpm --filter @readest/readest-app exec tsc --noEmit -p tsconfig.json`
-  - `pnpm --filter @readest/readest-app test` (`pnpm test:lua` for `readest.koplugin` when `luajit` + `busted` are installed; `CI=1` fails hard if missing)
+  - `pnpm --filter @readest/readest-app exec vitest run` or `pnpm --filter @readest/readest-app test:pr:web:unit` (note `pnpm test` runs Vitest in interactive watch mode unless `-- --watch=false` is passed; `pnpm test:lua` runs `readest.koplugin` when `luajit` + `busted` are installed; `CI=1` fails hard if missing)
   - `NEXT_TELEMETRY_DISABLED=1 pnpm --filter @readest/readest-app build-web` (`out/sw.js` must exist)
 
 ## Agent Skills Map (`.agents/skills/`)

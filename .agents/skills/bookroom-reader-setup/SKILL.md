@@ -38,7 +38,7 @@ Practical user and operator guide for deploying **BookRoom-Reader** (`apps/reade
 
 ## 3. Signing In & Isolating Remotes (`ADR 0010`)
 
-- **Primary BookRoom Account (`/auth`)**: Signs in via `POST /api/v1/auth/login` (`BOOKROOM_URL` on native, same-origin on Web). Access tokens refresh proactively via `POST /api/v1/auth/refresh` with cross-tab `refreshToken` rotation protection (`apps/readest-app/src/services/bookroom/session.ts`).
+- **Primary BookRoom Account (`/auth`)**: Signs in via `POST /api/v1/auth/login` (`BOOKROOM_URL` on native, same-origin on Web). Access tokens refresh proactively via `POST /api/v1/auth/refresh`: primary `session.ts` adopts peer-rotated `refreshToken` on `localStorage` collision, while `src/services/bookroom/externalSession.ts` (`INV-3.2①`) serializes external search source refreshes across tabs via `navigator.locks` + CAS.
 - **Multi-Remote Isolation**: Each imported/synced book records a `remote` (`bookroom`, `local`, `webdav`/`gdrive`/`s3`/`onedrive`/`icloud`, `opds:<catalogId>`, `grimmory`, `bookorbit`).
   - Native BookRoom sync only pushes/pulls `remote === 'bookroom'` books.
   - WebDAV/Drive/S3/OneDrive/iCloud backends only sync books belonging to that backend.
@@ -51,7 +51,8 @@ Practical user and operator guide for deploying **BookRoom-Reader** (`apps/reade
   - Add external `bookroom-search` endpoints or OPDS catalogs in **Settings → Search Sources** (each supports `public`, static `token`, `account`, or primary-`delegated` auth via `SearchSourceAuthMode`, optional proxy routing, and sub-source filtering).
   - Use the **Precision** pill (`bookroom:searchPrecision`) on active search views to filter Bucket-0 noise while keeping live auto-reranking enabled.
 - **BYO AI Assistant & Translators**:
-  - Official `/api/ai/*` server proxy routes were removed (`ADR 0009`). Configure direct **Ollama** (`OllamaProvider`) or **OpenAI-compatible / OpenRouter** endpoints (`OpenRouterProvider`) inside Settings (`AIPanel` / `CustomTranslators`).
+  - Official `/api/ai/*` server proxy routes were removed (`ADR 0009`). Configure direct **Ollama** (`OllamaProvider`) or **OpenAI-compatible / OpenRouter** endpoints (`OpenRouterProvider`).
+  - In production builds (`process.env.NODE_ENV === 'production'`), the **AI** settings tab (`AIPanel`) is disabled in `SettingsDialog.tsx`; configure user-facing BYO OpenAI-compatible/Ollama endpoints under **Settings → Language → Custom Translators** (`LangPanel` → `CustomTranslators` / `CustomTranslatorEditor`).
   - Web builds disable `/api/tts/edge` (use browser speech or Tauri desktop/mobile for Edge TTS).
 
 ## 5. Installing `readest.koplugin` (KOReader)
