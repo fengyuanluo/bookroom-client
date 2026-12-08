@@ -422,6 +422,7 @@ async function collectBackupEntries(
   const entryNames = new Set(bookFiles.map(({ entryName }) => entryName));
   const bookByHash = new Map(books.map((book) => [book.hash, book]));
   const isRebuildableIndex = (entryName: string) => {
+    if (/^library_search\.db(?:-(?:wal|shm|journal))?$/.test(entryName)) return true;
     if (!/^[^/]+\/search\.db(?:-(?:wal|shm|journal))?$/.test(entryName)) return false;
     const book = bookByHash.get(getBookDirOfPath(entryName)!);
     return !!book && entryNames.has(getLocalBookFilename(book));

@@ -7,4964 +7,4821 @@
  */
 
 export interface paths {
-  '/healthz': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/healthz": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Liveness probe */
+        get: operations["getHealth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /** Liveness probe */
-    get: operations['getHealth'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/auth/login': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/api/v1/auth/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Exchange username and password for a token pair */
+        post: operations["login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get?: never;
-    put?: never;
-    /** Exchange username and password for a token pair */
-    post: operations['login'];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/auth/refresh': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/api/v1/auth/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rotate a refresh token
+         * @description The presented refresh token is consumed; a new pair is returned. Reusing a consumed token fails.
+         */
+        post: operations["refreshToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get?: never;
-    put?: never;
-    /**
-     * Rotate a refresh token
-     * @description The presented refresh token is consumed; a new pair is returned. Reusing a consumed token fails.
-     */
-    post: operations['refreshToken'];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/auth/logout': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/api/v1/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke a refresh token */
+        post: operations["logout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get?: never;
-    put?: never;
-    /** Revoke a refresh token */
-    post: operations['logout'];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/me': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/api/v1/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The authenticated user */
+        get: operations["getMe"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /** The authenticated user */
-    get: operations['getMe'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/me/password': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/api/v1/me/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change the current user's password
+         * @description Revokes every refresh token of the user.
+         */
+        put: operations["changePassword"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get?: never;
-    /**
-     * Change the current user's password
-     * @description Revokes every refresh token of the user.
-     */
-    put: operations['changePassword'];
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/users': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/api/v1/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List accounts */
+        get: operations["listUsers"];
+        put?: never;
+        /**
+         * Create an account
+         * @description The new account immediately sees the whole library (every library book is projected into its Readest sync rows).
+         */
+        post: operations["createUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /** List accounts */
-    get: operations['listUsers'];
-    put?: never;
-    /**
-     * Create an account
-     * @description The new account immediately sees the whole library (every library book is projected into its Readest sync rows).
-     */
-    post: operations['createUser'];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/users/{userId}': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        userId: components['parameters']['UserId'];
-      };
-      cookie?: never;
+    "/api/v1/users/{userId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: components["parameters"]["UserId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete an account and all of its sync data
+         * @description Library books stay. An admin cannot delete itself.
+         */
+        delete: operations["deleteUser"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get?: never;
-    put?: never;
-    post?: never;
-    /**
-     * Delete an account and all of its sync data
-     * @description Library books stay. An admin cannot delete itself.
-     */
-    delete: operations['deleteUser'];
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/users/{userId}/password': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        userId: components['parameters']['UserId'];
-      };
-      cookie?: never;
+    "/api/v1/users/{userId}/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: components["parameters"]["UserId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Set another account's password */
+        put: operations["resetUserPassword"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get?: never;
-    /** Set another account's password */
-    put: operations['resetUserPassword'];
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/devices': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/api/v1/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the current user's device keys */
+        get: operations["listDevices"];
+        put?: never;
+        /**
+         * Issue a device key
+         * @description The returned `key` is shown once. Enter it as the password of a KOSync client (username: `kosyncUsername`,
+         *     server: `<base>/kosync`) or of an OPDS client (`<base>/opds`). The key alone identifies the user, so it can
+         *     be revoked per device without touching the account password.
+         */
+        post: operations["createDevice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /** List the current user's device keys */
-    get: operations['listDevices'];
-    put?: never;
-    /**
-     * Issue a device key
-     * @description The returned `key` is shown once. Enter it as the password of a KOSync client (username: `kosyncUsername`,
-     *     server: `<base>/kosync`) or of an OPDS client (`<base>/opds`). The key alone identifies the user, so it can
-     *     be revoked per device without touching the account password.
-     */
-    post: operations['createDevice'];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/devices/{deviceId}': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        deviceId: string;
-      };
-      cookie?: never;
+    "/api/v1/devices/{deviceId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke a device key */
+        delete: operations["deleteDevice"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get?: never;
-    put?: never;
-    post?: never;
-    /** Revoke a device key */
-    delete: operations['deleteDevice'];
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/books': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/api/v1/books": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List and search the library
+         * @description Returns one `Book` per **work** (`total` counts matching works). Top-level file fields (`hash`, `format`,
+         *     `size`, `pageCount`, `originalFilename`) project the work's representative file—the best matching `<FMT>` file
+         *     when `format=<FMT>` is set, otherwise the effective primary file—and `files` lists every file of the work.
+         *     `addedAt` is the work creation timestamp.
+         *
+         *     `q` matches title, authors, series and tags with a substring match (works for one- and two-character Chinese
+         *     queries). When `q` is non-empty and `sort` is omitted (or `sort=relevance`), results are ranked with bucketed
+         *     CJK+Latin relevance scoring and derivative demotion (`<= 500` total matches globally ranked; larger sets ranked
+         *     per page). When `precision` is true (default when omitted), zero-match items are filtered out. Filters combine
+         *     with AND. Works removed from a user's Readest shelves remain searchable and browsable in the shared library
+         *     with an empty `state` (ADR 0014, ADR 0018).
+         */
+        get: operations["listBooks"];
+        put?: never;
+        /**
+         * Ingest a book file
+         * @description Streams the file to disk, computes its partial MD5 and reads embedded metadata. When `workId` is omitted, the
+         *     file conservatively groups into an existing work (by exact ISBN-13 or normalized title + author with volume
+         *     isolation) or creates a new work. Explicitly setting `workId` requires an admin (`403` for non-admins, `404`
+         *     when `workId` does not exist, `409` when the file hash already belongs to a different work). Uploading a file
+         *     whose hash is already in the library returns the existing book with `200`. Top-level file fields always project
+         *     the uploaded file `{hash}`. Missing metadata is filled asynchronously by the scraper.
+         */
+        post: operations["uploadBook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * List and search the library
-     * @description Returns one `Book` per **work** (`total` counts matching works). Top-level file fields (`hash`, `format`,
-     *     `size`, `pageCount`, `originalFilename`) project the work's representative file—the best matching `<FMT>` file
-     *     when `format=<FMT>` is set, otherwise the effective primary file—and `files` lists every file of the work.
-     *     `addedAt` is the work creation timestamp.
-     *
-     *     `q` matches title, authors, series and tags with a substring match (works for one- and two-character Chinese
-     *     queries). When `q` is non-empty and `sort` is omitted (or `sort=relevance`), results are ranked with bucketed
-     *     CJK+Latin relevance scoring and derivative demotion (`<= 500` total matches globally ranked; larger sets ranked
-     *     per page). When `precision` is true (default when omitted), zero-match items are filtered out. Filters combine
-     *     with AND. Works removed from a user's Readest shelves remain searchable and browsable in the shared library
-     *     with an empty `state` (ADR 0014, ADR 0018).
-     */
-    get: operations['listBooks'];
-    put?: never;
-    /**
-     * Ingest a book file
-     * @description Streams the file to disk, computes its partial MD5 and reads embedded metadata. When `workId` is omitted, the
-     *     file conservatively groups into an existing work (by exact ISBN-13 or normalized title + author with volume
-     *     isolation) or creates a new work. Explicitly setting `workId` requires an admin (`403` for non-admins, `404`
-     *     when `workId` does not exist, `409` when the file hash already belongs to a different work). Uploading a file
-     *     whose hash is already in the library returns the existing book with `200`. Top-level file fields always project
-     *     the uploaded file `{hash}`. Missing metadata is filled asynchronously by the scraper.
-     */
-    post: operations['uploadBook'];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/books/import': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/api/v1/books/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import a book from an external URL into the shared library
+         * @description Streams an ebook file from an external BookRoom-compatible source through the SSRF-guarded proxy,
+         *     computes its authoritative partial MD5, and ingests it into the shared library. Explicitly setting `workId`
+         *     requires an admin (`403` for non-admins, `404` when `workId` does not exist, `409` when the file hash already
+         *     belongs to a different work), checked before `singleflight`. Expected-hash matches stream and verify `size` and
+         *     `full_sha256` against existing library files (`409` on collision). Concurrent imports of the same `(url, expectedHash, workId)` are coalesced. When `materialize` is true (default), ensures the calling
+         *     user has a Readest `books` row (reviving tombstones, skipping CBR). Top-level file fields always project the
+         *     imported file `{hash}`.
+         */
+        post: operations["importBook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get?: never;
-    put?: never;
-    /**
-     * Import a book from an external URL into the shared library
-     * @description Streams an ebook file from an external BookRoom-compatible source through the SSRF-guarded proxy,
-     *     computes its authoritative partial MD5, and ingests it into the shared library. Explicitly setting `workId`
-     *     requires an admin (`403` for non-admins, `404` when `workId` does not exist, `409` when the file hash already
-     *     belongs to a different work), checked before `singleflight`. Expected-hash matches stream and verify `size` and
-     *     `full_sha256` against existing library files (`409` on collision). Concurrent imports of the same `(url, expectedHash, workId)` are coalesced. When `materialize` is true (default), ensures the calling
-     *     user has a Readest `books` row (reviving tombstones, skipping CBR). Top-level file fields always project the
-     *     imported file `{hash}`.
-     */
-    post: operations['importBook'];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/books/{hash}': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Partial MD5 of the file, 32 lowercase hex characters. */
-        hash: components['parameters']['BookHash'];
-      };
-      cookie?: never;
+    "/api/v1/books/{hash}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Partial MD5 of the file, 32 lowercase hex characters. */
+                hash: components["parameters"]["BookHash"];
+            };
+            cookie?: never;
+        };
+        /**
+         * One book file with its work metadata and the current user's state
+         * @description Top-level file fields (`hash`, `format`, `size`, `pageCount`, `originalFilename`, `addedAt`) always project `{hash}` itself, accompanied by `workId`, `files` and the current user's work state.
+         */
+        get: operations["getBook"];
+        put?: never;
+        post?: never;
+        /**
+         * Remove a single book file from the library
+         * @description Deletes only the physical file `{hash}`, clears its KOSync links, and tombstones `{hash}` in every user's
+         *     Readest library (notes, progress and reading statistics are kept). If other files remain in the work, the
+         *     primary file is recomputed and users who only held `{hash}` have their shelf and reading status carried over to
+         *     the surviving primary readable file; if `{hash}` was the last file of its work, the empty work and its cover
+         *     are removed as well. To delete an entire multi-file work at once, call `DELETE /api/v1/works/{workId}`.
+         */
+        delete: operations["deleteBook"];
+        options?: never;
+        head?: never;
+        /**
+         * Edit library metadata
+         * @description Updates the shared bibliographic metadata of the work that `{hash}` belongs to. Every field present in the body
+         *     is written and **locked**: the scraper never overwrites it again (see `PUT /api/v1/books/{hash}/metadata/locks`).
+         *     The change propagates to every user's live Readest rows of that work. Top-level file fields project `{hash}`.
+         */
+        patch: operations["updateBookMetadata"];
+        trace?: never;
     };
-    /**
-     * One book file with its work metadata and the current user's state
-     * @description Top-level file fields (`hash`, `format`, `size`, `pageCount`, `originalFilename`, `addedAt`) always project `{hash}` itself, accompanied by `workId`, `files` and the current user's work state.
-     */
-    get: operations['getBook'];
-    put?: never;
-    post?: never;
-    /**
-     * Remove a single book file from the library
-     * @description Deletes only the physical file `{hash}`, clears its KOSync links, and tombstones `{hash}` in every user's
-     *     Readest library (notes, progress and reading statistics are kept). If other files remain in the work, the
-     *     primary file is recomputed and users who only held `{hash}` have their shelf and reading status carried over to
-     *     the surviving primary readable file; if `{hash}` was the last file of its work, the empty work and its cover
-     *     are removed as well. To delete an entire multi-file work at once, call `DELETE /api/v1/works/{workId}`.
-     */
-    delete: operations['deleteBook'];
-    options?: never;
-    head?: never;
-    /**
-     * Edit library metadata
-     * @description Updates the shared bibliographic metadata of the work that `{hash}` belongs to. Every field present in the body
-     *     is written and **locked**: the scraper never overwrites it again (see `PUT /api/v1/books/{hash}/metadata/locks`).
-     *     The change propagates to every user's live Readest rows of that work. Top-level file fields project `{hash}`.
-     */
-    patch: operations['updateBookMetadata'];
-    trace?: never;
-  };
-  '/api/v1/books/{hash}/file': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Partial MD5 of the file, 32 lowercase hex characters. */
-        hash: components['parameters']['BookHash'];
-      };
-      cookie?: never;
+    "/api/v1/books/{hash}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Partial MD5 of the file, 32 lowercase hex characters. */
+                hash: components["parameters"]["BookHash"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Download the book file
+         * @description Supports `Range` and conditional requests.
+         */
+        get: operations["downloadBook"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * Download the book file
-     * @description Supports `Range` and conditional requests.
-     */
-    get: operations['downloadBook'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/books/{hash}/cover': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Partial MD5 of the file, 32 lowercase hex characters. */
-        hash: components['parameters']['BookHash'];
-      };
-      cookie?: never;
+    "/api/v1/books/{hash}/cover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Partial MD5 of the file, 32 lowercase hex characters. */
+                hash: components["parameters"]["BookHash"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The cover image
+         * @description Serves the cover image of the work owning `{hash}`. Passing `v` matching the stored `coverHash` marks
+         *     the response `immutable`; passing `w` generates a safe bucketed thumbnail (`160`, `320`, or `640` px wide,
+         *     never upscaled) and falls back to the stored original if `w` is omitted or the format cannot be re-encoded.
+         */
+        get: operations["getBookCover"];
+        /**
+         * Replace the cover image of the book's work
+         * @description Replaces the shared cover image of the work that `{hash}` belongs to (JPEG, PNG, WebP or GIF, up to 10 MiB),
+         *     locks the `cover` metadata field against automatic scraping, and propagates the new `cover_hash` to every
+         *     user's live Readest rows of that work. Top-level file fields of the returned `Book` project `{hash}`.
+         */
+        put: operations["putBookCover"];
+        post?: never;
+        /**
+         * Remove the cover image of the book's work
+         * @description Deletes the shared cover image of the work that `{hash}` belongs to, locks the `cover` metadata field, and
+         *     clears `cover_hash` across every user's live Readest rows of that work. Top-level file fields of the returned
+         *     `Book` project `{hash}`.
+         */
+        delete: operations["deleteBookCover"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * The cover image
-     * @description Serves the cover image of the work owning `{hash}`. Passing `v` matching the stored `coverHash` marks
-     *     the response `immutable`; passing `w` generates a safe bucketed thumbnail (`160`, `320`, or `640` px wide,
-     *     never upscaled) and falls back to the stored original if `w` is omitted or the format cannot be re-encoded.
-     */
-    get: operations['getBookCover'];
-    /**
-     * Replace the cover image of the book's work
-     * @description Replaces the shared cover image of the work that `{hash}` belongs to (JPEG, PNG, WebP or GIF, up to 10 MiB),
-     *     locks the `cover` metadata field against automatic scraping, and propagates the new `cover_hash` to every
-     *     user's live Readest rows of that work. Top-level file fields of the returned `Book` project `{hash}`.
-     */
-    put: operations['putBookCover'];
-    post?: never;
-    /**
-     * Remove the cover image of the book's work
-     * @description Deletes the shared cover image of the work that `{hash}` belongs to, locks the `cover` metadata field, and
-     *     clears `cover_hash` across every user's live Readest rows of that work. Top-level file fields of the returned
-     *     `Book` project `{hash}`.
-     */
-    delete: operations['deleteBookCover'];
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/books/{hash}/move': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Partial MD5 of the file, 32 lowercase hex characters. */
-        hash: components['parameters']['BookHash'];
-      };
-      cookie?: never;
+    "/api/v1/books/{hash}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Partial MD5 of the file, 32 lowercase hex characters. */
+                hash: components["parameters"]["BookHash"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Split a book file into a new work or move it into another work
+         * @description When `targetWorkId` is omitted or `null`, splits `{hash}` out of a multi-file work into a new independent work
+         *     (re-parsing embedded metadata and cover; returns `409 Conflict` when the current work has only this single
+         *     file). When `targetWorkId` is set, moves `{hash}` into that existing work (filling empty unlocked metadata
+         *     fields and removing the source work if emptied; returns `404` when `targetWorkId` does not exist). Recomputes
+         *     primary files and carries over shelves and reading statuses for users who only held `{hash}` in the source
+         *     work. Top-level file fields of the returned `Book` project `{hash}`.
+         */
+        post: operations["moveBook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get?: never;
-    put?: never;
-    /**
-     * Split a book file into a new work or move it into another work
-     * @description When `targetWorkId` is omitted or `null`, splits `{hash}` out of a multi-file work into a new independent work
-     *     (re-parsing embedded metadata and cover; returns `409 Conflict` when the current work has only this single
-     *     file). When `targetWorkId` is set, moves `{hash}` into that existing work (filling empty unlocked metadata
-     *     fields and removing the source work if emptied; returns `404` when `targetWorkId` does not exist). Recomputes
-     *     primary files and carries over shelves and reading statuses for users who only held `{hash}` in the source
-     *     work. Top-level file fields of the returned `Book` project `{hash}`.
-     */
-    post: operations['moveBook'];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/books/{hash}/state': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Partial MD5 of the file, 32 lowercase hex characters. */
-        hash: components['parameters']['BookHash'];
-      };
-      cookie?: never;
+    "/api/v1/books/{hash}/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Partial MD5 of the file, 32 lowercase hex characters. */
+                hash: components["parameters"]["BookHash"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set the current user's shelf or reading status of a book's work
+         * @description Updates the current user's work-level shelf or reading status and synchronizes all live Readest `books` rows of
+         *     the work with monotonic field clocks so every Readest device picks up the change on the next sync. Pure CBR
+         *     works (with no Readest-readable file) answer `409 Conflict`. Top-level file fields of the returned `Book`
+         *     project `{hash}`.
+         */
+        put: operations["updateBookState"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get?: never;
-    /**
-     * Set the current user's shelf or reading status of a book's work
-     * @description Updates the current user's work-level shelf or reading status and synchronizes all live Readest `books` rows of
-     *     the work with monotonic field clocks so every Readest device picks up the change on the next sync. Pure CBR
-     *     works (with no Readest-readable file) answer `409 Conflict`. Top-level file fields of the returned `Book`
-     *     project `{hash}`.
-     */
-    put: operations['updateBookState'];
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/books/{hash}/metadata/locks': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Partial MD5 of the file, 32 lowercase hex characters. */
-        hash: components['parameters']['BookHash'];
-      };
-      cookie?: never;
+    "/api/v1/books/{hash}/metadata/locks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Partial MD5 of the file, 32 lowercase hex characters. */
+                hash: components["parameters"]["BookHash"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Replace the set of locked metadata fields
+         * @description Send an empty list to let the scraper fill every field again.
+         */
+        put: operations["setMetadataLocks"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get?: never;
-    /**
-     * Replace the set of locked metadata fields
-     * @description Send an empty list to let the scraper fill every field again.
-     */
-    put: operations['setMetadataLocks'];
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/books/{hash}/metadata/search': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Partial MD5 of the file, 32 lowercase hex characters. */
-        hash: components['parameters']['BookHash'];
-      };
-      cookie?: never;
+    "/api/v1/books/{hash}/metadata/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Partial MD5 of the file, 32 lowercase hex characters. */
+                hash: components["parameters"]["BookHash"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Search metadata sources for candidates
+         * @description Queries the enabled sources (or only `provider`) with the book's ISBN, title and author unless overridden in
+         *     the body. Candidates are sorted by `score` (0–100). Published-book and web-novel sources are never mixed
+         *     into one record; pick a candidate and call `.../metadata/apply`.
+         */
+        post: operations["searchBookMetadata"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get?: never;
-    put?: never;
-    /**
-     * Search metadata sources for candidates
-     * @description Queries the enabled sources (or only `provider`) with the book's ISBN, title and author unless overridden in
-     *     the body. Candidates are sorted by `score` (0–100). Published-book and web-novel sources are never mixed
-     *     into one record; pick a candidate and call `.../metadata/apply`.
-     */
-    post: operations['searchBookMetadata'];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/books/{hash}/metadata/apply': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Partial MD5 of the file, 32 lowercase hex characters. */
-        hash: components['parameters']['BookHash'];
-      };
-      cookie?: never;
+    "/api/v1/books/{hash}/metadata/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Partial MD5 of the file, 32 lowercase hex characters. */
+                hash: components["parameters"]["BookHash"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply a candidate to the book
+         * @description Writes the chosen fields (default every non-empty field of the candidate) and locks them, because choosing a candidate is a user edit.
+         */
+        post: operations["applyBookMetadata"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get?: never;
-    put?: never;
-    /**
-     * Apply a candidate to the book
-     * @description Writes the chosen fields (default every non-empty field of the candidate) and locks them, because choosing a candidate is a user edit.
-     */
-    post: operations['applyBookMetadata'];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/books/{hash}/metadata/refresh': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Partial MD5 of the file, 32 lowercase hex characters. */
-        hash: components['parameters']['BookHash'];
-      };
-      cookie?: never;
+    "/api/v1/books/{hash}/metadata/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Partial MD5 of the file, 32 lowercase hex characters. */
+                hash: components["parameters"]["BookHash"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Queue automatic gap filling
+         * @description The background scraper fills empty, unlocked fields only on an exact match (ISBN for published books; title and author on xiaoshuohub for web novels). Returns `409 Conflict` when automatic scraping is disabled (`BOOKROOM_SCRAPE_AUTO=false`).
+         */
+        post: operations["refreshBookMetadata"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get?: never;
-    put?: never;
-    /**
-     * Queue automatic gap filling
-     * @description The background scraper fills empty, unlocked fields only on an exact match (ISBN for published books; title and author on xiaoshuohub for web novels). Returns `409 Conflict` when automatic scraping is disabled (`BOOKROOM_SCRAPE_AUTO=false`).
-     */
-    post: operations['refreshBookMetadata'];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/metadata/providers': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/api/v1/metadata/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Configured metadata sources */
+        get: operations["listMetadataProviders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /** Configured metadata sources */
-    get: operations['listMetadataProviders'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/metadata/providers/order': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/api/v1/metadata/providers/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Reorder metadata providers by priority */
+        put: operations["reorderMetadataProviders"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get?: never;
-    /** Reorder metadata providers by priority */
-    put: operations['reorderMetadataProviders'];
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/metadata/providers/{providerId}': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Identifier of a metadata source (e.g. `openlibrary`). */
-        providerId: components['parameters']['ProviderId'];
-      };
-      cookie?: never;
+    "/api/v1/metadata/providers/{providerId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a metadata source (e.g. `openlibrary`). */
+                providerId: components["parameters"]["ProviderId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update runtime configuration of a metadata source */
+        patch: operations["updateMetadataProvider"];
+        trace?: never;
     };
-    get?: never;
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    /** Update runtime configuration of a metadata source */
-    patch: operations['updateMetadataProvider'];
-    trace?: never;
-  };
-  '/api/v1/metadata/providers/{providerId}/pause': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Identifier of a metadata source (e.g. `openlibrary`). */
-        providerId: components['parameters']['ProviderId'];
-      };
-      cookie?: never;
+    "/api/v1/metadata/providers/{providerId}/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a metadata source (e.g. `openlibrary`). */
+                providerId: components["parameters"]["ProviderId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Clear cooldown pause state of a metadata source */
+        delete: operations["clearMetadataProviderPause"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get?: never;
-    put?: never;
-    post?: never;
-    /** Clear cooldown pause state of a metadata source */
-    delete: operations['clearMetadataProviderPause'];
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/metadata/providers/{providerId}/test': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Identifier of a metadata source (e.g. `openlibrary`). */
-        providerId: components['parameters']['ProviderId'];
-      };
-      cookie?: never;
+    "/api/v1/metadata/providers/{providerId}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a metadata source (e.g. `openlibrary`). */
+                providerId: components["parameters"]["ProviderId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run an isolated live probe against a metadata source */
+        post: operations["testMetadataProvider"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get?: never;
-    put?: never;
-    /** Run an isolated live probe against a metadata source */
-    post: operations['testMetadataProvider'];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/works/duplicates': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/api/v1/works/duplicates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Scan the library for candidate duplicate work groups
+         * @description Performs deterministic O(N) hash-bucket grouping over library works (exact ISBN-13, normalized title + author,
+         *     and edition-stripped title + author with volume-marker isolation) and returns candidate clusters ordered by
+         *     `(confidence, minWorkId)`. Keyset pagination via `cursor` stays stable even while clusters on earlier pages are
+         *     merged.
+         */
+        get: operations["listDuplicateWorks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * Scan the library for candidate duplicate work groups
-     * @description Performs deterministic O(N) hash-bucket grouping over library works (exact ISBN-13, normalized title + author,
-     *     and edition-stripped title + author with volume-marker isolation) and returns candidate clusters ordered by
-     *     `(confidence, minWorkId)`. Keyset pagination via `cursor` stays stable even while clusters on earlier pages are
-     *     merged.
-     */
-    get: operations['listDuplicateWorks'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/works/merge': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/api/v1/works/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Merge one or more groups of works into target works
+         * @description Atomically merges `sourceWorkIds` into `targetWorkId` for every item in `merges` within a single transaction.
+         *     Fills empty unlocked metadata fields on each target work, keeps the target work's explicit `pinned_hash` (if
+         *     any), reconciles per-user shelves and reading statuses by field clocks, and deletes emptied source works.
+         *     Returns `400 Bad Request` when any work ID overlaps, merges into itself, or total merged source works exceed
+         *     `500`, and `404 Not Found` when any work ID does not exist.
+         */
+        post: operations["mergeWorks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get?: never;
-    put?: never;
-    /**
-     * Merge one or more groups of works into target works
-     * @description Atomically merges `sourceWorkIds` into `targetWorkId` for every item in `merges` within a single transaction.
-     *     Fills empty unlocked metadata fields on each target work, keeps the target work's explicit `pinned_hash` (if
-     *     any), reconciles per-user shelves and reading statuses by field clocks, and deletes emptied source works.
-     *     Returns `400 Bad Request` when any work ID overlaps, merges into itself, or total merged source works exceed
-     *     `500`, and `404 Not Found` when any work ID does not exist.
-     */
-    post: operations['mergeWorks'];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/works/{workId}': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Work identifier (`wk_` followed by 32 lowercase hex characters). */
-        workId: components['parameters']['WorkId'];
-      };
-      cookie?: never;
+    "/api/v1/works/{workId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Work identifier (`wk_` followed by 32 lowercase hex characters). */
+                workId: components["parameters"]["WorkId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * One work with all of its files and the current user's state
+         * @description Returns the work projected through its effective primary file (`addedAt` is the work creation timestamp),
+         *     including every physical file in `files` and the current user's work state.
+         */
+        get: operations["getWork"];
+        put?: never;
+        post?: never;
+        /**
+         * Remove an entire work and all of its files from the library
+         * @description Deletes the work, every physical book file belonging to it, its cover, and its KOSync links, and tombstones all
+         *     live Readest rows of those files across every user. Notes, progress and reading statistics are kept. Unlike
+         *     `DELETE /api/v1/books/{hash}`, which removes only one file, this endpoint removes the whole work.
+         */
+        delete: operations["deleteWork"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * One work with all of its files and the current user's state
-     * @description Returns the work projected through its effective primary file (`addedAt` is the work creation timestamp),
-     *     including every physical file in `files` and the current user's work state.
-     */
-    get: operations['getWork'];
-    put?: never;
-    post?: never;
-    /**
-     * Remove an entire work and all of its files from the library
-     * @description Deletes the work, every physical book file belonging to it, its cover, and its KOSync links, and tombstones all
-     *     live Readest rows of those files across every user. Notes, progress and reading statistics are kept. Unlike
-     *     `DELETE /api/v1/books/{hash}`, which removes only one file, this endpoint removes the whole work.
-     */
-    delete: operations['deleteWork'];
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/works/{workId}/primary': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Work identifier (`wk_` followed by 32 lowercase hex characters). */
-        workId: components['parameters']['WorkId'];
-      };
-      cookie?: never;
+    "/api/v1/works/{workId}/primary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Work identifier (`wk_` followed by 32 lowercase hex characters). */
+                workId: components["parameters"]["WorkId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Pin or reset the primary file of a work
+         * @description Pins `hash` as the primary file of `{workId}` (returns `404` if `hash` does not belong to `{workId}`), or
+         *     clears the pin when `hash` is `null` so automatic format priority (`EPUB > AZW3 > MOBI > AZW > FB2 > FBZ >
+         *     CBZ > PDF > TXT > MD > CBR`) applies. Top-level file fields of the returned `Book` project the effective
+         *     primary file.
+         */
+        put: operations["setWorkPrimaryFile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get?: never;
-    /**
-     * Pin or reset the primary file of a work
-     * @description Pins `hash` as the primary file of `{workId}` (returns `404` if `hash` does not belong to `{workId}`), or
-     *     clears the pin when `hash` is `null` so automatic format priority (`EPUB > AZW3 > MOBI > AZW > FB2 > FBZ >
-     *     CBZ > PDF > TXT > MD > CBR`) applies. Top-level file fields of the returned `Book` project the effective
-     *     primary file.
-     */
-    put: operations['setWorkPrimaryFile'];
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/shelves': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/api/v1/shelves": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The current user's shelf tree, flattened
+         * @description Every path segment appears as its own entry; `count` counts works directly in the shelf, `totalCount` includes sub-shelves.
+         */
+        get: operations["listShelves"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * The current user's shelf tree, flattened
-     * @description Every path segment appears as its own entry; `count` counts works directly in the shelf, `totalCount` includes sub-shelves.
-     */
-    get: operations['listShelves'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/shelves/rename': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/api/v1/shelves/rename": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rename or move a shelf with all sub-shelves
+         * @description Renames `from` (and all nested sub-shelves) to `to`, or unshelves matching works when `to` is empty; `moved` counts distinct works affected.
+         */
+        post: operations["renameShelf"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get?: never;
-    put?: never;
-    /**
-     * Rename or move a shelf with all sub-shelves
-     * @description Renames `from` (and all nested sub-shelves) to `to`, or unshelves matching works when `to` is empty; `moved` counts distinct works affected.
-     */
-    post: operations['renameShelf'];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/tags': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/api/v1/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Library tags with work counts
+         * @description Returns every tag in the shared library with `count` equal to the number of works carrying that tag.
+         */
+        get: operations["listTags"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * Library tags with work counts
-     * @description Returns every tag in the shared library with `count` equal to the number of works carrying that tag.
-     */
-    get: operations['listTags'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/sources': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/api/v1/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List available search and explore sub-sources
+         * @description Returns BookRoom's primary library source in the unified sub-source format.
+         */
+        get: operations["listSources"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * List available search and explore sub-sources
-     * @description Returns BookRoom's primary library source in the unified sub-source format.
-     */
-    get: operations['listSources'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/search-sources/recommendations': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/api/v1/search-sources/recommendations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List server-recommended external search sources
+         * @description Returns pre-configured external search sources recommended by this BookRoom server for one-click client mounting.
+         */
+        get: operations["listRecommendedSearchSources"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * List server-recommended external search sources
-     * @description Returns pre-configured external search sources recommended by this BookRoom server for one-click client mounting.
-     */
-    get: operations['listRecommendedSearchSources'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/search-sources/{sourceId}/token': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Identifier of a sub-source (e.g. `library`). */
-        sourceId: components['parameters']['ExploreSourceId'];
-      };
-      cookie?: never;
+    "/api/v1/search-sources/{sourceId}/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a sub-source (e.g. `library`). */
+                sourceId: components["parameters"]["ExploreSourceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mint a delegated search token for a recommended search source
+         * @description Mints a short-lived delegated search JWT signed with the dedicated search-delegation secret for the specified recommended source.
+         */
+        post: operations["createDelegatedSearchToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get?: never;
-    put?: never;
-    /**
-     * Mint a delegated search token for a recommended search source
-     * @description Mints a short-lived delegated search JWT signed with the dedicated search-delegation secret for the specified recommended source.
-     */
-    post: operations['createDelegatedSearchToken'];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/explore/catalog': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/api/v1/explore/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the unified explore catalog and faceted filters
+         * @description Returns BookRoom's primary library explore catalog (`mode: library`) with quick-view kinds laid out
+         *     in 6-column flex rows and live faceted filter groups (`shelf`, `tag`, `format`, `status`, `workType`, `sort`).
+         *     Every facet option `count` counts distinct works: `tag`, `format`, `status`, and `workType` counts match
+         *     `GET /api/v1/explore/books` `total` 1:1, while `shelf` facet option `count` is the recursive work count
+         *     including sub-shelves (`totalCount`, matching `GET /api/v1/explore/books?kindId=shelf:<path>` or
+         *     `?shelf=<path>&recursive=true`).
+         */
+        get: operations["getExploreCatalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * Get the unified explore catalog and faceted filters
-     * @description Returns BookRoom's primary library explore catalog (`mode: library`) with quick-view kinds laid out
-     *     in 6-column flex rows and live faceted filter groups (`shelf`, `tag`, `format`, `status`, `workType`, `sort`).
-     *     Every facet option `count` counts distinct works: `tag`, `format`, `status`, and `workType` counts match
-     *     `GET /api/v1/explore/books` `total` 1:1, while `shelf` facet option `count` is the recursive work count
-     *     including sub-shelves (`totalCount`, matching `GET /api/v1/explore/books?kindId=shelf:<path>` or
-     *     `?shelf=<path>&recursive=true`).
-     */
-    get: operations['getExploreCatalog'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/explore/sources/{sourceId}/kinds': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Identifier of a sub-source (e.g. `library`). */
-        sourceId: components['parameters']['ExploreSourceId'];
-      };
-      cookie?: never;
+    "/api/v1/explore/sources/{sourceId}/kinds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a sub-source (e.g. `library`). */
+                sourceId: components["parameters"]["ExploreSourceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Get explore kinds for a source
+         * @description Returns explore kinds for `sourceId` (for `library`, quick-view and shelf/tag counts are work counts).
+         */
+        get: operations["getExploreKinds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * Get explore kinds for a source
-     * @description Returns explore kinds for `sourceId` (for `library`, quick-view and shelf/tag counts are work counts).
-     */
-    get: operations['getExploreKinds'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/explore/sources/{sourceId}/action': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Identifier of a sub-source (e.g. `library`). */
-        sourceId: components['parameters']['ExploreSourceId'];
-      };
-      cookie?: never;
+    "/api/v1/explore/sources/{sourceId}/action": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a sub-source (e.g. `library`). */
+                sourceId: components["parameters"]["ExploreSourceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run an interactive explore action for a source
+         * @description Returns refreshed explore kinds for `library` (404 for unknown `sourceId`).
+         */
+        post: operations["runExploreAction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    get?: never;
-    put?: never;
-    /**
-     * Run an interactive explore action for a source
-     * @description Returns refreshed explore kinds for `library` (404 for unknown `sourceId`).
-     */
-    post: operations['runExploreAction'];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/explore/books': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/api/v1/explore/books": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List works using the unified explore query contract
+         * @description Decodes an optional `kindId` into library filters, combines them with any explicit query filters, and
+         *     returns a cursor-paged `BookPage` where each item represents one work (`total` counts matching works, and
+         *     top-level file fields project the representative file). When `q` is non-empty and `sort=relevance` is
+         *     requested, results are ranked with CJK+Latin relevance scoring when total matches are bounded (`<= 500`),
+         *     falling back to keyset ordering for larger match sets.
+         */
+        get: operations["listExploreBooks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /**
-     * List works using the unified explore query contract
-     * @description Decodes an optional `kindId` into library filters, combines them with any explicit query filters, and
-     *     returns a cursor-paged `BookPage` where each item represents one work (`total` counts matching works, and
-     *     top-level file fields project the representative file). When `q` is non-empty and `sort=relevance` is
-     *     requested, results are ranked with CJK+Latin relevance scoring when total matches are bounded (`<= 500`),
-     *     falling back to keyset ordering for larger match sets.
-     */
-    get: operations['listExploreBooks'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/stats/summary': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/api/v1/stats/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reading time totals and streaks */
+        get: operations["getStatsSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /** Reading time totals and streaks */
-    get: operations['getStatsSummary'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/stats/daily': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/api/v1/stats/daily": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reading time per calendar day */
+        get: operations["getStatsDaily"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /** Reading time per calendar day */
-    get: operations['getStatsDaily'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/stats/books': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
+    "/api/v1/stats/books": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reading time per book */
+        get: operations["getStatsBooks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /** Reading time per book */
-    get: operations['getStatsBooks'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/books/{id}': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Opaque candidate ID (`a_<16hex>`) or work ID (`w_<16hex>`). */
-        id: components['parameters']['BookOpaqueId'];
-      };
-      cookie?: never;
+    "/api/v1/books/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Opaque candidate ID (`a_<16hex>`) or work ID (`w_<16hex>`). */
+                id: components["parameters"]["BookOpaqueId"];
+            };
+            cookie?: never;
+        };
+        /** Fetch metadata and alternates for a candidate or work ID */
+        get: operations["getBookDetail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /** Fetch metadata and alternates for a candidate or work ID */
-    get: operations['getBookDetail'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/books/{id}/sources': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Opaque candidate ID (`a_<16hex>`) or work ID (`w_<16hex>`). */
-        id: components['parameters']['BookOpaqueId'];
-      };
-      cookie?: never;
+    "/api/v1/books/{id}/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Opaque candidate ID (`a_<16hex>`) or work ID (`w_<16hex>`). */
+                id: components["parameters"]["BookOpaqueId"];
+            };
+            cookie?: never;
+        };
+        /** Resolve all tiered alternates for a candidate or work ID */
+        get: operations["listBookSources"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /** Resolve all tiered alternates for a candidate or work ID */
-    get: operations['listBookSources'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/books/{id}/cover': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Opaque candidate ID (`a_<16hex>`) or work ID (`w_<16hex>`). */
-        id: components['parameters']['BookOpaqueId'];
-      };
-      cookie?: never;
+    "/api/v1/books/{id}/cover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Opaque candidate ID (`a_<16hex>`) or work ID (`w_<16hex>`). */
+                id: components["parameters"]["BookOpaqueId"];
+            };
+            cookie?: never;
+        };
+        /** Fetch cover image bytes for a candidate or work */
+        get: operations["brs_getBookCover"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /** Fetch cover image bytes for a candidate or work */
-    get: operations['brs_getBookCover'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/books/{id}/file': {
-    parameters: {
-      query?: {
-        /** @description Requested output packaging format (e.g. `txt` or `epub` for webnovels). */
-        format?:
-          | 'txt'
-          | 'epub'
-          | 'cbz'
-          | 'pdf'
-          | 'mobi'
-          | 'azw'
-          | 'azw3'
-          | 'cbr'
-          | 'fb2'
-          | 'fbz'
-          | 'md';
-        /** @description Allow bounded partial chapter failures (<=2%, <3 consecutive, uncached) when set to `allow`. */
-        partial?: 'strict' | 'allow';
-      };
-      header?: {
-        /** @description HTTP byte range request (supported with 206 Partial Content once cached). */
-        Range?: string;
-      };
-      path: {
-        /** @description Opaque candidate ID (`a_<16hex>`) or work ID (`w_<16hex>`). */
-        id: components['parameters']['BookOpaqueId'];
-      };
-      cookie?: never;
+    "/api/v1/books/{id}/file": {
+        parameters: {
+            query?: {
+                /** @description Requested output packaging format (e.g. `txt` or `epub` for webnovels). */
+                format?: "txt" | "epub" | "cbz" | "pdf" | "mobi" | "azw" | "azw3" | "cbr" | "fb2" | "fbz" | "md";
+                /** @description Allow bounded partial chapter failures (<=2%, <3 consecutive, uncached) when set to `allow`. */
+                partial?: "strict" | "allow";
+            };
+            header?: {
+                /** @description HTTP byte range request (supported with 206 Partial Content once cached). */
+                Range?: string;
+            };
+            path: {
+                /** @description Opaque candidate ID (`a_<16hex>`) or work ID (`w_<16hex>`). */
+                id: components["parameters"]["BookOpaqueId"];
+            };
+            cookie?: never;
+        };
+        /** Stream or serve packaged/fetched book file (200 live TailStream or 206 cached Range) */
+        get: operations["downloadBookFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    /** Stream or serve packaged/fetched book file (200 live TailStream or 206 cached Range) */
-    get: operations['downloadBookFile'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
-  schemas: {
-    /** @enum {string} */
-    ProblemCode:
-      | 'bad_request'
-      | 'validation_failed'
-      | 'unauthorized'
-      | 'forbidden'
-      | 'not_found'
-      | 'conflict'
-      | 'idempotency_conflict'
-      | 'too_large'
-      | 'unsupported_media_type'
-      | 'timeout'
-      | 'rate_limited'
-      | 'flood_wait'
-      | 'quota_exhausted'
-      | 'auth_required'
-      | 'session_expired'
-      | 'challenge_required'
-      | 'unsupported_browser_capability'
-      | 'upstream_error'
-      | 'ssrf_blocked'
-      | 'archive_encrypted'
-      | 'archive_no_book'
-      | 'archive_bomb'
-      | 'source_disabled'
-      | 'source_not_ready'
-      | 'check_task_running'
-      | 'script_failed'
-      | 'partial_aborted'
-      | 'canceled'
-      | 'not_scheduled'
-      | 'not_implemented'
-      | 'internal_error';
-    /** @enum {string} */
-    ChallengeKind:
-      | 'cloudflare_turnstile'
-      | 'cloudflare_iuam'
-      | 'captcha_image'
-      | 'sms_code'
-      | 'two_factor_password'
-      | 'login_required'
-      | 'other';
-    FieldError: {
-      field: string;
-      message: string;
-      code?: string;
-    };
-    /** @description RFC 9457 Problem Details payload. */
-    Problem: {
-      /** @description Stable problem URI reference (e.g. `urn:bookroom:problem:<code>` or `/problems/<code>`). */
-      type: string;
-      title: string;
-      status: number;
-      code?: components['schemas']['ProblemCode'];
-      detail?: string;
-      instance?: string;
-      retryable: boolean;
-      retryAfterSeconds?: number;
-      challengeKind?: components['schemas']['ChallengeKind'];
-      remediation?: string;
-      traceId?: string;
-      fieldErrors?: components['schemas']['FieldError'][];
-    };
-    DryRunResult: {
-      dryRun: boolean;
-      action: string;
-      affectedCount?: number;
-      summary: string;
-      items?: string[];
-    };
-    HealthResponse: {
-      /** @example ok */
-      status: string;
-      version: string;
-      /** Format: date-time */
-      time: string;
-    };
-    ReadyResponse: {
-      /** @enum {string} */
-      status: 'ready' | 'degraded';
-      checks: {
-        [key: string]: string;
-      };
-      version: string;
-      /** Format: date-time */
-      time: string;
-    };
-    LoginRequest: {
-      username: string;
-      password: string;
-    };
-    RefreshRequest: {
-      refreshToken: string;
-    };
-    TokenPair: {
-      accessToken: string;
-      refreshToken: string;
-      /** @example Bearer */
-      tokenType: string;
-      expiresIn: number;
-      /** Format: date-time */
-      expiresAt: string;
-      user: components['schemas']['User'] | components['schemas']['SearchUser'];
-    };
-    SearchUser: {
-      id: string;
-      username: string;
-      isAdmin: boolean;
-      disabled: boolean;
-      note?: string;
-      /** Format: date-time */
-      createdAt: string;
-      /** Format: date-time */
-      updatedAt: string;
-    };
-    SearchUserListResponse: {
-      items: components['schemas']['SearchUser'][];
-    };
-    CreateSearchUserRequest: {
-      username: string;
-      password: string;
-      /** @default false */
-      isAdmin: boolean;
-      note?: string;
-    };
-    UpdateSearchUserRequest: {
-      disabled?: boolean;
-      isAdmin?: boolean;
-      note?: string;
-    };
-    ResetSearchUserPasswordRequest: {
-      password: string;
-    };
-    /** @enum {string} */
-    BookFormat:
-      | 'EPUB'
-      | 'PDF'
-      | 'MOBI'
-      | 'AZW'
-      | 'AZW3'
-      | 'CBZ'
-      | 'CBR'
-      | 'FB2'
-      | 'FBZ'
-      | 'TXT'
-      | 'MD';
-    /**
-     * @description `webnovel` (no ISBN, serialized) and `published` (has ISBN) metadata never merge.
-     * @enum {string}
-     */
-    WorkType: 'unknown' | 'published' | 'webnovel' | 'comic' | 'document';
-    /**
-     * @description Underlying upstream content kind of a search candidate.
-     * @enum {string}
-     */
-    SourceKind: 'text' | 'manga' | 'file' | 'catalog';
-    /**
-     * @description Availability tier of a search candidate.
-     * @enum {string}
-     */
-    CandidateTier: 'cached' | 'file' | 'online';
-    /** @description Download quota metadata for an account-backed external source candidate. */
-    QuotaInfo: {
-      cost?: number;
-      remaining?: number;
-      limit?: number;
-      /** Format: date-time */
-      resetAt?: string;
-      label?: string;
-    };
-    WebnovelInfo: {
-      /** Format: int64 */
-      wordCount?: number;
-      chapterCount?: number;
-      /** @enum {string} */
-      status?: 'ongoing' | 'completed';
-      latestChapter?: string;
-      latestUpdate?: string;
-      sourceUrl?: string;
-    };
-    /** @description Sub-source label returned by a search aggregator or community provider. */
-    BookSourceLabel: {
-      id?: string;
-      name?: string;
-    };
-    /** @description Current user's work-level shelf, reading status, and most recent reading position (`lastReadHash` identifies which file of the work produced `progress` and `lastReadAt`). */
-    BookState: {
-      /** @description Shelf path; absent when unshelved. */
-      shelf?: string;
-      readingStatus?: components['schemas']['ReadingStatus'];
-      /** @description `[current, total]` pages as reported by Readest. */
-      progress?: number[];
-      /** Format: date-time */
-      lastReadAt?: string;
-      lastReadHash?: components['schemas']['BookHash'];
-    };
-    /** @description Alternate version or upstream source candidate for a work. */
-    BookAlternate: {
-      id: string;
-      sourceId: string;
-      sourceName: string;
-      hash: string;
-      format: components['schemas']['BookFormat'];
-      /** Format: int64 */
-      size?: number;
-      title?: string;
-      authors?: string[];
-      quality?: string;
-      filePath: string;
-      coverPath?: string;
-      detailPath?: string;
-      directDownload: boolean;
-      tier?: components['schemas']['CandidateTier'];
-      cached?: boolean;
-      sourceKind?: components['schemas']['SourceKind'];
-      quota?: components['schemas']['QuotaInfo'];
-      /** @description Formats offered for on-demand packaging by external online search sources; never populated by the primary BookRoom library (see `files`). */
-      availableFormats?: string[];
-      chapterCount?: number;
-      latestChapter?: string;
-      /** Format: int64 */
-      wordCount?: number;
-      verifiedPartialMd5?: string;
-      hasCover?: boolean;
-      /** Format: double */
-      score?: number;
-    };
-    /**
-     * @description Canonical wire representation of a library work or grouped search result.
-     *     - `hash` is a service-scoped item handle (`^[A-Za-z0-9_-]{8,64}$`): 32-hex `partialMD5` in BookRoom, or an opaque candidate ID such as `a_<16hex>` in search aggregators.
-     *     - Cross-service physical file matching MUST use `verifiedPartialMd5` (`^[0-9a-f]{32}$`), never `hash`.
-     */
-    Book: {
-      /** @description Service-scoped item handle (32-hex partialMD5 in BookRoom, or opaque candidate ID such as `a_<16hex>` in search services). */
-      hash: string;
-      workId?: components['schemas']['WorkId'];
-      workKey?: string;
-      format: components['schemas']['BookFormat'];
-      /** Format: int64 */
-      size: number;
-      originalFilename?: string;
-      /** @description Physical files of this work, ordered by effective primary first, then format priority (`EPUB > AZW3 > MOBI > AZW > FB2 > FBZ > CBZ > PDF > TXT > MD > CBR`), `addedAt DESC`, `hash ASC`. */
-      files?: components['schemas']['BookFile'][];
-      title: string;
-      authors: string[];
-      series?: string;
-      seriesIndex?: number;
-      description?: string;
-      publisher?: string;
-      /** @description Free-form date, e.g. `2008` or `2008-01-09`. */
-      published?: string;
-      language?: string;
-      isbn?: string;
-      tags: string[];
-      pageCount?: number;
-      workType: components['schemas']['WorkType'];
-      hasCover: boolean;
-      /** @description Content hash digest of the current cover image (used as `?v=<coverHash>` cache-buster). */
-      coverHash?: string;
-      lockedFields: string[];
-      /** @description Source of the last applied scrape, e.g. `openlibrary:OL123W`. */
-      metadataSource?: string;
-      webnovel?: components['schemas']['WebnovelInfo'];
-      /** Format: date-time */
-      addedAt: string;
-      /** Format: date-time */
-      updatedAt: string;
-      state: components['schemas']['BookState'];
-      source?: components['schemas']['BookSourceLabel'];
-      sourceId?: string;
-      sourceName?: string;
-      filePath?: string;
-      coverPath?: string;
-      detailPath?: string;
-      tier?: components['schemas']['CandidateTier'];
-      cached?: boolean;
-      sourceKind?: components['schemas']['SourceKind'];
-      quota?: components['schemas']['QuotaInfo'];
-      /** @description Formats offered for on-demand packaging by external online search sources; never populated by the primary BookRoom library (see `files`). */
-      availableFormats?: string[];
-      chapterCount?: number;
-      latestChapter?: string;
-      /** Format: int64 */
-      wordCount?: number;
-      verifiedPartialMd5?: string;
-      alternates?: components['schemas']['BookAlternate'][];
-      /** Format: double */
-      score?: number;
-      uniqueSources?: number;
-      matchTier?: number;
-    };
-    SearchWarning: {
-      provider: string;
-      providerName: string;
-      code: components['schemas']['ProblemCode'];
-      message: string;
-      challengeKind?: components['schemas']['ChallengeKind'];
-      retryAfterSeconds?: number;
-    };
-    BookPage: {
-      items: components['schemas']['Book'][];
-      /** @description Number of matching works. */
-      total: number;
-      /** @description Absent on the last page. */
-      nextCursor?: string;
-      warnings?: components['schemas']['SearchWarning'][];
-    };
-    BookSourcesResponse: {
-      items: components['schemas']['BookAlternate'][];
-    };
-    /** @enum {string} */
-    SubSourceKind: 'library' | 'catalog' | 'legado' | 'opds' | 'custom';
-    SubSource: {
-      id: string;
-      name: string;
-      group?: string;
-      groups?: string[];
-      kind: components['schemas']['SubSourceKind'];
-      enabled: boolean;
-      status?: components['schemas']['SubSourceStatus'];
-      disabledReason?: string;
-      challengeKind?: components['schemas']['ChallengeKind'];
-      supportsSearch: boolean;
-      supportsExplore: boolean;
-      description?: string;
-      formats?: string[];
-      weight?: number;
-      hasLogin?: boolean;
-    };
-    SubSourceListResponse: {
-      items: components['schemas']['SubSource'][];
-      groups?: string[];
-      total: number;
-    };
-    /** @enum {string} */
-    ExploreMode: 'library' | 'passthrough' | 'hybrid';
-    /** @enum {string} */
-    ExploreKindType: 'url' | 'text' | 'button' | 'toggle' | 'select' | 'section';
-    FlexChildStyle: {
-      layout_flexGrow: number;
-      layout_flexShrink: number;
-      layout_alignSelf?: string;
-      layout_justifySelf?: string;
-      layout_flexBasisPercent: number;
-      layout_wrapBefore?: boolean;
-      span?: number;
-    };
-    ExploreKind: {
-      id: string;
-      title: string;
-      displayName?: string;
-      type: components['schemas']['ExploreKindType'];
-      interactive?: boolean;
-      hasAction?: boolean;
-      chars?: string[];
-      default?: string;
-      value?: string;
-      error?: string;
-      style?: components['schemas']['FlexChildStyle'];
-      filterKey?: string;
-      filterValue?: string;
-    };
-    ExploreFilterOption: {
-      value: string;
-      label: string;
-      count?: number;
-    };
-    ExploreFilterGroup: {
-      key: string;
-      label: string;
-      type?: string;
-      options: components['schemas']['ExploreFilterOption'][];
-    };
-    ExploreSource: {
-      id: string;
-      name: string;
-      group?: string;
-      kind: components['schemas']['SubSourceKind'];
-      description?: string;
-      hasKinds: boolean;
-      kinds?: components['schemas']['ExploreKind'][];
-    };
-    ExploreCatalogResponse: {
-      protocolVersion: number;
-      mode: components['schemas']['ExploreMode'];
-      sources: components['schemas']['ExploreSource'][];
-      filters?: components['schemas']['ExploreFilterGroup'][];
-    };
-    ExploreKindsResponse: {
-      sourceId: string;
-      sourceName: string;
-      kinds: components['schemas']['ExploreKind'][];
-      values?: {
-        [key: string]: string;
-      };
-    };
-    ExploreActionRequest: {
-      kindId?: string;
-      title?: string;
-      value?: string;
-      values?: {
-        [key: string]: string;
-      };
-    };
-    ExploreActionResponse: {
-      sourceId: string;
-      kinds?: components['schemas']['ExploreKind'][];
-      values?: {
-        [key: string]: string;
-      };
-      refreshed: boolean;
-      message?: string;
-    };
-    /** @description One NDJSON line emitted by streaming `GET /api/v1/books?stream=1`. */
-    StreamFrame: {
-      /** @enum {string} */
-      type: 'start' | 'batch' | 'progress' | 'warning' | 'ping' | 'done' | 'error';
-      protocolVersion?: number;
-      query?: string;
-      /** @enum {string} */
-      phase?: 'fast' | 'slow';
-      provider?: string;
-      providerName?: string;
-      sourcesDone?: number;
-      sourcesTotal?: number;
-      fastPhaseMs?: number;
-      items?: components['schemas']['Book'][];
-      code?: components['schemas']['ProblemCode'];
-      message?: string;
-      challengeKind?: components['schemas']['ChallengeKind'];
-      retryAfterSeconds?: number;
-      /** Format: int64 */
-      ts?: number;
-      totalItems?: number;
-      /** Format: int64 */
-      elapsedMs?: number;
-      nextCursor?: string;
-    };
-    /** @description 32-character lowercase hex KOReader/Readest partial MD5 file identity. */
-    BookHash: string;
-    /** @description Work identifier (`wk_` followed by 32 lowercase hex characters; lexically disjoint from `BookHash`). */
-    WorkId: string;
-    /** @enum {string} */
-    ReadingStatus: 'unread' | 'reading' | 'finished' | 'abandoned';
-    /** @enum {string} */
-    MetadataField:
-      | 'title'
-      | 'authors'
-      | 'series'
-      | 'seriesIndex'
-      | 'description'
-      | 'publisher'
-      | 'published'
-      | 'language'
-      | 'isbn'
-      | 'tags'
-      | 'cover'
-      | 'workType';
-    /**
-     * @description Operational availability state of a sub-source.
-     * @enum {string}
-     */
-    SubSourceStatus: 'active' | 'paused' | 'disabled' | 'unavailable';
-    /** @description One physical file belonging to a work. */
-    BookFile: {
-      hash: components['schemas']['BookHash'];
-      format: components['schemas']['BookFormat'];
-      /** Format: int64 */
-      size: number;
-      pageCount?: number;
-      originalFilename?: string;
-      /** @description True when this file is the effective primary file of the work. */
-      isPrimary: boolean;
-      /** @description True when an admin explicitly pinned this file as primary. */
-      isPinned: boolean;
-      /** Format: date-time */
-      addedAt: string;
-      /** @description Current user's `[current, total]` reading position on this specific file. */
-      progress?: number[];
-      /**
-       * Format: date-time
-       * @description Pure reading timestamp of this file.
-       */
-      lastReadAt?: string;
-    };
-    ActionRequiredItem: {
-      /** @enum {string} */
-      severity: 'info' | 'warn' | 'critical';
-      code: components['schemas']['ProblemCode'];
-      /** @enum {string} */
-      targetType: 'credential' | 'channel' | 'bookSource' | 'cache' | 'system';
-      targetId: string;
-      message: string;
-      remediation: string;
-    };
-    AdminOverviewResponse: {
-      /** @enum {string} */
-      status: 'ready' | 'degraded';
-      version: string;
-      /** Format: date-time */
-      time: string;
-      /** Format: int64 */
-      uptimeSeconds: number;
-      checks: {
-        [key: string]: string;
-      };
-      channelsSummary: {
-        [key: string]: components['schemas']['CredentialStateCounts'];
-      };
-      bookSourcesSummary: {
-        total: number;
-        enabled: number;
-        enabledExplore: number;
-      };
-      cacheStats: components['schemas']['CacheStatsResponse'];
-      actionRequired: components['schemas']['ActionRequiredItem'][];
-    };
-    SearchTraceProvider: {
-      /** @enum {string} */
-      engine: 'catalog' | 'legado';
-      provider: string;
-      providerName: string;
-      /** @enum {string} */
-      status: 'ok' | 'empty' | 'warning' | 'error';
-      /** Format: int64 */
-      elapsedMs: number;
-      candidateCount: number;
-      warningCode?: components['schemas']['ProblemCode'];
-      message?: string;
-    };
-    SearchDiagnosticTrace: {
-      traceId: string;
-      query: string;
-      /** Format: int64 */
-      elapsedMs: number;
-      totalWorks: number;
-      providers: components['schemas']['SearchTraceProvider'][];
-      /** Format: date-time */
-      createdAt: string;
-    };
-    SearchDiagnosticsResponse: {
-      liveRun?: components['schemas']['SearchDiagnosticTrace'];
-      traces: components['schemas']['SearchDiagnosticTrace'][];
-    };
-    DiagnosticErrorEvent: {
-      id: string;
-      traceId?: string;
-      engine?: string;
-      channel?: string;
-      sourceId?: string;
-      code: components['schemas']['ProblemCode'];
-      challengeKind?: components['schemas']['ChallengeKind'];
-      message: string;
-      remediation?: string;
-      /** Format: date-time */
-      createdAt: string;
-    };
-    ErrorDiagnosticsResponse: {
-      items: components['schemas']['DiagnosticErrorEvent'][];
-      nextCursor?: string | null;
-    };
-    /** @enum {string} */
-    ChannelName:
-      | 'zlib'
-      | 'soushu'
-      | 'sxsy'
-      | 'qm1000'
-      | 'tg_soshu_shenqi'
-      | 'tg_quanneng_soushu'
-      | 'telegram'
-      | 'uaa';
-    /** @enum {string} */
-    CredentialState: 'active' | 'disabled' | 'exhausted' | 'invalid' | 'permission_denied';
-    CredentialStateCounts: {
-      total: number;
-      active: number;
-      disabled: number;
-      exhausted: number;
-      invalid: number;
-      permissionDenied: number;
-    };
-    ChannelCapabilities: {
-      search: boolean;
-      download: boolean;
-      daily: boolean;
-      balance: boolean;
-      cookieRecovery: boolean;
-    };
-    ChannelInfo: {
-      channel: components['schemas']['ChannelName'];
-      credentialChannel: components['schemas']['ChannelName'];
-      displayName: string;
-      enabled?: boolean;
-      available: boolean;
-      unavailableReason?: string | null;
-      currency?: string | null;
-      capabilities: components['schemas']['ChannelCapabilities'];
-      config?: {
-        [key: string]: unknown;
-      };
-      credentialSchema: {
-        [key: string]: unknown;
-      };
-      counts: components['schemas']['CredentialStateCounts'];
-    };
-    UpdateChannelRequest: {
-      enabled?: boolean;
-      /** @description Channel configuration fields merged into persisted settings (null removes a key). */
-      config?: {
-        [key: string]: unknown;
-      };
-    };
-    ChannelListResponse: {
-      items: components['schemas']['ChannelInfo'][];
-    };
-    Credential: {
-      credentialId: string;
-      channel: components['schemas']['ChannelName'];
-      label: string;
-      state: components['schemas']['CredentialState'];
-      failureCount: number;
-      remainingQuota?: number | null;
-      usedQuota?: number | null;
-      /** Format: date-time */
-      lastUsedAt?: string | null;
-      /** Format: date-time */
-      lastCheckedAt?: string | null;
-      metadata?: {
-        [key: string]: unknown;
-      };
-      /** Format: date-time */
-      createdAt: string;
-      /** Format: date-time */
-      updatedAt: string;
-    };
-    CredentialListResponse: {
-      items: components['schemas']['Credential'][];
-      total: number;
-      nextCursor?: string | null;
-    };
-    CreateCredentialRequest: {
-      channel: components['schemas']['ChannelName'];
-      label: string;
-      state?: components['schemas']['CredentialState'];
-      /** @description Channel-specific secret fields (e.g. username/password/cookies/token/session). */
-      secret: {
-        [key: string]: unknown;
-      };
-      metadata?: {
-        [key: string]: unknown;
-      };
-    };
-    UpdateCredentialRequest: {
-      label?: string;
-      state?: components['schemas']['CredentialState'];
-      secret?: {
-        [key: string]: unknown;
-      };
-      metadata?: {
-        [key: string]: unknown;
-      };
-    };
-    BatchImportAccountItem: {
-      label: string;
-      username?: string;
-      password?: string;
-      email?: string;
-      cookies?: string;
-      token?: string;
-      secret?: {
-        [key: string]: unknown;
-      };
-    };
-    BatchImportCredentialsRequest: {
-      channel: components['schemas']['ChannelName'];
-      accounts: components['schemas']['BatchImportAccountItem'][];
-    };
-    BatchImportCredentialsResponse: {
-      dryRun: boolean;
-      total: number;
-      imported: number;
-      updated: number;
-      skipped: number;
-    };
-    UpdateCredentialCookiesRequest: {
-      cookies: string;
-      userAgent?: string;
-      /** @default true */
-      reactivate: boolean;
-    };
-    CredentialCheckResponse: {
-      credentialId: string;
-      channel: components['schemas']['ChannelName'];
-      state: components['schemas']['CredentialState'];
-      balance?: number | null;
-      remainingQuota?: number | null;
-      currency?: string | null;
-      group?: string | null;
-      message?: string | null;
-      /** Format: date-time */
-      checkedAt: string;
-    };
-    /** @enum {string} */
-    DailyRunStatus: 'ok' | 'partial' | 'failed' | 'skipped';
-    DailyAction: {
-      name: string;
-      /** @enum {string} */
-      status: 'ok' | 'skipped' | 'failed';
-      delta?: number | null;
-      message?: string | null;
-    };
-    DailyRun: {
-      runId: string;
-      credentialId: string;
-      credentialLabel?: string | null;
-      channel: components['schemas']['ChannelName'];
-      runDate: string;
-      status: components['schemas']['DailyRunStatus'];
-      /** @enum {string} */
-      trigger: 'schedule' | 'manual';
-      actions: components['schemas']['DailyAction'][];
-      balanceBefore?: number | null;
-      balanceAfter?: number | null;
-      message?: string | null;
-      /** Format: date-time */
-      createdAt: string;
-    };
-    DailyRunListResponse: {
-      items: components['schemas']['DailyRun'][];
-      total: number;
-      nextCursor?: string | null;
-    };
-    TelegramLoginStartRequest: {
-      phone: string;
-      label?: string;
-    };
-    TelegramLoginChallengeResponse: {
-      challengeId: string;
-      /** @enum {string} */
-      status: 'code_sent';
-      /** Format: date-time */
-      expiresAt: string;
-    };
-    TelegramLoginCodeRequest: {
-      challengeId: string;
-      code: string;
-    };
-    TelegramLoginPasswordRequest: {
-      challengeId: string;
-      password: string;
-    };
-    TelegramLoginResultResponse: {
-      /** @enum {string} */
-      status: 'active' | 'need_password' | 'failed';
-      credentialId?: string | null;
-      message?: string | null;
-    };
-    RuleObject: {
-      [key: string]: unknown;
-    };
-    BookSource: {
-      sourceId: string;
-      bookSourceUrl: string;
-      bookSourceName: string;
-      bookSourceGroup?: string | null;
-      /** @default 0 */
-      bookSourceType: number;
-      customOrder: number;
-      enabled: boolean;
-      enabledExplore: boolean;
-      /** Format: int64 */
-      respondTime?: number;
-      weight?: number;
-      bookUrlPattern?: string | null;
-      jsLib?: string | null;
-      enabledCookieJar?: boolean;
-      eventListener?: boolean;
-      customButton?: boolean;
-      concurrentRate?: string | null;
-      header?: string | null;
-      loginUrl?: string | null;
-      loginUi?: string | null;
-      loginCheckJs?: string | null;
-      coverDecodeJs?: string | null;
-      bookSourceComment?: string | null;
-      variableComment?: string | null;
-      /** Format: int64 */
-      lastUpdateTime?: number;
-      exploreUrl?: string | null;
-      exploreScreen?: string | null;
-      ruleExplore?: components['schemas']['RuleObject'];
-      searchUrl?: string | null;
-      ruleSearch?: components['schemas']['RuleObject'];
-      ruleBookInfo?: components['schemas']['RuleObject'];
-      ruleToc?: components['schemas']['RuleObject'];
-      ruleContent?: components['schemas']['RuleObject'];
-      ruleReview?: {
-        [key: string]: unknown;
-      } | null;
-    };
-    BookSourceListResponse: {
-      items: components['schemas']['BookSource'][];
-      total: number;
-      nextCursor?: string | null;
-    };
-    ImportOptions: {
-      /** @default false */
-      keepExistingName: boolean;
-      /** @default false */
-      keepExistingGroup: boolean;
-      /** @default false */
-      keepExistingEnabled: boolean;
-      /**
-       * @default replace
-       * @enum {string}
-       */
-      groupMode: 'replace' | 'append';
-      groupName?: string;
-      /**
-       * @default lastUpdateTime
-       * @enum {string}
-       */
-      updatePolicy: 'lastUpdateTime' | 'always' | 'skipExisting';
-    };
-    ImportBookSourcesRequest: {
-      /** @description Single BookSource object, BookSource array, or `{sourceUrls: [...]}` document. */
-      payload?: unknown;
-      remoteUrl?: string;
-      options?: components['schemas']['ImportOptions'];
-    };
-    ImportBookSourceItemResult: {
-      sourceId?: string;
-      bookSourceUrl?: string;
-      bookSourceName?: string;
-      /** @enum {string} */
-      status: 'added' | 'updated' | 'skipped' | 'failed';
-      message?: string;
-    };
-    ImportBookSourcesResult: {
-      dryRun: boolean;
-      added: number;
-      updated: number;
-      skipped: number;
-      failed: number;
-      items: components['schemas']['ImportBookSourceItemResult'][];
-    };
-    BookSourceOrder: {
-      sourceId: string;
-      customOrder: number;
-    };
-    BatchBookSourcesRequest: {
-      /** @enum {string} */
-      action:
-        | 'enable'
-        | 'disable'
-        | 'enableExplore'
-        | 'disableExplore'
-        | 'delete'
-        | 'setGroup'
-        | 'reorder';
-      sourceIds?: string[];
-      groupName?: string;
-      orders?: components['schemas']['BookSourceOrder'][];
-    };
-    BatchBookSourcesResponse: {
-      dryRun: boolean;
-      action: string;
-      affectedCount: number;
-    };
-    BookSourceLoginRequest: {
-      values?: {
-        [key: string]: string;
-      } | null;
-    };
-    BookSourceLoginState: {
-      sourceId: string;
-      hasLoginUrl: boolean;
-      hasLoginUi: boolean;
-      loggedIn: boolean;
-      loginInfo?: {
-        [key: string]: string;
-      } | null;
-      loginHeader?: {
-        [key: string]: string;
-      } | null;
-    };
-    /** @enum {string} */
-    TaskStatus: 'pending' | 'running' | 'succeeded' | 'failed' | 'cancelled';
-    CheckOptions: {
-      /** @default 我的 */
-      keyword: string;
-      /**
-       * Format: int64
-       * @default 180000
-       */
-      timeoutMs: number;
-      /** @default true */
-      checkSearch: boolean;
-      /** @default true */
-      checkDiscovery: boolean;
-      /** @default true */
-      checkInfo: boolean;
-      /** @default true */
-      checkToc: boolean;
-      /** @default true */
-      checkContent: boolean;
-    };
-    CheckTaskCreateRequest: {
-      sourceIds: string[];
-      options?: components['schemas']['CheckOptions'];
-    };
-    /** @enum {string} */
-    CheckTaskItemStatus: 'pending' | 'running' | 'passed' | 'failed' | 'skipped' | 'cancelled';
-    /** @enum {string} */
-    CheckFailureCode:
-      | 'timeout'
-      | 'js_failed'
-      | 'website_failed'
-      | 'search_failed'
-      | 'discovery_failed'
-      | 'info_failed'
-      | 'toc_failed'
-      | 'content_failed'
-      | 'search_rule_empty'
-      | 'discovery_rule_empty';
-    CheckStageResult: {
-      /** @enum {string} */
-      flow: 'search' | 'discovery';
-      /** @enum {string} */
-      stage: 'search' | 'discovery' | 'info' | 'toc' | 'content';
-      status: components['schemas']['CheckTaskItemStatus'];
-      failureCode?: components['schemas']['CheckFailureCode'];
-      failureClass?: string | null;
-      message?: string;
-      /** Format: int64 */
-      elapsedMs?: number;
-    };
-    CheckTaskItem: {
-      sourceId: string;
-      bookSourceUrl?: string;
-      bookSourceName?: string;
-      status: components['schemas']['CheckTaskItemStatus'];
-      failureCode?: components['schemas']['CheckFailureCode'];
-      failureClass?: string | null;
-      message?: string;
-      /** Format: int64 */
-      respondTime?: number;
-      keywordUsed?: string;
-      /** Format: int64 */
-      timeoutMs?: number;
-      stages?: components['schemas']['CheckStageResult'][];
-      traceId?: string;
-    };
-    CheckTaskItemListResponse: {
-      items: components['schemas']['CheckTaskItem'][];
-      total: number;
-      nextCursor?: string | null;
-    };
-    CheckTask: {
-      taskId: string;
-      status: components['schemas']['TaskStatus'];
-      total: number;
-      finished: number;
-      passedCount?: number;
-      failedCount?: number;
-      /** Format: date-time */
-      createdAt: string;
-      /** Format: date-time */
-      completedAt?: string | null;
-      traceId?: string;
-    };
-    /** @enum {string} */
-    DebugMode: 'keyword' | 'info_url' | 'toc_url' | 'content_url' | 'discovery_url';
-    DebugSessionCreateRequest: {
-      mode: components['schemas']['DebugMode'];
-      keyword?: string;
-      url?: string;
-    };
-    DebugSession: {
-      sessionId: string;
-      sourceId: string;
-      mode: components['schemas']['DebugMode'];
-      status: components['schemas']['TaskStatus'];
-      keyword?: string | null;
-      url?: string | null;
-      /** Format: date-time */
-      createdAt: string;
-      /** Format: date-time */
-      completedAt?: string | null;
-      traceId?: string | null;
-    };
-    DebugEvent: {
-      /** Format: int64 */
-      eventId: number;
-      sessionId: string;
-      sourceId: string;
-      /** @enum {string} */
-      type:
-        | 'debug.started'
-        | 'debug.stage_started'
-        | 'debug.log'
-        | 'debug.stage_completed'
-        | 'debug.stage_failed'
-        | 'debug.completed'
-        | 'debug.cancelled';
-      stage?: string | null;
-      /** @enum {string} */
-      level: 'debug' | 'info' | 'warn' | 'error';
-      message: string;
-      /** Format: int64 */
-      elapsedMs: number;
-      traceId: string;
-      data?: {
-        [key: string]: unknown;
-      };
-    };
-    DebugSessionWithEvents: {
-      session: components['schemas']['DebugSession'];
-      events: components['schemas']['DebugEvent'][];
-    };
-    ReplaceRuleInput: {
-      name: string;
-      group?: string | null;
-      pattern: string;
-      replacement: string;
-      scope?: string | null;
-      scopeTitle: boolean;
-      scopeContent: boolean;
-      excludeScope?: string | null;
-      isEnabled: boolean;
-      isRegex: boolean;
-      /**
-       * Format: int64
-       * @default 50
-       */
-      timeoutMillisecond: number;
-      /** @default 0 */
-      order: number;
-    };
-    ReplaceRule: components['schemas']['ReplaceRuleInput'] & {
-      /** Format: int64 */
-      id: number;
-    };
-    ReplaceRuleListResponse: {
-      items: components['schemas']['ReplaceRule'][];
-    };
-    ReplaceRuleTestRequest: {
-      rule: components['schemas']['ReplaceRuleInput'];
-      text: string;
-    };
-    ReplaceRuleTestResponse: {
-      text: string;
-      /** Format: int64 */
-      elapsedMs: number;
-    };
-    CacheBucketStats: {
-      entries: number;
-      /** Format: int64 */
-      bytes: number;
-      /** Format: int64 */
-      maxBytes: number;
-    };
-    CacheStatsResponse: {
-      artifacts: components['schemas']['CacheBucketStats'];
-      chapters: components['schemas']['CacheBucketStats'];
-      images: components['schemas']['CacheBucketStats'];
-      ephemeralEntries: number;
-    };
-    ArtifactSummary: {
-      artifactId: string;
-      bookKey: string;
-      format: components['schemas']['BookFormat'];
-      filename: string;
-      /** Format: int64 */
-      sizeBytes: number;
-      partialMd5?: string;
-      inUseRefCount: number;
-      /** Format: date-time */
-      createdAt: string;
-      /** Format: date-time */
-      lastAccessedAt: string;
-    };
-    ArtifactListResponse: {
-      items: components['schemas']['ArtifactSummary'][];
-      total: number;
-      nextCursor?: string | null;
-    };
-    CachePurgeRequest: {
-      /** @enum {string} */
-      scope: 'all' | 'artifacts' | 'chapters' | 'images' | 'ephemeral' | 'expired';
-      bookKey?: string;
-      artifactId?: string;
-    };
-    CachePurgeResponse: {
-      dryRun: boolean;
-      scope: string;
-      removedEntries: number;
-      /** Format: int64 */
-      freedBytes: number;
-      skippedPinned: number;
-    };
-    Health: {
-      /** @example ok */
-      status: string;
-      version: string;
-    };
-    OkResponse: {
-      ok: boolean;
-    };
-    MessageResponse: {
-      message: string;
-    };
-    User: {
-      id: string;
-      username: string;
-      email?: string;
-      isAdmin: boolean;
-      /** Format: date-time */
-      createdAt: string;
-    };
-    UserList: {
-      items: components['schemas']['User'][];
-    };
-    CreateUserRequest: {
-      username: string;
-      password: string;
-      /** Format: email */
-      email?: string;
-      /** @default false */
-      isAdmin: boolean;
-    };
-    ChangePasswordRequest: {
-      currentPassword: string;
-      newPassword: string;
-    };
-    ResetPasswordRequest: {
-      password: string;
-    };
-    Device: {
-      id: string;
-      name: string;
-      /** Format: date-time */
-      createdAt: string;
-      /** Format: date-time */
-      lastUsedAt?: string;
-    };
-    DeviceList: {
-      items: components['schemas']['Device'][];
-    };
-    CreateDeviceRequest: {
-      name: string;
-    };
-    DeviceCreated: {
-      device: components['schemas']['Device'];
-      /** @description Shown once. */
-      key: string;
-      kosyncUsername: string;
-    };
-    /** @description External metadata supplied with an import or fallback upload. */
-    ImportBookMetadata: {
-      title?: string;
-      authors?: string[];
-      series?: string;
-      seriesIndex?: number;
-      description?: string;
-      publisher?: string;
-      published?: string;
-      language?: string;
-      isbn?: string;
-      tags?: string[];
-      workType?: components['schemas']['WorkType'];
-      webnovel?: components['schemas']['WebnovelInfo'];
-    };
-    ImportBookRequest: {
-      url: string;
-      coverUrl?: string;
-      headers?: {
-        [key: string]: string;
-      };
-      filename?: string;
-      format?: components['schemas']['BookFormat'];
-      expectedHash?: components['schemas']['BookHash'];
-      workId?: components['schemas']['WorkId'];
-      shelf?: string;
-      readingStatus?: components['schemas']['ReadingStatus'];
-      /** @default true */
-      materialize: boolean;
-      metadata?: components['schemas']['ImportBookMetadata'];
-    };
-    /** @description Pin a file of the work as its primary file, or pass `null` to clear the pin and restore automatic format priority. */
-    SetPrimaryFileRequest: {
-      /** @description Target file `partialMD5` within the work, or `null` to reset to automatic format priority. */
-      hash: string | null;
-    };
-    /** @description Target work for moving a single file, or `null` / omitted to split the file into a new independent work. */
-    MoveBookRequest: {
-      /** @description Destination work ID; `null` or omitted splits `{hash}` into a new independent work. */
-      targetWorkId?: string | null;
-    } | null;
-    DuplicateWorkGroup: {
-      /** @description Deterministic cluster key. */
-      key: string;
-      /** @enum {string} */
-      confidence: 'high' | 'medium';
-      /** @enum {string} */
-      reason: 'isbn' | 'title_author' | 'edition_title';
-      suggestedTargetWorkId: components['schemas']['WorkId'];
-      works: components['schemas']['Book'][];
-    };
-    DuplicateWorkGroupPage: {
-      items: components['schemas']['DuplicateWorkGroup'][];
-      /** @description Total number of candidate duplicate groups. */
-      total: number;
-      /** @description Absent on the last page. */
-      nextCursor?: string;
-    };
-    MergeWorksItem: {
-      targetWorkId: components['schemas']['WorkId'];
-      sourceWorkIds: components['schemas']['WorkId'][];
-    };
-    MergeWorksRequest: {
-      merges: components['schemas']['MergeWorksItem'][];
-    };
-    MergeWorksResponse: {
-      items: components['schemas']['Book'][];
-      /** @description Total number of source works merged into target works. */
-      mergedWorks: number;
-    };
-    BookMetadataPatch: {
-      title?: string;
-      authors?: string[];
-      series?: string;
-      seriesIndex?: number;
-      description?: string;
-      publisher?: string;
-      published?: string;
-      language?: string;
-      isbn?: string;
-      tags?: string[];
-      workType?: components['schemas']['WorkType'];
-    };
-    /** @description Absent fields stay; `null` or empty clears. */
-    BookStateUpdate: {
-      /** @description Shelf path; `null` or `""` removes the book from its shelf. */
-      shelf?: string | null;
-      /** @description One of `unread`, `reading`, `finished`, `abandoned`; `null` clears it. */
-      readingStatus?: string | null;
-    };
-    MetadataLocks: {
-      fields: components['schemas']['MetadataField'][];
-    };
-    MetadataQuery: {
-      /** @description Only this source. */
-      provider?: string;
-      title?: string;
-      author?: string;
-      isbn?: string;
-      workType?: components['schemas']['WorkType'];
-    };
-    MetadataCandidate: {
-      provider: string;
-      providerId: string;
-      workType: components['schemas']['WorkType'];
-      title: string;
-      authors: string[];
-      series?: string;
-      seriesIndex?: number;
-      description?: string;
-      publisher?: string;
-      published?: string;
-      language?: string;
-      isbn?: string;
-      tags: string[];
-      pageCount?: number;
-      coverUrl?: string;
-      sourceUrl?: string;
-      webnovel?: components['schemas']['WebnovelInfo'];
-      score: number;
-    };
-    CandidateList: {
-      candidates: components['schemas']['MetadataCandidate'][];
-      errors: components['schemas']['ProviderError'][];
-    };
-    ProviderError: {
-      provider: string;
-      message: string;
-      /**
-       * Format: date-time
-       * @description Set while the source is paused (quota exhausted, or the host did not answer).
-       */
-      retryAt?: string;
-    };
-    ApplyMetadataRequest: {
-      provider: string;
-      providerId: string;
-      fields?: components['schemas']['MetadataField'][];
-    };
-    ScrapeJob: {
-      hash: components['schemas']['BookHash'];
-      workId?: components['schemas']['WorkId'];
-      /** @enum {string} */
-      status: 'pending' | 'done' | 'no_match' | 'failed';
-      /** Format: date-time */
-      nextRunAt?: string;
-    };
-    ProviderCapabilities: {
-      isbn: boolean;
-      titleAuthor: boolean;
-      cover: boolean;
-      series: boolean;
-      webnovel: boolean;
-    };
-    ProviderSettingField: {
-      key: string;
-      label: string;
-      type: string;
-      description?: string;
-      secret: boolean;
-      envVar?: string;
-      defaultValue?: string;
-    };
-    MetadataProvider: {
-      id: string;
-      name: string;
-      workType: components['schemas']['WorkType'];
-      enabled: boolean;
-      /** @description Why the source is disabled. */
-      reason?: string;
-      /** Format: date-time */
-      pausedUntil?: string;
-      description?: string;
-      workTypes?: components['schemas']['WorkType'][];
-      languages?: string[];
-      priority?: number;
-      defaultPriority?: number;
-      defaultEnabled?: boolean;
-      enabledOverride?: boolean | null;
-      requiresAuth?: boolean;
-      configured?: boolean;
-      authEnvVars?: string[];
-      rateLimit?: number;
-      defaultRateLimit?: number;
-      /** @enum {string} */
-      riskLevel?: 'official' | 'community' | 'scraping';
-      capabilities?: components['schemas']['ProviderCapabilities'];
-      sourceProject?: string;
-      docsUrl?: string;
-      settingsSchema?: components['schemas']['ProviderSettingField'][];
-      /** @description Non-secret runtime settings. */
-      settings?: {
-        [key: string]: string;
-      };
-      lastError?: string;
-    };
-    ProviderList: {
-      items: components['schemas']['MetadataProvider'][];
-    };
-    ReorderMetadataProvidersRequest: {
-      providerIds: string[];
-    };
-    /** @description Absent fields stay; `null` clears the stored override back to default. */
-    UpdateMetadataProviderRequest: {
-      enabled?: boolean | null;
-      priority?: number | null;
-      rateLimit?: number | null;
-      /** @description Non-secret runtime settings; `null` clears stored settings, and a `null` value deletes a key. */
-      settings?: {
-        [key: string]: string | null;
-      } | null;
-    };
-    TestMetadataProviderRequest: {
-      isbn?: string;
-      title?: string;
-      author?: string;
-      fetchDetail?: boolean;
-      probeCover?: boolean;
-    };
-    CoverProbeResult: {
-      url: string;
-      ok: boolean;
-      status?: number;
-      contentType?: string;
-      bytes?: number;
-      error?: string;
-    };
-    ProviderDiagnosis: {
-      /** @enum {string} */
-      category:
-        | 'ok'
-        | 'no_results'
-        | 'missing_credentials'
-        | 'auth_failed'
-        | 'rate_limited'
-        | 'antibot_challenge'
-        | 'network_error'
-        | 'decode_error'
-        | 'upstream_http_error'
-        | 'disabled';
-      httpStatus?: number;
-      message: string;
-      hint?: string;
-    };
-    TestMetadataProviderResponse: {
-      providerId: string;
-      ok: boolean;
-      /** Format: int64 */
-      durationMs: number;
-      candidateCount: number;
-      topCandidate?: components['schemas']['MetadataCandidate'];
-      coverProbe?: components['schemas']['CoverProbeResult'];
-      diagnosis: components['schemas']['ProviderDiagnosis'];
-    };
-    Shelf: {
-      path: string;
-      name: string;
-      depth: number;
-      count: number;
-      totalCount: number;
-    };
-    ShelfList: {
-      items: components['schemas']['Shelf'][];
-    };
-    RenameShelfRequest: {
-      from: string;
-      /** @description New path; empty removes the shelf (books become unshelved). */
-      to: string;
-    };
-    RenameShelfResult: {
-      moved: number;
-    };
-    Tag: {
-      name: string;
-      count: number;
-    };
-    TagList: {
-      items: components['schemas']['Tag'][];
-    };
-    /** @enum {string} */
-    RecommendedSearchSourceAuthMode: 'public' | 'token' | 'account' | 'delegated';
-    RecommendedSearchSource: {
-      id: string;
-      name: string;
-      url: string;
-      authMode: components['schemas']['RecommendedSearchSourceAuthMode'];
-      delegatedTokenAvailable: boolean;
-      enabledByDefault: boolean;
-    };
-    RecommendedSearchSourceList: {
-      items: components['schemas']['RecommendedSearchSource'][];
-    };
-    DelegatedSearchTokenResponse: {
-      accessToken: string;
-      /** @example Bearer */
-      tokenType: string;
-      /** Format: date-time */
-      expiresAt: string;
-    };
-    StatsSummary: {
-      /** Format: date */
-      from: string;
-      /** Format: date */
-      to: string;
-      /** Format: int64 */
-      totalSeconds: number;
-      /**
-       * Format: int64
-       * @description Distinct pages turned.
-       */
-      totalPages: number;
-      booksRead: number;
-      readingDays: number;
-      /** @description Consecutive days ending today or yesterday (all history). */
-      currentStreak: number;
-      /** @description Longest run of consecutive days (all history). */
-      longestStreak: number;
-    };
-    DailyStat: {
-      /** Format: date */
-      date: string;
-      /** Format: int64 */
-      seconds: number;
-      /** Format: int64 */
-      pages: number;
-    };
-    DailyStats: {
-      timezone: string;
-      items: components['schemas']['DailyStat'][];
-    };
-    BookStat: {
-      bookHash: string;
-      title: string;
-      authors: string;
-      /** Format: int64 */
-      seconds: number;
-      /** Format: int64 */
-      pages: number;
-      /** Format: date-time */
-      lastReadAt: string;
-    };
-    BookStats: {
-      items: components['schemas']['BookStat'][];
-    };
-    ReadestError: {
-      error: string;
-    };
-    /** @description A Readest `Book` (camelCase). Unknown properties are ignored. Times are epoch milliseconds. */
-    ReadestBookIn: {
-      hash: string;
-      metaHash?: string;
-      format?: string;
-      title?: string;
-      sourceTitle?: string;
-      originalFilename?: string;
-      author?: string;
-      groupId?: string;
-      groupName?: string;
-      groupUpdatedAt?: number | null;
-      tags?: string[] | null;
-      progress?: number[] | null;
-      readingStatus?: string;
-      readingStatusUpdatedAt?: number | null;
-      coverHash?: string | null;
-      coverUpdatedAt?: number | null;
-      pageCount?: number | null;
-      /** @description Readest `BookMetadata` object. */
-      metadata?: unknown;
-      metadataUpdatedAt?: number | null;
-      createdAt?: number | null;
-      updatedAt?: number | null;
-      deletedAt?: number | null;
-      uploadedAt?: number | null;
-    } & {
-      [key: string]: unknown;
-    };
-    /** @description A Readest `BookConfig`. Opaque JSON members are stored verbatim; absent ones keep the stored value. */
-    ReadestConfigIn: {
-      bookHash: string;
-      metaHash?: string;
-      location?: string;
-      xpointer?: string;
-      progress?: unknown;
-      rsvpPosition?: unknown;
-      searchConfig?: unknown;
-      viewSettings?: unknown;
-      ttsPacks?: unknown;
-      updatedAt?: number | null;
-    } & {
-      [key: string]: unknown;
-    };
-    /** @description A Readest `BookNote` (highlight, annotation, bookmark, ink). */
-    ReadestNoteIn: {
-      bookHash: string;
-      metaHash?: string;
-      id: string;
-      type?: string;
-      cfi?: string;
-      xpointer0?: string | null;
-      xpointer1?: string | null;
-      page?: number | null;
-      text?: string;
-      style?: string;
-      color?: string;
-      note?: string;
-      global?: unknown;
-      ink?: unknown;
-      crosspoint?: unknown;
-      createdAt?: number | null;
-      updatedAt?: number | null;
-      deletedAt?: number | null;
-    } & {
-      [key: string]: unknown;
-    };
-    ReadestStatBook: {
-      user_id?: string;
-      book_hash: string;
-      title?: string;
-      authors?: string;
-      updated_at?: string;
-      /** Format: int64 */
-      updated_at_ms?: number;
-      deleted_at?: string;
-      /** Format: int64 */
-      deleted_at_ms?: number;
-    };
-    /** @description One KOReader page event; seconds since the epoch. */
-    ReadestStatPage: {
-      user_id?: string;
-      book_hash: string;
-      page: number;
-      start_time: number;
-      duration: number;
-      total_pages?: number;
-      ext?: unknown;
-      updated_at?: string;
-      /** Format: int64 */
-      updated_at_ms?: number;
-      deleted_at?: string;
-      /** Format: int64 */
-      deleted_at_ms?: number;
-    };
-    ReadestPushRequest: {
-      books?: components['schemas']['ReadestBookIn'][];
-      configs?: components['schemas']['ReadestConfigIn'][];
-      notes?: components['schemas']['ReadestNoteIn'][];
-      statBooks?: components['schemas']['ReadestStatBook'][];
-      statPages?: components['schemas']['ReadestStatPage'][];
-    };
-    /** @description A `books` row; ISO-8601 times, nulls emitted like PostgREST. */
-    ReadestBookRow: {
-      user_id: string;
-      book_hash: string;
-      meta_hash: string | null;
-      format: string;
-      title: string;
-      source_title: string | null;
-      original_filename: string | null;
-      author: string;
-      group_id: string | null;
-      group_name: string | null;
-      group_updated_at: string | null;
-      tags: string[] | null;
-      progress: number[] | null;
-      reading_status: string | null;
-      reading_status_updated_at: string | null;
-      cover_hash: string | null;
-      cover_updated_at: string | null;
-      page_count: number | null;
-      /** @description JSON-encoded `BookMetadata`. */
-      metadata: string | null;
-      metadata_updated_at: string | null;
-      created_at: string | null;
-      updated_at: string | null;
-      deleted_at: string | null;
-      uploaded_at: string | null;
-      synced_at: string | null;
-    };
-    ReadestConfigRow: {
-      user_id: string;
-      book_hash: string;
-      meta_hash: string | null;
-      location: string | null;
-      xpointer: string | null;
-      /** @description JSON `[current, total]`. */
-      progress: string | null;
-      rsvp_position: string | null;
-      search_config: string | null;
-      view_settings: string | null;
-      tts_packs: string | null;
-      created_at: string | null;
-      updated_at: string | null;
-      deleted_at: string | null;
-    };
-    ReadestNoteRow: {
-      user_id: string;
-      book_hash: string;
-      meta_hash: string | null;
-      id: string;
-      type: string | null;
-      cfi: string | null;
-      xpointer0: string | null;
-      xpointer1: string | null;
-      page: number | null;
-      text: string | null;
-      style: string | null;
-      color: string | null;
-      note: string | null;
-      global: boolean | null;
-      ink: unknown;
-      crosspoint: unknown;
-      created_at: string | null;
-      updated_at: string | null;
-      deleted_at: string | null;
-    };
-    ReadestPullResponse: {
-      books: components['schemas']['ReadestBookRow'][];
-      configs: components['schemas']['ReadestConfigRow'][];
-      notes: components['schemas']['ReadestNoteRow'][];
-      statBooks: components['schemas']['ReadestStatBook'][];
-      statPages: components['schemas']['ReadestStatPage'][];
-    };
-    ReadestPushResponse: {
-      books: components['schemas']['ReadestBookRow'][];
-      configs: components['schemas']['ReadestConfigRow'][];
-      notes: components['schemas']['ReadestNoteRow'][];
-    };
-    /** @enum {string} */
-    ReplicaKind:
-      | 'bookshelf'
-      | 'dictionary'
-      | 'font'
-      | 'texture'
-      | 'opds_catalog'
-      | 'abs_server'
-      | 'custom_translator'
-      | 'translation_prompt'
-      | 'custom_tts'
-      | 'settings'
-      | 'search_source';
-    /**
-     * @description One CRDT row. `fields_jsonb` maps field names to `{v, t, s}` envelopes (value, HLC, device) or to cipher
-     *     envelopes. HLC format: `<13 hex ms>-<8 hex counter>-<deviceId>`; lexicographic order is time order.
-     */
-    ReplicaRow: {
-      user_id: string;
-      kind: string;
-      replica_id: string;
-      fields_jsonb: unknown;
-      manifest_jsonb?: unknown;
-      deleted_at_ts?: string | null;
-      reincarnation?: string | null;
-      updated_at_ts: string;
-      schema_version: number;
-      created_at?: string;
-      modified_at?: string;
-    };
-    ReplicaRows: {
-      rows: components['schemas']['ReplicaRow'][];
-    };
-    ReplicaCursor: {
-      kind: string;
-      since?: string | null;
-    };
-    ReplicaPostRequest: {
-      rows?: components['schemas']['ReplicaRow'][];
-      cursors?: components['schemas']['ReplicaCursor'][];
-    };
-    ReplicaPullResult: {
-      kind: string;
-      rows: components['schemas']['ReplicaRow'][];
-    };
-    ReplicaPostResponse: {
-      rows?: components['schemas']['ReplicaRow'][];
-      results?: components['schemas']['ReplicaPullResult'][];
-    };
-    /** @description One looked-up word. Times other than `updated_at` are the clients' epoch milliseconds. */
-    VocabularyRow: {
-      user_id: string;
-      /** @description `<lang>:<word_key>` */
-      id: string;
-      lang: string;
-      word_key: string;
-      word: string;
-      /** @enum {string} */
-      state: 'none' | 'learning' | 'mastered';
-      hint: string | null;
-      /** @description Sentences the word was looked up in (`{sentence, at, bookHash?, bookTitle?, bookAuthor?, cfi?}`), newest first. */
-      occurrences: unknown[];
-      /** Format: int64 */
-      created_at: number;
-      /** Format: int64 */
-      modified_at: number;
-      /** Format: int64 */
-      deleted_at: number | null;
-      /** @description Server-stamped on every write; the pull cursor. */
-      updated_at: string;
-    };
-    VocabularyPullResponse: {
-      rows: components['schemas']['VocabularyRow'][];
-    };
-    VocabularyPushRequest: {
-      /** @description At most 100 rows shaped like `VocabularyRow` (without `user_id`/`updated_at`). */
-      rows: unknown[];
-    };
-    VocabularyPushResponse: {
-      rows: components['schemas']['VocabularyRow'][];
-      /** @description Ids of the rows skipped as malformed. */
-      rejected: string[];
-    };
-    ReplicaError: {
-      error: string;
-      /** @enum {string} */
-      code:
-        | 'AUTH'
-        | 'VALIDATION'
-        | 'UNKNOWN_KIND'
-        | 'SCHEMA_TOO_NEW'
-        | 'CLOCK_SKEW'
-        | 'UNSUPPORTED_ALG'
-        | 'SERVER';
-      offendingIndex?: number;
-    };
-    ReplicaKey: {
-      saltId: string;
-      alg: string;
-      /** @description Base64. */
-      salt: string;
-      createdAt: string;
-    };
-    ReplicaKeyList: {
-      rows: components['schemas']['ReplicaKey'][];
-    };
-    ReplicaKeyCreated: {
-      row: components['schemas']['ReplicaKey'];
-    };
-    CreateReplicaKeyRequest: {
-      /** @example pbkdf2-600k-sha256 */
-      alg: string;
-    };
-    UploadUrlRequest: {
-      fileName: string;
-      /** Format: int64 */
-      fileSize: number;
-      bookHash?: string | null;
-      replicaKind?: string | null;
-      replicaId?: string | null;
-      temp?: boolean;
-      media?: string;
-    };
-    UploadUrlResponse: {
-      uploadUrl: string;
-      fileKey?: string;
-      downloadUrl?: string;
-      /** Format: int64 */
-      usage?: number;
-      /** Format: int64 */
-      quota?: number;
-    };
-    DownloadUrlResponse: {
-      downloadUrl: string;
-    };
-    DownloadUrlsRequest: {
-      fileKeys: string[];
-    };
-    DownloadUrlsResponse: {
-      downloadUrls: {
-        [key: string]: string | null;
-      };
-    };
-    StorageFile: {
-      file_key: string;
-      /** Format: int64 */
-      file_size: number;
-      book_hash: string | null;
-      replica_kind: string | null;
-      replica_id: string | null;
-      created_at: string;
-      updated_at: string;
-    };
-    StorageListResponse: {
-      files: components['schemas']['StorageFile'][];
-      total: number;
-      page: number;
-      pageSize: number;
-      totalPages: number;
-    };
-    GoTrueTokenRequest: {
-      email?: string;
-      password?: string;
-      refresh_token?: string;
-    };
-    GoTrueUser: {
-      id: string;
-      /** @example authenticated */
-      aud: string;
-      /** @example authenticated */
-      role: string;
-      email: string;
-      user_metadata?: {
-        [key: string]: unknown;
-      };
-    };
-    GoTrueSession: {
-      access_token: string;
-      /** @example bearer */
-      token_type: string;
-      expires_in: number;
-      /**
-       * Format: int64
-       * @description Epoch seconds.
-       */
-      expires_at: number;
-      refresh_token: string;
-      user: components['schemas']['GoTrueUser'];
-    };
-    GoTrueError: {
-      error: string;
-      error_description: string;
-      msg?: string;
-      code?: number;
-    };
-    KosyncHealth: {
-      /** @example OK */
-      state: string;
-    };
-    KosyncAuthResult: {
-      /** @example OK */
-      authorized: string;
-    };
-    KosyncError: {
-      /** @description 2001 unauthorized, 2003 invalid request, 2004 invalid document, 2005 registration disabled. */
-      code: number;
-      message: string;
-    };
-    KosyncProgressIn: {
-      document: string;
-      /** @description CRE XPointer for reflowable books, page number for fixed layout. */
-      progress: string;
-      percentage: number;
-      device: string;
-      device_id?: string;
-      /** @description Optional `filename`, `title`, `authors`; used to link a document to a library book. */
-      metadata?: {
-        [key: string]: unknown;
-      };
-    };
-    KosyncPutResult: {
-      document: string;
-      /**
-       * Format: int64
-       * @description Server time, epoch seconds.
-       */
-      timestamp: number;
-    };
-    /** @description Empty object when the document has no stored position. */
-    KosyncProgress: {
-      document?: string;
-      progress?: string;
-      percentage?: number;
-      device?: string;
-      device_id?: string;
-      /** Format: int64 */
-      timestamp?: number;
-    };
-    ProxyForwardRequest: {
-      serverUrl: string;
-      endpoint: string;
-      /** @enum {string} */
-      method: 'GET' | 'POST' | 'PUT' | 'DELETE';
-      headers?: {
-        [key: string]: string;
-      };
-      body?: unknown;
-    };
-    GrimmoryProxyRequest: {
-      serverUrl: string;
-      path: string;
-      /** @enum {string} */
-      method: 'GET' | 'POST' | 'PUT' | 'DELETE';
-      headers?: {
-        [key: string]: string;
-      };
-      body?: string | null;
-    };
-    SearchSourceProxyRequest: {
-      serverUrl: string;
-      path: string;
-      /** @enum {string} */
-      method: 'GET' | 'POST';
-      headers?: {
-        [key: string]: string;
-      };
-      body?: unknown;
-    };
-    ProxyError: {
-      error: string;
-      details?: string;
-    };
-  };
-  responses: {
-    /** @description RFC 9457 structured problem response. */
-    Problem: {
-      headers: {
-        [name: string]: unknown;
-      };
-      content: {
-        'application/problem+json': components['schemas']['Problem'];
-      };
-    };
-    /** @description Invalid input. */
-    BadRequest: {
-      headers: {
-        [name: string]: unknown;
-      };
-      content: {
-        'application/problem+json': components['schemas']['Problem'];
-      };
-    };
-    /** @description Missing or invalid credentials. */
-    Unauthorized: {
-      headers: {
-        [name: string]: unknown;
-      };
-      content: {
-        'application/problem+json': components['schemas']['Problem'];
-      };
-    };
-    /** @description Authenticated but not allowed. */
-    Forbidden: {
-      headers: {
-        [name: string]: unknown;
-      };
-      content: {
-        'application/problem+json': components['schemas']['Problem'];
-      };
-    };
-    /** @description No such resource. */
-    NotFound: {
-      headers: {
-        [name: string]: unknown;
-      };
-      content: {
-        'application/problem+json': components['schemas']['Problem'];
-      };
-    };
-    /** @description Conflicts with existing state. */
-    Conflict: {
-      headers: {
-        [name: string]: unknown;
-      };
-      content: {
-        'application/problem+json': components['schemas']['Problem'];
-      };
-    };
-    /** @description Body exceeds the configured limit. */
-    TooLarge: {
-      headers: {
-        [name: string]: unknown;
-      };
-      content: {
-        'application/problem+json': components['schemas']['Problem'];
-      };
-    };
-    /** @description Unsupported file format. */
-    Unsupported: {
-      headers: {
-        [name: string]: unknown;
-      };
-      content: {
-        'application/problem+json': components['schemas']['Problem'];
-      };
-    };
-    /** @description A metadata source failed. */
-    Upstream: {
-      headers: {
-        [name: string]: unknown;
-      };
-      content: {
-        'application/problem+json': components['schemas']['Problem'];
-      };
-    };
-    /** @description Readest-style error. */
-    ReadestError: {
-      headers: {
-        [name: string]: unknown;
-      };
-      content: {
-        'application/json': components['schemas']['ReadestError'];
-      };
-    };
-    /** @description Replica sync error with a machine code. */
-    ReplicaError: {
-      headers: {
-        [name: string]: unknown;
-      };
-      content: {
-        'application/json': components['schemas']['ReplicaError'];
-      };
-    };
-    /** @description GoTrue-style error. */
-    GoTrueError: {
-      headers: {
-        [name: string]: unknown;
-      };
-      content: {
-        'application/json': components['schemas']['GoTrueError'];
-      };
-    };
-    /** @description KOSync error with a numeric code. */
-    KosyncError: {
-      headers: {
-        [name: string]: unknown;
-      };
-      content: {
-        'application/json': components['schemas']['KosyncError'];
-      };
-    };
-    /** @description Atom feed (`application/atom+xml;profile=opds-catalog;kind=navigation|acquisition`). */
-    OpdsFeed: {
-      headers: {
-        [name: string]: unknown;
-      };
-      content: {
-        'application/atom+xml': string;
-      };
-    };
-    /** @description Basic credentials required (`WWW-Authenticate` is set). */
-    OpdsUnauthorized: {
-      headers: {
-        [name: string]: unknown;
-      };
-      content: {
-        'text/plain': string;
-      };
-    };
-    /** @description Upstream status, body and safe headers passed through. */
-    Passthrough: {
-      headers: {
-        [name: string]: unknown;
-      };
-      content: {
-        '*/*': string;
-      };
-    };
-    /** @description Proxy-level failure. */
-    ProxyError: {
-      headers: {
-        [name: string]: unknown;
-      };
-      content: {
-        'application/json': components['schemas']['ProxyError'];
-      };
-    };
-  };
-  parameters: {
-    /** @description Optional 24-hour idempotency key for safely retrying non-idempotent mutations. */
-    IdempotencyKey: string;
-    /** @description Preview mutation impact without committing changes. */
-    DryRun: boolean;
-    /** @description Opaque cursor from a previous page's `nextCursor`. */
-    Cursor: string;
-    Limit: number;
-    /** @description Opaque candidate ID (`a_<16hex>`) or work ID (`w_<16hex>`). */
-    BookOpaqueId: string;
-    UserId: string;
-    CredentialId: string;
-    SourceId: string;
-    TaskId: string;
-    SessionId: string;
-    RuleId: number;
-    /** @description Identifier of a sub-source (e.g. `library`). */
-    ExploreSourceId: string;
-    /** @description Identifier of a metadata source (e.g. `openlibrary`). */
-    ProviderId: string;
-    /** @description Partial MD5 of the file, 32 lowercase hex characters. */
-    BookHash: components['schemas']['BookHash'];
-    /** @description Work identifier (`wk_` followed by 32 lowercase hex characters). */
-    WorkId: components['schemas']['WorkId'];
-    /** @description Inclusive start date (default 30 days before `to`). */
-    From: string;
-    /** @description Inclusive end date (default today). */
-    To: string;
-    /** @description IANA time zone for day boundaries (default the server's). */
-    TZ: string;
-    OpdsPage: number;
-    /** @description Optional cover content hash cache-buster; when it matches the stored `coverHash`, `Cache-Control` becomes `immutable`. */
-    CoverVersion: string;
-    /** @description Optional requested thumbnail width in pixels (`1..2048`; bucketed to `160`, `320`, or `640` without upscaling). */
-    CoverWidth: number;
-    ProxyUrl: string;
-    /** @description Upstream `Authorization` value. */
-    ProxyAuth: string;
-    ProxyStream: 'true' | 'false';
-    /** @description JSON object of extra upstream headers. */
-    ProxyHeaders: string;
-    /** @description Optional upstream `Authorization` header (takes precedence over `auth` query parameter). */
-    ProxyUpstreamAuthorization: string;
-    NotionA: string;
-    NotionB: string;
-    /** @description `Bearer secret_…` or `Bearer ntn_…` */
-    NotionToken: string;
-  };
-  requestBodies: never;
-  headers: never;
-  pathItems: never;
+    schemas: {
+        /** @enum {string} */
+        ProblemCode: "bad_request" | "validation_failed" | "unauthorized" | "forbidden" | "not_found" | "conflict" | "idempotency_conflict" | "too_large" | "unsupported_media_type" | "timeout" | "rate_limited" | "flood_wait" | "quota_exhausted" | "auth_required" | "session_expired" | "challenge_required" | "unsupported_browser_capability" | "upstream_error" | "ssrf_blocked" | "archive_encrypted" | "archive_no_book" | "archive_bomb" | "source_disabled" | "source_not_ready" | "check_task_running" | "script_failed" | "partial_aborted" | "canceled" | "not_scheduled" | "not_implemented" | "internal_error";
+        /** @enum {string} */
+        ChallengeKind: "cloudflare_turnstile" | "cloudflare_iuam" | "captcha_image" | "sms_code" | "two_factor_password" | "login_required" | "other";
+        FieldError: {
+            field: string;
+            message: string;
+            code?: string;
+        };
+        /** @description RFC 9457 Problem Details payload. */
+        Problem: {
+            /** @description Stable problem URI reference (e.g. `urn:bookroom:problem:<code>` or `/problems/<code>`). */
+            type: string;
+            title: string;
+            status: number;
+            code?: components["schemas"]["ProblemCode"];
+            detail?: string;
+            instance?: string;
+            retryable: boolean;
+            retryAfterSeconds?: number;
+            challengeKind?: components["schemas"]["ChallengeKind"];
+            remediation?: string;
+            traceId?: string;
+            fieldErrors?: components["schemas"]["FieldError"][];
+        };
+        DryRunResult: {
+            dryRun: boolean;
+            action: string;
+            affectedCount?: number;
+            summary: string;
+            items?: string[];
+        };
+        HealthResponse: {
+            /** @example ok */
+            status: string;
+            version: string;
+            /** Format: date-time */
+            time: string;
+        };
+        ReadyResponse: {
+            /** @enum {string} */
+            status: "ready" | "degraded";
+            checks: {
+                [key: string]: string;
+            };
+            version: string;
+            /** Format: date-time */
+            time: string;
+        };
+        LoginRequest: {
+            username: string;
+            password: string;
+        };
+        RefreshRequest: {
+            refreshToken: string;
+        };
+        TokenPair: {
+            accessToken: string;
+            refreshToken: string;
+            /** @example Bearer */
+            tokenType: string;
+            expiresIn: number;
+            /** Format: date-time */
+            expiresAt: string;
+            user: components["schemas"]["User"] | components["schemas"]["SearchUser"];
+        };
+        SearchUser: {
+            id: string;
+            username: string;
+            isAdmin: boolean;
+            disabled: boolean;
+            note?: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        SearchUserListResponse: {
+            items: components["schemas"]["SearchUser"][];
+        };
+        CreateSearchUserRequest: {
+            username: string;
+            password: string;
+            /** @default false */
+            isAdmin: boolean;
+            note?: string;
+        };
+        UpdateSearchUserRequest: {
+            disabled?: boolean;
+            isAdmin?: boolean;
+            note?: string;
+        };
+        ResetSearchUserPasswordRequest: {
+            password: string;
+        };
+        /** @enum {string} */
+        BookFormat: "EPUB" | "PDF" | "MOBI" | "AZW" | "AZW3" | "CBZ" | "CBR" | "FB2" | "FBZ" | "TXT" | "MD";
+        /**
+         * @description `webnovel` (no ISBN, serialized) and `published` (has ISBN) metadata never merge.
+         * @enum {string}
+         */
+        WorkType: "unknown" | "published" | "webnovel" | "comic" | "document";
+        /**
+         * @description Underlying upstream content kind of a search candidate.
+         * @enum {string}
+         */
+        SourceKind: "text" | "manga" | "file" | "catalog";
+        /**
+         * @description Availability tier of a search candidate.
+         * @enum {string}
+         */
+        CandidateTier: "cached" | "file" | "online";
+        /** @description Download quota metadata for an account-backed external source candidate. */
+        QuotaInfo: {
+            cost?: number;
+            remaining?: number;
+            limit?: number;
+            /** Format: date-time */
+            resetAt?: string;
+            label?: string;
+        };
+        WebnovelInfo: {
+            /** Format: int64 */
+            wordCount?: number;
+            chapterCount?: number;
+            /** @enum {string} */
+            status?: "ongoing" | "completed";
+            latestChapter?: string;
+            latestUpdate?: string;
+            sourceUrl?: string;
+        };
+        /** @description Sub-source label returned by a search aggregator or community provider. */
+        BookSourceLabel: {
+            id?: string;
+            name?: string;
+        };
+        /** @description Current user's work-level shelf, reading status, and most recent reading position (`lastReadHash` identifies which file of the work produced `progress` and `lastReadAt`). */
+        BookState: {
+            /** @description Shelf path; absent when unshelved. */
+            shelf?: string;
+            readingStatus?: components["schemas"]["ReadingStatus"];
+            /** @description `[current, total]` pages as reported by Readest. */
+            progress?: number[];
+            /** Format: date-time */
+            lastReadAt?: string;
+            lastReadHash?: components["schemas"]["BookHash"];
+        };
+        /** @description Alternate version or upstream source candidate for a work. */
+        BookAlternate: {
+            id: string;
+            sourceId: string;
+            sourceName: string;
+            hash: string;
+            format: components["schemas"]["BookFormat"];
+            /** Format: int64 */
+            size?: number;
+            title?: string;
+            authors?: string[];
+            quality?: string;
+            filePath: string;
+            coverPath?: string;
+            detailPath?: string;
+            directDownload: boolean;
+            tier?: components["schemas"]["CandidateTier"];
+            cached?: boolean;
+            sourceKind?: components["schemas"]["SourceKind"];
+            quota?: components["schemas"]["QuotaInfo"];
+            /** @description Formats offered for on-demand packaging by external online search sources; never populated by the primary BookRoom library (see `files`). */
+            availableFormats?: string[];
+            chapterCount?: number;
+            latestChapter?: string;
+            /** Format: int64 */
+            wordCount?: number;
+            verifiedPartialMd5?: string;
+            hasCover?: boolean;
+            /** Format: double */
+            score?: number;
+        };
+        /**
+         * @description Canonical wire representation of a library work or grouped search result.
+         *     - `hash` is a service-scoped item handle (`^[A-Za-z0-9_-]{8,64}$`): 32-hex `partialMD5` in BookRoom, or an opaque candidate ID such as `a_<16hex>` in search aggregators.
+         *     - Cross-service physical file matching MUST use `verifiedPartialMd5` (`^[0-9a-f]{32}$`), never `hash`.
+         */
+        Book: {
+            /** @description Service-scoped item handle (32-hex partialMD5 in BookRoom, or opaque candidate ID such as `a_<16hex>` in search services). */
+            hash: string;
+            workId?: components["schemas"]["WorkId"];
+            workKey?: string;
+            format: components["schemas"]["BookFormat"];
+            /** Format: int64 */
+            size: number;
+            originalFilename?: string;
+            /** @description Physical files of this work, ordered by effective primary first, then format priority (`EPUB > AZW3 > MOBI > AZW > FB2 > FBZ > CBZ > PDF > TXT > MD > CBR`), `addedAt DESC`, `hash ASC`. */
+            files?: components["schemas"]["BookFile"][];
+            title: string;
+            authors: string[];
+            series?: string;
+            seriesIndex?: number;
+            description?: string;
+            publisher?: string;
+            /** @description Free-form date, e.g. `2008` or `2008-01-09`. */
+            published?: string;
+            language?: string;
+            isbn?: string;
+            tags: string[];
+            pageCount?: number;
+            workType: components["schemas"]["WorkType"];
+            hasCover: boolean;
+            /** @description Content hash digest of the current cover image (used as `?v=<coverHash>` cache-buster). */
+            coverHash?: string;
+            lockedFields: string[];
+            /** @description Source of the last applied scrape, e.g. `openlibrary:OL123W`. */
+            metadataSource?: string;
+            webnovel?: components["schemas"]["WebnovelInfo"];
+            /** Format: date-time */
+            addedAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            state: components["schemas"]["BookState"];
+            source?: components["schemas"]["BookSourceLabel"];
+            sourceId?: string;
+            sourceName?: string;
+            filePath?: string;
+            coverPath?: string;
+            detailPath?: string;
+            tier?: components["schemas"]["CandidateTier"];
+            cached?: boolean;
+            sourceKind?: components["schemas"]["SourceKind"];
+            quota?: components["schemas"]["QuotaInfo"];
+            /** @description Formats offered for on-demand packaging by external online search sources; never populated by the primary BookRoom library (see `files`). */
+            availableFormats?: string[];
+            chapterCount?: number;
+            latestChapter?: string;
+            /** Format: int64 */
+            wordCount?: number;
+            verifiedPartialMd5?: string;
+            alternates?: components["schemas"]["BookAlternate"][];
+            /** Format: double */
+            score?: number;
+            uniqueSources?: number;
+            matchTier?: number;
+        };
+        SearchWarning: {
+            provider: string;
+            providerName: string;
+            code: components["schemas"]["ProblemCode"];
+            message: string;
+            challengeKind?: components["schemas"]["ChallengeKind"];
+            retryAfterSeconds?: number;
+        };
+        BookPage: {
+            items: components["schemas"]["Book"][];
+            /** @description Number of matching works. */
+            total: number;
+            /** @description Absent on the last page. */
+            nextCursor?: string;
+            warnings?: components["schemas"]["SearchWarning"][];
+        };
+        BookSourcesResponse: {
+            items: components["schemas"]["BookAlternate"][];
+        };
+        /** @enum {string} */
+        SubSourceKind: "library" | "catalog" | "legado" | "opds" | "custom";
+        SubSource: {
+            id: string;
+            name: string;
+            group?: string;
+            groups?: string[];
+            kind: components["schemas"]["SubSourceKind"];
+            enabled: boolean;
+            status?: components["schemas"]["SubSourceStatus"];
+            disabledReason?: string;
+            challengeKind?: components["schemas"]["ChallengeKind"];
+            supportsSearch: boolean;
+            supportsExplore: boolean;
+            description?: string;
+            formats?: string[];
+            weight?: number;
+            hasLogin?: boolean;
+        };
+        SubSourceListResponse: {
+            items: components["schemas"]["SubSource"][];
+            groups?: string[];
+            total: number;
+        };
+        /** @enum {string} */
+        ExploreMode: "library" | "passthrough" | "hybrid";
+        /** @enum {string} */
+        ExploreKindType: "url" | "text" | "button" | "toggle" | "select" | "section";
+        FlexChildStyle: {
+            layout_flexGrow: number;
+            layout_flexShrink: number;
+            layout_alignSelf?: string;
+            layout_justifySelf?: string;
+            layout_flexBasisPercent: number;
+            layout_wrapBefore?: boolean;
+            span?: number;
+        };
+        ExploreKind: {
+            id: string;
+            title: string;
+            displayName?: string;
+            type: components["schemas"]["ExploreKindType"];
+            interactive?: boolean;
+            hasAction?: boolean;
+            chars?: string[];
+            default?: string;
+            value?: string;
+            error?: string;
+            style?: components["schemas"]["FlexChildStyle"];
+            filterKey?: string;
+            filterValue?: string;
+        };
+        ExploreFilterOption: {
+            value: string;
+            label: string;
+            count?: number;
+        };
+        ExploreFilterGroup: {
+            key: string;
+            label: string;
+            type?: string;
+            options: components["schemas"]["ExploreFilterOption"][];
+        };
+        ExploreSource: {
+            id: string;
+            name: string;
+            group?: string;
+            kind: components["schemas"]["SubSourceKind"];
+            description?: string;
+            hasKinds: boolean;
+            kinds?: components["schemas"]["ExploreKind"][];
+        };
+        ExploreCatalogResponse: {
+            protocolVersion: number;
+            mode: components["schemas"]["ExploreMode"];
+            sources: components["schemas"]["ExploreSource"][];
+            filters?: components["schemas"]["ExploreFilterGroup"][];
+        };
+        ExploreKindsResponse: {
+            sourceId: string;
+            sourceName: string;
+            kinds: components["schemas"]["ExploreKind"][];
+            values?: {
+                [key: string]: string;
+            };
+        };
+        ExploreActionRequest: {
+            kindId?: string;
+            title?: string;
+            value?: string;
+            values?: {
+                [key: string]: string;
+            };
+        };
+        ExploreActionResponse: {
+            sourceId: string;
+            kinds?: components["schemas"]["ExploreKind"][];
+            values?: {
+                [key: string]: string;
+            };
+            refreshed: boolean;
+            message?: string;
+        };
+        /** @description One NDJSON line emitted by streaming `GET /api/v1/books?stream=1`. */
+        StreamFrame: {
+            /** @enum {string} */
+            type: "start" | "batch" | "progress" | "warning" | "ping" | "done" | "error";
+            protocolVersion?: number;
+            query?: string;
+            /** @enum {string} */
+            phase?: "fast" | "slow";
+            provider?: string;
+            providerName?: string;
+            sourcesDone?: number;
+            sourcesTotal?: number;
+            fastPhaseMs?: number;
+            items?: components["schemas"]["Book"][];
+            code?: components["schemas"]["ProblemCode"];
+            message?: string;
+            challengeKind?: components["schemas"]["ChallengeKind"];
+            retryAfterSeconds?: number;
+            /** Format: int64 */
+            ts?: number;
+            totalItems?: number;
+            /** Format: int64 */
+            elapsedMs?: number;
+            nextCursor?: string;
+        };
+        /** @description 32-character lowercase hex KOReader/Readest partial MD5 file identity. */
+        BookHash: string;
+        /** @description Work identifier (`wk_` followed by 32 lowercase hex characters; lexically disjoint from `BookHash`). */
+        WorkId: string;
+        /** @enum {string} */
+        ReadingStatus: "unread" | "reading" | "finished" | "abandoned";
+        /** @enum {string} */
+        MetadataField: "title" | "authors" | "series" | "seriesIndex" | "description" | "publisher" | "published" | "language" | "isbn" | "tags" | "cover" | "workType";
+        /**
+         * @description Operational availability state of a sub-source.
+         * @enum {string}
+         */
+        SubSourceStatus: "active" | "paused" | "disabled" | "unavailable";
+        /** @description One physical file belonging to a work. */
+        BookFile: {
+            hash: components["schemas"]["BookHash"];
+            format: components["schemas"]["BookFormat"];
+            /** Format: int64 */
+            size: number;
+            pageCount?: number;
+            originalFilename?: string;
+            /** @description True when this file is the effective primary file of the work. */
+            isPrimary: boolean;
+            /** @description True when an admin explicitly pinned this file as primary. */
+            isPinned: boolean;
+            /** Format: date-time */
+            addedAt: string;
+            /** @description Current user's `[current, total]` reading position on this specific file. */
+            progress?: number[];
+            /**
+             * Format: date-time
+             * @description Pure reading timestamp of this file.
+             */
+            lastReadAt?: string;
+        };
+        ActionRequiredItem: {
+            /** @enum {string} */
+            severity: "info" | "warn" | "critical";
+            code: components["schemas"]["ProblemCode"];
+            /** @enum {string} */
+            targetType: "credential" | "channel" | "bookSource" | "cache" | "system";
+            targetId: string;
+            message: string;
+            remediation: string;
+        };
+        AdminOverviewResponse: {
+            /** @enum {string} */
+            status: "ready" | "degraded";
+            version: string;
+            /** Format: date-time */
+            time: string;
+            /** Format: int64 */
+            uptimeSeconds: number;
+            checks: {
+                [key: string]: string;
+            };
+            channelsSummary: {
+                [key: string]: components["schemas"]["CredentialStateCounts"];
+            };
+            bookSourcesSummary: {
+                total: number;
+                enabled: number;
+                enabledExplore: number;
+            };
+            cacheStats: components["schemas"]["CacheStatsResponse"];
+            actionRequired: components["schemas"]["ActionRequiredItem"][];
+        };
+        SearchTraceProvider: {
+            /** @enum {string} */
+            engine: "catalog" | "legado";
+            provider: string;
+            providerName: string;
+            /** @enum {string} */
+            status: "ok" | "empty" | "warning" | "error";
+            /** Format: int64 */
+            elapsedMs: number;
+            candidateCount: number;
+            warningCode?: components["schemas"]["ProblemCode"];
+            message?: string;
+        };
+        SearchDiagnosticTrace: {
+            traceId: string;
+            query: string;
+            /** Format: int64 */
+            elapsedMs: number;
+            totalWorks: number;
+            providers: components["schemas"]["SearchTraceProvider"][];
+            /** Format: date-time */
+            createdAt: string;
+        };
+        SearchDiagnosticsResponse: {
+            liveRun?: components["schemas"]["SearchDiagnosticTrace"];
+            traces: components["schemas"]["SearchDiagnosticTrace"][];
+        };
+        DiagnosticErrorEvent: {
+            id: string;
+            traceId?: string;
+            engine?: string;
+            channel?: string;
+            sourceId?: string;
+            code: components["schemas"]["ProblemCode"];
+            challengeKind?: components["schemas"]["ChallengeKind"];
+            message: string;
+            remediation?: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        ErrorDiagnosticsResponse: {
+            items: components["schemas"]["DiagnosticErrorEvent"][];
+            nextCursor?: string | null;
+        };
+        /** @enum {string} */
+        ChannelName: "zlib" | "soushu" | "sxsy" | "qm1000" | "tg_soshu_shenqi" | "tg_quanneng_soushu" | "telegram" | "uaa";
+        /** @enum {string} */
+        CredentialState: "active" | "disabled" | "exhausted" | "invalid" | "permission_denied";
+        CredentialStateCounts: {
+            total: number;
+            active: number;
+            disabled: number;
+            exhausted: number;
+            invalid: number;
+            permissionDenied: number;
+        };
+        ChannelCapabilities: {
+            search: boolean;
+            download: boolean;
+            daily: boolean;
+            balance: boolean;
+            cookieRecovery: boolean;
+        };
+        ChannelInfo: {
+            channel: components["schemas"]["ChannelName"];
+            credentialChannel: components["schemas"]["ChannelName"];
+            displayName: string;
+            enabled?: boolean;
+            available: boolean;
+            unavailableReason?: string | null;
+            currency?: string | null;
+            capabilities: components["schemas"]["ChannelCapabilities"];
+            config?: {
+                [key: string]: unknown;
+            };
+            credentialSchema: {
+                [key: string]: unknown;
+            };
+            counts: components["schemas"]["CredentialStateCounts"];
+        };
+        UpdateChannelRequest: {
+            enabled?: boolean;
+            /** @description Channel configuration fields merged into persisted settings (null removes a key). */
+            config?: {
+                [key: string]: unknown;
+            };
+        };
+        ChannelListResponse: {
+            items: components["schemas"]["ChannelInfo"][];
+        };
+        Credential: {
+            credentialId: string;
+            channel: components["schemas"]["ChannelName"];
+            label: string;
+            state: components["schemas"]["CredentialState"];
+            failureCount: number;
+            remainingQuota?: number | null;
+            usedQuota?: number | null;
+            /** Format: date-time */
+            lastUsedAt?: string | null;
+            /** Format: date-time */
+            lastCheckedAt?: string | null;
+            metadata?: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        CredentialListResponse: {
+            items: components["schemas"]["Credential"][];
+            total: number;
+            nextCursor?: string | null;
+        };
+        CreateCredentialRequest: {
+            channel: components["schemas"]["ChannelName"];
+            label: string;
+            state?: components["schemas"]["CredentialState"];
+            /** @description Channel-specific secret fields (e.g. username/password/cookies/token/session). */
+            secret: {
+                [key: string]: unknown;
+            };
+            metadata?: {
+                [key: string]: unknown;
+            };
+        };
+        UpdateCredentialRequest: {
+            label?: string;
+            state?: components["schemas"]["CredentialState"];
+            secret?: {
+                [key: string]: unknown;
+            };
+            metadata?: {
+                [key: string]: unknown;
+            };
+        };
+        BatchImportAccountItem: {
+            label: string;
+            username?: string;
+            password?: string;
+            email?: string;
+            cookies?: string;
+            token?: string;
+            secret?: {
+                [key: string]: unknown;
+            };
+        };
+        BatchImportCredentialsRequest: {
+            channel: components["schemas"]["ChannelName"];
+            accounts: components["schemas"]["BatchImportAccountItem"][];
+        };
+        BatchImportCredentialsResponse: {
+            dryRun: boolean;
+            total: number;
+            imported: number;
+            updated: number;
+            skipped: number;
+        };
+        UpdateCredentialCookiesRequest: {
+            cookies: string;
+            userAgent?: string;
+            /** @default true */
+            reactivate: boolean;
+        };
+        CredentialCheckResponse: {
+            credentialId: string;
+            channel: components["schemas"]["ChannelName"];
+            state: components["schemas"]["CredentialState"];
+            balance?: number | null;
+            remainingQuota?: number | null;
+            currency?: string | null;
+            group?: string | null;
+            message?: string | null;
+            /** Format: date-time */
+            checkedAt: string;
+        };
+        /** @enum {string} */
+        DailyRunStatus: "ok" | "partial" | "failed" | "skipped";
+        DailyAction: {
+            name: string;
+            /** @enum {string} */
+            status: "ok" | "skipped" | "failed";
+            delta?: number | null;
+            message?: string | null;
+        };
+        DailyRun: {
+            runId: string;
+            credentialId: string;
+            credentialLabel?: string | null;
+            channel: components["schemas"]["ChannelName"];
+            runDate: string;
+            status: components["schemas"]["DailyRunStatus"];
+            /** @enum {string} */
+            trigger: "schedule" | "manual";
+            actions: components["schemas"]["DailyAction"][];
+            balanceBefore?: number | null;
+            balanceAfter?: number | null;
+            message?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        DailyRunListResponse: {
+            items: components["schemas"]["DailyRun"][];
+            total: number;
+            nextCursor?: string | null;
+        };
+        TelegramLoginStartRequest: {
+            phone: string;
+            label?: string;
+        };
+        TelegramLoginChallengeResponse: {
+            challengeId: string;
+            /** @enum {string} */
+            status: "code_sent";
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        TelegramLoginCodeRequest: {
+            challengeId: string;
+            code: string;
+        };
+        TelegramLoginPasswordRequest: {
+            challengeId: string;
+            password: string;
+        };
+        TelegramLoginResultResponse: {
+            /** @enum {string} */
+            status: "active" | "need_password" | "failed";
+            credentialId?: string | null;
+            message?: string | null;
+        };
+        RuleObject: {
+            [key: string]: unknown;
+        };
+        BookSource: {
+            sourceId: string;
+            bookSourceUrl: string;
+            bookSourceName: string;
+            bookSourceGroup?: string | null;
+            /** @default 0 */
+            bookSourceType: number;
+            customOrder: number;
+            enabled: boolean;
+            enabledExplore: boolean;
+            /** Format: int64 */
+            respondTime?: number;
+            weight?: number;
+            bookUrlPattern?: string | null;
+            jsLib?: string | null;
+            enabledCookieJar?: boolean;
+            eventListener?: boolean;
+            customButton?: boolean;
+            concurrentRate?: string | null;
+            header?: string | null;
+            loginUrl?: string | null;
+            loginUi?: string | null;
+            loginCheckJs?: string | null;
+            coverDecodeJs?: string | null;
+            bookSourceComment?: string | null;
+            variableComment?: string | null;
+            /** Format: int64 */
+            lastUpdateTime?: number;
+            exploreUrl?: string | null;
+            exploreScreen?: string | null;
+            ruleExplore?: components["schemas"]["RuleObject"];
+            searchUrl?: string | null;
+            ruleSearch?: components["schemas"]["RuleObject"];
+            ruleBookInfo?: components["schemas"]["RuleObject"];
+            ruleToc?: components["schemas"]["RuleObject"];
+            ruleContent?: components["schemas"]["RuleObject"];
+            ruleReview?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        BookSourceListResponse: {
+            items: components["schemas"]["BookSource"][];
+            total: number;
+            nextCursor?: string | null;
+        };
+        ImportOptions: {
+            /** @default false */
+            keepExistingName: boolean;
+            /** @default false */
+            keepExistingGroup: boolean;
+            /** @default false */
+            keepExistingEnabled: boolean;
+            /**
+             * @default replace
+             * @enum {string}
+             */
+            groupMode: "replace" | "append";
+            groupName?: string;
+            /**
+             * @default lastUpdateTime
+             * @enum {string}
+             */
+            updatePolicy: "lastUpdateTime" | "always" | "skipExisting";
+        };
+        ImportBookSourcesRequest: {
+            /** @description Single BookSource object, BookSource array, or `{sourceUrls: [...]}` document. */
+            payload?: unknown;
+            remoteUrl?: string;
+            options?: components["schemas"]["ImportOptions"];
+        };
+        ImportBookSourceItemResult: {
+            sourceId?: string;
+            bookSourceUrl?: string;
+            bookSourceName?: string;
+            /** @enum {string} */
+            status: "added" | "updated" | "skipped" | "failed";
+            message?: string;
+        };
+        ImportBookSourcesResult: {
+            dryRun: boolean;
+            added: number;
+            updated: number;
+            skipped: number;
+            failed: number;
+            items: components["schemas"]["ImportBookSourceItemResult"][];
+        };
+        BookSourceOrder: {
+            sourceId: string;
+            customOrder: number;
+        };
+        BatchBookSourcesRequest: {
+            /** @enum {string} */
+            action: "enable" | "disable" | "enableExplore" | "disableExplore" | "delete" | "setGroup" | "reorder";
+            sourceIds?: string[];
+            groupName?: string;
+            orders?: components["schemas"]["BookSourceOrder"][];
+        };
+        BatchBookSourcesResponse: {
+            dryRun: boolean;
+            action: string;
+            affectedCount: number;
+        };
+        BookSourceLoginRequest: {
+            values?: {
+                [key: string]: string;
+            } | null;
+        };
+        BookSourceLoginState: {
+            sourceId: string;
+            hasLoginUrl: boolean;
+            hasLoginUi: boolean;
+            loggedIn: boolean;
+            loginInfo?: {
+                [key: string]: string;
+            } | null;
+            loginHeader?: {
+                [key: string]: string;
+            } | null;
+        };
+        /** @enum {string} */
+        TaskStatus: "pending" | "running" | "succeeded" | "failed" | "cancelled";
+        CheckOptions: {
+            /** @default 我的 */
+            keyword: string;
+            /**
+             * Format: int64
+             * @default 180000
+             */
+            timeoutMs: number;
+            /** @default true */
+            checkSearch: boolean;
+            /** @default true */
+            checkDiscovery: boolean;
+            /** @default true */
+            checkInfo: boolean;
+            /** @default true */
+            checkToc: boolean;
+            /** @default true */
+            checkContent: boolean;
+        };
+        CheckTaskCreateRequest: {
+            sourceIds: string[];
+            options?: components["schemas"]["CheckOptions"];
+        };
+        /** @enum {string} */
+        CheckTaskItemStatus: "pending" | "running" | "passed" | "failed" | "skipped" | "cancelled";
+        /** @enum {string} */
+        CheckFailureCode: "timeout" | "js_failed" | "website_failed" | "search_failed" | "discovery_failed" | "info_failed" | "toc_failed" | "content_failed" | "search_rule_empty" | "discovery_rule_empty";
+        CheckStageResult: {
+            /** @enum {string} */
+            flow: "search" | "discovery";
+            /** @enum {string} */
+            stage: "search" | "discovery" | "info" | "toc" | "content";
+            status: components["schemas"]["CheckTaskItemStatus"];
+            failureCode?: components["schemas"]["CheckFailureCode"];
+            failureClass?: string | null;
+            message?: string;
+            /** Format: int64 */
+            elapsedMs?: number;
+        };
+        CheckTaskItem: {
+            sourceId: string;
+            bookSourceUrl?: string;
+            bookSourceName?: string;
+            status: components["schemas"]["CheckTaskItemStatus"];
+            failureCode?: components["schemas"]["CheckFailureCode"];
+            failureClass?: string | null;
+            message?: string;
+            /** Format: int64 */
+            respondTime?: number;
+            keywordUsed?: string;
+            /** Format: int64 */
+            timeoutMs?: number;
+            stages?: components["schemas"]["CheckStageResult"][];
+            traceId?: string;
+        };
+        CheckTaskItemListResponse: {
+            items: components["schemas"]["CheckTaskItem"][];
+            total: number;
+            nextCursor?: string | null;
+        };
+        CheckTask: {
+            taskId: string;
+            status: components["schemas"]["TaskStatus"];
+            total: number;
+            finished: number;
+            passedCount?: number;
+            failedCount?: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            completedAt?: string | null;
+            traceId?: string;
+        };
+        /** @enum {string} */
+        DebugMode: "keyword" | "info_url" | "toc_url" | "content_url" | "discovery_url";
+        DebugSessionCreateRequest: {
+            mode: components["schemas"]["DebugMode"];
+            keyword?: string;
+            url?: string;
+        };
+        DebugSession: {
+            sessionId: string;
+            sourceId: string;
+            mode: components["schemas"]["DebugMode"];
+            status: components["schemas"]["TaskStatus"];
+            keyword?: string | null;
+            url?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            completedAt?: string | null;
+            traceId?: string | null;
+        };
+        DebugEvent: {
+            /** Format: int64 */
+            eventId: number;
+            sessionId: string;
+            sourceId: string;
+            /** @enum {string} */
+            type: "debug.started" | "debug.stage_started" | "debug.log" | "debug.stage_completed" | "debug.stage_failed" | "debug.completed" | "debug.cancelled";
+            stage?: string | null;
+            /** @enum {string} */
+            level: "debug" | "info" | "warn" | "error";
+            message: string;
+            /** Format: int64 */
+            elapsedMs: number;
+            traceId: string;
+            data?: {
+                [key: string]: unknown;
+            };
+        };
+        DebugSessionWithEvents: {
+            session: components["schemas"]["DebugSession"];
+            events: components["schemas"]["DebugEvent"][];
+        };
+        ReplaceRuleInput: {
+            name: string;
+            group?: string | null;
+            pattern: string;
+            replacement: string;
+            scope?: string | null;
+            scopeTitle: boolean;
+            scopeContent: boolean;
+            excludeScope?: string | null;
+            isEnabled: boolean;
+            isRegex: boolean;
+            /**
+             * Format: int64
+             * @default 50
+             */
+            timeoutMillisecond: number;
+            /** @default 0 */
+            order: number;
+        };
+        ReplaceRule: components["schemas"]["ReplaceRuleInput"] & {
+            /** Format: int64 */
+            id: number;
+        };
+        ReplaceRuleListResponse: {
+            items: components["schemas"]["ReplaceRule"][];
+        };
+        ReplaceRuleTestRequest: {
+            rule: components["schemas"]["ReplaceRuleInput"];
+            text: string;
+        };
+        ReplaceRuleTestResponse: {
+            text: string;
+            /** Format: int64 */
+            elapsedMs: number;
+        };
+        CacheBucketStats: {
+            entries: number;
+            /** Format: int64 */
+            bytes: number;
+            /** Format: int64 */
+            maxBytes: number;
+        };
+        CacheStatsResponse: {
+            artifacts: components["schemas"]["CacheBucketStats"];
+            chapters: components["schemas"]["CacheBucketStats"];
+            images: components["schemas"]["CacheBucketStats"];
+            ephemeralEntries: number;
+        };
+        ArtifactSummary: {
+            artifactId: string;
+            bookKey: string;
+            format: components["schemas"]["BookFormat"];
+            filename: string;
+            /** Format: int64 */
+            sizeBytes: number;
+            partialMd5?: string;
+            inUseRefCount: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            lastAccessedAt: string;
+        };
+        ArtifactListResponse: {
+            items: components["schemas"]["ArtifactSummary"][];
+            total: number;
+            nextCursor?: string | null;
+        };
+        CachePurgeRequest: {
+            /** @enum {string} */
+            scope: "all" | "artifacts" | "chapters" | "images" | "ephemeral" | "expired";
+            bookKey?: string;
+            artifactId?: string;
+        };
+        CachePurgeResponse: {
+            dryRun: boolean;
+            scope: string;
+            removedEntries: number;
+            /** Format: int64 */
+            freedBytes: number;
+            skippedPinned: number;
+        };
+        Health: {
+            /** @example ok */
+            status: string;
+            version: string;
+        };
+        OkResponse: {
+            ok: boolean;
+        };
+        MessageResponse: {
+            message: string;
+        };
+        User: {
+            id: string;
+            username: string;
+            email?: string;
+            isAdmin: boolean;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        UserList: {
+            items: components["schemas"]["User"][];
+        };
+        CreateUserRequest: {
+            username: string;
+            password: string;
+            /** Format: email */
+            email?: string;
+            /** @default false */
+            isAdmin: boolean;
+        };
+        ChangePasswordRequest: {
+            currentPassword: string;
+            newPassword: string;
+        };
+        ResetPasswordRequest: {
+            password: string;
+        };
+        Device: {
+            id: string;
+            name: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            lastUsedAt?: string;
+        };
+        DeviceList: {
+            items: components["schemas"]["Device"][];
+        };
+        CreateDeviceRequest: {
+            name: string;
+        };
+        DeviceCreated: {
+            device: components["schemas"]["Device"];
+            /** @description Shown once. */
+            key: string;
+            kosyncUsername: string;
+        };
+        /** @description External metadata supplied with an import or fallback upload. */
+        ImportBookMetadata: {
+            title?: string;
+            authors?: string[];
+            series?: string;
+            seriesIndex?: number;
+            description?: string;
+            publisher?: string;
+            published?: string;
+            language?: string;
+            isbn?: string;
+            tags?: string[];
+            workType?: components["schemas"]["WorkType"];
+            webnovel?: components["schemas"]["WebnovelInfo"];
+        };
+        ImportBookRequest: {
+            url: string;
+            coverUrl?: string;
+            headers?: {
+                [key: string]: string;
+            };
+            filename?: string;
+            format?: components["schemas"]["BookFormat"];
+            expectedHash?: components["schemas"]["BookHash"];
+            workId?: components["schemas"]["WorkId"];
+            shelf?: string;
+            readingStatus?: components["schemas"]["ReadingStatus"];
+            /** @default true */
+            materialize: boolean;
+            metadata?: components["schemas"]["ImportBookMetadata"];
+        };
+        /** @description Pin a file of the work as its primary file, or pass `null` to clear the pin and restore automatic format priority. */
+        SetPrimaryFileRequest: {
+            /** @description Target file `partialMD5` within the work, or `null` to reset to automatic format priority. */
+            hash: string | null;
+        };
+        /** @description Target work for moving a single file, or `null` / omitted to split the file into a new independent work. */
+        MoveBookRequest: {
+            /** @description Destination work ID; `null` or omitted splits `{hash}` into a new independent work. */
+            targetWorkId?: string | null;
+        } | null;
+        DuplicateWorkGroup: {
+            /** @description Deterministic cluster key. */
+            key: string;
+            /** @enum {string} */
+            confidence: "high" | "medium";
+            /** @enum {string} */
+            reason: "isbn" | "title_author" | "edition_title";
+            suggestedTargetWorkId: components["schemas"]["WorkId"];
+            works: components["schemas"]["Book"][];
+        };
+        DuplicateWorkGroupPage: {
+            items: components["schemas"]["DuplicateWorkGroup"][];
+            /** @description Total number of candidate duplicate groups. */
+            total: number;
+            /** @description Absent on the last page. */
+            nextCursor?: string;
+        };
+        MergeWorksItem: {
+            targetWorkId: components["schemas"]["WorkId"];
+            sourceWorkIds: components["schemas"]["WorkId"][];
+        };
+        MergeWorksRequest: {
+            merges: components["schemas"]["MergeWorksItem"][];
+        };
+        MergeWorksResponse: {
+            items: components["schemas"]["Book"][];
+            /** @description Total number of source works merged into target works. */
+            mergedWorks: number;
+        };
+        BookMetadataPatch: {
+            title?: string;
+            authors?: string[];
+            series?: string;
+            seriesIndex?: number;
+            description?: string;
+            publisher?: string;
+            published?: string;
+            language?: string;
+            isbn?: string;
+            tags?: string[];
+            workType?: components["schemas"]["WorkType"];
+        };
+        /** @description Absent fields stay; `null` or empty clears. */
+        BookStateUpdate: {
+            /** @description Shelf path; `null` or `""` removes the book from its shelf. */
+            shelf?: string | null;
+            /** @description One of `unread`, `reading`, `finished`, `abandoned`; `null` clears it. */
+            readingStatus?: string | null;
+        };
+        MetadataLocks: {
+            fields: components["schemas"]["MetadataField"][];
+        };
+        MetadataQuery: {
+            /** @description Only this source. */
+            provider?: string;
+            title?: string;
+            author?: string;
+            isbn?: string;
+            workType?: components["schemas"]["WorkType"];
+        };
+        MetadataCandidate: {
+            provider: string;
+            providerId: string;
+            workType: components["schemas"]["WorkType"];
+            title: string;
+            authors: string[];
+            series?: string;
+            seriesIndex?: number;
+            description?: string;
+            publisher?: string;
+            published?: string;
+            language?: string;
+            isbn?: string;
+            tags: string[];
+            pageCount?: number;
+            coverUrl?: string;
+            sourceUrl?: string;
+            webnovel?: components["schemas"]["WebnovelInfo"];
+            score: number;
+        };
+        CandidateList: {
+            candidates: components["schemas"]["MetadataCandidate"][];
+            errors: components["schemas"]["ProviderError"][];
+        };
+        ProviderError: {
+            provider: string;
+            message: string;
+            /**
+             * Format: date-time
+             * @description Set while the source is paused (quota exhausted, or the host did not answer).
+             */
+            retryAt?: string;
+        };
+        ApplyMetadataRequest: {
+            provider: string;
+            providerId: string;
+            fields?: components["schemas"]["MetadataField"][];
+        };
+        ScrapeJob: {
+            hash: components["schemas"]["BookHash"];
+            workId?: components["schemas"]["WorkId"];
+            /** @enum {string} */
+            status: "pending" | "done" | "no_match" | "failed";
+            /** Format: date-time */
+            nextRunAt?: string;
+        };
+        ProviderCapabilities: {
+            isbn: boolean;
+            titleAuthor: boolean;
+            cover: boolean;
+            series: boolean;
+            webnovel: boolean;
+        };
+        ProviderSettingField: {
+            key: string;
+            label: string;
+            type: string;
+            description?: string;
+            secret: boolean;
+            envVar?: string;
+            defaultValue?: string;
+        };
+        MetadataProvider: {
+            id: string;
+            name: string;
+            workType: components["schemas"]["WorkType"];
+            enabled: boolean;
+            /** @description Why the source is disabled. */
+            reason?: string;
+            /** Format: date-time */
+            pausedUntil?: string;
+            description?: string;
+            workTypes?: components["schemas"]["WorkType"][];
+            languages?: string[];
+            priority?: number;
+            defaultPriority?: number;
+            defaultEnabled?: boolean;
+            enabledOverride?: boolean | null;
+            requiresAuth?: boolean;
+            configured?: boolean;
+            authEnvVars?: string[];
+            rateLimit?: number;
+            defaultRateLimit?: number;
+            /** @enum {string} */
+            riskLevel?: "official" | "community" | "scraping";
+            capabilities?: components["schemas"]["ProviderCapabilities"];
+            sourceProject?: string;
+            docsUrl?: string;
+            settingsSchema?: components["schemas"]["ProviderSettingField"][];
+            /** @description Non-secret runtime settings. */
+            settings?: {
+                [key: string]: string;
+            };
+            lastError?: string;
+        };
+        ProviderList: {
+            items: components["schemas"]["MetadataProvider"][];
+        };
+        ReorderMetadataProvidersRequest: {
+            providerIds: string[];
+        };
+        /** @description Absent fields stay; `null` clears the stored override back to default. */
+        UpdateMetadataProviderRequest: {
+            enabled?: boolean | null;
+            priority?: number | null;
+            rateLimit?: number | null;
+            /** @description Non-secret runtime settings; `null` clears stored settings, and a `null` value deletes a key. */
+            settings?: {
+                [key: string]: string | null;
+            } | null;
+        };
+        TestMetadataProviderRequest: {
+            isbn?: string;
+            title?: string;
+            author?: string;
+            fetchDetail?: boolean;
+            probeCover?: boolean;
+        };
+        CoverProbeResult: {
+            url: string;
+            ok: boolean;
+            status?: number;
+            contentType?: string;
+            bytes?: number;
+            error?: string;
+        };
+        ProviderDiagnosis: {
+            /** @enum {string} */
+            category: "ok" | "no_results" | "missing_credentials" | "auth_failed" | "rate_limited" | "antibot_challenge" | "network_error" | "decode_error" | "upstream_http_error" | "disabled";
+            httpStatus?: number;
+            message: string;
+            hint?: string;
+        };
+        TestMetadataProviderResponse: {
+            providerId: string;
+            ok: boolean;
+            /** Format: int64 */
+            durationMs: number;
+            candidateCount: number;
+            topCandidate?: components["schemas"]["MetadataCandidate"];
+            coverProbe?: components["schemas"]["CoverProbeResult"];
+            diagnosis: components["schemas"]["ProviderDiagnosis"];
+        };
+        Shelf: {
+            path: string;
+            name: string;
+            depth: number;
+            count: number;
+            totalCount: number;
+        };
+        ShelfList: {
+            items: components["schemas"]["Shelf"][];
+        };
+        RenameShelfRequest: {
+            from: string;
+            /** @description New path; empty removes the shelf (books become unshelved). */
+            to: string;
+        };
+        RenameShelfResult: {
+            moved: number;
+        };
+        Tag: {
+            name: string;
+            count: number;
+        };
+        TagList: {
+            items: components["schemas"]["Tag"][];
+        };
+        /** @enum {string} */
+        RecommendedSearchSourceAuthMode: "public" | "token" | "account" | "delegated";
+        RecommendedSearchSource: {
+            id: string;
+            name: string;
+            url: string;
+            authMode: components["schemas"]["RecommendedSearchSourceAuthMode"];
+            delegatedTokenAvailable: boolean;
+            enabledByDefault: boolean;
+        };
+        RecommendedSearchSourceList: {
+            items: components["schemas"]["RecommendedSearchSource"][];
+        };
+        DelegatedSearchTokenResponse: {
+            accessToken: string;
+            /** @example Bearer */
+            tokenType: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        StatsSummary: {
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            /** Format: int64 */
+            totalSeconds: number;
+            /**
+             * Format: int64
+             * @description Distinct pages turned.
+             */
+            totalPages: number;
+            booksRead: number;
+            readingDays: number;
+            /** @description Consecutive days ending today or yesterday (all history). */
+            currentStreak: number;
+            /** @description Longest run of consecutive days (all history). */
+            longestStreak: number;
+        };
+        DailyStat: {
+            /** Format: date */
+            date: string;
+            /** Format: int64 */
+            seconds: number;
+            /** Format: int64 */
+            pages: number;
+        };
+        DailyStats: {
+            timezone: string;
+            items: components["schemas"]["DailyStat"][];
+        };
+        BookStat: {
+            bookHash: string;
+            title: string;
+            authors: string;
+            /** Format: int64 */
+            seconds: number;
+            /** Format: int64 */
+            pages: number;
+            /** Format: date-time */
+            lastReadAt: string;
+        };
+        BookStats: {
+            items: components["schemas"]["BookStat"][];
+        };
+        ReadestError: {
+            error: string;
+        };
+        /** @description A Readest `Book` (camelCase). Unknown properties are ignored. Times are epoch milliseconds. */
+        ReadestBookIn: {
+            hash: string;
+            metaHash?: string;
+            format?: string;
+            title?: string;
+            sourceTitle?: string;
+            originalFilename?: string;
+            author?: string;
+            groupId?: string;
+            groupName?: string;
+            groupUpdatedAt?: number | null;
+            tags?: string[] | null;
+            progress?: number[] | null;
+            readingStatus?: string;
+            readingStatusUpdatedAt?: number | null;
+            coverHash?: string | null;
+            coverUpdatedAt?: number | null;
+            pageCount?: number | null;
+            /** @description Readest `BookMetadata` object. */
+            metadata?: unknown;
+            metadataUpdatedAt?: number | null;
+            createdAt?: number | null;
+            updatedAt?: number | null;
+            deletedAt?: number | null;
+            uploadedAt?: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** @description A Readest `BookConfig`. Opaque JSON members are stored verbatim; absent ones keep the stored value. */
+        ReadestConfigIn: {
+            bookHash: string;
+            metaHash?: string;
+            location?: string;
+            xpointer?: string;
+            progress?: unknown;
+            rsvpPosition?: unknown;
+            searchConfig?: unknown;
+            viewSettings?: unknown;
+            ttsPacks?: unknown;
+            updatedAt?: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** @description A Readest `BookNote` (highlight, annotation, bookmark, ink). */
+        ReadestNoteIn: {
+            bookHash: string;
+            metaHash?: string;
+            id: string;
+            type?: string;
+            cfi?: string;
+            xpointer0?: string | null;
+            xpointer1?: string | null;
+            page?: number | null;
+            text?: string;
+            style?: string;
+            color?: string;
+            note?: string;
+            global?: unknown;
+            ink?: unknown;
+            crosspoint?: unknown;
+            createdAt?: number | null;
+            updatedAt?: number | null;
+            deletedAt?: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        ReadestStatBook: {
+            user_id?: string;
+            book_hash: string;
+            title?: string;
+            authors?: string;
+            updated_at?: string;
+            /** Format: int64 */
+            updated_at_ms?: number;
+            deleted_at?: string;
+            /** Format: int64 */
+            deleted_at_ms?: number;
+        };
+        /** @description One KOReader page event; seconds since the epoch. */
+        ReadestStatPage: {
+            user_id?: string;
+            book_hash: string;
+            page: number;
+            start_time: number;
+            duration: number;
+            total_pages?: number;
+            ext?: unknown;
+            updated_at?: string;
+            /** Format: int64 */
+            updated_at_ms?: number;
+            deleted_at?: string;
+            /** Format: int64 */
+            deleted_at_ms?: number;
+        };
+        ReadestPushRequest: {
+            books?: components["schemas"]["ReadestBookIn"][];
+            configs?: components["schemas"]["ReadestConfigIn"][];
+            notes?: components["schemas"]["ReadestNoteIn"][];
+            statBooks?: components["schemas"]["ReadestStatBook"][];
+            statPages?: components["schemas"]["ReadestStatPage"][];
+        };
+        /** @description A `books` row; ISO-8601 times, nulls emitted like PostgREST. */
+        ReadestBookRow: {
+            user_id: string;
+            book_hash: string;
+            meta_hash: string | null;
+            format: string;
+            title: string;
+            source_title: string | null;
+            original_filename: string | null;
+            author: string;
+            group_id: string | null;
+            group_name: string | null;
+            group_updated_at: string | null;
+            tags: string[] | null;
+            progress: number[] | null;
+            reading_status: string | null;
+            reading_status_updated_at: string | null;
+            cover_hash: string | null;
+            cover_updated_at: string | null;
+            page_count: number | null;
+            /** @description JSON-encoded `BookMetadata`. */
+            metadata: string | null;
+            metadata_updated_at: string | null;
+            created_at: string | null;
+            updated_at: string | null;
+            deleted_at: string | null;
+            uploaded_at: string | null;
+            synced_at: string | null;
+        };
+        ReadestConfigRow: {
+            user_id: string;
+            book_hash: string;
+            meta_hash: string | null;
+            location: string | null;
+            xpointer: string | null;
+            /** @description JSON `[current, total]`. */
+            progress: string | null;
+            rsvp_position: string | null;
+            search_config: string | null;
+            view_settings: string | null;
+            tts_packs: string | null;
+            created_at: string | null;
+            updated_at: string | null;
+            deleted_at: string | null;
+        };
+        ReadestNoteRow: {
+            user_id: string;
+            book_hash: string;
+            meta_hash: string | null;
+            id: string;
+            type: string | null;
+            cfi: string | null;
+            xpointer0: string | null;
+            xpointer1: string | null;
+            page: number | null;
+            text: string | null;
+            style: string | null;
+            color: string | null;
+            note: string | null;
+            global: boolean | null;
+            ink: unknown;
+            crosspoint: unknown;
+            created_at: string | null;
+            updated_at: string | null;
+            deleted_at: string | null;
+        };
+        ReadestPullResponse: {
+            books: components["schemas"]["ReadestBookRow"][];
+            configs: components["schemas"]["ReadestConfigRow"][];
+            notes: components["schemas"]["ReadestNoteRow"][];
+            statBooks: components["schemas"]["ReadestStatBook"][];
+            statPages: components["schemas"]["ReadestStatPage"][];
+        };
+        ReadestPushResponse: {
+            books: components["schemas"]["ReadestBookRow"][];
+            configs: components["schemas"]["ReadestConfigRow"][];
+            notes: components["schemas"]["ReadestNoteRow"][];
+        };
+        /** @enum {string} */
+        ReplicaKind: "bookshelf" | "dictionary" | "font" | "texture" | "opds_catalog" | "abs_server" | "custom_translator" | "translation_prompt" | "custom_tts" | "settings" | "search_source";
+        /**
+         * @description One CRDT row. `fields_jsonb` maps field names to `{v, t, s}` envelopes (value, HLC, device) or to cipher
+         *     envelopes. HLC format: `<13 hex ms>-<8 hex counter>-<deviceId>`; lexicographic order is time order.
+         */
+        ReplicaRow: {
+            user_id: string;
+            kind: string;
+            replica_id: string;
+            fields_jsonb: unknown;
+            manifest_jsonb?: unknown;
+            deleted_at_ts?: string | null;
+            reincarnation?: string | null;
+            updated_at_ts: string;
+            schema_version: number;
+            created_at?: string;
+            modified_at?: string;
+        };
+        ReplicaRows: {
+            rows: components["schemas"]["ReplicaRow"][];
+        };
+        ReplicaCursor: {
+            kind: string;
+            since?: string | null;
+        };
+        ReplicaPostRequest: {
+            rows?: components["schemas"]["ReplicaRow"][];
+            cursors?: components["schemas"]["ReplicaCursor"][];
+        };
+        ReplicaPullResult: {
+            kind: string;
+            rows: components["schemas"]["ReplicaRow"][];
+        };
+        ReplicaPostResponse: {
+            rows?: components["schemas"]["ReplicaRow"][];
+            results?: components["schemas"]["ReplicaPullResult"][];
+        };
+        /** @description One looked-up word. Times other than `updated_at` are the clients' epoch milliseconds. */
+        VocabularyRow: {
+            user_id: string;
+            /** @description `<lang>:<word_key>` */
+            id: string;
+            lang: string;
+            word_key: string;
+            word: string;
+            /** @enum {string} */
+            state: "none" | "learning" | "mastered";
+            hint: string | null;
+            /** @description Sentences the word was looked up in (`{sentence, at, bookHash?, bookTitle?, bookAuthor?, cfi?}`), newest first. */
+            occurrences: unknown[];
+            /** Format: int64 */
+            created_at: number;
+            /** Format: int64 */
+            modified_at: number;
+            /** Format: int64 */
+            deleted_at: number | null;
+            /** @description Server-stamped on every write; the pull cursor. */
+            updated_at: string;
+        };
+        VocabularyPullResponse: {
+            rows: components["schemas"]["VocabularyRow"][];
+        };
+        VocabularyPushRequest: {
+            /** @description At most 100 rows shaped like `VocabularyRow` (without `user_id`/`updated_at`). */
+            rows: unknown[];
+        };
+        VocabularyPushResponse: {
+            rows: components["schemas"]["VocabularyRow"][];
+            /** @description Ids of the rows skipped as malformed. */
+            rejected: string[];
+        };
+        ReplicaError: {
+            error: string;
+            /** @enum {string} */
+            code: "AUTH" | "VALIDATION" | "UNKNOWN_KIND" | "SCHEMA_TOO_NEW" | "CLOCK_SKEW" | "UNSUPPORTED_ALG" | "SERVER";
+            offendingIndex?: number;
+        };
+        ReplicaKey: {
+            saltId: string;
+            alg: string;
+            /** @description Base64. */
+            salt: string;
+            createdAt: string;
+        };
+        ReplicaKeyList: {
+            rows: components["schemas"]["ReplicaKey"][];
+        };
+        ReplicaKeyCreated: {
+            row: components["schemas"]["ReplicaKey"];
+        };
+        CreateReplicaKeyRequest: {
+            /** @example pbkdf2-600k-sha256 */
+            alg: string;
+        };
+        UploadUrlRequest: {
+            fileName: string;
+            /** Format: int64 */
+            fileSize: number;
+            bookHash?: string | null;
+            replicaKind?: string | null;
+            replicaId?: string | null;
+            temp?: boolean;
+            media?: string;
+        };
+        UploadUrlResponse: {
+            uploadUrl: string;
+            fileKey?: string;
+            downloadUrl?: string;
+            /** Format: int64 */
+            usage?: number;
+            /** Format: int64 */
+            quota?: number;
+        };
+        DownloadUrlResponse: {
+            downloadUrl: string;
+        };
+        DownloadUrlsRequest: {
+            fileKeys: string[];
+        };
+        DownloadUrlsResponse: {
+            downloadUrls: {
+                [key: string]: string | null;
+            };
+        };
+        StorageFile: {
+            file_key: string;
+            /** Format: int64 */
+            file_size: number;
+            book_hash: string | null;
+            replica_kind: string | null;
+            replica_id: string | null;
+            created_at: string;
+            updated_at: string;
+        };
+        StorageListResponse: {
+            files: components["schemas"]["StorageFile"][];
+            total: number;
+            page: number;
+            pageSize: number;
+            totalPages: number;
+        };
+        GoTrueTokenRequest: {
+            email?: string;
+            password?: string;
+            refresh_token?: string;
+        };
+        GoTrueUser: {
+            id: string;
+            /** @example authenticated */
+            aud: string;
+            /** @example authenticated */
+            role: string;
+            email: string;
+            user_metadata?: {
+                [key: string]: unknown;
+            };
+        };
+        GoTrueSession: {
+            access_token: string;
+            /** @example bearer */
+            token_type: string;
+            expires_in: number;
+            /**
+             * Format: int64
+             * @description Epoch seconds.
+             */
+            expires_at: number;
+            refresh_token: string;
+            user: components["schemas"]["GoTrueUser"];
+        };
+        GoTrueError: {
+            error: string;
+            error_description: string;
+            msg?: string;
+            code?: number;
+        };
+        KosyncHealth: {
+            /** @example OK */
+            state: string;
+        };
+        KosyncAuthResult: {
+            /** @example OK */
+            authorized: string;
+        };
+        KosyncError: {
+            /** @description 2001 unauthorized, 2003 invalid request, 2004 invalid document, 2005 registration disabled. */
+            code: number;
+            message: string;
+        };
+        KosyncProgressIn: {
+            document: string;
+            /** @description CRE XPointer for reflowable books, page number for fixed layout. */
+            progress: string;
+            percentage: number;
+            device: string;
+            device_id?: string;
+            /** @description Optional `filename`, `title`, `authors`; used to link a document to a library book. */
+            metadata?: {
+                [key: string]: unknown;
+            };
+        };
+        KosyncPutResult: {
+            document: string;
+            /**
+             * Format: int64
+             * @description Server time, epoch seconds.
+             */
+            timestamp: number;
+        };
+        /** @description Empty object when the document has no stored position. */
+        KosyncProgress: {
+            document?: string;
+            progress?: string;
+            percentage?: number;
+            device?: string;
+            device_id?: string;
+            /** Format: int64 */
+            timestamp?: number;
+        };
+        ProxyForwardRequest: {
+            serverUrl: string;
+            endpoint: string;
+            /** @enum {string} */
+            method: "GET" | "POST" | "PUT" | "DELETE";
+            headers?: {
+                [key: string]: string;
+            };
+            body?: unknown;
+        };
+        GrimmoryProxyRequest: {
+            serverUrl: string;
+            path: string;
+            /** @enum {string} */
+            method: "GET" | "POST" | "PUT" | "DELETE";
+            headers?: {
+                [key: string]: string;
+            };
+            body?: string | null;
+        };
+        SearchSourceProxyRequest: {
+            serverUrl: string;
+            path: string;
+            /** @enum {string} */
+            method: "GET" | "POST";
+            headers?: {
+                [key: string]: string;
+            };
+            body?: unknown;
+        };
+        ProxyError: {
+            error: string;
+            details?: string;
+        };
+    };
+    responses: {
+        /** @description RFC 9457 structured problem response. */
+        Problem: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Invalid input. */
+        BadRequest: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Missing or invalid credentials. */
+        Unauthorized: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Authenticated but not allowed. */
+        Forbidden: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description No such resource. */
+        NotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Conflicts with existing state. */
+        Conflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Body exceeds the configured limit. */
+        TooLarge: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Unsupported file format. */
+        Unsupported: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description A metadata source failed. */
+        Upstream: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Readest-style error. */
+        ReadestError: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ReadestError"];
+            };
+        };
+        /** @description Replica sync error with a machine code. */
+        ReplicaError: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ReplicaError"];
+            };
+        };
+        /** @description GoTrue-style error. */
+        GoTrueError: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["GoTrueError"];
+            };
+        };
+        /** @description KOSync error with a numeric code. */
+        KosyncError: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["KosyncError"];
+            };
+        };
+        /** @description Atom feed (`application/atom+xml;profile=opds-catalog;kind=navigation|acquisition`). */
+        OpdsFeed: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/atom+xml": string;
+            };
+        };
+        /** @description Basic credentials required (`WWW-Authenticate` is set). */
+        OpdsUnauthorized: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "text/plain": string;
+            };
+        };
+        /** @description Upstream status, body and safe headers passed through. */
+        Passthrough: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "*/*": string;
+            };
+        };
+        /** @description Proxy-level failure. */
+        ProxyError: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ProxyError"];
+            };
+        };
+    };
+    parameters: {
+        /** @description Optional 24-hour idempotency key for safely retrying non-idempotent mutations. */
+        IdempotencyKey: string;
+        /** @description Preview mutation impact without committing changes. */
+        DryRun: boolean;
+        /** @description Opaque cursor from a previous page's `nextCursor`. */
+        Cursor: string;
+        Limit: number;
+        /** @description Opaque candidate ID (`a_<16hex>`) or work ID (`w_<16hex>`). */
+        BookOpaqueId: string;
+        UserId: string;
+        CredentialId: string;
+        SourceId: string;
+        TaskId: string;
+        SessionId: string;
+        RuleId: number;
+        /** @description Identifier of a sub-source (e.g. `library`). */
+        ExploreSourceId: string;
+        /** @description Identifier of a metadata source (e.g. `openlibrary`). */
+        ProviderId: string;
+        /** @description Partial MD5 of the file, 32 lowercase hex characters. */
+        BookHash: components["schemas"]["BookHash"];
+        /** @description Work identifier (`wk_` followed by 32 lowercase hex characters). */
+        WorkId: components["schemas"]["WorkId"];
+        /** @description Inclusive start date (default 30 days before `to`). */
+        From: string;
+        /** @description Inclusive end date (default today). */
+        To: string;
+        /** @description IANA time zone for day boundaries (default the server's). */
+        TZ: string;
+        OpdsPage: number;
+        /** @description Optional cover content hash cache-buster; when it matches the stored `coverHash`, `Cache-Control` becomes `immutable`. */
+        CoverVersion: string;
+        /** @description Optional requested thumbnail width in pixels (`1..2048`; bucketed to `160`, `320`, or `640` without upscaling). */
+        CoverWidth: number;
+        ProxyUrl: string;
+        /** @description Upstream `Authorization` value. */
+        ProxyAuth: string;
+        ProxyStream: "true" | "false";
+        /** @description JSON object of extra upstream headers. */
+        ProxyHeaders: string;
+        /** @description Optional upstream `Authorization` header (takes precedence over `auth` query parameter). */
+        ProxyUpstreamAuthorization: string;
+        NotionA: string;
+        NotionB: string;
+        /** @description `Bearer secret_…` or `Bearer ntn_…` */
+        NotionToken: string;
+    };
+    requestBodies: never;
+    headers: never;
+    pathItems: never;
 }
 export type $defs = Record<string, never>;
 export interface operations {
-  getHealth: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Server is up and the database answers. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['Health'];
-        };
-      };
-    };
-  };
-  login: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        'application/json': components['schemas']['LoginRequest'];
-      };
-    };
-    responses: {
-      /** @description Logged in. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['TokenPair'];
-        };
-      };
-      400: components['responses']['BadRequest'];
-      401: components['responses']['Unauthorized'];
-      413: components['responses']['TooLarge'];
-    };
-  };
-  refreshToken: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        'application/json': components['schemas']['RefreshRequest'];
-      };
-    };
-    responses: {
-      /** @description New token pair. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['TokenPair'];
-        };
-      };
-      400: components['responses']['BadRequest'];
-      401: components['responses']['Unauthorized'];
-      413: components['responses']['TooLarge'];
-    };
-  };
-  logout: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        'application/json': components['schemas']['RefreshRequest'];
-      };
-    };
-    responses: {
-      /** @description Revoked (also when the token was already unknown). */
-      204: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      400: components['responses']['BadRequest'];
-      413: components['responses']['TooLarge'];
-    };
-  };
-  getMe: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Current user. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['User'];
-        };
-      };
-      401: components['responses']['Unauthorized'];
-    };
-  };
-  changePassword: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        'application/json': components['schemas']['ChangePasswordRequest'];
-      };
-    };
-    responses: {
-      /** @description Password changed. */
-      204: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      400: components['responses']['BadRequest'];
-      401: components['responses']['Unauthorized'];
-      413: components['responses']['TooLarge'];
-    };
-  };
-  listUsers: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description All accounts. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['UserList'];
-        };
-      };
-      401: components['responses']['Unauthorized'];
-      403: components['responses']['Forbidden'];
-    };
-  };
-  createUser: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        'application/json': components['schemas']['CreateUserRequest'];
-      };
-    };
-    responses: {
-      /** @description Created. */
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['User'];
-        };
-      };
-      400: components['responses']['BadRequest'];
-      401: components['responses']['Unauthorized'];
-      403: components['responses']['Forbidden'];
-      409: components['responses']['Conflict'];
-      413: components['responses']['TooLarge'];
-    };
-  };
-  deleteUser: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        userId: components['parameters']['UserId'];
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Deleted. */
-      204: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      400: components['responses']['BadRequest'];
-      401: components['responses']['Unauthorized'];
-      403: components['responses']['Forbidden'];
-      404: components['responses']['NotFound'];
-    };
-  };
-  resetUserPassword: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        userId: components['parameters']['UserId'];
-      };
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        'application/json': components['schemas']['ResetPasswordRequest'];
-      };
-    };
-    responses: {
-      /** @description Password set; the user's refresh tokens are revoked. */
-      204: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      400: components['responses']['BadRequest'];
-      401: components['responses']['Unauthorized'];
-      403: components['responses']['Forbidden'];
-      404: components['responses']['NotFound'];
-      413: components['responses']['TooLarge'];
-    };
-  };
-  listDevices: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Devices (keys are never returned again). */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['DeviceList'];
-        };
-      };
-      401: components['responses']['Unauthorized'];
-    };
-  };
-  createDevice: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        'application/json': components['schemas']['CreateDeviceRequest'];
-      };
-    };
-    responses: {
-      /** @description Key issued. */
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['DeviceCreated'];
-        };
-      };
-      400: components['responses']['BadRequest'];
-      401: components['responses']['Unauthorized'];
-      413: components['responses']['TooLarge'];
-    };
-  };
-  deleteDevice: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        deviceId: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Revoked. */
-      204: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      401: components['responses']['Unauthorized'];
-      404: components['responses']['NotFound'];
-    };
-  };
-  listBooks: {
-    parameters: {
-      query?: {
-        /** @description Substring of title */
-        q?: string;
-        /** @description When `q` is non-empty and `precision` is true (default), filter out zero-match candidates. */
-        precision?: boolean;
-        /** @description Exact shelf path, e.g. `小说/仙侠`. Empty string selects books without a shelf. */
-        shelf?: string;
-        /** @description With `shelf` */
-        recursive?: boolean;
-        tag?: string;
-        format?: components['schemas']['BookFormat'];
-        status?: components['schemas']['ReadingStatus'];
-        workType?: components['schemas']['WorkType'];
-        /** @description Defaults to `relevance` when `q` is non-empty, otherwise `added`. */
-        sort?: 'added' | 'updated' | 'title' | 'author' | 'lastRead' | 'relevance';
-        order?: 'asc' | 'desc';
-        /** @description Optional compatibility parameter for external search clients (ignored by BookRoom primary library server). */
-        sources?: string[];
-        /** @description Optional compatibility parameter for streaming search clients (BookRoom primary library server always returns application/json). */
-        stream?: boolean;
-        /** @description Opaque cursor from a previous page's `nextCursor`. */
-        cursor?: components['parameters']['Cursor'];
-        limit?: components['parameters']['Limit'];
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description One page of books. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['BookPage'];
-          'application/x-ndjson': components['schemas']['StreamFrame'];
-        };
-      };
-      400: components['responses']['BadRequest'];
-      401: components['responses']['Unauthorized'];
-    };
-  };
-  uploadBook: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        'multipart/form-data': {
-          /**
-           * Format: binary
-           * @description The book file; its name (extension) decides the format.
-           */
-          file: string;
-          workId?: components['schemas']['WorkId'];
-          /** @description Optional shelf for the uploading user (ignored for pure CBR works with no Readest-readable file). */
-          shelf?: string;
-          /** @description Optional JSON-encoded `ImportBookMetadata` string used when ingesting from an external source (preserved over filename fallback on new books; only fills empty unlocked fields on existing works). */
-          metadata?: string;
-          /**
-           * Format: binary
-           * @description Optional cover image file used when the work has no cover yet.
-           */
-          cover?: string;
-        };
-      };
-    };
-    responses: {
-      /** @description The file was already in the library. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['Book'];
-        };
-      };
-      /** @description Ingested. */
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['Book'];
-        };
-      };
-      400: components['responses']['BadRequest'];
-      401: components['responses']['Unauthorized'];
-      403: components['responses']['Forbidden'];
-      404: components['responses']['NotFound'];
-      409: components['responses']['Conflict'];
-      413: components['responses']['TooLarge'];
-      415: components['responses']['Unsupported'];
-    };
-  };
-  importBook: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        'application/json': components['schemas']['ImportBookRequest'];
-      };
-    };
-    responses: {
-      /** @description The file was already in the library (matched `partialMD5`). */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['Book'];
-        };
-      };
-      /** @description Newly imported into the library. */
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['Book'];
-        };
-      };
-      400: components['responses']['BadRequest'];
-      401: components['responses']['Unauthorized'];
-      403: components['responses']['Forbidden'];
-      404: components['responses']['NotFound'];
-      409: components['responses']['Conflict'];
-      /** @description Upstream resource is gone (`/problems/gone`). */
-      410: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-      413: components['responses']['TooLarge'];
-      415: components['responses']['Unsupported'];
-      /** @description Upstream URL rejected by SSRF policy (`/problems/ssrf-blocked`) or upstream rejected the request (`/problems/upstream-unprocessable`). */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-      /** @description Upstream rate limit or quota exceeded (`/problems/rate-limited`). */
-      429: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-      /** @description Upstream server unreachable or returned a gateway error (`/problems/upstream`). */
-      502: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-      /** @description Upstream service temporarily unavailable (`/problems/service-unavailable`). */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-      /** @description Upstream server timed out (`/problems/upstream-timeout`). */
-      504: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-    };
-  };
-  getBook: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Partial MD5 of the file, 32 lowercase hex characters. */
-        hash: components['parameters']['BookHash'];
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description The book. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['Book'];
-        };
-      };
-      401: components['responses']['Unauthorized'];
-      404: components['responses']['NotFound'];
-    };
-  };
-  deleteBook: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Partial MD5 of the file, 32 lowercase hex characters. */
-        hash: components['parameters']['BookHash'];
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Deleted. */
-      204: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      401: components['responses']['Unauthorized'];
-      403: components['responses']['Forbidden'];
-      404: components['responses']['NotFound'];
-    };
-  };
-  updateBookMetadata: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Partial MD5 of the file, 32 lowercase hex characters. */
-        hash: components['parameters']['BookHash'];
-      };
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        'application/json': components['schemas']['BookMetadataPatch'];
-      };
-    };
-    responses: {
-      /** @description Updated book. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['Book'];
-        };
-      };
-      400: components['responses']['BadRequest'];
-      401: components['responses']['Unauthorized'];
-      403: components['responses']['Forbidden'];
-      404: components['responses']['NotFound'];
-      413: components['responses']['TooLarge'];
-    };
-  };
-  downloadBook: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Partial MD5 of the file, 32 lowercase hex characters. */
-        hash: components['parameters']['BookHash'];
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description The file. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/octet-stream': string;
-        };
-      };
-      /** @description Partial content. */
-      206: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/octet-stream': string;
-        };
-      };
-      401: components['responses']['Unauthorized'];
-      404: components['responses']['NotFound'];
-    };
-  };
-  getBookCover: {
-    parameters: {
-      query?: {
-        /** @description Optional cover content hash cache-buster; when it matches the stored `coverHash`, `Cache-Control` becomes `immutable`. */
-        v?: components['parameters']['CoverVersion'];
-        /** @description Optional requested thumbnail width in pixels (`1..2048`; bucketed to `160`, `320`, or `640` without upscaling). */
-        w?: components['parameters']['CoverWidth'];
-      };
-      header?: never;
-      path: {
-        /** @description Partial MD5 of the file, 32 lowercase hex characters. */
-        hash: components['parameters']['BookHash'];
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Image bytes (original cover or resized JPEG/PNG thumbnail). */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'image/*': string;
-        };
-      };
-      /** @description Not modified. */
-      304: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      400: components['responses']['BadRequest'];
-      401: components['responses']['Unauthorized'];
-      404: components['responses']['NotFound'];
-      /** @description Cover image exceeds thumbnail dimension/pixel safety limits (`/problems/image-too-large`). */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-        };
-      };
-    };
-  };
-  putBookCover: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Partial MD5 of the file, 32 lowercase hex characters. */
-        hash: components['parameters']['BookHash'];
-      };
-      cookie?: never;
-    };
-    /** @description Raw cover image bytes (`image/jpeg`, `image/png`, `image/webp`, `image/gif`, or `application/octet-stream`, up to 10 MiB; other formats return `415`). */
-    requestBody: {
-      content: {
-        '*/*': string;
-      };
-    };
-    responses: {
-      /** @description Updated book. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['Book'];
-        };
-      };
-      400: components['responses']['BadRequest'];
-      401: components['responses']['Unauthorized'];
-      403: components['responses']['Forbidden'];
-      404: components['responses']['NotFound'];
-      413: components['responses']['TooLarge'];
-      415: components['responses']['Unsupported'];
-    };
-  };
-  deleteBookCover: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Partial MD5 of the file, 32 lowercase hex characters. */
-        hash: components['parameters']['BookHash'];
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Updated book. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['Book'];
-        };
-      };
-      401: components['responses']['Unauthorized'];
-      403: components['responses']['Forbidden'];
-      404: components['responses']['NotFound'];
-    };
-  };
-  moveBook: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Partial MD5 of the file, 32 lowercase hex characters. */
-        hash: components['parameters']['BookHash'];
-      };
-      cookie?: never;
-    };
-    requestBody?: {
-      content: {
-        'application/json': components['schemas']['MoveBookRequest'];
-      };
-    };
-    responses: {
-      /** @description Updated book after the split or move. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['Book'];
-        };
-      };
-      400: components['responses']['BadRequest'];
-      401: components['responses']['Unauthorized'];
-      403: components['responses']['Forbidden'];
-      404: components['responses']['NotFound'];
-      409: components['responses']['Conflict'];
-      413: components['responses']['TooLarge'];
-    };
-  };
-  updateBookState: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Partial MD5 of the file, 32 lowercase hex characters. */
-        hash: components['parameters']['BookHash'];
-      };
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        'application/json': components['schemas']['BookStateUpdate'];
-      };
-    };
-    responses: {
-      /** @description Book with the new state. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['Book'];
-        };
-      };
-      400: components['responses']['BadRequest'];
-      401: components['responses']['Unauthorized'];
-      404: components['responses']['NotFound'];
-      409: components['responses']['Conflict'];
-      413: components['responses']['TooLarge'];
-    };
-  };
-  setMetadataLocks: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Partial MD5 of the file, 32 lowercase hex characters. */
-        hash: components['parameters']['BookHash'];
-      };
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        'application/json': components['schemas']['MetadataLocks'];
-      };
-    };
-    responses: {
-      /** @description Updated book. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['Book'];
-        };
-      };
-      400: components['responses']['BadRequest'];
-      401: components['responses']['Unauthorized'];
-      403: components['responses']['Forbidden'];
-      404: components['responses']['NotFound'];
-      413: components['responses']['TooLarge'];
-    };
-  };
-  searchBookMetadata: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Partial MD5 of the file, 32 lowercase hex characters. */
-        hash: components['parameters']['BookHash'];
-      };
-      cookie?: never;
-    };
-    requestBody?: {
-      content: {
-        'application/json': components['schemas']['MetadataQuery'];
-      };
-    };
-    responses: {
-      /** @description Candidates and per-source failures. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['CandidateList'];
-        };
-      };
-      401: components['responses']['Unauthorized'];
-      404: components['responses']['NotFound'];
-      413: components['responses']['TooLarge'];
-    };
-  };
-  applyBookMetadata: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Partial MD5 of the file, 32 lowercase hex characters. */
-        hash: components['parameters']['BookHash'];
-      };
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        'application/json': components['schemas']['ApplyMetadataRequest'];
-      };
-    };
-    responses: {
-      /** @description Updated book. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['Book'];
-        };
-      };
-      400: components['responses']['BadRequest'];
-      401: components['responses']['Unauthorized'];
-      403: components['responses']['Forbidden'];
-      404: components['responses']['NotFound'];
-      413: components['responses']['TooLarge'];
-      502: components['responses']['Upstream'];
-    };
-  };
-  refreshBookMetadata: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Partial MD5 of the file, 32 lowercase hex characters. */
-        hash: components['parameters']['BookHash'];
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Queued. */
-      202: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ScrapeJob'];
-        };
-      };
-      401: components['responses']['Unauthorized'];
-      404: components['responses']['NotFound'];
-      409: components['responses']['Conflict'];
-    };
-  };
-  listMetadataProviders: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Sources in query order. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ProviderList'];
-        };
-      };
-      401: components['responses']['Unauthorized'];
-    };
-  };
-  reorderMetadataProviders: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        'application/json': components['schemas']['ReorderMetadataProvidersRequest'];
-      };
-    };
-    responses: {
-      /** @description Reordered sources in query order. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ProviderList'];
-        };
-      };
-      400: components['responses']['BadRequest'];
-      401: components['responses']['Unauthorized'];
-      403: components['responses']['Forbidden'];
-      413: components['responses']['TooLarge'];
-    };
-  };
-  updateMetadataProvider: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Identifier of a metadata source (e.g. `openlibrary`). */
-        providerId: components['parameters']['ProviderId'];
-      };
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        'application/json': components['schemas']['UpdateMetadataProviderRequest'];
-      };
-    };
-    responses: {
-      /** @description Updated metadata source. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['MetadataProvider'];
-        };
-      };
-      400: components['responses']['BadRequest'];
-      401: components['responses']['Unauthorized'];
-      403: components['responses']['Forbidden'];
-      404: components['responses']['NotFound'];
-      409: components['responses']['Conflict'];
-      413: components['responses']['TooLarge'];
-    };
-  };
-  clearMetadataProviderPause: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Identifier of a metadata source (e.g. `openlibrary`). */
-        providerId: components['parameters']['ProviderId'];
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Updated metadata source with pause cleared. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['MetadataProvider'];
-        };
-      };
-      401: components['responses']['Unauthorized'];
-      403: components['responses']['Forbidden'];
-      404: components['responses']['NotFound'];
-    };
-  };
-  testMetadataProvider: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Identifier of a metadata source (e.g. `openlibrary`). */
-        providerId: components['parameters']['ProviderId'];
-      };
-      cookie?: never;
-    };
-    requestBody?: {
-      content: {
-        'application/json': components['schemas']['TestMetadataProviderRequest'];
-      };
-    };
-    responses: {
-      /** @description Probe result and structured diagnosis. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['TestMetadataProviderResponse'];
-        };
-      };
-      400: components['responses']['BadRequest'];
-      401: components['responses']['Unauthorized'];
-      403: components['responses']['Forbidden'];
-      404: components['responses']['NotFound'];
-      413: components['responses']['TooLarge'];
-    };
-  };
-  listDuplicateWorks: {
-    parameters: {
-      query?: {
-        /** @description Opaque cursor from a previous page's `nextCursor`. */
-        cursor?: components['parameters']['Cursor'];
-        limit?: components['parameters']['Limit'];
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description One page of candidate duplicate work groups. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['DuplicateWorkGroupPage'];
-        };
-      };
-      400: components['responses']['BadRequest'];
-      401: components['responses']['Unauthorized'];
-      403: components['responses']['Forbidden'];
-    };
-  };
-  mergeWorks: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        'application/json': components['schemas']['MergeWorksRequest'];
-      };
-    };
-    responses: {
-      /** @description Merged target works. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['MergeWorksResponse'];
-        };
-      };
-      400: components['responses']['BadRequest'];
-      401: components['responses']['Unauthorized'];
-      403: components['responses']['Forbidden'];
-      404: components['responses']['NotFound'];
-      413: components['responses']['TooLarge'];
-    };
-  };
-  getWork: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Work identifier (`wk_` followed by 32 lowercase hex characters). */
-        workId: components['parameters']['WorkId'];
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description The work. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['Book'];
-        };
-      };
-      401: components['responses']['Unauthorized'];
-      404: components['responses']['NotFound'];
-    };
-  };
-  deleteWork: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Work identifier (`wk_` followed by 32 lowercase hex characters). */
-        workId: components['parameters']['WorkId'];
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Deleted. */
-      204: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      401: components['responses']['Unauthorized'];
-      403: components['responses']['Forbidden'];
-      404: components['responses']['NotFound'];
-    };
-  };
-  setWorkPrimaryFile: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Work identifier (`wk_` followed by 32 lowercase hex characters). */
-        workId: components['parameters']['WorkId'];
-      };
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        'application/json': components['schemas']['SetPrimaryFileRequest'];
-      };
-    };
-    responses: {
-      /** @description Updated work. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['Book'];
-        };
-      };
-      400: components['responses']['BadRequest'];
-      401: components['responses']['Unauthorized'];
-      403: components['responses']['Forbidden'];
-      404: components['responses']['NotFound'];
-      413: components['responses']['TooLarge'];
-    };
-  };
-  listShelves: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Shelves sorted by path. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ShelfList'];
-        };
-      };
-      401: components['responses']['Unauthorized'];
-    };
-  };
-  renameShelf: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        'application/json': components['schemas']['RenameShelfRequest'];
-      };
-    };
-    responses: {
-      /** @description Number of works moved. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['RenameShelfResult'];
-        };
-      };
-      400: components['responses']['BadRequest'];
-      401: components['responses']['Unauthorized'];
-      413: components['responses']['TooLarge'];
-    };
-  };
-  listTags: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Tags sorted by name. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['TagList'];
-        };
-      };
-      401: components['responses']['Unauthorized'];
-    };
-  };
-  listSources: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Available sub-sources. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['SubSourceListResponse'];
-        };
-      };
-      401: components['responses']['Unauthorized'];
-    };
-  };
-  listRecommendedSearchSources: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Recommended external search sources. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['RecommendedSearchSourceList'];
-        };
-      };
-      401: components['responses']['Unauthorized'];
-    };
-  };
-  createDelegatedSearchToken: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Identifier of a sub-source (e.g. `library`). */
-        sourceId: components['parameters']['ExploreSourceId'];
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Delegated search token. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['DelegatedSearchTokenResponse'];
-        };
-      };
-      401: components['responses']['Unauthorized'];
-      404: components['responses']['NotFound'];
-      409: components['responses']['Conflict'];
-    };
-  };
-  getExploreCatalog: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Explore catalog. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ExploreCatalogResponse'];
-        };
-      };
-      401: components['responses']['Unauthorized'];
-    };
-  };
-  getExploreKinds: {
-    parameters: {
-      query?: {
-        /** @description Recompute explore kinds from live library state. */
-        refresh?: boolean;
-      };
-      header?: never;
-      path: {
-        /** @description Identifier of a sub-source (e.g. `library`). */
-        sourceId: components['parameters']['ExploreSourceId'];
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Explore kinds for the source. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ExploreKindsResponse'];
-        };
-      };
-      400: components['responses']['BadRequest'];
-      401: components['responses']['Unauthorized'];
-      404: components['responses']['NotFound'];
-    };
-  };
-  runExploreAction: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Identifier of a sub-source (e.g. `library`). */
-        sourceId: components['parameters']['ExploreSourceId'];
-      };
-      cookie?: never;
-    };
-    requestBody?: {
-      content: {
-        'application/json': components['schemas']['ExploreActionRequest'];
-      };
-    };
-    responses: {
-      /** @description Action result and refreshed kinds. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ExploreActionResponse'];
-        };
-      };
-      400: components['responses']['BadRequest'];
-      401: components['responses']['Unauthorized'];
-      404: components['responses']['NotFound'];
-      413: components['responses']['TooLarge'];
-    };
-  };
-  listExploreBooks: {
-    parameters: {
-      query?: {
-        /** @description Optional source identifier (`library` when omitted). */
-        sourceId?: string;
-        /** @description Explore kind identifier returned by `/api/v1/explore/catalog` or `/kinds`. */
-        kindId?: string;
-        /** @description Substring of title */
-        q?: string;
-        /** @description When `q` is non-empty and `precision` is true (default), filter out zero-match candidates. */
-        precision?: boolean;
-        /** @description Exact shelf path, e.g. `小说/仙侠`. Empty string selects books without a shelf. */
-        shelf?: string;
-        /** @description With `shelf` */
-        recursive?: boolean;
-        tag?: string;
-        format?: components['schemas']['BookFormat'];
-        status?: components['schemas']['ReadingStatus'];
-        workType?: components['schemas']['WorkType'];
-        sort?: 'added' | 'updated' | 'title' | 'author' | 'lastRead' | 'relevance';
-        order?: 'asc' | 'desc';
-        page?: number;
-        /** @description Opaque cursor from a previous page's `nextCursor`. */
-        cursor?: components['parameters']['Cursor'];
-        limit?: components['parameters']['Limit'];
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description One page of matching books. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['BookPage'];
-        };
-      };
-      400: components['responses']['BadRequest'];
-      401: components['responses']['Unauthorized'];
-      404: components['responses']['NotFound'];
-    };
-  };
-  getStatsSummary: {
-    parameters: {
-      query?: {
-        /** @description Inclusive start date (default 30 days before `to`). */
-        from?: components['parameters']['From'];
-        /** @description Inclusive end date (default today). */
-        to?: components['parameters']['To'];
-        /** @description IANA time zone for day boundaries (default the server's). */
-        tz?: components['parameters']['TZ'];
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Summary. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['StatsSummary'];
-        };
-      };
-      400: components['responses']['BadRequest'];
-      401: components['responses']['Unauthorized'];
-    };
-  };
-  getStatsDaily: {
-    parameters: {
-      query?: {
-        /** @description Inclusive start date (default 30 days before `to`). */
-        from?: components['parameters']['From'];
-        /** @description Inclusive end date (default today). */
-        to?: components['parameters']['To'];
-        /** @description IANA time zone for day boundaries (default the server's). */
-        tz?: components['parameters']['TZ'];
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Days with reading activity, ascending. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['DailyStats'];
-        };
-      };
-      400: components['responses']['BadRequest'];
-      401: components['responses']['Unauthorized'];
-    };
-  };
-  getStatsBooks: {
-    parameters: {
-      query?: {
-        /** @description Inclusive start date (default 30 days before `to`). */
-        from?: components['parameters']['From'];
-        /** @description Inclusive end date (default today). */
-        to?: components['parameters']['To'];
-        /** @description IANA time zone for day boundaries (default the server's). */
-        tz?: components['parameters']['TZ'];
-        limit?: number;
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Books by reading time, descending. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['BookStats'];
-        };
-      };
-      400: components['responses']['BadRequest'];
-      401: components['responses']['Unauthorized'];
-    };
-  };
-  getBookDetail: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Opaque candidate ID (`a_<16hex>`) or work ID (`w_<16hex>`). */
-        id: components['parameters']['BookOpaqueId'];
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Book detail. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['Book'];
-        };
-      };
-      400: components['responses']['Problem'];
-      401: components['responses']['Problem'];
-      404: components['responses']['Problem'];
-    };
-  };
-  listBookSources: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Opaque candidate ID (`a_<16hex>`) or work ID (`w_<16hex>`). */
-        id: components['parameters']['BookOpaqueId'];
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Ordered list of candidate alternates. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['BookSourcesResponse'];
-        };
-      };
-      400: components['responses']['Problem'];
-      401: components['responses']['Problem'];
-      404: components['responses']['Problem'];
-    };
-  };
-  brs_getBookCover: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description Opaque candidate ID (`a_<16hex>`) or work ID (`w_<16hex>`). */
-        id: components['parameters']['BookOpaqueId'];
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Cover image bytes. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'image/jpeg': string;
-          'image/png': string;
-          'image/webp': string;
-          'image/avif': string;
-          'image/gif': string;
-        };
-      };
-      400: components['responses']['Problem'];
-      401: components['responses']['Problem'];
-      404: components['responses']['Problem'];
-    };
-  };
-  downloadBookFile: {
-    parameters: {
-      query?: {
-        /** @description Requested output packaging format (e.g. `txt` or `epub` for webnovels). */
-        format?:
-          | 'txt'
-          | 'epub'
-          | 'cbz'
-          | 'pdf'
-          | 'mobi'
-          | 'azw'
-          | 'azw3'
-          | 'cbr'
-          | 'fb2'
-          | 'fbz'
-          | 'md';
-        /** @description Allow bounded partial chapter failures (<=2%, <3 consecutive, uncached) when set to `allow`. */
-        partial?: 'strict' | 'allow';
-      };
-      header?: {
-        /** @description HTTP byte range request (supported with 206 Partial Content once cached). */
-        Range?: string;
-      };
-      path: {
-        /** @description Opaque candidate ID (`a_<16hex>`) or work ID (`w_<16hex>`). */
-        id: components['parameters']['BookOpaqueId'];
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Full book stream. */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/octet-stream': string;
-        };
-      };
-      /** @description Partial content range response for cached artifacts. */
-      206: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/octet-stream': string;
-        };
-      };
-      /** @description Optional redirect to resolved asset URL. */
-      302: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      400: components['responses']['Problem'];
-      401: components['responses']['Problem'];
-      404: components['responses']['Problem'];
-      415: components['responses']['Problem'];
-      422: components['responses']['Problem'];
-      429: components['responses']['Problem'];
-      502: components['responses']['Problem'];
-      503: components['responses']['Problem'];
-      504: components['responses']['Problem'];
-    };
-  };
+    getHealth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Server is up and the database answers. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Health"];
+                };
+            };
+        };
+    };
+    login: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoginRequest"];
+            };
+        };
+        responses: {
+            /** @description Logged in. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenPair"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            413: components["responses"]["TooLarge"];
+        };
+    };
+    refreshToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefreshRequest"];
+            };
+        };
+        responses: {
+            /** @description New token pair. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenPair"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            413: components["responses"]["TooLarge"];
+        };
+    };
+    logout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefreshRequest"];
+            };
+        };
+        responses: {
+            /** @description Revoked (also when the token was already unknown). */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            413: components["responses"]["TooLarge"];
+        };
+    };
+    getMe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current user. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    changePassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangePasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description Password changed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            413: components["responses"]["TooLarge"];
+        };
+    };
+    listUsers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description All accounts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateUserRequest"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+        };
+    };
+    deleteUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: components["parameters"]["UserId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    resetUserPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: components["parameters"]["UserId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResetPasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description Password set; the user's refresh tokens are revoked. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["TooLarge"];
+        };
+    };
+    listDevices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Devices (keys are never returned again). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    createDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateDeviceRequest"];
+            };
+        };
+        responses: {
+            /** @description Key issued. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceCreated"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            413: components["responses"]["TooLarge"];
+        };
+    };
+    deleteDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Revoked. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listBooks: {
+        parameters: {
+            query?: {
+                /** @description Substring of title */
+                q?: string;
+                /** @description When `q` is non-empty and `precision` is true (default), filter out zero-match candidates. */
+                precision?: boolean;
+                /** @description Exact shelf path, e.g. `小说/仙侠`. Empty string selects books without a shelf. */
+                shelf?: string;
+                /** @description With `shelf` */
+                recursive?: boolean;
+                tag?: string;
+                format?: components["schemas"]["BookFormat"];
+                status?: components["schemas"]["ReadingStatus"];
+                workType?: components["schemas"]["WorkType"];
+                /** @description Defaults to `relevance` when `q` is non-empty, otherwise `added`. */
+                sort?: "added" | "updated" | "title" | "author" | "lastRead" | "relevance";
+                order?: "asc" | "desc";
+                /** @description Optional compatibility parameter for external search clients (ignored by BookRoom primary library server). */
+                sources?: string[];
+                /** @description Optional compatibility parameter for streaming search clients (BookRoom primary library server always returns application/json). */
+                stream?: boolean;
+                /** @description Opaque cursor from a previous page's `nextCursor`. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of books. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookPage"];
+                    "application/x-ndjson": components["schemas"]["StreamFrame"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    uploadBook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description The book file; its name (extension) decides the format.
+                     */
+                    file: string;
+                    workId?: components["schemas"]["WorkId"];
+                    /** @description Optional shelf for the uploading user (ignored for pure CBR works with no Readest-readable file). */
+                    shelf?: string;
+                    /** @description Optional JSON-encoded `ImportBookMetadata` string used when ingesting from an external source (preserved over filename fallback on new books; only fills empty unlocked fields on existing works). */
+                    metadata?: string;
+                    /**
+                     * Format: binary
+                     * @description Optional cover image file used when the work has no cover yet.
+                     */
+                    cover?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The file was already in the library. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Book"];
+                };
+            };
+            /** @description Ingested. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Book"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["Unsupported"];
+        };
+    };
+    importBook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportBookRequest"];
+            };
+        };
+        responses: {
+            /** @description The file was already in the library (matched `partialMD5`). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Book"];
+                };
+            };
+            /** @description Newly imported into the library. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Book"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            /** @description Upstream resource is gone (`/problems/gone`). */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["Unsupported"];
+            /** @description Upstream URL rejected by SSRF policy (`/problems/ssrf-blocked`) or upstream rejected the request (`/problems/upstream-unprocessable`). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Upstream rate limit or quota exceeded (`/problems/rate-limited`). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Upstream server unreachable or returned a gateway error (`/problems/upstream`). */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Upstream service temporarily unavailable (`/problems/service-unavailable`). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Upstream server timed out (`/problems/upstream-timeout`). */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Partial MD5 of the file, 32 lowercase hex characters. */
+                hash: components["parameters"]["BookHash"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The book. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Book"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteBook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Partial MD5 of the file, 32 lowercase hex characters. */
+                hash: components["parameters"]["BookHash"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateBookMetadata: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Partial MD5 of the file, 32 lowercase hex characters. */
+                hash: components["parameters"]["BookHash"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BookMetadataPatch"];
+            };
+        };
+        responses: {
+            /** @description Updated book. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Book"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["TooLarge"];
+        };
+    };
+    downloadBook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Partial MD5 of the file, 32 lowercase hex characters. */
+                hash: components["parameters"]["BookHash"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description Partial content. */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getBookCover: {
+        parameters: {
+            query?: {
+                /** @description Optional cover content hash cache-buster; when it matches the stored `coverHash`, `Cache-Control` becomes `immutable`. */
+                v?: components["parameters"]["CoverVersion"];
+                /** @description Optional requested thumbnail width in pixels (`1..2048`; bucketed to `160`, `320`, or `640` without upscaling). */
+                w?: components["parameters"]["CoverWidth"];
+            };
+            header?: never;
+            path: {
+                /** @description Partial MD5 of the file, 32 lowercase hex characters. */
+                hash: components["parameters"]["BookHash"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Image bytes (original cover or resized JPEG/PNG thumbnail). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": string;
+                };
+            };
+            /** @description Not modified. */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            /** @description Cover image exceeds thumbnail dimension/pixel safety limits (`/problems/image-too-large`). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    putBookCover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Partial MD5 of the file, 32 lowercase hex characters. */
+                hash: components["parameters"]["BookHash"];
+            };
+            cookie?: never;
+        };
+        /** @description Raw cover image bytes (`image/jpeg`, `image/png`, `image/webp`, `image/gif`, or `application/octet-stream`, up to 10 MiB; other formats return `415`). */
+        requestBody: {
+            content: {
+                "*/*": string;
+            };
+        };
+        responses: {
+            /** @description Updated book. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Book"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["Unsupported"];
+        };
+    };
+    deleteBookCover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Partial MD5 of the file, 32 lowercase hex characters. */
+                hash: components["parameters"]["BookHash"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Updated book. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Book"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    moveBook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Partial MD5 of the file, 32 lowercase hex characters. */
+                hash: components["parameters"]["BookHash"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["MoveBookRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated book after the split or move. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Book"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+        };
+    };
+    updateBookState: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Partial MD5 of the file, 32 lowercase hex characters. */
+                hash: components["parameters"]["BookHash"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BookStateUpdate"];
+            };
+        };
+        responses: {
+            /** @description Book with the new state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Book"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+        };
+    };
+    setMetadataLocks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Partial MD5 of the file, 32 lowercase hex characters. */
+                hash: components["parameters"]["BookHash"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MetadataLocks"];
+            };
+        };
+        responses: {
+            /** @description Updated book. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Book"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["TooLarge"];
+        };
+    };
+    searchBookMetadata: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Partial MD5 of the file, 32 lowercase hex characters. */
+                hash: components["parameters"]["BookHash"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["MetadataQuery"];
+            };
+        };
+        responses: {
+            /** @description Candidates and per-source failures. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CandidateList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["TooLarge"];
+        };
+    };
+    applyBookMetadata: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Partial MD5 of the file, 32 lowercase hex characters. */
+                hash: components["parameters"]["BookHash"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplyMetadataRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated book. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Book"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["TooLarge"];
+            502: components["responses"]["Upstream"];
+        };
+    };
+    refreshBookMetadata: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Partial MD5 of the file, 32 lowercase hex characters. */
+                hash: components["parameters"]["BookHash"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Queued. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScrapeJob"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listMetadataProviders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Sources in query order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    reorderMetadataProviders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReorderMetadataProvidersRequest"];
+            };
+        };
+        responses: {
+            /** @description Reordered sources in query order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["TooLarge"];
+        };
+    };
+    updateMetadataProvider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a metadata source (e.g. `openlibrary`). */
+                providerId: components["parameters"]["ProviderId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateMetadataProviderRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated metadata source. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MetadataProvider"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+        };
+    };
+    clearMetadataProviderPause: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a metadata source (e.g. `openlibrary`). */
+                providerId: components["parameters"]["ProviderId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Updated metadata source with pause cleared. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MetadataProvider"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    testMetadataProvider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a metadata source (e.g. `openlibrary`). */
+                providerId: components["parameters"]["ProviderId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["TestMetadataProviderRequest"];
+            };
+        };
+        responses: {
+            /** @description Probe result and structured diagnosis. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestMetadataProviderResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["TooLarge"];
+        };
+    };
+    listDuplicateWorks: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's `nextCursor`. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of candidate duplicate work groups. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DuplicateWorkGroupPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    mergeWorks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergeWorksRequest"];
+            };
+        };
+        responses: {
+            /** @description Merged target works. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MergeWorksResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["TooLarge"];
+        };
+    };
+    getWork: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Work identifier (`wk_` followed by 32 lowercase hex characters). */
+                workId: components["parameters"]["WorkId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The work. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Book"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteWork: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Work identifier (`wk_` followed by 32 lowercase hex characters). */
+                workId: components["parameters"]["WorkId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    setWorkPrimaryFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Work identifier (`wk_` followed by 32 lowercase hex characters). */
+                workId: components["parameters"]["WorkId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetPrimaryFileRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated work. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Book"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["TooLarge"];
+        };
+    };
+    listShelves: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Shelves sorted by path. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShelfList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    renameShelf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenameShelfRequest"];
+            };
+        };
+        responses: {
+            /** @description Number of works moved. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RenameShelfResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            413: components["responses"]["TooLarge"];
+        };
+    };
+    listTags: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Tags sorted by name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    listSources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Available sub-sources. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubSourceListResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    listRecommendedSearchSources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Recommended external search sources. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecommendedSearchSourceList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    createDelegatedSearchToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a sub-source (e.g. `library`). */
+                sourceId: components["parameters"]["ExploreSourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Delegated search token. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DelegatedSearchTokenResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getExploreCatalog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Explore catalog. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExploreCatalogResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    getExploreKinds: {
+        parameters: {
+            query?: {
+                /** @description Recompute explore kinds from live library state. */
+                refresh?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description Identifier of a sub-source (e.g. `library`). */
+                sourceId: components["parameters"]["ExploreSourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Explore kinds for the source. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExploreKindsResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    runExploreAction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a sub-source (e.g. `library`). */
+                sourceId: components["parameters"]["ExploreSourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ExploreActionRequest"];
+            };
+        };
+        responses: {
+            /** @description Action result and refreshed kinds. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExploreActionResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["TooLarge"];
+        };
+    };
+    listExploreBooks: {
+        parameters: {
+            query?: {
+                /** @description Optional source identifier (`library` when omitted). */
+                sourceId?: string;
+                /** @description Explore kind identifier returned by `/api/v1/explore/catalog` or `/kinds`. */
+                kindId?: string;
+                /** @description Substring of title */
+                q?: string;
+                /** @description When `q` is non-empty and `precision` is true (default), filter out zero-match candidates. */
+                precision?: boolean;
+                /** @description Exact shelf path, e.g. `小说/仙侠`. Empty string selects books without a shelf. */
+                shelf?: string;
+                /** @description With `shelf` */
+                recursive?: boolean;
+                tag?: string;
+                format?: components["schemas"]["BookFormat"];
+                status?: components["schemas"]["ReadingStatus"];
+                workType?: components["schemas"]["WorkType"];
+                sort?: "added" | "updated" | "title" | "author" | "lastRead" | "relevance";
+                order?: "asc" | "desc";
+                page?: number;
+                /** @description Opaque cursor from a previous page's `nextCursor`. */
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of matching books. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getStatsSummary: {
+        parameters: {
+            query?: {
+                /** @description Inclusive start date (default 30 days before `to`). */
+                from?: components["parameters"]["From"];
+                /** @description Inclusive end date (default today). */
+                to?: components["parameters"]["To"];
+                /** @description IANA time zone for day boundaries (default the server's). */
+                tz?: components["parameters"]["TZ"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Summary. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatsSummary"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    getStatsDaily: {
+        parameters: {
+            query?: {
+                /** @description Inclusive start date (default 30 days before `to`). */
+                from?: components["parameters"]["From"];
+                /** @description Inclusive end date (default today). */
+                to?: components["parameters"]["To"];
+                /** @description IANA time zone for day boundaries (default the server's). */
+                tz?: components["parameters"]["TZ"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Days with reading activity, ascending. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DailyStats"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    getStatsBooks: {
+        parameters: {
+            query?: {
+                /** @description Inclusive start date (default 30 days before `to`). */
+                from?: components["parameters"]["From"];
+                /** @description Inclusive end date (default today). */
+                to?: components["parameters"]["To"];
+                /** @description IANA time zone for day boundaries (default the server's). */
+                tz?: components["parameters"]["TZ"];
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Books by reading time, descending. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookStats"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    getBookDetail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Opaque candidate ID (`a_<16hex>`) or work ID (`w_<16hex>`). */
+                id: components["parameters"]["BookOpaqueId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Book detail. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Book"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    listBookSources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Opaque candidate ID (`a_<16hex>`) or work ID (`w_<16hex>`). */
+                id: components["parameters"]["BookOpaqueId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ordered list of candidate alternates. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookSourcesResponse"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    brs_getBookCover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Opaque candidate ID (`a_<16hex>`) or work ID (`w_<16hex>`). */
+                id: components["parameters"]["BookOpaqueId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cover image bytes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                    "image/png": string;
+                    "image/webp": string;
+                    "image/avif": string;
+                    "image/gif": string;
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    downloadBookFile: {
+        parameters: {
+            query?: {
+                /** @description Requested output packaging format (e.g. `txt` or `epub` for webnovels). */
+                format?: "txt" | "epub" | "cbz" | "pdf" | "mobi" | "azw" | "azw3" | "cbr" | "fb2" | "fbz" | "md";
+                /** @description Allow bounded partial chapter failures (<=2%, <3 consecutive, uncached) when set to `allow`. */
+                partial?: "strict" | "allow";
+            };
+            header?: {
+                /** @description HTTP byte range request (supported with 206 Partial Content once cached). */
+                Range?: string;
+            };
+            path: {
+                /** @description Opaque candidate ID (`a_<16hex>`) or work ID (`w_<16hex>`). */
+                id: components["parameters"]["BookOpaqueId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Full book stream. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description Partial content range response for cached artifacts. */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description Optional redirect to resolved asset URL. */
+            302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            415: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            502: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            504: components["responses"]["Problem"];
+        };
+    };
 }
 
 export type ApiPaths = paths;
@@ -5003,8 +4860,7 @@ export type ProblemCode = components['schemas']['ProblemCode'];
 export type QuotaInfo = components['schemas']['QuotaInfo'];
 export type ReadingStatus = components['schemas']['ReadingStatus'];
 export type RecommendedSearchSource = components['schemas']['RecommendedSearchSource'];
-export type RecommendedSearchSourceAuthMode =
-  components['schemas']['RecommendedSearchSourceAuthMode'];
+export type RecommendedSearchSourceAuthMode = components['schemas']['RecommendedSearchSourceAuthMode'];
 export type RecommendedSearchSourceList = components['schemas']['RecommendedSearchSourceList'];
 export type RefreshRequest = components['schemas']['RefreshRequest'];
 export type SearchUser = components['schemas']['SearchUser'];

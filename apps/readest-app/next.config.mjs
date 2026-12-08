@@ -30,6 +30,7 @@ const nextConfig = {
     // equal keys) when the import graph changes.
     turbopackFileSystemCacheForDev: true,
     turbopackFileSystemCacheForBuild: false,
+    webpackMemoryOptimizations: true,
   },
   // Configure assetPrefix or else the server won't properly resolve your assets.
   assetPrefix: '',

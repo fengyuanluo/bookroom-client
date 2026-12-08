@@ -36,7 +36,11 @@ import {
   parseOPDSSearchFeed,
   resolveResponseBaseUrl,
 } from '@/services/search/providers/opdsSearchProvider';
-import type { SearchBookAlternate, SearchCandidate, SearchServerBook } from '@/services/search/types';
+import type {
+  SearchBookAlternate,
+  SearchCandidate,
+  SearchServerBook,
+} from '@/services/search/types';
 import { useLibraryStore } from '@/store/libraryStore';
 import type { Book, BookFormat, ReadingStatus } from '@/types/book';
 import type { OPDSCatalog } from '@/types/opds';
@@ -355,13 +359,7 @@ const computeImportIdempotencyKey = (
   shelfName?: string,
 ): string =>
   md5Fingerprint(
-    [
-      candidate.topSourceId,
-      candidate.bookId,
-      url,
-      filename,
-      shelfName ?? '',
-    ].join('\0'),
+    [candidate.topSourceId, candidate.bookId, url, filename, shelfName ?? ''].join('\0'),
   );
 
 async function postPrimaryBookImport(
@@ -754,12 +752,16 @@ async function finalizePrimaryServerBook(
     }
   }
   if (returned.hasCover) {
+    const resolvedCoverHash = hydrated.coverHash ?? returned.coverHash ?? null;
     registerBookSourceMeta(hydrated, {
       sourceId: PRIMARY_SOURCE_ID,
       hasCover: returned.hasCover,
+      coverHash: resolvedCoverHash,
       size: returned.size,
     });
-    void fetchServerBookCoverUrl(returned.hash).catch(() => {});
+    void fetchServerBookCoverUrl(returned.hash, PRIMARY_SOURCE_ID, undefined, {
+      coverHash: resolvedCoverHash,
+    }).catch(() => {});
     if (hydrated.coverHash && !hydrated.coverDownloadedAt) {
       await appService.downloadBookCovers([hydrated]).catch(() => {});
       hydrated.coverImageUrl = await appService.generateCoverImageUrl(hydrated);

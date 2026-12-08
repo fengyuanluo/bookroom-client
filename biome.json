@@ -41,6 +41,7 @@
       "!**/*.cjs",
       "!**/*.mts",
       "!pnpm-lock.yaml",
+      "!apps/readest-app/src/services/bookroom/contract.gen.ts",
       "!**/nix/store/**"
     ]
   },
@@ -66,6 +67,7 @@
       "!apps/readest-app/extensions/**/dist/**",
       "!apps/readest-app/extensions/**/node_modules/**",
       "!apps/readest-app/next-env.d.ts",
+      "!apps/readest-app/src/services/bookroom/contract.gen.ts",
       "!apps/readest-app/i18next-scanner.config.cjs"
     ],
     "rules": {

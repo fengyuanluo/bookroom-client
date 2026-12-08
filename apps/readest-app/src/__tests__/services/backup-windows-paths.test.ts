@@ -108,4 +108,18 @@ describe('addBackupEntriesToZip - cross-platform entry names (#4703)', () => {
       `${BOOK_HASH}/search.db-wal`,
     ]);
   });
+
+  it('omits consolidated root library_search.db and its sidecars from backups', async () => {
+    const files = [
+      `${BOOK_HASH}/book.epub`,
+      'library_search.db',
+      'library_search.db-wal',
+      'library_search.db-shm',
+      'library_search.db-journal',
+    ].map((path) => ({ path, size: 100 }));
+    const { writer, names } = makeCapturingWriter();
+    await addBackupEntriesToZip(writer, makeAppService(files), {});
+    expect(names.some((name) => name.startsWith('library_search.db'))).toBe(false);
+    expect(names).toContain(`${BOOK_HASH}/book.epub`);
+  });
 });

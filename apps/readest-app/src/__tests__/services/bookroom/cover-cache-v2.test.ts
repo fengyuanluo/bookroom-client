@@ -186,4 +186,44 @@ describe('BookRoom Book.coverHash + CacheStorage LRU + 6-slot queue (A4)', () =>
     expect(started.indexOf('high-1')).toBeLessThan(started.indexOf('low-1'));
     expect(started).not.toContain('aborted');
   });
+
+  it('does not return w=320 cache when full-res w=0 is requested and refreshes when coverHash rotates without clearServerBookCoverCache', async () => {
+    const fetch1Url = vi.fn();
+    h.fetchMock.mockImplementation(async (url: string) => {
+      fetch1Url(String(url));
+      return new Response(new Blob([String(url)], { type: 'image/jpeg' }), { status: 200 });
+    });
+
+    // 1. Fetch thumbnail w=320 with coverHash v1
+    const thumbUrl = await fetchServerBookCoverUrl('hash-rot', PRIMARY_SOURCE_ID, undefined, {
+      coverHash: 'v1',
+      width: 320,
+    });
+    expect(thumbUrl).toBe('blob:cov-1');
+    expect(fetch1Url).toHaveBeenLastCalledWith(
+      'https://br.example.com/api/v1/books/hash-rot/cover?v=v1&w=320',
+    );
+
+    // 2. Request full-resolution width=0 WITHOUT clearing cache -> must fetch full-res, not return w=320 Blob URL
+    const fullUrl = await fetchServerBookCoverUrl('hash-rot', PRIMARY_SOURCE_ID, undefined, {
+      coverHash: 'v1',
+      width: 0,
+    });
+    expect(fullUrl).toBe('blob:cov-2');
+    expect(fullUrl).not.toBe(thumbUrl);
+    expect(fetch1Url).toHaveBeenLastCalledWith(
+      'https://br.example.com/api/v1/books/hash-rot/cover?v=v1',
+    );
+
+    // 3. Rotate coverHash v1 -> v2 WITHOUT clearing cache -> must fetch v2, not return v1 Blob URL
+    const rotatedUrl = await fetchServerBookCoverUrl('hash-rot', PRIMARY_SOURCE_ID, undefined, {
+      coverHash: 'v2',
+      width: 320,
+    });
+    expect(rotatedUrl).toBe('blob:cov-3');
+    expect(rotatedUrl).not.toBe(fullUrl);
+    expect(fetch1Url).toHaveBeenLastCalledWith(
+      'https://br.example.com/api/v1/books/hash-rot/cover?v=v2&w=320',
+    );
+  });
 });

@@ -803,13 +803,13 @@ const Bookshelf: React.FC<BookshelfProps> = ({
     [filteredByHash],
   );
 
-  const groupSelectedBooks = async () => {
+  const groupSelectedBooks = useCallback(async () => {
     const selectedIds = getSelectedBooks();
     const hydrated = await hydrateMissingBooks(selectedIds);
     setPendingModalBooks(hydrated);
     setShowSelectModeActions(false);
     setShowGroupingModal(true);
-  };
+  }, [getSelectedBooks, hydrateMissingBooks]);
 
   const tagSelectedBooks = async () => {
     const expanded = expandBookshelfSelection(getSelectedBooks(), sortedBookshelfItems);

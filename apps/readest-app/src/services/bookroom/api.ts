@@ -282,12 +282,13 @@ export function getOrCreateInFlightCoverFetch(
   sourceId: string,
   fetcher: (signal: AbortSignal) => Promise<string | null>,
   signal?: AbortSignal,
+  meta?: { coverHash?: string | null; width?: number },
 ): Promise<string | null> {
-  const existing = getCachedServerBookCoverUrl(hash, sourceId);
+  const existing = getCachedServerBookCoverUrl(hash, sourceId, meta?.coverHash, meta?.width);
   if (existing) return Promise.resolve(existing);
   if (signal?.aborted) return Promise.resolve(null);
 
-  const key = makeSourceCacheKey(hash, sourceId);
+  const key = `${makeSourceCacheKey(hash, sourceId)}:${meta?.coverHash ?? ''}:${meta?.width ?? ''}`;
   let entry = serverCoverInFlight.get(key);
   if (!entry) {
     const controller = new AbortController();
@@ -412,6 +413,7 @@ export async function fetchServerBookCoverUrl(
         .catch(() => null);
     },
     signal,
+    { coverHash, width },
   );
 }
 

@@ -5,7 +5,7 @@ import BookshelvesDialog from './components/BookshelvesDialog';
 import clsx from 'clsx';
 import * as React from 'react';
 import { MdChevronRight } from 'react-icons/md';
-import { useState, useRef, useEffect, Suspense, useCallback } from 'react';
+import { useState, useRef, useEffect, Suspense, useCallback, useMemo } from 'react';
 import { ReadonlyURLSearchParams, useSearchParams } from 'next/navigation';
 
 import { Book, BooksGroup, type LibrarySearchConfig } from '@/types/book';
@@ -1221,76 +1221,83 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     openPrimaryBook: handleOpenServerCatalogBook,
   });
 
-  const handleBookDelete = (deleteAction: DeleteAction) => {
-    return async (book: Book, syncBooks = true) => {
-      const deletionMessages = {
-        both: _('Book deleted: {{title}}', { title: book.title }),
-        cloud: _('Deleted cloud backup of the book: {{title}}', { title: book.title }),
-        local: _('Deleted local copy of the book: {{title}}', { title: book.title }),
-        purge: _('Purged book data: {{title}}', { title: book.title }),
-      };
-      const deletionFailMessages = {
-        both: _('Failed to delete book: {{title}}', { title: book.title }),
-        cloud: _('Failed to delete cloud backup of the book: {{title}}', { title: book.title }),
-        local: _('Failed to delete local copy of the book: {{title}}', { title: book.title }),
-        purge: _('Failed to purge book data: {{title}}', { title: book.title }),
-      };
+  const handleBookDelete = useCallback(
+    (deleteAction: DeleteAction) => {
+      return async (book: Book, syncBooks = true) => {
+        const deletionMessages = {
+          both: _('Book deleted: {{title}}', { title: book.title }),
+          cloud: _('Deleted cloud backup of the book: {{title}}', { title: book.title }),
+          local: _('Deleted local copy of the book: {{title}}', { title: book.title }),
+          purge: _('Purged book data: {{title}}', { title: book.title }),
+        };
+        const deletionFailMessages = {
+          both: _('Failed to delete book: {{title}}', { title: book.title }),
+          cloud: _('Failed to delete cloud backup of the book: {{title}}', { title: book.title }),
+          local: _('Failed to delete local copy of the book: {{title}}', { title: book.title }),
+          purge: _('Failed to purge book data: {{title}}', { title: book.title }),
+        };
 
-      try {
-        // Purge also erases the book's synced progress and notes, or the next
-        // open pulls them straight back (#6532). It runs first: if the network
-        // step fails, nothing irreversible has happened locally yet. Only a
-        // BookRoom book has any there (ADR 0010).
-        if (deleteAction === 'purge' && user && isOnBookRoom(book)) {
-          await purgeCloudBookData(book.hash);
-        }
-
-        // Handle local deletion immediately. Purge mirrors 'both' (tombstone +
-        // queued cloud delete) but hands 'purge' to deleteBook, which also wipes
-        // the entire Books/<hash>/ folder (config/nav/cover) — issue #4615.
-        if (deleteAction === 'local' || deleteAction === 'both' || deleteAction === 'purge') {
-          await appService?.deleteBook(book, deleteAction === 'purge' ? 'purge' : 'local');
-          if (deleteAction === 'both' || deleteAction === 'purge') {
-            // The tombstone also bumps `updatedAt`, so it outranks the row's
-            // own older page-turn progress in the whole-row sync merge — see
-            // markBookDeleted for what broke without that (#6663).
-            markBookDeleted(book, Date.now(), deleteAction === 'purge');
-          } else {
-            // "Remove from Device Only" must never leave stale authorization
-            // from an older delete/re-import cycle on the live row.
-            book.fileSyncDeletionRequestedAt = null;
+        try {
+          // Purge also erases the book's synced progress and notes, or the next
+          // open pulls them straight back (#6532). It runs first: if the network
+          // step fails, nothing irreversible has happened locally yet. Only a
+          // BookRoom book has any there (ADR 0010).
+          if (deleteAction === 'purge' && user && isOnBookRoom(book)) {
+            await purgeCloudBookData(book.hash);
           }
-          await updateBook(envConfig, book);
-          clearBookData(book.hash);
-          if (syncBooks) pushLibrary();
-        }
 
-        // BookRoom's library is shared: deleting a book only tombstones this
-        // user's row, pushed above. Taking the file out of the library itself
-        // is the admin-only "Remove from Cloud" action (ADR 0013). File-sync
-        // backends GC a tombstoned book's directory on their next run.
-        if (deleteAction === 'cloud') {
-          const transferId = transferManager.queueDelete(book, 1, true);
-          if (!transferId) {
-            throw new Error('Failed to queue cloud deletion');
+          // Handle local deletion immediately. Purge mirrors 'both' (tombstone +
+          // queued cloud delete) but hands 'purge' to deleteBook, which also wipes
+          // the entire Books/<hash>/ folder (config/nav/cover) — issue #4615.
+          if (deleteAction === 'local' || deleteAction === 'both' || deleteAction === 'purge') {
+            await appService?.deleteBook(book, deleteAction === 'purge' ? 'purge' : 'local');
+            if (deleteAction === 'both' || deleteAction === 'purge') {
+              // The tombstone also bumps `updatedAt`, so it outranks the row's
+              // own older page-turn progress in the whole-row sync merge — see
+              // markBookDeleted for what broke without that (#6663).
+              markBookDeleted(book, Date.now(), deleteAction === 'purge');
+            } else {
+              // "Remove from Device Only" must never leave stale authorization
+              // from an older delete/re-import cycle on the live row.
+              book.fileSyncDeletionRequestedAt = null;
+            }
+            await updateBook(envConfig, book);
+            clearBookData(book.hash);
+            if (syncBooks) pushLibrary();
           }
-        }
 
-        eventDispatcher.dispatch('toast', {
-          type: 'info',
-          timeout: 1000,
-          message: deletionMessages[deleteAction],
-        });
-        return true;
-      } catch {
-        eventDispatcher.dispatch('toast', {
-          message: deletionFailMessages[deleteAction],
-          type: 'error',
-        });
-        return false;
-      }
-    };
-  };
+          // BookRoom's library is shared: deleting a book only tombstones this
+          // user's row, pushed above. Taking the file out of the library itself
+          // is the admin-only "Remove from Cloud" action (ADR 0013). File-sync
+          // backends GC a tombstoned book's directory on their next run.
+          if (deleteAction === 'cloud') {
+            const transferId = transferManager.queueDelete(book, 1, true);
+            if (!transferId) {
+              throw new Error('Failed to queue cloud deletion');
+            }
+          }
+
+          eventDispatcher.dispatch('toast', {
+            type: 'info',
+            timeout: 1000,
+            message: deletionMessages[deleteAction],
+          });
+          return true;
+        } catch {
+          eventDispatcher.dispatch('toast', {
+            message: deletionFailMessages[deleteAction],
+            type: 'error',
+          });
+          return false;
+        }
+      };
+    },
+    [_, appService, clearBookData, envConfig, pushLibrary, updateBook, user],
+  );
+
+  const handleBookDeleteBoth = useMemo(() => handleBookDelete('both'), [handleBookDelete]);
+  const handleBookDeletePurge = useMemo(() => handleBookDelete('purge'), [handleBookDelete]);
+  const handleBookDeleteLocal = useMemo(() => handleBookDelete('local'), [handleBookDelete]);
 
   const handleUpdateMetadata = (book: Book, metadata: BookMetadata, tags: string[]) =>
     saveBookMetadataEdit(envConfig, book, metadata, tags, !!user);
@@ -1790,14 +1797,17 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     await importBooks(toImportFiles, targetGroupId);
   };
 
-  const handleSetSelectMode = (selectMode: boolean) => {
-    if (selectMode && appService?.hasHaptics) {
-      impactFeedback('medium');
-    }
-    setIsSelectMode(selectMode);
-    setIsSelectAll(false);
-    setIsSelectNone(false);
-  };
+  const handleSetSelectMode = useCallback(
+    (selectMode: boolean) => {
+      if (selectMode && appService?.hasHaptics) {
+        impactFeedback('medium');
+      }
+      setIsSelectMode(selectMode);
+      setIsSelectAll(false);
+      setIsSelectNone(false);
+    },
+    [appService?.hasHaptics],
+  );
 
   const updateLibrarySearchUrl = (target: LibrarySearchTarget, config: LibrarySearchConfig) => {
     const params = new URLSearchParams(window.location.search);
@@ -2043,9 +2053,9 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
               handleImportBooks={handleAddBooks}
               handleBookUpload={handleBookUpload}
               handleBookDownload={handleBookDownload}
-              handleBookDelete={handleBookDelete('both')}
-              handleBookPurge={handleBookDelete('purge')}
-              handleBookDeleteLocalCopy={handleBookDelete('local')}
+              handleBookDelete={handleBookDeleteBoth}
+              handleBookPurge={handleBookDeletePurge}
+              handleBookDeleteLocalCopy={handleBookDeleteLocal}
               handleSetSelectMode={handleSetSelectMode}
               handleShowDetailsBook={handleShowDetailsBook}
               handleLibraryNavigation={handleLibraryNavigation}
