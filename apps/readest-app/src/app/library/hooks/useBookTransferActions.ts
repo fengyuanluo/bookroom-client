@@ -6,6 +6,7 @@ import { createProgressThrottle, toProgressPercent, type ProgressPayload } from 
 import { useTranslation } from '@/hooks/useTranslation';
 import { useSettingsStore } from '@/store/settingsStore';
 import { useLibraryStore } from '@/store/libraryStore';
+import { useDirectTransferProgressStore } from '@/store/transferStore';
 import { hydrateServerBook, isSyntheticServerBook } from '@/services/bookroom/api';
 import { eventDispatcher } from '@/utils/event';
 import { transferManager } from '@/services/transferManager';
@@ -44,7 +45,7 @@ export const useBookTransferActions = (
   envConfig: EnvConfigType,
   appService: AppService | null,
   updateBook: (envConfig: EnvConfigType, book: Book) => Promise<void>,
-  setBooksTransferProgress: Dispatch<SetStateAction<{ [key: string]: number }>>,
+  setBooksTransferProgress?: Dispatch<SetStateAction<{ [key: string]: number }>>,
 ) => {
   const _ = useTranslation();
 
@@ -66,8 +67,9 @@ export const useBookTransferActions = (
   const trackProgress = (bookHash: string) => {
     let settled = false;
     const throttle = createProgressThrottle((progress: ProgressPayload) => {
-      setBooksTransferProgress((prev) => {
-        const next = toProgressPercent(progress);
+      const next = toProgressPercent(progress);
+      useDirectTransferProgressStore.getState().setBookProgress(bookHash, next);
+      setBooksTransferProgress?.((prev) => {
         if (prev[bookHash] === next) return prev;
         return { ...prev, [bookHash]: next };
       });
@@ -80,7 +82,8 @@ export const useBookTransferActions = (
       done: () => {
         settled = true;
         throttle.cancel();
-        setBooksTransferProgress((prev) => {
+        useDirectTransferProgressStore.getState().clearBookProgress(bookHash);
+        setBooksTransferProgress?.((prev) => {
           if (prev[bookHash] == null) return prev;
           const next = { ...prev };
           delete next[bookHash];

@@ -76,6 +76,12 @@ export type SearchStreamAction =
       synthEntries: Array<[string, Book]>;
     }
   | {
+      type: 'FLUSH_RANKED_WORKS';
+      epoch: number;
+      works: AggregatedSearchWork[];
+      synthEntries: Array<[string, Book]>;
+    }
+  | {
       type: 'PROVIDER_STATUS';
       epoch: number;
       sourceId: string;
@@ -263,6 +269,23 @@ export function searchStreamReducer(
       return {
         ...state,
         works: rankedWorks,
+        synthByKey: nextSynth,
+      };
+    }
+
+    case 'FLUSH_RANKED_WORKS': {
+      if (action.epoch !== state.epoch) {
+        return state;
+      }
+      const nextSynth = new Map(state.synthByKey);
+      for (const [key, book] of action.synthEntries) {
+        if (!nextSynth.has(key)) {
+          nextSynth.set(key, book);
+        }
+      }
+      return {
+        ...state,
+        works: action.works,
         synthByKey: nextSynth,
       };
     }

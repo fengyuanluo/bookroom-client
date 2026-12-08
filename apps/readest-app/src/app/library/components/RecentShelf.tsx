@@ -1,5 +1,5 @@
 import clsx from 'clsx';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { MdChevronLeft, MdChevronRight } from 'react-icons/md';
 import { Book } from '@/types/book';
 import { LibraryCoverFitType } from '@/types/settings';
@@ -57,85 +57,92 @@ type RecentSlideProps = Pick<
   | 'handleBookDownload'
   | 'showBookDetailsModal'
   | 'showTimeRemaining'
-> & { book: Book; bookSelected: boolean; transferProgress: number | null };
+> & { book: Book; bookSelected: boolean; transferProgress?: number | null };
 
-const RecentSlide: React.FC<RecentSlideProps> = ({
-  book,
-  coverFit,
-  isSelectMode,
-  bookSelected,
-  onOpenBook,
-  toggleSelection,
-  handleSetSelectMode,
-  handleBookUpload,
-  handleBookDownload,
-  showBookDetailsModal,
-  showTimeRemaining,
-  transferProgress,
-}) => {
-  // Same select vocabulary as the grid (`BookshelfItem`): long-press enters
-  // select mode and selects; while in select mode a tap toggles instead of
-  // opening the book.
-  const handleSelect = () => {
-    if (!isSelectMode) handleSetSelectMode(true);
-    toggleSelection(book.hash);
-  };
+const RecentSlide: React.FC<RecentSlideProps> = memo(
+  ({
+    book,
+    coverFit,
+    isSelectMode,
+    bookSelected,
+    onOpenBook,
+    toggleSelection,
+    handleSetSelectMode,
+    handleBookUpload,
+    handleBookDownload,
+    showBookDetailsModal,
+    showTimeRemaining,
+    transferProgress,
+  }) => {
+    // Same select vocabulary as the grid (`BookshelfItem`): long-press enters
+    // select mode and selects; while in select mode a tap toggles instead of
+    // opening the book.
+    const handleSelect = () => {
+      if (!isSelectMode) handleSetSelectMode(true);
+      toggleSelection(book.hash);
+    };
 
-  const handleActivate = () => {
-    if (isSelectMode) {
-      handleSelect();
-    } else {
-      onOpenBook(book);
-    }
-  };
+    const handleActivate = () => {
+      if (isSelectMode) {
+        handleSelect();
+      } else {
+        onOpenBook(book);
+      }
+    };
 
-  // Pointer-based tap, exactly like the grid (`BookItem` stops click
-  // propagation). A swipe-to-scroll moves past useLongPress's moveThreshold and
-  // cancels the tap, so horizontal scrolling never opens a book.
-  const { pressing, handlers } = useLongPress({ onTap: handleActivate, onLongPress: handleSelect });
+    // Pointer-based tap, exactly like the grid (`BookItem` stops click
+    // propagation). A swipe-to-scroll moves past useLongPress's moveThreshold and
+    // cancels the tap, so horizontal scrolling never opens a book.
+    const { pressing, handlers } = useLongPress({
+      onTap: handleActivate,
+      onLongPress: handleSelect,
+    });
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      handleActivate();
-    }
-  };
+    const handleKeyDown = (e: React.KeyboardEvent) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        handleActivate();
+      }
+    };
 
-  return (
-    <div className='min-w-0 shrink-0' style={{ flexBasis: RECENT_SLIDE_WIDTH }}>
-      {/* Same chassis as the grid item (BookshelfItem grid branch) so the cover,
+    return (
+      <div className='min-w-0 shrink-0' style={{ flexBasis: RECENT_SLIDE_WIDTH }}>
+        {/* Same chassis as the grid item (BookshelfItem grid branch) so the cover,
           title, progress and badges render identically. */}
-      <div
-        className={clsx(
-          'visible-focus-inset-2 group flex h-full cursor-pointer select-none flex-col',
-          'sm:hover:bg-base-300/50 px-0 py-2 sm:rounded-md sm:px-4 sm:py-4',
-          pressing ? 'not-eink:scale-95' : 'scale-100',
-        )}
-        role='button'
-        tabIndex={0}
-        aria-label={book.title}
-        style={{ transition: 'transform 0.2s' }}
-        onKeyDown={handleKeyDown}
-        {...handlers}
-      >
-        <div className='flex h-full flex-col justify-end'>
-          <BookItem
-            mode='grid'
-            book={book}
-            coverFit={coverFit}
-            isSelectMode={isSelectMode}
-            bookSelected={bookSelected}
-            transferProgress={transferProgress}
-            handleBookUpload={handleBookUpload}
-            handleBookDownload={handleBookDownload}
-            showBookDetailsModal={showBookDetailsModal}
-            showTimeRemaining={showTimeRemaining}
-          />
+        <div
+          className={clsx(
+            'visible-focus-inset-2 group flex h-full cursor-pointer select-none flex-col',
+            'sm:hover:bg-base-300/50 px-0 py-2 sm:rounded-md sm:px-4 sm:py-4',
+            pressing ? 'not-eink:scale-95' : 'scale-100',
+          )}
+          role='button'
+          tabIndex={0}
+          aria-label={book.title}
+          style={{ transition: 'transform 0.2s' }}
+          onKeyDown={handleKeyDown}
+          {...handlers}
+        >
+          <div className='flex h-full flex-col justify-end'>
+            <BookItem
+              mode='grid'
+              book={book}
+              coverFit={coverFit}
+              isSelectMode={isSelectMode}
+              bookSelected={bookSelected}
+              transferProgress={transferProgress}
+              handleBookUpload={handleBookUpload}
+              handleBookDownload={handleBookDownload}
+              showBookDetailsModal={showBookDetailsModal}
+              showTimeRemaining={showTimeRemaining}
+            />
+          </div>
         </div>
       </div>
-    </div>
-  );
-};
+    );
+  },
+);
+
+RecentSlide.displayName = 'RecentSlide';
 
 /**
  * Recently-read shelf at the top of the library: a flat, recency-ordered strip

@@ -5,17 +5,15 @@ import type { OPDSCatalog } from '@/types/opds';
 import type { SearchSource } from '@/types/searchSource';
 import { useLibraryStore } from '@/store/libraryStore';
 import { SERVER_BOOK_SEARCH_DEBOUNCE_MS } from '@/services/constants';
-import {
-  PRIMARY_SOURCE_ID,
-  serverBookToBook,
-  type ServerBook,
-} from '@/services/bookroom/api';
+import { PRIMARY_SOURCE_ID, serverBookToBook, type ServerBook } from '@/services/bookroom/api';
 import { isAbortError } from '@/services/bookroom/externalTransport';
 import { createPrimaryBookRoomProvider } from '@/services/search/providers/primaryBookRoomProvider';
 import { createExternalBookRoomProvider } from '@/services/search/providers/externalBookRoomProvider';
 import { createPopularOPDSSearchProvider } from '@/services/search/providers/opdsSearchProvider';
 import { rankWorksByRelevance } from '@/services/search/relevance';
+import { getPinnedWorkKeys } from '@/services/search/pinnedWorks';
 import { useSearchWorksStore } from '@/services/search/searchWorksStore';
+import { createWorkGrouperClient } from '@/services/search/workGrouperClient';
 import {
   buildStreamProgress,
   IDLE_STREAM_STATE,
@@ -156,6 +154,15 @@ export function useServerBookSearch(
   rawRef.current = raw;
   const loadingMoreRef = useRef(loadingMore);
   loadingMoreRef.current = loadingMore;
+  const grouperClientRef = useRef<ReturnType<typeof createWorkGrouperClient> | null>(null);
+  if (!grouperClientRef.current) {
+    grouperClientRef.current = createWorkGrouperClient();
+  }
+  useEffect(() => {
+    return () => {
+      grouperClientRef.current?.dispose();
+    };
+  }, []);
 
   const dispatchStream = useCallback((action: SearchStreamAction) => {
     const next = searchStreamReducer(rawRef.current, action);
@@ -261,12 +268,22 @@ export function useServerBookSearch(
       );
       if (groupedItems.length === 0) return;
 
-      dispatchStream({
-        type: 'FLUSH_BATCH',
-        epoch: expectedEpoch,
+      const frozen = getPinnedWorkKeys();
+      grouperClientRef.current!.appendBatch(
+        expectedEpoch,
         groupedItems,
         synthEntries,
-      });
+        { frozenWorkKeys: frozen.size > 0 ? frozen : undefined },
+        (result) => {
+          if (searchEpochRef.current !== expectedEpoch) return;
+          dispatchStream({
+            type: 'FLUSH_RANKED_WORKS',
+            epoch: expectedEpoch,
+            works: result.works,
+            synthEntries: result.synthEntries,
+          });
+        },
+      );
     },
     [clearFlushTimer, dispatchStream],
   );
@@ -291,12 +308,20 @@ export function useServerBookSearch(
 
       const updateProviderStatus = (patch: Partial<ProviderStatusEntry>) => {
         if (searchEpochRef.current !== epoch) return;
-        dispatchStream({
-          type: 'PROVIDER_STATUS',
-          epoch,
-          sourceId: provider.id,
-          patch,
-        });
+        const apply = () => {
+          if (searchEpochRef.current !== epoch) return;
+          dispatchStream({
+            type: 'PROVIDER_STATUS',
+            epoch,
+            sourceId: provider.id,
+            patch,
+          });
+        };
+        if (patch.status === 'done' || patch.status === 'error') {
+          grouperClientRef.current!.runWhenIdle(epoch, apply);
+        } else {
+          apply();
+        }
       };
 
       updateProviderStatus({
@@ -474,6 +499,7 @@ export function useServerBookSearch(
     debounceTimerRef.current = setTimeout(() => {
       debounceTimerRef.current = null;
       if (searchEpochRef.current !== epoch) return;
+      grouperClientRef.current!.reset(epoch, trimmed, precision);
       dispatchStream({
         type: 'START_SEARCH',
         epoch,
@@ -636,14 +662,17 @@ export function useServerBookSearch(
           }
           const repeatedCursor = result.nextCursor === sentCursor;
           const nextCursor = repeatedCursor ? undefined : result.nextCursor;
-          dispatchStream({
-            type: 'LOAD_MORE_DONE',
-            epoch,
-            sourceId: provider.id,
-            addedCount: result.items.length,
-            total: result.total,
-            nextCursor,
-            truncated: Boolean(result.truncated && nextCursor),
+          grouperClientRef.current!.runWhenIdle(epoch, () => {
+            if (searchEpochRef.current !== epoch) return;
+            dispatchStream({
+              type: 'LOAD_MORE_DONE',
+              epoch,
+              sourceId: provider.id,
+              addedCount: result.items.length,
+              total: result.total,
+              nextCursor,
+              truncated: Boolean(result.truncated && nextCursor),
+            });
           });
         } catch (err) {
           if (!isAbortError(err, controller.signal) && searchEpochRef.current === epoch) {

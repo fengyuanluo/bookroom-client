@@ -5,7 +5,9 @@ import type { ServerBook } from '@/services/bookroom/api';
 import {
   alternateToSearchCandidate,
   computeWorkKey,
+  IncrementalWorkGrouper,
   mergeCandidatesIntoWorks,
+  normalizeAuthorsForWorkKey,
   resolveServerBookWorkKey,
   serverBookToCandidates,
 } from '@/services/search/workGrouping';
@@ -659,5 +661,92 @@ describe('workGrouping', () => {
     );
     expect(legacyAlt?.detailPath).toBe('https://example.com/legacy-detail');
     expect(legacyAlt?.detailUrl).toBe('https://example.com/legacy-detail');
+  });
+
+  test('IncrementalWorkGrouper produces identical works across incremental batches as mergeCandidatesIntoWorks', () => {
+    const authored = makeItem({
+      hash: 'inc-auth',
+      title: '三体',
+      authors: ['刘慈欣'],
+      isbn: '9787536692930',
+    });
+    const anon = makeItem({ hash: 'inc-anon', title: '三体', authors: ['N/A'] });
+    const isbnOnly = makeItem({
+      hash: 'inc-isbn',
+      title: 'The Three-Body Problem',
+      authors: [],
+      isbn: '9787536692930',
+    });
+    const separate = makeItem({
+      hash: 'inc-sep',
+      title: '沙丘',
+      authors: ['Frank Herbert'],
+    });
+
+    const batch1 = [
+      {
+        workKey: resolveServerBookWorkKey(anon, srcB.id),
+        candidates: serverBookToCandidates(anon, {
+          topSourceId: srcB.id,
+          topSourceName: srcB.name,
+          isPrimary: false,
+          source: srcB,
+        }),
+      },
+      {
+        workKey: resolveServerBookWorkKey(separate, srcA.id),
+        candidates: serverBookToCandidates(separate, {
+          topSourceId: srcA.id,
+          topSourceName: srcA.name,
+          isPrimary: false,
+          source: srcA,
+        }),
+      },
+    ];
+    const batch2 = [
+      {
+        workKey: resolveServerBookWorkKey(isbnOnly, srcB.id),
+        candidates: serverBookToCandidates(isbnOnly, {
+          topSourceId: srcB.id,
+          topSourceName: srcB.name,
+          isPrimary: false,
+          source: srcB,
+        }),
+        isbn: isbnOnly.isbn,
+      },
+    ];
+    const batch3 = [
+      {
+        workKey: resolveServerBookWorkKey(authored, srcA.id),
+        candidates: serverBookToCandidates(authored, {
+          topSourceId: srcA.id,
+          topSourceName: srcA.name,
+          isPrimary: false,
+          source: srcA,
+        }),
+        isbn: authored.isbn,
+      },
+    ];
+
+    const grouper = new IncrementalWorkGrouper();
+    grouper.appendBatch(batch1);
+    grouper.appendBatch(batch2);
+    const incResult = grouper.appendBatch(batch3);
+
+    const bStep1 = mergeCandidatesIntoWorks([], batch1);
+    const bStep2 = mergeCandidatesIntoWorks(bStep1, batch2);
+    const batchResult = mergeCandidatesIntoWorks(bStep2, batch3);
+
+    expect(incResult.map((w) => ({ workKey: w.workKey, mergedFrom: w.mergedFrom }))).toEqual(
+      batchResult.map((w) => ({ workKey: w.workKey, mergedFrom: w.mergedFrom })),
+    );
+    expect(incResult[0]!.candidates.map((c) => c.candidateId)).toEqual(
+      batchResult[0]!.candidates.map((c) => c.candidateId),
+    );
+  });
+
+  test('normalizeAuthorsForWorkKey filters junk placeholders before splitting on slash separators (#122)', () => {
+    expect(normalizeAuthorsForWorkKey(['未知', '佚名', 'N/A', '暂无'])).toBe('');
+    expect(normalizeAuthorsForWorkKey(['N/A', 'Jane Doe'])).toBe('jane doe');
   });
 });

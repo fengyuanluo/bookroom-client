@@ -25,7 +25,6 @@ import {
   POPULAR_OPDS_SOURCE_ID,
 } from '@/services/opds/popularCatalogs';
 import { isExternalSearchBook } from '@/services/search/types';
-import { selectActiveBookDownloadProgress, useTransferStore } from '@/store/transferStore';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useMedianPageDurationsSecs } from '@/hooks/useMedianPageDurationSecs';
 import { useBookshelfDate } from '@/hooks/useBookshelfDate';
@@ -128,8 +127,8 @@ interface BookshelfProps {
   handleShowDetailsBook: (book: Book) => void;
   handleLibraryNavigation: (targetGroup: string, shelfId?: string) => void;
   handlePushLibrary: () => Promise<void>;
-  /** Direct (non-queued) downloads only; queue transfers are read from the store. */
-  booksTransferProgress: { [key: string]: number };
+  /** Direct (non-queued) downloads only; queue transfers are read atomically inside BookItem. */
+  booksTransferProgress?: { [key: string]: number };
   contentSearch: ContentSearchRequest | null;
   searchQuery?: string;
   searchImmediateNonce?: number;
@@ -1341,18 +1340,6 @@ const Bookshelf: React.FC<BookshelfProps> = ({
     ],
   );
 
-  // Cover transfer overlay progress for every book on screen, from both
-  // sources: queued downloads live in the transfer store, direct ones in
-  // `booksTransferProgress`. Merged on read so neither has to reconcile
-  // against the other's lifecycle, and so the recent strip and the grid
-  // cannot disagree about the same book. Selecting `transfers` keeps the
-  // subscription off the store's unrelated UI fields.
-  const transfers = useTransferStore((state) => state.transfers);
-  const transferProgress = useMemo(
-    () => ({ ...selectActiveBookDownloadProgress(transfers), ...booksTransferProgress }),
-    [transfers, booksTransferProgress],
-  );
-
   // Reserve enough trailing space for the fixed select-mode action bar so the
   // last book scrolls clear of it (#5175). `selectModeActionsHeight` already
   // includes the bar's safe-area padding and is 0 whenever the bar is hidden,
@@ -1361,6 +1348,10 @@ const Bookshelf: React.FC<BookshelfProps> = ({
     selectModeActionsHeight > 0
       ? selectModeActionsHeight + DEFAULT_FOOTER_HEIGHT
       : DEFAULT_FOOTER_HEIGHT;
+
+  const hasExplicitTransferProgress = Boolean(
+    booksTransferProgress && Object.keys(booksTransferProgress).length > 0,
+  );
 
   const renderBookshelfItem = useCallback(
     (item: Book | BooksGroup, mode: LibraryViewModeType, shelf: BookshelfDefinition) => (
@@ -1384,17 +1375,22 @@ const Bookshelf: React.FC<BookshelfProps> = ({
               : item.books.every((book) => selectedBookSet.has(book.hash)) ||
                 selectedBookSet.has(item.id)
           }
+          shelfId={shelf.id}
           setLoading={setLoading}
-          toggleSelection={(id) => toggleSelection(id, 'books' in item ? item : undefined)}
+          toggleSelection={toggleSelection}
           handleGroupBooks={groupSelectedBooks}
           handleBookUpload={handleBookUpload}
           handleBookDownload={handleBookDownload}
           handleBookDelete={handleBookDelete}
           handleSetSelectMode={handleSetSelectMode}
           handleShowDetailsBook={handleShowDetailsBook}
-          handleLibraryNavigation={(group) => handleLibraryNavigation(group, shelf.id)}
+          handleLibraryNavigation={handleLibraryNavigation}
           handleUpdateReadingStatus={handleUpdateReadingStatus}
-          transferProgress={'hash' in item ? (transferProgress[item.hash] ?? null) : null}
+          transferProgress={
+            hasExplicitTransferProgress && 'hash' in item
+              ? (booksTransferProgress?.[item.hash] ?? null)
+              : undefined
+          }
           showTimeRemaining={
             resolveBookshelfMetadataSort(shelf).by === 'timeRemaining' ||
             resolveBookshelfMetadataSort(shelf).thenBy === 'timeRemaining'
@@ -1416,7 +1412,8 @@ const Bookshelf: React.FC<BookshelfProps> = ({
       handleShowDetailsBook,
       handleLibraryNavigation,
       handleUpdateReadingStatus,
-      transferProgress,
+      hasExplicitTransferProgress,
+      booksTransferProgress,
       showSeriesIndex,
       dragDisabled,
       queryTerm,

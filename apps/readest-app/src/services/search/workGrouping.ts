@@ -463,7 +463,7 @@ export const normalizeSingleAuthor = (rawAuthor: string, language?: string): str
 export const normalizeAuthorsForWorkKey = (authors: string[], language?: string): string => {
   const parts: string[] = [];
   for (const raw of authors) {
-    if (!raw || /[\r\n]/.test(raw) || raw.trim().length > 80) continue;
+    if (!raw || /[\r\n]/.test(raw) || raw.trim().length > 80 || isJunkPlaceholder(raw)) continue;
     for (const seg of splitAuthorSegments(raw, language)) {
       const norm = normalizeSingleAuthor(seg, language);
       if (norm && !parts.includes(norm)) {
@@ -1135,6 +1135,48 @@ const mergeProvenanceKeys = (
   return Array.from(seen);
 };
 
+const attachWorkRuntimeMetadata = (
+  work: AggregatedSearchWork,
+  displayBook: Book,
+  shouldRegisterSynthetic: boolean,
+): void => {
+  const { primaryCandidate } = work;
+  if (shouldRegisterSynthetic && primaryCandidate.origin !== 'primary_library') {
+    markSyntheticServerBook(displayBook);
+    registerBookSourceMeta(displayBook, {
+      sourceId:
+        primaryCandidate.origin === 'primary_server'
+          ? PRIMARY_SOURCE_ID
+          : primaryCandidate.topSourceId,
+      hasCover: primaryCandidate.hasCover,
+      size: primaryCandidate.size ?? null,
+    });
+  }
+  setSearchBookRuntimeData(displayBook, {
+    origin: work.origin,
+    work,
+    candidate: primaryCandidate,
+    externalCoverRef:
+      primaryCandidate.origin === 'external' && primaryCandidate.hasCover && primaryCandidate.source
+        ? {
+            source: primaryCandidate.source,
+            bookId: primaryCandidate.bookId,
+            cacheKeyId: displayBook.hash,
+            coverPath: primaryCandidate.coverPath,
+          }
+        : undefined,
+  });
+};
+
+/**
+ * Re-attach non-cloneable WeakMap/WeakSet runtime metadata to works returned
+ * from a background Worker via `postMessage`.
+ */
+export function rehydrateAggregatedWork(work: AggregatedSearchWork): AggregatedSearchWork {
+  attachWorkRuntimeMetadata(work, work.displayBook, work.origin !== 'primary_library');
+  return work;
+}
+
 const createAggregatedWork = (
   workKey: string,
   rawCandidates: SearchCandidate[],
@@ -1175,34 +1217,11 @@ const createAggregatedWork = (
     inPrimaryLibrary: candidates.some((c) => c.origin === 'primary_library'),
   };
 
-  if (
-    primaryCandidate.origin !== 'primary_library' &&
-    (displayBook !== baseDisplayBook || enrichedDisplay.changed)
-  ) {
-    markSyntheticServerBook(displayBook);
-    registerBookSourceMeta(displayBook, {
-      sourceId:
-        primaryCandidate.origin === 'primary_server'
-          ? PRIMARY_SOURCE_ID
-          : primaryCandidate.topSourceId,
-      hasCover: primaryCandidate.hasCover,
-      size: primaryCandidate.size ?? null,
-    });
-  }
-  setSearchBookRuntimeData(displayBook, {
-    origin: work.origin,
+  attachWorkRuntimeMetadata(
     work,
-    candidate: primaryCandidate,
-    externalCoverRef:
-      primaryCandidate.origin === 'external' && primaryCandidate.hasCover && primaryCandidate.source
-        ? {
-            source: primaryCandidate.source,
-            bookId: primaryCandidate.bookId,
-            cacheKeyId: displayBook.hash,
-            coverPath: primaryCandidate.coverPath,
-          }
-        : undefined,
-  });
+    displayBook,
+    displayBook !== baseDisplayBook || enrichedDisplay.changed,
+  );
 
   return work;
 };
@@ -1235,85 +1254,97 @@ const mergeCandidateList = (
 };
 
 /**
- * Merge newly arrived candidates into an ordered list of AggregatedSearchWork items.
- * - Bridges ISBN <-> `work:title::author` across arrival orders so identical works never split.
- * - Performs Pass-2 `reconcileAuthorless` when an authorless (`anon:`) candidate matches a unique
- *   authored work by `(normTitle, volMarker)`, respecting `frozenWorkKeys`.
- * - Preserves existing work slots in place so scrolling never jumps while streaming.
+ * Stateful incremental work grouper preserving ISBN <-> `work:title::author` bridges,
+ * Pass-2 `reconcileAuthorless`, and `frozenWorkKeys` across streaming batches in O(k)
+ * per batch (avoiding re-indexing prior works on every frame).
  */
-export function mergeCandidatesIntoWorks(
-  existingWorks: AggregatedSearchWork[],
-  incoming: RawCandidateGroupItem[],
-  resolveDisplayBook?: (candidate: SearchCandidate) => Book,
-  opts?: { frozenWorkKeys?: ReadonlySet<string> },
-): AggregatedSearchWork[] {
-  const frozenKeys = opts?.frozenWorkKeys;
-  const slots: Array<AggregatedSearchWork | null> = existingWorks.slice();
-  const indexByKey = new Map<string, number>();
-  const authoredSlotsByTitleKey = new Map<string, number[]>();
-  const anonSlotsByTitleKey = new Map<string, number[]>();
+export class IncrementalWorkGrouper {
+  private readonly slots: Array<AggregatedSearchWork | null>;
+  private readonly indexByKey = new Map<string, number>();
+  private readonly authoredSlotsByTitleKey = new Map<string, number[]>();
+  private readonly anonSlotsByTitleKey = new Map<string, number[]>();
+  private defaultResolveDisplayBook?: (candidate: SearchCandidate) => Book;
+  private cachedWorks: AggregatedSearchWork[];
 
-  const registerSlotAliases = (
+  constructor(
+    initialWorks: AggregatedSearchWork[] = [],
+    resolveDisplayBook?: (candidate: SearchCandidate) => Book,
+  ) {
+    this.slots = initialWorks.slice();
+    this.defaultResolveDisplayBook = resolveDisplayBook;
+    for (let i = 0; i < this.slots.length; i++) {
+      const w = this.slots[i]!;
+      const identity = extractCandidateIdentity(w.candidates, {
+        workKey: w.workKey,
+        title: w.displayBook.title,
+        seriesIndex: w.displayBook.metadata?.seriesIndex,
+        isbn: w.displayBook.metadata?.isbn,
+      });
+      this.registerSlotAliases(i, w, identity);
+    }
+    this.cachedWorks = this.slots.filter((w): w is AggregatedSearchWork => w !== null);
+  }
+
+  getWorks(): AggregatedSearchWork[] {
+    return this.cachedWorks;
+  }
+
+  private registerSlotAliases(
     slotIdx: number,
     work: AggregatedSearchWork,
     identity: CandidateIdentityMetadata,
-  ) => {
-    indexByKey.set(work.workKey, slotIdx);
+  ): void {
+    this.indexByKey.set(work.workKey, slotIdx);
     for (const wk of identity.authoredWorkKeys) {
-      indexByKey.set(wk, slotIdx);
+      this.indexByKey.set(wk, slotIdx);
     }
     for (const ik of identity.isbnKeys) {
-      if (!indexByKey.has(ik)) {
-        indexByKey.set(ik, slotIdx);
+      if (!this.indexByKey.has(ik)) {
+        this.indexByKey.set(ik, slotIdx);
       }
     }
     if (identity.titleKey) {
       if (identity.isAuthored) {
-        const list = authoredSlotsByTitleKey.get(identity.titleKey) ?? [];
+        const list = this.authoredSlotsByTitleKey.get(identity.titleKey) ?? [];
         if (!list.includes(slotIdx)) {
           list.push(slotIdx);
-          authoredSlotsByTitleKey.set(identity.titleKey, list);
+          this.authoredSlotsByTitleKey.set(identity.titleKey, list);
         }
       } else if (work.workKey.startsWith('anon:')) {
-        const list = anonSlotsByTitleKey.get(identity.titleKey) ?? [];
+        const list = this.anonSlotsByTitleKey.get(identity.titleKey) ?? [];
         if (!list.includes(slotIdx)) {
           list.push(slotIdx);
-          anonSlotsByTitleKey.set(identity.titleKey, list);
+          this.anonSlotsByTitleKey.set(identity.titleKey, list);
         }
       }
     }
-  };
-
-  for (let i = 0; i < slots.length; i++) {
-    const w = slots[i]!;
-    const identity = extractCandidateIdentity(w.candidates, {
-      workKey: w.workKey,
-      title: w.displayBook.title,
-      seriesIndex: w.displayBook.metadata?.seriesIndex,
-      isbn: w.displayBook.metadata?.isbn,
-    });
-    registerSlotAliases(i, w, identity);
   }
 
-  const pushUniqueList = (arr: number[] | undefined): number[] =>
-    (arr ?? []).filter((idx) => slots[idx] !== null);
+  private pushUniqueList(arr: number[] | undefined): number[] {
+    return (arr ?? []).filter((idx) => this.slots[idx] !== null);
+  }
 
-  const reconcileAnonIntoAuthoredSlot = (titleKey: string, authoredSlotIdx: number) => {
-    const authoredSlots = pushUniqueList(authoredSlotsByTitleKey.get(titleKey));
+  private reconcileAnonIntoAuthoredSlot(
+    titleKey: string,
+    authoredSlotIdx: number,
+    resolveDisplayBook: ((candidate: SearchCandidate) => Book) | undefined,
+    frozenKeys: ReadonlySet<string> | undefined,
+  ): void {
+    const authoredSlots = this.pushUniqueList(this.authoredSlotsByTitleKey.get(titleKey));
     if (authoredSlots.length !== 1 || authoredSlots[0] !== authoredSlotIdx) return;
-    const anonSlots = pushUniqueList(anonSlotsByTitleKey.get(titleKey));
+    const anonSlots = this.pushUniqueList(this.anonSlotsByTitleKey.get(titleKey));
     if (anonSlots.length === 0) return;
 
     const keptAnon: number[] = [];
     for (const anonIdx of anonSlots) {
       if (anonIdx === authoredSlotIdx) continue;
-      const anonWork = slots[anonIdx];
+      const anonWork = this.slots[anonIdx];
       if (!anonWork) continue;
       if (frozenKeys?.has(anonWork.workKey)) {
         keptAnon.push(anonIdx);
         continue;
       }
-      const targetWork = slots[authoredSlotIdx]!;
+      const targetWork = this.slots[authoredSlotIdx]!;
       const merged = mergeCandidateList(targetWork.candidates, anonWork.candidates);
       const nextMergedFrom = mergeProvenanceKeys(
         targetWork.workKey,
@@ -1322,7 +1353,7 @@ export function mergeCandidatesIntoWorks(
         anonWork.mergedFrom,
       );
       if (merged.changed) {
-        slots[authoredSlotIdx] = createAggregatedWork(
+        this.slots[authoredSlotIdx] = createAggregatedWork(
           targetWork.workKey,
           merged.candidates,
           resolveDisplayBook,
@@ -1330,57 +1361,46 @@ export function mergeCandidatesIntoWorks(
           nextMergedFrom,
         );
       } else if (nextMergedFrom.length !== (targetWork.mergedFrom?.length ?? 0)) {
-        slots[authoredSlotIdx] = { ...targetWork, mergedFrom: nextMergedFrom };
+        this.slots[authoredSlotIdx] = { ...targetWork, mergedFrom: nextMergedFrom };
       }
-      indexByKey.set(anonWork.workKey, authoredSlotIdx);
-      slots[anonIdx] = null;
+      this.indexByKey.set(anonWork.workKey, authoredSlotIdx);
+      this.slots[anonIdx] = null;
     }
 
     if (keptAnon.length > 0) {
-      anonSlotsByTitleKey.set(titleKey, keptAnon);
+      this.anonSlotsByTitleKey.set(titleKey, keptAnon);
     } else {
-      anonSlotsByTitleKey.delete(titleKey);
-    }
-  };
-
-  const nonEmptyIncoming = incoming.filter((item) => item.candidates.length > 0);
-  const pass1Authored: RawCandidateGroupItem[] = [];
-  const pass1Other: RawCandidateGroupItem[] = [];
-  const pass2Anon: RawCandidateGroupItem[] = [];
-
-  for (const item of nonEmptyIncoming) {
-    if (item.workKey.startsWith('anon:')) {
-      pass2Anon.push(item);
-    } else if (item.workKey.startsWith('work:')) {
-      pass1Authored.push(item);
-    } else {
-      pass1Other.push(item);
+      this.anonSlotsByTitleKey.delete(titleKey);
     }
   }
 
-  const findExistingSlot = (
+  private findExistingSlot(
     item: RawCandidateGroupItem,
     identity: CandidateIdentityMetadata,
-  ): number | undefined => {
-    const direct = indexByKey.get(item.workKey);
-    if (direct !== undefined && slots[direct] !== null) return direct;
+  ): number | undefined {
+    const direct = this.indexByKey.get(item.workKey);
+    if (direct !== undefined && this.slots[direct] !== null) return direct;
     for (const wk of identity.authoredWorkKeys) {
-      const idx = indexByKey.get(wk);
-      if (idx !== undefined && slots[idx] !== null) return idx;
+      const idx = this.indexByKey.get(wk);
+      if (idx !== undefined && this.slots[idx] !== null) return idx;
     }
     for (const ik of identity.isbnKeys) {
-      const idx = indexByKey.get(ik);
-      if (idx !== undefined && slots[idx] !== null) return idx;
+      const idx = this.indexByKey.get(ik);
+      if (idx !== undefined && this.slots[idx] !== null) return idx;
     }
     return undefined;
-  };
+  }
 
-  const processPass1Item = (item: RawCandidateGroupItem) => {
+  private processPass1Item(
+    item: RawCandidateGroupItem,
+    resolveDisplayBook: ((candidate: SearchCandidate) => Book) | undefined,
+    frozenKeys: ReadonlySet<string> | undefined,
+  ): void {
     const identity = extractCandidateIdentity(item.candidates, item);
-    const existingIdx = findExistingSlot(item, identity);
+    const existingIdx = this.findExistingSlot(item, identity);
 
     if (existingIdx !== undefined) {
-      const current = slots[existingIdx]!;
+      const current = this.slots[existingIdx]!;
       const nextWorkKey =
         current.workKey.startsWith('isbn:') &&
         item.workKey.startsWith('work:') &&
@@ -1406,17 +1426,22 @@ export function mergeCandidatesIntoWorks(
           current,
           absorbedKeys,
         );
-        slots[existingIdx] = updated;
-        registerSlotAliases(
+        this.slots[existingIdx] = updated;
+        this.registerSlotAliases(
           existingIdx,
           updated,
           extractCandidateIdentity(updated.candidates, { workKey: updated.workKey }),
         );
       } else {
-        registerSlotAliases(existingIdx, current, identity);
+        this.registerSlotAliases(existingIdx, current, identity);
       }
       if (identity.isAuthored && identity.titleKey) {
-        reconcileAnonIntoAuthoredSlot(identity.titleKey, existingIdx);
+        this.reconcileAnonIntoAuthoredSlot(
+          identity.titleKey,
+          existingIdx,
+          resolveDisplayBook,
+          frozenKeys,
+        );
       }
       return;
     }
@@ -1424,18 +1449,20 @@ export function mergeCandidatesIntoWorks(
     // If an authored item arrives after an un-frozen anon: work with the same unique (normTitle, volMarker),
     // upgrade the first un-frozen anon slot in place so no duplicate is left behind.
     if (identity.isAuthored && identity.titleKey) {
-      const existingAuthored = pushUniqueList(authoredSlotsByTitleKey.get(identity.titleKey));
-      const existingAnon = pushUniqueList(anonSlotsByTitleKey.get(identity.titleKey));
+      const existingAuthored = this.pushUniqueList(
+        this.authoredSlotsByTitleKey.get(identity.titleKey),
+      );
+      const existingAnon = this.pushUniqueList(this.anonSlotsByTitleKey.get(identity.titleKey));
       const unFrozenAnonIdx =
         existingAuthored.length === 0
           ? existingAnon.find((idx) => {
-              const w = slots[idx];
+              const w = this.slots[idx];
               return Boolean(w && !frozenKeys?.has(w.workKey));
             })
           : undefined;
 
       if (unFrozenAnonIdx !== undefined) {
-        const anonWork = slots[unFrozenAnonIdx]!;
+        const anonWork = this.slots[unFrozenAnonIdx]!;
         const merged = mergeCandidateList(anonWork.candidates, item.candidates);
         const absorbedKeys = mergeProvenanceKeys(
           item.workKey,
@@ -1449,81 +1476,137 @@ export function mergeCandidatesIntoWorks(
           undefined,
           absorbedKeys,
         );
-        slots[unFrozenAnonIdx] = upgraded;
-        indexByKey.set(anonWork.workKey, unFrozenAnonIdx);
-        registerSlotAliases(unFrozenAnonIdx, upgraded, identity);
-        // Remove upgraded slot from anonSlotsByTitleKey before absorbing remaining anon slots
+        this.slots[unFrozenAnonIdx] = upgraded;
+        this.indexByKey.set(anonWork.workKey, unFrozenAnonIdx);
+        this.registerSlotAliases(unFrozenAnonIdx, upgraded, identity);
         const remainingAnon = existingAnon.filter((idx) => idx !== unFrozenAnonIdx);
         if (remainingAnon.length > 0) {
-          anonSlotsByTitleKey.set(identity.titleKey, remainingAnon);
+          this.anonSlotsByTitleKey.set(identity.titleKey, remainingAnon);
         } else {
-          anonSlotsByTitleKey.delete(identity.titleKey);
+          this.anonSlotsByTitleKey.delete(identity.titleKey);
         }
-        reconcileAnonIntoAuthoredSlot(identity.titleKey, unFrozenAnonIdx);
+        this.reconcileAnonIntoAuthoredSlot(
+          identity.titleKey,
+          unFrozenAnonIdx,
+          resolveDisplayBook,
+          frozenKeys,
+        );
         return;
       }
     }
 
     const dedupedNew = mergeCandidateList([], item.candidates).candidates;
     const work = createAggregatedWork(item.workKey, dedupedNew, resolveDisplayBook);
-    const newIdx = slots.length;
-    slots.push(work);
-    registerSlotAliases(newIdx, work, identity);
+    const newIdx = this.slots.length;
+    this.slots.push(work);
+    this.registerSlotAliases(newIdx, work, identity);
     if (identity.isAuthored && identity.titleKey) {
-      reconcileAnonIntoAuthoredSlot(identity.titleKey, newIdx);
+      this.reconcileAnonIntoAuthoredSlot(identity.titleKey, newIdx, resolveDisplayBook, frozenKeys);
     }
-  };
-
-  for (const item of pass1Authored) {
-    processPass1Item(item);
-  }
-  for (const item of pass1Other) {
-    processPass1Item(item);
   }
 
-  // Pass 2: reconcile authorless (anon:) items against unique authored works by (normTitle, volMarker).
-  for (const item of pass2Anon) {
-    const identity = extractCandidateIdentity(item.candidates, item);
-    let targetIdx = findExistingSlot(item, identity);
+  appendBatch(
+    incoming: RawCandidateGroupItem[],
+    opts?: {
+      frozenWorkKeys?: ReadonlySet<string>;
+      resolveDisplayBook?: (candidate: SearchCandidate) => Book;
+    },
+  ): AggregatedSearchWork[] {
+    const nonEmptyIncoming = incoming.filter((item) => item.candidates.length > 0);
+    if (nonEmptyIncoming.length === 0) {
+      return this.cachedWorks;
+    }
+    const resolveDisplayBook = opts?.resolveDisplayBook ?? this.defaultResolveDisplayBook;
+    if (opts?.resolveDisplayBook) {
+      this.defaultResolveDisplayBook = opts.resolveDisplayBook;
+    }
+    const frozenKeys = opts?.frozenWorkKeys;
 
-    if (targetIdx === undefined && identity.titleKey) {
-      const authoredSlots = pushUniqueList(authoredSlotsByTitleKey.get(identity.titleKey));
-      if (authoredSlots.length === 1) {
-        targetIdx = authoredSlots[0];
+    const pass1Authored: RawCandidateGroupItem[] = [];
+    const pass1Other: RawCandidateGroupItem[] = [];
+    const pass2Anon: RawCandidateGroupItem[] = [];
+
+    for (const item of nonEmptyIncoming) {
+      if (item.workKey.startsWith('anon:')) {
+        pass2Anon.push(item);
+      } else if (item.workKey.startsWith('work:')) {
+        pass1Authored.push(item);
+      } else {
+        pass1Other.push(item);
       }
     }
 
-    if (targetIdx !== undefined) {
-      const current = slots[targetIdx]!;
-      const merged = mergeCandidateList(current.candidates, item.candidates);
-      const absorbedKeys = mergeProvenanceKeys(current.workKey, current.mergedFrom, item.workKey);
-      if (merged.changed || absorbedKeys.length !== (current.mergedFrom?.length ?? 0)) {
-        const updated = createAggregatedWork(
-          current.workKey,
-          merged.candidates,
-          resolveDisplayBook,
-          current,
-          absorbedKeys,
-        );
-        slots[targetIdx] = updated;
-        registerSlotAliases(
-          targetIdx,
-          updated,
-          extractCandidateIdentity(updated.candidates, { workKey: updated.workKey }),
-        );
-      }
-      indexByKey.set(item.workKey, targetIdx);
-      continue;
+    for (const item of pass1Authored) {
+      this.processPass1Item(item, resolveDisplayBook, frozenKeys);
+    }
+    for (const item of pass1Other) {
+      this.processPass1Item(item, resolveDisplayBook, frozenKeys);
     }
 
-    const dedupedNew = mergeCandidateList([], item.candidates).candidates;
-    const work = createAggregatedWork(item.workKey, dedupedNew, resolveDisplayBook);
-    const newIdx = slots.length;
-    slots.push(work);
-    registerSlotAliases(newIdx, work, identity);
-  }
+    // Pass 2: reconcile authorless (anon:) items against unique authored works by (normTitle, volMarker).
+    for (const item of pass2Anon) {
+      const identity = extractCandidateIdentity(item.candidates, item);
+      let targetIdx = this.findExistingSlot(item, identity);
 
-  return slots.filter((w): w is AggregatedSearchWork => w !== null);
+      if (targetIdx === undefined && identity.titleKey) {
+        const authoredSlots = this.pushUniqueList(
+          this.authoredSlotsByTitleKey.get(identity.titleKey),
+        );
+        if (authoredSlots.length === 1) {
+          targetIdx = authoredSlots[0];
+        }
+      }
+
+      if (targetIdx !== undefined) {
+        const current = this.slots[targetIdx]!;
+        const merged = mergeCandidateList(current.candidates, item.candidates);
+        const absorbedKeys = mergeProvenanceKeys(current.workKey, current.mergedFrom, item.workKey);
+        if (merged.changed || absorbedKeys.length !== (current.mergedFrom?.length ?? 0)) {
+          const updated = createAggregatedWork(
+            current.workKey,
+            merged.candidates,
+            resolveDisplayBook,
+            current,
+            absorbedKeys,
+          );
+          this.slots[targetIdx] = updated;
+          this.registerSlotAliases(
+            targetIdx,
+            updated,
+            extractCandidateIdentity(updated.candidates, { workKey: updated.workKey }),
+          );
+        }
+        this.indexByKey.set(item.workKey, targetIdx);
+        continue;
+      }
+
+      const dedupedNew = mergeCandidateList([], item.candidates).candidates;
+      const work = createAggregatedWork(item.workKey, dedupedNew, resolveDisplayBook);
+      const newIdx = this.slots.length;
+      this.slots.push(work);
+      this.registerSlotAliases(newIdx, work, identity);
+    }
+
+    this.cachedWorks = this.slots.filter((w): w is AggregatedSearchWork => w !== null);
+    return this.cachedWorks;
+  }
+}
+
+/**
+ * Merge newly arrived candidates into an ordered list of AggregatedSearchWork items.
+ * - Bridges ISBN <-> `work:title::author` across arrival orders so identical works never split.
+ * - Performs Pass-2 `reconcileAuthorless` when an authorless (`anon:`) candidate matches a unique
+ *   authored work by `(normTitle, volMarker)`, respecting `frozenWorkKeys`.
+ * - Preserves existing work slots in place so scrolling never jumps while streaming.
+ */
+export function mergeCandidatesIntoWorks(
+  existingWorks: AggregatedSearchWork[],
+  incoming: RawCandidateGroupItem[],
+  resolveDisplayBook?: (candidate: SearchCandidate) => Book,
+  opts?: { frozenWorkKeys?: ReadonlySet<string> },
+): AggregatedSearchWork[] {
+  const grouper = new IncrementalWorkGrouper(existingWorks, resolveDisplayBook);
+  return grouper.appendBatch(incoming, opts);
 }
 
 export function buildCandidateBookSnapshot(candidate: SearchCandidate, fallbackBook?: Book): Book {

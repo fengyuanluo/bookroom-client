@@ -212,6 +212,54 @@ export const selectActiveBookDownloadProgress = (
   return progress;
 };
 
+interface DirectTransferProgressState {
+  progressByHash: Record<string, number>;
+  setBookProgress: (bookHash: string, progress: number) => void;
+  clearBookProgress: (bookHash: string) => void;
+}
+
+/**
+ * Atomic per-book direct (non-queued) download progress store.
+ * Isolates frequent chunk progress ticks to the single card displaying them
+ * instead of lifting state to library/page.tsx and re-rendering the entire grid.
+ */
+export const useDirectTransferProgressStore = create<DirectTransferProgressState>((set) => ({
+  progressByHash: {},
+  setBookProgress: (bookHash, progress) =>
+    set((state) => {
+      if (state.progressByHash[bookHash] === progress) return state;
+      return { progressByHash: { ...state.progressByHash, [bookHash]: progress } };
+    }),
+  clearBookProgress: (bookHash) =>
+    set((state) => {
+      if (state.progressByHash[bookHash] == null) return state;
+      const next = { ...state.progressByHash };
+      delete next[bookHash];
+      return { progressByHash: next };
+    }),
+}));
+
+/**
+ * Subscribe a single card's progress overlay/action button to its own primitive
+ * download progress (`number | null`) so sibling cards never re-render.
+ */
+export const useBookDownloadProgress = (bookHash: string | null): number | null => {
+  const direct = useDirectTransferProgressStore((state) =>
+    bookHash ? (state.progressByHash[bookHash] ?? null) : null,
+  );
+  const queued = useTransferStore((state) => {
+    if (!bookHash) return null;
+    let pending = false;
+    for (const t of Object.values(state.transfers)) {
+      if (t.kind !== 'book' || t.type !== 'download' || t.bookHash !== bookHash) continue;
+      if (t.status === 'in_progress') return t.progress;
+      if (t.status === 'pending') pending = true;
+    }
+    return pending ? INDETERMINATE_PROGRESS : null;
+  });
+  return direct ?? queued;
+};
+
 export const useTransferStore = create<TransferState>((set, get) => ({
   transfers: {},
   isQueuePaused: false,
