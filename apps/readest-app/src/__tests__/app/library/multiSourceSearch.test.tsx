@@ -604,7 +604,7 @@ describe('useServerBookSearch multi-source coordination', () => {
     const orderBeforeRetry = result.current.works.map((w) => w.displayBook.hash);
     expect(orderBeforeRetry).toEqual(['b-1', 'b-2']);
 
-    // Retry ext-a: must reset stale progress and NOT re-rank existing paginated order ['b-1', 'b-2'].
+    // Retry ext-a: resets stale progress and real-time auto-reranks works by relevance ('Book' > 'Retry Book' > 'ZZZ Page1 Book').
     extAFails = false;
     act(() => {
       result.current.retrySource('ext-a');
@@ -615,8 +615,9 @@ describe('useServerBookSearch multi-source coordination', () => {
       );
     });
     const hashesAfterRetry = result.current.works.map((w) => w.displayBook.hash);
-    expect(hashesAfterRetry.slice(0, 2)).toEqual(['b-1', 'b-2']);
+    expect(hashesAfterRetry[0]).toBe('b-2');
     expect(hashesAfterRetry).toContain('a-retry');
+    expect(hashesAfterRetry).toContain('b-1');
 
     // Soft-deleting ext-a in unfiltered externalSources removes it from providers immediately (CLI-P2-07).
     rerender({ sources: [{ ...extSourceA, deletedAt: Date.now() }, extSourceB] });

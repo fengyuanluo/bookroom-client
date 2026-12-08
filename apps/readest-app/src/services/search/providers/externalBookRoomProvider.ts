@@ -47,7 +47,7 @@ export function createExternalBookRoomProvider(source: SearchSource): SearchSour
             if (frame.items.length > 0) {
               opts.onPage?.({
                 items: frame.items,
-                total: frame.items.length,
+                total: undefined,
                 truncated: false,
               });
             }
@@ -100,9 +100,15 @@ export function createExternalBookRoomProvider(source: SearchSource): SearchSour
       }
 
       const nextCursor = nextCursorFromDone ?? page.nextCursor;
+      const resolvedTotal =
+        typeof totalFromDone === 'number'
+          ? totalFromDone
+          : typeof page.total === 'number'
+            ? page.total
+            : undefined;
       return {
         items: page.items ?? [],
-        total: totalFromDone ?? page.total ?? page.items?.length ?? 0,
+        total: resolvedTotal,
         truncated: Boolean(nextCursor),
         nextCursor,
       };

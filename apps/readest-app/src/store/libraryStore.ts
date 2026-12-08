@@ -274,7 +274,30 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       });
     }
 
-    const newLibrary = Array.from(new Map([...library, ...books].map((b) => [b.hash, b])).values());
+    const mergedByHash = new Map<string, Book>();
+    for (const existing of library) {
+      mergedByHash.set(existing.hash, existing);
+    }
+    for (const incoming of books) {
+      const existing = mergedByHash.get(incoming.hash);
+      // CLI-SYNC-001: Protect live `remote === 'bookroom'` books from being silently
+      // overwritten to `'opds:<id>'` (or another conflicting remote) by incoming merges/replicas.
+      if (
+        existing &&
+        !existing.deletedAt &&
+        existing.remote === 'bookroom' &&
+        incoming.remote &&
+        incoming.remote !== 'bookroom'
+      ) {
+        console.warn(
+          `[libraryStore.updateBooks] Preserving remote="bookroom" against incoming remote="${incoming.remote}" for hash=${incoming.hash}`,
+        );
+        mergedByHash.set(incoming.hash, { ...incoming, remote: 'bookroom' });
+        continue;
+      }
+      mergedByHash.set(incoming.hash, incoming);
+    }
+    const newLibrary = Array.from(mergedByHash.values());
     const { visibleLibrary, visibleHashIndex } = buildVisibleLibrary(newLibrary);
     set({
       library: newLibrary,

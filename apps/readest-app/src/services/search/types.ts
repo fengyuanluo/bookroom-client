@@ -1,6 +1,7 @@
 import type { BookMetadata } from '@/libs/document';
 import type { Book, BookFormat } from '@/types/book';
 import type { SearchSource } from '@/types/searchSource';
+import type { components } from '@/services/bookroom/contract.gen';
 import {
   isSyntheticServerBook,
   PRIMARY_SOURCE_ID,
@@ -8,6 +9,30 @@ import {
   type BookAlternateQuota,
   type ServerBook,
 } from '@/services/bookroom/api';
+
+export type ContractBook = components['schemas']['Book'];
+export type ContractBookAlternate = components['schemas']['BookAlternate'];
+
+export type SearchServerBook = ServerBook &
+  Partial<
+    Pick<
+      ContractBook,
+      | 'workId'
+      | 'workKey'
+      | 'detailPath'
+      | 'matchTier'
+      | 'uniqueSources'
+      | 'score'
+      | 'files'
+      | 'verifiedPartialMd5'
+    >
+  > & { detailUrl?: string };
+
+export type SearchBookAlternate = BookAlternate &
+  Partial<Pick<ContractBookAlternate, 'detailPath' | 'hasCover' | 'score' | 'verifiedPartialMd5'>> & {
+    detailUrl?: string;
+    upstreamSourceName?: string;
+  };
 
 export type SearchBookOrigin = 'primary_library' | 'primary_server' | 'external';
 
@@ -60,6 +85,7 @@ export interface SearchCandidate {
   quality?: string;
   filePath?: string;
   coverPath?: string;
+  detailPath?: string;
   detailUrl?: string;
   hasCover: boolean;
   directDownload?: boolean;
@@ -74,7 +100,7 @@ export interface SearchCandidate {
   wordCount?: number;
   verifiedPartialMd5?: string;
   formatOverride?: 'txt' | 'epub';
-  serverBook?: ServerBook;
+  serverBook?: SearchServerBook;
   localBook?: Book;
   metadata?: BookMetadata;
   tags?: string[];
@@ -83,6 +109,7 @@ export interface SearchCandidate {
 
 export interface AggregatedSearchWork {
   workKey: string;
+  mergedFrom?: string[];
   displayBook: Book;
   origin: SearchBookOrigin;
   primaryCandidate: SearchCandidate;
@@ -103,7 +130,7 @@ export interface ExternalCoverRef {
 
 export interface SearchProviderPage {
   items: ServerBook[];
-  total: number;
+  total?: number;
   truncated: boolean;
   nextCursor?: string;
 }

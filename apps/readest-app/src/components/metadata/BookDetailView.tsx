@@ -16,7 +16,7 @@ import {
 import { Book } from '@/types/book';
 import { BookMetadata } from '@/libs/document';
 import type { SearchCandidate } from '@/services/search/types';
-import { getCandidateTier } from '@/services/search/workGrouping';
+import { computeUniqueProviderCount, getCandidateTier } from '@/services/search/workGrouping';
 import { openExternalUrl } from '@/utils/open';
 import { sanitizeHtml } from '@/utils/sanitize';
 import { getBookGoodreadsQuery, getGoodreadsSearchUrl } from '@/utils/goodreads';
@@ -60,6 +60,8 @@ interface BookDetailViewProps {
   onMetadataValueClick?: (type: 'tag' | 'subject', value: string) => void;
   candidates?: SearchCandidate[];
   activeCandidate?: SearchCandidate | null;
+  uniqueProviderCount?: number;
+  mergedFrom?: string[];
   probingSources?: boolean;
   onSelectCandidate?: (candidate: SearchCandidate) => void;
   hideStats?: boolean;
@@ -86,6 +88,8 @@ const BookDetailView: React.FC<BookDetailViewProps> = ({
   onMetadataValueClick,
   candidates = [],
   activeCandidate = null,
+  uniqueProviderCount,
+  mergedFrom,
   probingSources = false,
   onSelectCandidate,
   hideStats = false,
@@ -135,6 +139,19 @@ const BookDetailView: React.FC<BookDetailViewProps> = ({
   );
   const hasMultipleExternalTopSources =
     new Set(candidates.filter((c) => c.origin === 'external').map((c) => c.topSourceId)).size > 1;
+  const effectiveUniqueProviders =
+    typeof uniqueProviderCount === 'number' && uniqueProviderCount > 0
+      ? uniqueProviderCount
+      : computeUniqueProviderCount(candidates);
+  const uniqueFormatsCount = new Set(candidates.map((c) => c.format)).size;
+  const sourceBadgeSummary =
+    effectiveUniqueProviders > 1
+      ? _('{{count}} sources', { count: effectiveUniqueProviders })
+      : effectiveUniqueProviders === 1 && candidates.length > 1
+        ? _('{{count}} formats', {
+            count: uniqueFormatsCount > 1 ? uniqueFormatsCount : candidates.length,
+          })
+        : null;
   const showTopBarAddToShelf = Boolean(
     onAddToShelf && !(sourceActionMode && onSecondarySourceAction),
   );
@@ -441,8 +458,13 @@ const BookDetailView: React.FC<BookDetailViewProps> = ({
           <div className='border-base-300 bg-base-200/40 mb-4 rounded-xl border p-3'>
             <div className='flex items-center justify-between gap-2'>
               <div className='min-w-0 flex-1'>
-                <div className='text-base-content/60 text-[11px] font-medium'>
-                  {_('Sources & Versions')}
+                <div className='text-base-content/60 flex items-center gap-1.5 text-[11px] font-medium'>
+                  <span>{_('Sources & Versions')}</span>
+                  {sourceBadgeSummary && (
+                    <span className='badge badge-ghost badge-xs shrink-0'>
+                      {sourceBadgeSummary}
+                    </span>
+                  )}
                 </div>
                 <div className='text-base-content truncate text-sm font-medium'>
                   {activeCandidate
@@ -454,11 +476,23 @@ const BookDetailView: React.FC<BookDetailViewProps> = ({
               </div>
               <button
                 type='button'
+                aria-label={_('Switch Source ({{count}})', { count: candidates.length })}
                 onClick={() => setSourcesPanelOpen((open) => !open)}
                 className='btn btn-ghost btn-xs border-base-300 h-8 min-h-8 shrink-0 gap-1 rounded-lg border px-2.5 text-xs'
               >
                 <MdSwapHoriz className='h-4 w-4' aria-hidden='true' />
-                <span>{_('Switch Source ({{count}})', { count: candidates.length })}</span>
+                <span>
+                  {effectiveUniqueProviders === 1 && candidates.length > 1
+                    ? _('{{count}} formats', {
+                        count: uniqueFormatsCount > 1 ? uniqueFormatsCount : candidates.length,
+                      })
+                    : _('Switch Source ({{count}})', {
+                        count:
+                          effectiveUniqueProviders > 1
+                            ? effectiveUniqueProviders
+                            : candidates.length,
+                      })}
+                </span>
                 {probingSources && (
                   <span className='loading loading-spinner loading-xs' aria-hidden='true' />
                 )}
@@ -493,6 +527,12 @@ const BookDetailView: React.FC<BookDetailViewProps> = ({
                       {_('Free Online Sources')}
                     </div>
                     <div className='space-y-1.5'>{onlineCandidates.map(renderCandidateCard)}</div>
+                  </div>
+                )}
+
+                {mergedFrom && mergedFrom.length > 0 && (
+                  <div className='text-base-content/50 truncate text-[11px]'>
+                    {mergedFrom.join(', ')}
                   </div>
                 )}
               </div>

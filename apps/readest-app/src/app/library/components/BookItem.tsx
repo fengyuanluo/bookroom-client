@@ -20,6 +20,7 @@ import { navigateToLogin } from '@/utils/nav';
 import { syncsBookToBookRoom } from '@/services/sync/cloudSyncProvider';
 import { hasServerBookCover } from '@/services/bookroom/api';
 import { getBookAggregatedWork, isExternalSearchBook } from '@/services/search/types';
+import { computeUniqueProviderCount } from '@/services/search/workGrouping';
 import { formatAuthors, formatDescription, formatSeries } from '@/utils/book';
 import { INDETERMINATE_PROGRESS } from '@/utils/transfer';
 import { getBookTags } from '../utils/libraryUtils';
@@ -101,18 +102,26 @@ const BookItem: React.FC<BookItemProps> = ({
     !settings.libraryHideCovers &&
     (Boolean(book.metadata?.coverImageUrl || book.coverImageUrl || hasServerBookCover(book)) ||
       (!isExternal && Boolean(book.coverHash)));
+  const uniqueProviderCount = searchWork
+    ? (searchWork.uniqueProviderCount ?? computeUniqueProviderCount(searchWork.candidates))
+    : 0;
+  const searchCountBadge = searchWork
+    ? uniqueProviderCount > 1
+      ? _('{{count}} sources', { count: uniqueProviderCount })
+      : uniqueProviderCount === 1 && searchWork.sourceCount > 1
+        ? _('{{count}} formats', {
+            count: searchWork.formats.length > 1 ? searchWork.formats.length : searchWork.sourceCount,
+          })
+        : null
+    : null;
   const searchBadgeLabel = searchWork
-    ? hasRealCoverImage
-      ? searchWork.inPrimaryLibrary
-        ? _('In Library')
-        : searchWork.sourceCount > 1
-          ? `${book.format} · ${_('{{count}} sources', { count: searchWork.sourceCount })}`
+    ? searchWork.inPrimaryLibrary
+      ? _('In Library')
+      : hasRealCoverImage
+        ? searchCountBadge
+          ? `${book.format} · ${searchCountBadge}`
           : book.format
-      : searchWork.inPrimaryLibrary
-        ? _('In Library')
-        : searchWork.sourceCount > 1
-          ? _('{{count}} sources', { count: searchWork.sourceCount })
-          : null
+        : searchCountBadge
     : null;
 
   // One condition drives both the cover overlay and the hiding of the row's

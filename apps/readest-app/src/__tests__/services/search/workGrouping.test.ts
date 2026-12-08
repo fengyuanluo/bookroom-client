@@ -3,8 +3,10 @@ import { describe, expect, test } from 'vitest';
 import type { SearchSource } from '@/types/searchSource';
 import type { ServerBook } from '@/services/bookroom/api';
 import {
+  alternateToSearchCandidate,
   computeWorkKey,
   mergeCandidatesIntoWorks,
+  resolveServerBookWorkKey,
   serverBookToCandidates,
 } from '@/services/search/workGrouping';
 
@@ -179,7 +181,7 @@ describe('workGrouping', () => {
     );
     expect(step1).toHaveLength(2);
     expect(step1[0]!.candidates).toHaveLength(2);
-    expect(step1[0]!.formats).toEqual(['TXT', 'EPUB']);
+    expect(step1[0]!.formats).toEqual(['EPUB', 'TXT']);
 
     // Merging itemB1 (matching 三体) updates index 0 in place; 球状闪电 stays at index 1.
     const step2 = mergeCandidatesIntoWorks(step1, [
@@ -524,5 +526,138 @@ describe('workGrouping', () => {
     expect(worksOnline[0]!.uniqueProviderCount).toBe(2);
     expect(worksOnline[0]!.primaryCandidate.hash).toBe('on-epub');
     expect(worksOnline[0]!.primaryCandidate.format).toBe('EPUB');
+  });
+
+  test('trusts serverBook.workKey directly and aligns fallback computeWorkKey with SDK (CLI-SEARCH-005)', () => {
+    const serverKeyed = makeItem({
+      hash: 'srv-1',
+      title: 'Localized Variant Title',
+      authors: ['Different Author'],
+      workKey: 'work:canonical-from-server::author',
+    } as Partial<ServerBook>);
+    expect(resolveServerBookWorkKey(serverKeyed, srcA.id)).toBe(
+      'work:canonical-from-server::author',
+    );
+
+    // Fallback strips CJK spaces & converts ISBN-10 to ISBN-13 like SDK ComputeWorkKey
+    expect(computeWorkKey({ title: '三体 第一部', authors: ['刘慈欣'] })).toBe(
+      'work:三体第一部::刘慈欣::第一部',
+    );
+    expect(computeWorkKey({ title: '三体', authors: [], isbn: '7-5366-9293-5' })).toBe(
+      'isbn:9787536692930',
+    );
+  });
+
+  test('records mergedFrom provenance when anon: or isbn: slots reconcile into work: slots (CLI-SEARCH-004)', () => {
+    const authored = makeItem({
+      hash: 'auth-prov',
+      title: '三体',
+      authors: ['刘慈欣'],
+      isbn: '9787536692930',
+    });
+    const anon = makeItem({ hash: 'anon-prov', title: '三体', authors: ['未知'] });
+    const isbnOnly = makeItem({
+      hash: 'isbn-prov',
+      title: 'The Three-Body Problem',
+      authors: [],
+      isbn: '9787536692930',
+    });
+
+    const wkAuth = computeWorkKey({ title: authored.title, authors: authored.authors });
+    const wkAnon = computeWorkKey({
+      title: anon.title,
+      authors: anon.authors,
+      hash: anon.hash,
+      topSourceId: srcB.id,
+    });
+    const wkIsbn = computeWorkKey({
+      title: isbnOnly.title,
+      authors: isbnOnly.authors,
+      isbn: isbnOnly.isbn,
+    });
+
+    const cAuth = serverBookToCandidates(authored, {
+      topSourceId: srcA.id,
+      topSourceName: srcA.name,
+      isPrimary: false,
+      source: srcA,
+    });
+    const cAnon = serverBookToCandidates(anon, {
+      topSourceId: srcB.id,
+      topSourceName: srcB.name,
+      isPrimary: false,
+      source: srcB,
+    });
+    const cIsbn = serverBookToCandidates(isbnOnly, {
+      topSourceId: srcB.id,
+      topSourceName: srcB.name,
+      isPrimary: false,
+      source: srcB,
+    });
+
+    // anon + isbn arrive first, then authored upgrades & absorbs both
+    const step1 = mergeCandidatesIntoWorks([], [{ workKey: wkAnon, candidates: cAnon }]);
+    const step2 = mergeCandidatesIntoWorks(step1, [{ workKey: wkIsbn, candidates: cIsbn }]);
+    const step3 = mergeCandidatesIntoWorks(step2, [
+      { workKey: wkAuth, candidates: cAuth, isbn: authored.isbn },
+    ]);
+
+    expect(step3).toHaveLength(1);
+    expect(step3[0]!.workKey).toBe(wkAuth);
+    expect(step3[0]!.mergedFrom).toEqual(expect.arrayContaining([wkAnon, wkIsbn]));
+    expect(step3[0]!.mergedFrom).not.toContain(wkAuth);
+  });
+
+  test('propagates detailPath with detailUrl fallback on candidates and alternates (ARCH-004, SDK-WIRE-005)', () => {
+    const item = makeItem({
+      hash: 'det-1',
+      title: 'Detail Path Book',
+      authors: ['Author'],
+      detailPath: '/api/v1/books/det-1/detail',
+      alternates: [
+        {
+          id: 'alt-det',
+          sourceId: 'sub-1',
+          sourceName: 'Sub 1',
+          hash: 'det-1',
+          format: 'EPUB',
+          filePath: '',
+          detailPath: '/api/v1/books/det-1/alt-detail',
+          directDownload: false,
+        } as unknown as NonNullable<ServerBook['alternates']>[number],
+      ],
+    } as Partial<ServerBook>);
+
+    const cands = serverBookToCandidates(item, {
+      topSourceId: srcA.id,
+      topSourceName: srcA.name,
+      isPrimary: false,
+      source: srcA,
+    });
+    expect(cands[0]!.detailPath).toBe('/api/v1/books/det-1/detail');
+    expect(cands[1]!.detailPath).toBe('/api/v1/books/det-1/alt-detail');
+    expect(cands[1]!.directDownload).toBe(false);
+
+    const legacyAlt = alternateToSearchCandidate(
+      {
+        id: 'legacy-1',
+        sourceId: 'sub-2',
+        sourceName: 'Sub 2',
+        format: 'EPUB',
+        detailUrl: 'https://example.com/legacy-detail',
+        directDownload: false,
+      },
+      {
+        topSourceId: srcA.id,
+        topSourceName: srcA.name,
+        origin: 'external',
+        fallbackBookId: 'det-1',
+        fallbackTitle: 'Detail Path Book',
+        fallbackAuthors: ['Author'],
+        fallbackHasCover: false,
+      },
+    );
+    expect(legacyAlt?.detailPath).toBe('https://example.com/legacy-detail');
+    expect(legacyAlt?.detailUrl).toBe('https://example.com/legacy-detail');
   });
 });

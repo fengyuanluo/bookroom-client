@@ -14,6 +14,7 @@ import {
   applyFormatOverrideToPath,
   downloadExternalBookResponse,
   fetchExternalBookCoverBlob,
+  getExternalBook,
   resolveExternalFullUrl,
 } from '@/services/bookroom/externalClient';
 import { ExternalSourceError } from '@/services/bookroom/externalTransport';
@@ -35,7 +36,7 @@ import {
   parseOPDSSearchFeed,
   resolveResponseBaseUrl,
 } from '@/services/search/providers/opdsSearchProvider';
-import type { SearchCandidate } from '@/services/search/types';
+import type { SearchBookAlternate, SearchCandidate, SearchServerBook } from '@/services/search/types';
 import { useLibraryStore } from '@/store/libraryStore';
 import type { Book, BookFormat, ReadingStatus } from '@/types/book';
 import type { OPDSCatalog } from '@/types/opds';
@@ -155,10 +156,49 @@ async function resolvePopularOPDSCandidate(
   formatOverride?: 'txt' | 'epub',
   signal?: AbortSignal,
 ): Promise<SearchCandidate> {
-  if (!candidate.detailUrl || candidate.directDownload !== false) {
+  const detailTarget = candidate.detailPath ?? candidate.detailUrl;
+  if (!detailTarget || candidate.directDownload !== false) {
     return candidate;
   }
-  const detailUrl = candidate.detailUrl;
+
+  if (
+    candidate.topSourceId !== POPULAR_OPDS_SOURCE_ID &&
+    candidate.source &&
+    detailTarget.startsWith('/')
+  ) {
+    const detailed = (await getExternalBook(
+      candidate.source,
+      candidate.bookId,
+      signal,
+    )) as SearchServerBook;
+    const alts = (detailed.alternates ?? []) as SearchBookAlternate[];
+    const directAlts = alts.filter((a) => a.directDownload !== false && a.filePath);
+    const preferredAlt =
+      (formatOverride
+        ? directAlts.find((a) => a.format?.toUpperCase() === formatOverride.toUpperCase())
+        : undefined) ??
+      directAlts.find((a) => a.format?.toUpperCase() === candidate.format.toUpperCase()) ??
+      directAlts[0];
+    const resolvedFilePath = preferredAlt?.filePath ?? detailed.filePath;
+    if (resolvedFilePath) {
+      return {
+        ...candidate,
+        format: (
+          preferredAlt?.format ??
+          detailed.format ??
+          candidate.format
+        ).toUpperCase() as BookFormat,
+        filePath: resolvedFilePath,
+        coverPath: candidate.coverPath ?? preferredAlt?.coverPath ?? detailed.coverPath,
+        hasCover: Boolean(candidate.coverPath ?? preferredAlt?.coverPath ?? detailed.coverPath),
+        directDownload: true,
+        detailPath: undefined,
+        detailUrl: undefined,
+      };
+    }
+  }
+
+  const detailUrl = detailTarget;
   const creds = getPopularCatalogCredentials(detailUrl, savedCatalogs);
   const useProxy = isWebAppPlatform();
   const extraHeaders: Record<string, string> = {};
@@ -212,6 +252,7 @@ async function resolvePopularOPDSCandidate(
         coverPath: candidate.coverPath ?? preferredAlt.coverPath ?? item?.coverPath,
         hasCover: Boolean(candidate.coverPath ?? preferredAlt.coverPath ?? item?.coverPath),
         directDownload: true,
+        detailPath: undefined,
         detailUrl: undefined,
       };
     }
@@ -224,6 +265,7 @@ async function resolvePopularOPDSCandidate(
       format: direct.format,
       filePath: direct.url,
       directDownload: true,
+      detailPath: undefined,
       detailUrl: undefined,
     };
   }
@@ -306,6 +348,22 @@ const isSameUrlOrigin = (a: string, b: string): boolean => {
   }
 };
 
+const computeImportIdempotencyKey = (
+  candidate: SearchCandidate,
+  url: string,
+  filename: string,
+  shelfName?: string,
+): string =>
+  md5Fingerprint(
+    [
+      candidate.topSourceId,
+      candidate.bookId,
+      url,
+      filename,
+      shelfName ?? '',
+    ].join('\0'),
+  );
+
 async function postPrimaryBookImport(
   candidate: SearchCandidate,
   opts: {
@@ -313,6 +371,7 @@ async function postPrimaryBookImport(
     readingStatus?: ReadingStatus;
     formatOverride?: 'txt' | 'epub';
     savedOpdsCatalogs?: OPDSCatalog[];
+    idempotencyKey?: string;
     signal?: AbortSignal;
   },
 ): Promise<ServerBook> {
@@ -371,6 +430,15 @@ async function postPrimaryBookImport(
   if (metadata) bodyPayload['metadata'] = metadata;
   // Note: intentionally NEVER send expectedHash because external IDs may not be real partialMD5.
 
+  const idempotencyKey =
+    opts.idempotencyKey ??
+    computeImportIdempotencyKey(
+      candidate,
+      fileUrl,
+      buildCandidateFilename(candidate, opts.formatOverride),
+      opts.shelfName,
+    );
+
   const sendImport = async (mainToken: string): Promise<Response> =>
     fetch(`${base}/api/v1/books/import`, {
       method: 'POST',
@@ -378,6 +446,7 @@ async function postPrimaryBookImport(
         'Content-Type': 'application/json',
         Accept: 'application/json',
         Authorization: `Bearer ${mainToken}`,
+        'Idempotency-Key': idempotencyKey,
       },
       body: JSON.stringify(bodyPayload),
       signal: opts.signal,
@@ -456,6 +525,7 @@ async function uploadBookMultipartToPrimary(opts: {
   filename: string;
   metadata?: ImportBookMetadataPayload;
   cover?: Blob | null;
+  idempotencyKey?: string;
   signal?: AbortSignal;
 }): Promise<ServerBook> {
   const base = getBaseUrl();
@@ -481,6 +551,7 @@ async function uploadBookMultipartToPrimary(opts: {
       headers: {
         Accept: 'application/json',
         Authorization: `Bearer ${token}`,
+        ...(opts.idempotencyKey ? { 'Idempotency-Key': opts.idempotencyKey } : {}),
       },
       body: buildForm(),
       signal: opts.signal,
@@ -617,6 +688,7 @@ async function streamResponseToCacheFile(
   response: Response,
   appService: AppService,
   filename: string,
+  needBlob: boolean,
 ): Promise<{ path: string; blob?: Blob }> {
   const cacheFilename = `ext_import_${uniqueId()}_${filename}`;
   const dstPath = await appService.resolveFilePath(cacheFilename, 'Cache');
@@ -631,10 +703,9 @@ async function streamResponseToCacheFile(
     }
   }
 
-  const blob = await response.blob();
-  const buf = await blob.arrayBuffer();
+  const buf = await response.arrayBuffer();
   await appService.writeFile(dstPath, 'None', buf);
-  return { path: dstPath, blob };
+  return needBlob ? { path: dstPath, blob: new Blob([buf]) } : { path: dstPath };
 }
 
 async function finalizePrimaryServerBook(
@@ -642,6 +713,7 @@ async function finalizePrimaryServerBook(
   params: ImportCandidateParams,
   localDownloadedAt?: number,
   localCover?: { coverHash?: string | null; coverImageUrl?: string; coverDownloadedAt?: number },
+  clearLocalDownloadState = false,
 ): Promise<Book> {
   const { appService, envConfig, shelfName, groupId, candidate } = params;
   const synth = serverBookToBook(returned);
@@ -658,7 +730,12 @@ async function finalizePrimaryServerBook(
     mergeExternalMetadataOntoLocalBook(hydrated, candidate);
   }
 
-  if (localDownloadedAt && !hydrated.downloadedAt) {
+  // BookRoom target imports always belong to `bookroom` remote regardless of local settings (`CLI-SEARCH-012`).
+  hydrated.remote = 'bookroom';
+
+  if (clearLocalDownloadState) {
+    hydrated.downloadedAt = undefined;
+  } else if (localDownloadedAt && !hydrated.downloadedAt) {
     hydrated.downloadedAt = localDownloadedAt;
   }
   if (localCover) {
@@ -721,6 +798,20 @@ export async function importExternalCandidate(
 
   const currentRemote = getCurrentRemote(settings);
   const isBookRoomTarget = currentRemote === 'bookroom' && !!getSession();
+  const safeFilename = buildCandidateFilename(candidate, effectiveFormatOverride);
+  const rawFileUrlForKey = resolveExternalFullUrl(
+    source.url,
+    applyFormatOverrideToPath(
+      candidate.filePath ?? `/api/v1/books/${encodeURIComponent(candidate.bookId)}/file`,
+      effectiveFormatOverride,
+    ),
+  );
+  const importIdempotencyKey = computeImportIdempotencyKey(
+    candidate,
+    rawFileUrlForKey,
+    safeFilename,
+    shelfName,
+  );
 
   // 1. Primary path: server-side streaming import via POST /api/v1/books/import
   if (isBookRoomTarget) {
@@ -730,6 +821,7 @@ export async function importExternalCandidate(
         readingStatus,
         formatOverride: effectiveFormatOverride,
         savedOpdsCatalogs: settings.opdsCatalogs,
+        idempotencyKey: importIdempotencyKey,
         signal,
       });
       const book = await finalizePrimaryServerBook(returned, { ...params, candidate });
@@ -753,7 +845,6 @@ export async function importExternalCandidate(
   }
 
   // 2. Fallback / Non-BookRoom path: download externally
-  const safeFilename = buildCandidateFilename(candidate, effectiveFormatOverride);
   const [bookResponse, coverBlob] = await Promise.all([
     downloadExternalBookResponse(source, {
       bookId: candidate.bookId,
@@ -777,7 +868,12 @@ export async function importExternalCandidate(
     let uploadBlob: Blob | undefined;
 
     if (isTauriAppPlatform()) {
-      const streamed = await streamResponseToCacheFile(bookResponse, appService, safeFilename);
+      const streamed = await streamResponseToCacheFile(
+        bookResponse,
+        appService,
+        safeFilename,
+        isBookRoomTarget,
+      );
       tempCachePath = streamed.path;
       ingestTarget = streamed.path;
       uploadBlob = streamed.blob;
@@ -787,7 +883,7 @@ export async function importExternalCandidate(
         type: blob.type || 'application/octet-stream',
       });
       ingestTarget = file;
-      uploadBlob = file;
+      uploadBlob = isBookRoomTarget ? file : undefined;
     }
 
     if (isBookRoomTarget) {
@@ -801,8 +897,11 @@ export async function importExternalCandidate(
         filename: safeFilename,
         metadata: buildImportMetadataPayload(candidate),
         cover: coverBlob,
+        idempotencyKey: importIdempotencyKey,
         signal,
       });
+      // Release full file buffer reference immediately after upload completes (`CLI-SEARCH-011`).
+      uploadBlob = undefined;
       if (shelfName || readingStatus) {
         await setServerBookState(
           returned.hash,
@@ -816,6 +915,7 @@ export async function importExternalCandidate(
 
       // Also persist locally so opening to read reuses the downloaded copy without a second fetch.
       const currentBooks = [...useLibraryStore.getState().library];
+      let localIngestFailed = false;
       const ingested = await ingestFile(
         {
           file: ingestTarget,
@@ -828,11 +928,22 @@ export async function importExternalCandidate(
           appService,
           settings: {
             ...settings,
+            currentRemote: 'bookroom',
             syncCategories: { ...settings.syncCategories, book: false },
           },
           isLoggedIn: true,
         },
-      ).catch(() => null);
+      ).catch((err) => {
+        localIngestFailed = true;
+        console.warn(
+          '[importPipeline] Local cache ingest failed after BookRoom upload; clearing downloadedAt:',
+          err,
+        );
+        return null;
+      });
+      if (ingested) {
+        ingested.remote = 'bookroom';
+      }
 
       let localCoverMeta:
         | { coverHash?: string | null; coverImageUrl?: string; coverDownloadedAt?: number }
@@ -858,8 +969,9 @@ export async function importExternalCandidate(
       const book = await finalizePrimaryServerBook(
         returned,
         { ...params, candidate },
-        ingested?.downloadedAt ?? Date.now(),
+        ingested ? (ingested.downloadedAt ?? Date.now()) : undefined,
         localCoverMeta,
+        localIngestFailed || !ingested,
       );
       return { book, via: 'client-upload' };
     }

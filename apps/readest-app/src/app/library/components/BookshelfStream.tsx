@@ -462,24 +462,6 @@ export default function BookshelfStream({
   const searchActive = useSearchWorksStore((s) => s.searchActive);
   const precisionSearch = useSearchWorksStore((s) => s.precisionSearch);
   const togglePrecisionSearch = useSearchWorksStore((s) => s.togglePrecisionSearch);
-  const pendingRerankCount = useSearchWorksStore((s) => s.pendingRerankCount);
-  const requestImmediateRerank = useSearchWorksStore((s) => s.requestImmediateRerank);
-  const setScrollerScrolledDeep = useSearchWorksStore((s) => s.setScrollerScrolledDeep);
-
-  useEffect(() => {
-    if (!searchActive || scale !== 1 || !scroller) {
-      setScrollerScrolledDeep(false);
-      return;
-    }
-    const syncScrollDepth = () => {
-      setScrollerScrolledDeep(scroller.scrollTop >= 120);
-    };
-    syncScrollDepth();
-    scroller.addEventListener('scroll', syncScrollDepth, { passive: true });
-    return () => {
-      scroller.removeEventListener('scroll', syncScrollDepth);
-    };
-  }, [scroller, searchActive, scale, setScrollerScrolledDeep]);
   useEffect(() => {
     const element = root.current;
     if (!element) return;
@@ -589,20 +571,6 @@ export default function BookshelfStream({
             >
               <span>{_('Precision')}</span>
             </button>
-            {pendingRerankCount > 0 && (
-              <button
-                type='button'
-                data-testid='search-rerank-banner'
-                onClick={() => {
-                  scroller?.scrollTo({ top: 0 });
-                  setScrollerScrolledDeep(false);
-                  requestImmediateRerank();
-                }}
-                className='eink-bordered border-primary/40 bg-primary/10 text-primary hover:bg-primary/15 inline-flex shrink-0 items-center rounded-full border px-2.5 py-1 text-xs font-medium transition-colors'
-              >
-                {_('Update order')}
-              </button>
-            )}
           </div>
         )}
         <VirtuosoShelf

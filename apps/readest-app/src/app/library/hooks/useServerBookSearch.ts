@@ -6,7 +6,6 @@ import type { SearchSource } from '@/types/searchSource';
 import { useLibraryStore } from '@/store/libraryStore';
 import { SERVER_BOOK_SEARCH_DEBOUNCE_MS } from '@/services/constants';
 import {
-  isSupportedServerFormat,
   PRIMARY_SOURCE_ID,
   serverBookToBook,
   type ServerBook,
@@ -15,12 +14,18 @@ import { isAbortError } from '@/services/bookroom/externalTransport';
 import { createPrimaryBookRoomProvider } from '@/services/search/providers/primaryBookRoomProvider';
 import { createExternalBookRoomProvider } from '@/services/search/providers/externalBookRoomProvider';
 import { createPopularOPDSSearchProvider } from '@/services/search/providers/opdsSearchProvider';
-import {
-  MatchBucket,
-  rankWorksByRelevance,
-  scoreWorkRelevanceDetail,
-} from '@/services/search/relevance';
+import { rankWorksByRelevance } from '@/services/search/relevance';
 import { useSearchWorksStore } from '@/services/search/searchWorksStore';
+import {
+  buildStreamProgress,
+  IDLE_STREAM_STATE,
+  isProviderActive,
+  prepareIncomingServerItems,
+  searchStreamReducer,
+  type SearchStreamAction,
+  type SearchStreamState,
+  type ServerBookSearchStatus,
+} from '@/services/search/streamReducer';
 import {
   setSearchBookRuntimeData,
   type AggregatedSearchWork,
@@ -28,18 +33,17 @@ import {
   type SearchCandidate,
   type SearchSourceProvider,
   type SearchStreamProgress,
-  type SearchStreamWarning,
 } from '@/services/search/types';
 import {
   buildCandidateBookSnapshot,
   computeWorkKey,
   localBookToCandidate,
   mergeCandidatesIntoWorks,
-  serverBookToCandidates,
   type RawCandidateGroupItem,
 } from '@/services/search/workGrouping';
+import { md5Fingerprint } from '@/utils/md5';
 
-export type ServerBookSearchStatus = 'idle' | 'loading' | 'ready' | 'fallback';
+export type { ServerBookSearchStatus };
 
 export interface UseServerBookSearchOptions {
   primaryEnabled?: boolean;
@@ -75,46 +79,19 @@ export interface ServerBookSearchState {
   cancelActiveSearch: () => void;
 }
 
-interface RawSearchState {
-  status: ServerBookSearchStatus;
-  works: AggregatedSearchWork[];
-  synthByKey: Map<string, Book>;
-  providerStatuses: ProviderStatusEntry[];
-  warnings: SearchStreamWarning[];
-  total: number;
-  truncated: boolean;
-  pendingRerank: boolean;
-}
-
 const CONFLATE_FLUSH_MS = 250;
-const DEEP_SCROLL_THRESHOLD_PX = 120;
-const EMPTY_SYNTH = new Map<string, Book>();
-const IDLE_RAW: RawSearchState = {
-  status: 'idle',
-  works: [],
-  synthByKey: EMPTY_SYNTH,
-  providerStatuses: [],
-  warnings: [],
-  total: 0,
-  truncated: false,
-  pendingRerank: false,
-};
 
-const isViewportScrolledDeep = (): boolean =>
-  (typeof window !== 'undefined' && window.scrollY >= DEEP_SCROLL_THRESHOLD_PX) ||
-  useSearchWorksStore.getState().scrollerScrolledDeep;
-
-const isProviderActive = (s: ProviderStatusEntry): boolean =>
-  s.status === 'pending' || s.status === 'streaming';
-
-const computeAggregateMeta = (statuses: ProviderStatusEntry[]) => {
-  let total = 0;
-  let truncated = false;
-  for (const s of statuses) {
-    total += s.total ?? s.count;
-    if (s.truncated || s.nextCursor) truncated = true;
-  }
-  return { total, truncated };
+const credentialFingerprint = (source: SearchSource): string => {
+  const s = source as SearchSource & { authMode?: string; apiToken?: string };
+  return md5Fingerprint(
+    [
+      s.anonymous ? '1' : '0',
+      s.authMode ?? '',
+      s.username ?? '',
+      s.password ?? '',
+      s.apiToken ?? '',
+    ].join('\0'),
+  ).slice(0, 12);
 };
 
 /**
@@ -123,9 +100,8 @@ const computeAggregateMeta = (statuses: ProviderStatusEntry[]) => {
  *
  * - Single 350ms keystroke debounce (0ms on Enter / source switch / retry).
  * - Monotonic searchEpoch + per-source AbortControllers & status machine.
- * - 350ms throttled batch flush (`mergeCandidatesIntoWorks`) updating existing
- *   works in place so scrolling never jumps.
- * - Backwards-compatible `ServerBookSearchState` surface.
+ * - Pure `searchStreamReducer` executed outside React state updaters, with
+ *   real-time automatic re-ranking as batches arrive (`Product Decision 4`).
  */
 export function useServerBookSearch(
   query: string | null,
@@ -141,12 +117,9 @@ export function useServerBookSearch(
   const localFallbackMatches = options?.localFallbackMatches;
   const storePrecision = useSearchWorksStore((s) => s.precisionSearch);
   const setPrecisionSearch = useSearchWorksStore((s) => s.setPrecisionSearch);
-  const scrollerScrolledDeep = useSearchWorksStore((s) => s.scrollerScrolledDeep);
-  const rerankNonce = useSearchWorksStore((s) => s.rerankNonce);
   const precision = options?.precision ?? storePrecision;
   const precisionRef = useRef(precision);
   precisionRef.current = precision;
-  const prevRerankNonceRef = useRef(rerankNonce);
 
   const getSavedOpdsCatalogsRef = useRef(options?.getSavedOpdsCatalogs);
   getSavedOpdsCatalogsRef.current = options?.getSavedOpdsCatalogs;
@@ -159,7 +132,7 @@ export function useServerBookSearch(
     setInternalActiveSourceId(sourceId);
   }, []);
 
-  const [raw, setRaw] = useState<RawSearchState>(IDLE_RAW);
+  const [raw, setRaw] = useState<SearchStreamState>(IDLE_STREAM_STATE);
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadMoreError, setLoadMoreError] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
@@ -179,15 +152,22 @@ export function useServerBookSearch(
   );
   const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const rawRef = useRef<RawSearchState>(raw);
+  const rawRef = useRef<SearchStreamState>(raw);
   rawRef.current = raw;
   const loadingMoreRef = useRef(loadingMore);
   loadingMoreRef.current = loadingMore;
 
+  const dispatchStream = useCallback((action: SearchStreamAction) => {
+    const next = searchStreamReducer(rawRef.current, action);
+    if (next !== rawRef.current) {
+      rawRef.current = next;
+      setRaw(next);
+    }
+  }, []);
+
   const trimmed = query?.trim() ?? '';
 
-  // Stable provider key covering all connection/auth/proxy/sub-source fields so edits trigger clean re-search
-  // while unrelated object references don't cancel in-flight searches.
+  // Stable provider key using non-reversible credential fingerprints instead of plaintext passwords.
   const externalKey = externalSources
     .map((s) =>
       [
@@ -196,9 +176,7 @@ export function useServerBookSearch(
         s.url,
         s.enabled ? '1' : '0',
         s.deletedAt ? '1' : '0',
-        s.anonymous ? '1' : '0',
-        s.username ?? '',
-        s.password ?? '',
+        credentialFingerprint(s),
         s.allowSelfSignedCert === false ? '0' : '1',
         s.viaProxy ? '1' : '0',
         (s.selectedSubSources ?? []).join(','),
@@ -276,114 +254,21 @@ export function useServerBookSearch(
       pendingItemsRef.current = [];
 
       const storeState = useLibraryStore.getState();
-      const batchSynth = new Map<string, Book>();
-      const groupedItems: RawCandidateGroupItem[] = [];
-
-      for (const { provider, items } of chunks) {
-        for (const item of items) {
-          const hasSupportedAlt =
-            Array.isArray(item.alternates) &&
-            item.alternates.some((alt) =>
-              isSupportedServerFormat((alt.format ?? item.format ?? '').toUpperCase()),
-            );
-          if (!isSupportedServerFormat((item.format ?? '').toUpperCase()) && !hasSupportedAlt) {
-            continue;
-          }
-
-          const localBook = provider.isPrimary ? storeState.getBookByHash(item.hash) : undefined;
-          const candidates = serverBookToCandidates(item, {
-            topSourceId: provider.id,
-            topSourceName: provider.name,
-            isPrimary: provider.isPrimary,
-            source: provider.source,
-            localBook,
-          });
-          if (candidates.length === 0) continue;
-
-          for (const candidate of candidates) {
-            if (candidate.origin === 'primary_server' && candidate.serverBook) {
-              const key = `${PRIMARY_SOURCE_ID}:${candidate.hash}`;
-              if (!rawRef.current.synthByKey.has(key) && !batchSynth.has(key)) {
-                batchSynth.set(key, serverBookToBook(candidate.serverBook));
-              }
-            }
-          }
-
-          const workKey = computeWorkKey({
-            title: item.title,
-            authors: item.authors,
-            hash: item.hash,
-            isbn: item.isbn,
-            language: item.language,
-            seriesIndex: item.seriesIndex,
-            topSourceId: provider.id,
-          });
-          groupedItems.push({
-            workKey,
-            candidates,
-            isbn: item.isbn,
-            title: item.title,
-            seriesIndex: item.seriesIndex,
-          });
-        }
-      }
-
+      const { groupedItems, synthEntries } = prepareIncomingServerItems(
+        chunks,
+        rawRef.current.synthByKey,
+        (hash) => storeState.getBookByHash(hash),
+      );
       if (groupedItems.length === 0) return;
 
-      setRaw((prev) => {
-        const nextSynth = new Map(prev.synthByKey);
-        for (const [key, book] of batchSynth) {
-          if (!nextSynth.has(key)) {
-            nextSynth.set(key, book);
-          }
-        }
-        const scrolledDeep = isViewportScrolledDeep();
-        const isPaginated = lastPaginatedSourceIdRef.current !== null;
-        const preserveExistingOrder = scrolledDeep || isPaginated;
-        const frozenWorkKeys = preserveExistingOrder
-          ? new Set(prev.works.map((w) => w.workKey))
-          : undefined;
-        const mergedWorks = mergeCandidatesIntoWorks(
-          prev.works,
-          groupedItems,
-          (candidate) => {
-            if (candidate.origin === 'primary_server') {
-              const key = `${PRIMARY_SOURCE_ID}:${candidate.hash}`;
-              return nextSynth.get(key) ?? buildCandidateBookSnapshot(candidate);
-            }
-            return buildCandidateBookSnapshot(candidate);
-          },
-          frozenWorkKeys ? { frozenWorkKeys } : undefined,
-        );
-        let nextWorks = mergedWorks;
-        let nextPendingRerank = prev.pendingRerank;
-        if (!preserveExistingOrder) {
-          nextWorks = rankWorksByRelevance(activeQueryRef.current, mergedWorks, {
-            precision: precisionRef.current,
-          });
-          nextPendingRerank = false;
-        } else {
-          if (precisionRef.current && activeQueryRef.current) {
-            const prevKeys = new Set(prev.works.map((w) => w.workKey));
-            nextWorks = mergedWorks.filter(
-              (w) =>
-                prevKeys.has(w.workKey) ||
-                scoreWorkRelevanceDetail(activeQueryRef.current, w).bucket !== MatchBucket.None,
-            );
-          }
-          if (scrolledDeep && !isPaginated) {
-            nextPendingRerank = true;
-          }
-        }
-        return {
-          ...prev,
-          works: nextWorks,
-          synthByKey: nextSynth,
-          pendingRerank: nextPendingRerank,
-        };
+      dispatchStream({
+        type: 'FLUSH_BATCH',
+        epoch: expectedEpoch,
+        groupedItems,
+        synthEntries,
       });
     },
-    [clearFlushTimer],
+    [clearFlushTimer, dispatchStream],
   );
 
   const scheduleFlush = useCallback(
@@ -406,48 +291,11 @@ export function useServerBookSearch(
 
       const updateProviderStatus = (patch: Partial<ProviderStatusEntry>) => {
         if (searchEpochRef.current !== epoch) return;
-        setRaw((prev) => {
-          const nextStatuses = prev.providerStatuses.map((s) => {
-            if (s.sourceId !== provider.id) return s;
-            const mergedSubSourcesDone =
-              typeof patch.subSourcesDone === 'number'
-                ? patch.status === 'streaming'
-                  ? patch.subSourcesDone
-                  : Math.max(s.subSourcesDone ?? 0, patch.subSourcesDone)
-                : s.subSourcesDone;
-            return { ...s, ...patch, subSourcesDone: mergedSubSourcesDone };
-          });
-          const anyActive = nextStatuses.some(isProviderActive);
-          const { total, truncated } = computeAggregateMeta(nextStatuses);
-          let nextStatus = prev.status;
-          let nextWorks = prev.works;
-          let nextPendingRerank = prev.pendingRerank;
-          if (!anyActive) {
-            const allFailed =
-              nextStatuses.length > 0 && nextStatuses.every((s) => s.status === 'error');
-            nextStatus = allFailed && prev.works.length === 0 ? 'fallback' : 'ready';
-            if (nextStatus === 'ready' && lastPaginatedSourceIdRef.current === null) {
-              if (!isViewportScrolledDeep()) {
-                nextWorks = rankWorksByRelevance(activeQueryRef.current, prev.works, {
-                  precision: precisionRef.current,
-                });
-                nextPendingRerank = false;
-              } else {
-                nextPendingRerank = true;
-              }
-            }
-          } else {
-            nextStatus = 'loading';
-          }
-          return {
-            ...prev,
-            status: nextStatus,
-            works: nextWorks,
-            providerStatuses: nextStatuses,
-            total,
-            truncated,
-            pendingRerank: nextPendingRerank,
-          };
+        dispatchStream({
+          type: 'PROVIDER_STATUS',
+          epoch,
+          sourceId: provider.id,
+          patch,
         });
       };
 
@@ -489,24 +337,17 @@ export function useServerBookSearch(
           },
           onWarning: (w) => {
             if (ctrl.signal.aborted || searchEpochRef.current !== epoch) return;
-            setRaw((prev) => {
-              const warning: SearchStreamWarning = {
+            dispatchStream({
+              type: 'PROVIDER_WARNING',
+              epoch,
+              warning: {
                 sourceId: provider.id,
                 sourceName: provider.name,
                 provider: w.provider,
                 providerName: w.providerName,
                 code: w.code,
                 message: w.message,
-              };
-              const dup = prev.warnings.some(
-                (existing) =>
-                  existing.sourceId === warning.sourceId &&
-                  existing.provider === warning.provider &&
-                  existing.code === warning.code &&
-                  existing.message === warning.message,
-              );
-              if (dup) return prev;
-              return { ...prev, warnings: [...prev.warnings, warning] };
+              },
             });
           },
           onPage: (page) => {
@@ -524,7 +365,7 @@ export function useServerBookSearch(
             updateProviderStatus({
               status: 'streaming',
               count: streamedCount,
-              total: page.total,
+              ...(typeof page.total === 'number' ? { total: page.total } : {}),
               nextCursor: page.nextCursor,
               truncated: page.truncated,
             });
@@ -556,7 +397,7 @@ export function useServerBookSearch(
         updateProviderStatus({
           status: 'done',
           count: result.items.length || streamedCount,
-          total: result.total,
+          ...(typeof result.total === 'number' ? { total: result.total } : {}),
           nextCursor: result.nextCursor,
           truncated: result.truncated,
         });
@@ -573,7 +414,7 @@ export function useServerBookSearch(
         }
       }
     },
-    [flushPendingItems, scheduleFlush],
+    [dispatchStream, flushPendingItems, scheduleFlush],
   );
 
   useEffect(() => {
@@ -600,8 +441,7 @@ export function useServerBookSearch(
       hasFlushedFirstBatchRef.current = false;
       searchEpochRef.current += 1;
       useSearchWorksStore.getState().setSearchActive(false);
-      useSearchWorksStore.getState().setPendingRerankCount(0);
-      setRaw(IDLE_RAW);
+      dispatchStream({ type: 'RESET' });
       return;
     }
 
@@ -621,27 +461,25 @@ export function useServerBookSearch(
     }));
 
     // Keep prior results visible while debouncing/loading so typing does not flash empty.
-    setRaw((prev) => ({
-      ...prev,
-      status: 'loading',
+    dispatchStream({
+      type: 'PREPARE_LOADING',
+      epoch,
+      query: trimmed,
+      precision,
       providerStatuses: initialStatuses,
-    }));
+    });
 
     const delay =
       isRetry || immediateTriggered || onlyProvidersChanged ? 0 : SERVER_BOOK_SEARCH_DEBOUNCE_MS;
     debounceTimerRef.current = setTimeout(() => {
       debounceTimerRef.current = null;
       if (searchEpochRef.current !== epoch) return;
-      // Clear previous query's works once the debounced search actually fires.
-      setRaw({
-        status: 'loading',
-        works: [],
-        synthByKey: new Map(),
+      dispatchStream({
+        type: 'START_SEARCH',
+        epoch,
+        query: trimmed,
+        precision,
         providerStatuses: initialStatuses,
-        warnings: [],
-        total: 0,
-        truncated: false,
-        pendingRerank: false,
       });
       for (const provider of providers) {
         void runProviderSearch(provider, trimmed, epoch);
@@ -654,11 +492,13 @@ export function useServerBookSearch(
   }, [
     trimmed,
     enabled,
+    precision,
     retryNonce,
     immediateNonce,
     providers,
     providersKey,
     abortAllSources,
+    dispatchStream,
     runProviderSearch,
   ]);
 
@@ -675,36 +515,11 @@ export function useServerBookSearch(
   }, [raw.works]);
 
   useEffect(() => {
-    useSearchWorksStore.getState().setPendingRerankCount(raw.pendingRerank ? 1 : 0);
-  }, [raw.pendingRerank]);
-
-  useEffect(() => {
-    const explicitRerank = rerankNonce !== prevRerankNonceRef.current;
-    prevRerankNonceRef.current = rerankNonce;
-    if (!explicitRerank && scrollerScrolledDeep) return;
-    if (!rawRef.current.pendingRerank && !explicitRerank) return;
-    if (lastPaginatedSourceIdRef.current !== null && !explicitRerank) return;
-    setRaw((prev) => {
-      if (!activeQueryRef.current || prev.works.length === 0) {
-        return prev.pendingRerank ? { ...prev, pendingRerank: false } : prev;
-      }
-      return {
-        ...prev,
-        works: rankWorksByRelevance(activeQueryRef.current, prev.works, {
-          precision: precisionRef.current,
-        }),
-        pendingRerank: false,
-      };
-    });
-  }, [rerankNonce, scrollerScrolledDeep]);
-
-  useEffect(() => {
     return () => {
       loadMoreControllerRef.current?.abort();
       loadMoreControllerRef.current = null;
       abortAllSources();
       useSearchWorksStore.getState().setSearchActive(false);
-      useSearchWorksStore.getState().setPendingRerankCount(0);
       useSearchWorksStore.getState().clearWorks();
     };
   }, [abortAllSources]);
@@ -714,17 +529,8 @@ export function useServerBookSearch(
     flushPendingItems(epoch);
     searchEpochRef.current += 1;
     abortAllSources();
-    setRaw((prev) => {
-      const nextStatuses = prev.providerStatuses.map((s) =>
-        isProviderActive(s) ? { ...s, status: 'stopped' as const } : s,
-      );
-      return {
-        ...prev,
-        status: 'ready',
-        providerStatuses: nextStatuses,
-      };
-    });
-  }, [abortAllSources, flushPendingItems]);
+    dispatchStream({ type: 'STOP', epoch });
+  }, [abortAllSources, dispatchStream, flushPendingItems]);
 
   const retrySource = useCallback(
     (sourceId: string) => {
@@ -798,24 +604,17 @@ export function useServerBookSearch(
             precision: precisionRef.current,
             onWarning: (w) => {
               if (controller.signal.aborted || searchEpochRef.current !== epoch) return;
-              setRaw((prev) => {
-                const warning: SearchStreamWarning = {
+              dispatchStream({
+                type: 'PROVIDER_WARNING',
+                epoch,
+                warning: {
                   sourceId: provider.id,
                   sourceName: provider.name,
                   provider: w.provider,
                   providerName: w.providerName,
                   code: w.code,
                   message: w.message,
-                };
-                const dup = prev.warnings.some(
-                  (existing) =>
-                    existing.sourceId === warning.sourceId &&
-                    existing.provider === warning.provider &&
-                    existing.code === warning.code &&
-                    existing.message === warning.message,
-                );
-                if (dup) return prev;
-                return { ...prev, warnings: [...prev.warnings, warning] };
+                },
               });
             },
           });
@@ -837,26 +636,14 @@ export function useServerBookSearch(
           }
           const repeatedCursor = result.nextCursor === sentCursor;
           const nextCursor = repeatedCursor ? undefined : result.nextCursor;
-          setRaw((prev) => {
-            const nextStatuses = prev.providerStatuses.map((s) => {
-              if (s.sourceId !== provider.id) return s;
-              const nextCount = s.count + result.items.length;
-              return {
-                ...s,
-                count: nextCount,
-                total: Math.max(s.total ?? 0, nextCount, result.total ?? 0),
-                nextCursor,
-                truncated: Boolean(result.truncated && nextCursor),
-              };
-            });
-            const { total, truncated } = computeAggregateMeta(nextStatuses);
-            return {
-              ...prev,
-              status: 'ready',
-              providerStatuses: nextStatuses,
-              total,
-              truncated,
-            };
+          dispatchStream({
+            type: 'LOAD_MORE_DONE',
+            epoch,
+            sourceId: provider.id,
+            addedCount: result.items.length,
+            total: result.total,
+            nextCursor,
+            truncated: Boolean(result.truncated && nextCursor),
           });
         } catch (err) {
           if (!isAbortError(err, controller.signal) && searchEpochRef.current === epoch) {
@@ -871,7 +658,7 @@ export function useServerBookSearch(
         }
       })();
     },
-    [activeSourceId, enabled, flushPendingItems],
+    [activeSourceId, dispatchStream, enabled, flushPendingItems],
   );
 
   // Combine works with optional local fallback books when primary BookRoom search is off.
@@ -892,6 +679,7 @@ export function useServerBookSearch(
         candidates: [localBookToCandidate(book)],
       }));
       baseWorks = mergeCandidatesIntoWorks(baseWorks, localItems);
+      baseWorks = rankWorksByRelevance(trimmed, baseWorks, { precision: false });
     }
 
     if (activeSourceId === 'all') {
@@ -899,7 +687,7 @@ export function useServerBookSearch(
     }
 
     return baseWorks.filter((w) => w.topSourceIds.includes(activeSourceId));
-  }, [raw.works, primaryEnabled, localFallbackMatches, activeSourceId]);
+  }, [raw.works, primaryEnabled, localFallbackMatches, activeSourceId, trimmed, precision]);
 
   const books = useMemo<Book[]>(() => {
     if (
@@ -976,31 +764,10 @@ export function useServerBookSearch(
 
   const isStreaming = raw.providerStatuses.some(isProviderActive);
 
-  const streamProgress = useMemo<SearchStreamProgress>(() => {
-    let sourcesDone = 0;
-    let sourcesTotal = 0;
-    for (const ps of raw.providerStatuses) {
-      if (typeof ps.subSourcesTotal === 'number' && ps.subSourcesTotal > 0) {
-        sourcesTotal += ps.subSourcesTotal;
-        if (ps.status === 'done' || ps.status === 'error' || ps.status === 'stopped') {
-          sourcesDone += Math.max(ps.subSourcesDone ?? ps.subSourcesTotal, ps.subSourcesTotal);
-        } else {
-          sourcesDone += Math.min(ps.subSourcesDone ?? 0, ps.subSourcesTotal);
-        }
-      } else {
-        sourcesTotal += 1;
-        if (ps.status === 'done' || ps.status === 'error' || ps.status === 'stopped') {
-          sourcesDone += 1;
-        }
-      }
-    }
-    return {
-      active: isStreaming,
-      sourcesDone,
-      sourcesTotal,
-      warnings: raw.warnings,
-    };
-  }, [isStreaming, raw.providerStatuses, raw.warnings]);
+  const streamProgress = useMemo<SearchStreamProgress>(
+    () => buildStreamProgress(raw.providerStatuses, raw.warnings),
+    [raw.providerStatuses, raw.warnings],
+  );
 
   const scopedMeta = useMemo(() => {
     if (activeSourceId === 'all') {

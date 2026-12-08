@@ -170,6 +170,8 @@ describe('importExternalCandidate pipeline', () => {
     const realHash = 'a'.repeat(32);
     h.fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       if (url === 'https://main.example.com/api/v1/books/import') {
+        const headers = init!.headers as Record<string, string>;
+        expect(headers['Idempotency-Key']).toMatch(/^[0-9a-f]{32}$/);
         const body = JSON.parse(init!.body as string) as Record<string, unknown>;
         expect(body['expectedHash']).toBeUndefined();
         expect(body['url']).toBe('https://ext.example.com/api/v1/books/fake-id-1/file');
@@ -451,6 +453,8 @@ describe('importExternalCandidate pipeline', () => {
     const realHash = 'e'.repeat(32);
     h.fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       if (url === 'https://main.example.com/api/v1/books/import') {
+        const headers = init!.headers as Record<string, string>;
+        expect(headers['Idempotency-Key']).toMatch(/^[0-9a-f]{32}$/);
         const body = JSON.parse(init!.body as string) as Record<string, unknown>;
         expect(body['url']).toBe('https://cdn.other.example/books/book-1.epub');
         expect(body['headers']).toBeUndefined();
@@ -539,5 +543,125 @@ describe('importExternalCandidate pipeline', () => {
         (c) => c[0] === 'https://manybooks.net/book/12345/download?format=epub',
       ),
     ).toBe(true);
+  });
+
+  test('enforces remote=bookroom and clears downloadedAt on ingestFile failure during client-upload fallback (CLI-SEARCH-012/016/017)', async () => {
+    h.isTauri = true;
+    const realHash = '9'.repeat(32);
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const seenKeys: string[] = [];
+
+    h.fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      if (url === 'https://main.example.com/api/v1/books/import') {
+        if (headers['Idempotency-Key']) seenKeys.push(headers['Idempotency-Key']);
+        return new Response(JSON.stringify({ detail: 'fallback' }), { status: 404 });
+      }
+      if (url === 'https://main.example.com/api/v1/books' && init?.method === 'POST') {
+        if (headers['Idempotency-Key']) seenKeys.push(headers['Idempotency-Key']);
+        return new Response(
+          JSON.stringify({
+            hash: realHash,
+            format: 'TXT',
+            size: 50,
+            title: '三体',
+            authors: ['刘慈欣'],
+            hasCover: false,
+            addedAt: '2026-01-01T00:00:00Z',
+            updatedAt: '2026-01-01T00:00:00Z',
+          }),
+          { status: 201 },
+        );
+      }
+      if (url.includes('/api/sync')) {
+        return new Response(JSON.stringify({ books: [] }), { status: 200 });
+      }
+      return new Response('ok', { status: 200 });
+    });
+
+    h.extFetchMock.mockResolvedValueOnce(
+      new Response(new Blob(['txt-content'], { type: 'text/plain' }), { status: 200 }),
+    );
+    h.ingestFile.mockRejectedValueOnce(new Error('disk full'));
+
+    const result = await importExternalCandidate({
+      candidate: makeCandidate({ hasCover: false, coverPath: undefined }),
+      appService: makeAppService(),
+      envConfig: makeEnvConfig(),
+      settings: { ...baseSettings, currentRemote: 'local' } as unknown as SystemSettings,
+    });
+
+    expect(result.via).toBe('client-upload');
+    expect(result.book.remote).toBe('bookroom');
+    expect(result.book.downloadedAt).toBeUndefined();
+    expect(seenKeys).toHaveLength(2);
+    expect(seenKeys[0]).toBe(seenKeys[1]);
+    expect(warnSpy).toHaveBeenCalled();
+    warnSpy.mockRestore();
+  });
+
+  test('resolves external BookRoom detailPath when directDownload is false (ARCH-004, SDK-WIRE-005)', async () => {
+    h.isTauri = true;
+    const realHash = '8'.repeat(32);
+
+    h.extFetchMock.mockImplementation(async (url: string) => {
+      if (url === 'https://ext.example.com/api/v1/books/fake-id-1') {
+        return new Response(
+          JSON.stringify({
+            hash: 'fake-id-1',
+            format: 'EPUB',
+            size: 1024,
+            title: '三体',
+            authors: ['刘慈欣'],
+            hasCover: false,
+            filePath: '/api/v1/books/fake-id-1/resolved.epub',
+            addedAt: '2026-01-01T00:00:00Z',
+            updatedAt: '2026-01-01T00:00:00Z',
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response('not found', { status: 404 });
+    });
+
+    h.fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === 'https://main.example.com/api/v1/books/import') {
+        const body = JSON.parse(init!.body as string) as Record<string, unknown>;
+        expect(body['url']).toBe('https://ext.example.com/api/v1/books/fake-id-1/resolved.epub');
+        return new Response(
+          JSON.stringify({
+            hash: realHash,
+            format: 'EPUB',
+            size: 1024,
+            title: '三体',
+            authors: ['刘慈欣'],
+            hasCover: false,
+            addedAt: '2026-01-01T00:00:00Z',
+            updatedAt: '2026-01-01T00:00:00Z',
+          }),
+          { status: 201 },
+        );
+      }
+      if (url.includes('/api/sync')) {
+        return new Response(JSON.stringify({ books: [] }), { status: 200 });
+      }
+      return new Response('ok', { status: 200 });
+    });
+
+    const result = await importExternalCandidate({
+      candidate: makeCandidate({
+        filePath: undefined,
+        detailPath: '/api/v1/books/fake-id-1',
+        directDownload: false,
+        hasCover: false,
+        coverPath: undefined,
+      }),
+      appService: makeAppService(),
+      envConfig: makeEnvConfig(),
+      settings: baseSettings,
+    });
+
+    expect(result.via).toBe('server-import');
+    expect(result.book.hash).toBe(realHash);
   });
 });

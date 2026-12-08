@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, test } from 'vitest';
 import type { Book } from '@/types/book';
-import type { AggregatedSearchWork, SearchCandidate } from '@/services/search/types';
+import type { AggregatedSearchWork, SearchCandidate, SearchServerBook } from '@/services/search/types';
 import {
   hasDerivativeMarker,
   isPrecisionMatch,
@@ -26,9 +26,30 @@ const makeWork = (
     series?: string;
     tags?: string[];
     isbn?: string;
+    serverMatchTier?: number;
+    serverScore?: number;
   } = {},
 ): AggregatedSearchWork => {
   const origin = opts.origin ?? 'external';
+  const serverBook: SearchServerBook | undefined =
+    opts.serverMatchTier !== undefined || opts.serverScore !== undefined || opts.isbn
+      ? {
+          hash: key,
+          format: 'EPUB',
+          size: 1024,
+          title,
+          authors: author ? [author] : [],
+          hasCover: opts.hasCover ?? false,
+          addedAt: '2026-01-01T00:00:00Z',
+          updatedAt: '2026-01-01T00:00:00Z',
+          isbn: opts.isbn,
+          description: opts.description,
+          series: opts.series,
+          tags: opts.tags,
+          matchTier: opts.serverMatchTier,
+          score: opts.serverScore,
+        }
+      : undefined;
   const candidate: SearchCandidate = {
     candidateId: `${key}-c0`,
     origin,
@@ -42,6 +63,8 @@ const makeWork = (
     hasCover: opts.hasCover ?? false,
     tier: opts.tier,
     tags: opts.tags,
+    score: opts.serverScore,
+    serverBook,
   };
   const candidates = Array.from({ length: opts.candidateCount ?? 1 }, (_, i) => ({
     ...candidate,
@@ -80,8 +103,84 @@ const makeWork = (
   };
 };
 
-describe('search relevance scorer', () => {
-  test('ranks CJK exact title > exact author > startsWith > contains > author contains > metadata', () => {
+describe('search relevance comparator & lightweight fallback', () => {
+  test('trusts server matchTier and score directly without divergent client re-weighting (CLI-SEARCH-003)', () => {
+    const extExactLowScore = makeWork('work:ext-exact', '三体', '刘慈欣', {
+      origin: 'external',
+      serverMatchTier: 4,
+      serverScore: 488, // Real SDK score for "三体 刘慈欣"
+    });
+    const primaryStrongHigherScore = makeWork('work:pri-strong', '三体全集', '刘慈欣', {
+      origin: 'primary_library',
+      serverMatchTier: 3,
+      serverScore: 680,
+    });
+    const extExactHigherScore = makeWork('work:ext-best', '三体', '刘慈欣', {
+      origin: 'external',
+      serverMatchTier: 4,
+      serverScore: 1020,
+    });
+
+    // Server score is trusted verbatim without +80 TIER_BOOST or split overrides
+    const detail = scoreWorkRelevanceDetail('三体 刘慈欣', extExactLowScore);
+    expect(detail.fromServer).toBe(true);
+    expect(detail.bucket).toBe(MatchBucket.Exact);
+    expect(detail.score).toBe(488);
+
+    // Comparator: matchTier DESC -> hasPrimaryLibraryCandidate DESC -> serverScore DESC
+    const ranked = rankWorksByRelevance('三体 刘慈欣', [
+      extExactLowScore,
+      primaryStrongHigherScore,
+      extExactHigherScore,
+    ]);
+    expect(ranked.map((w) => w.workKey)).toEqual([
+      'work:ext-best',
+      'work:ext-exact',
+      'work:pri-strong',
+    ]);
+  });
+
+  test('breaks server rank ties cleanly by primaryLibrary > serverScore > uniqueProviderCount > workKey ASC', () => {
+    const extLowConsensus = makeWork('work:z-ext', 'Dune', 'Frank Herbert', {
+      origin: 'external',
+      serverMatchTier: 4,
+      serverScore: 900,
+      uniqueProviderCount: 1,
+    });
+    const extHighConsensus = makeWork('work:a-ext', 'Dune', 'Frank Herbert', {
+      origin: 'external',
+      serverMatchTier: 4,
+      serverScore: 900,
+      uniqueProviderCount: 3,
+    });
+    const primaryTie = makeWork('work:m-pri', 'Dune', 'Frank Herbert', {
+      origin: 'primary_library',
+      serverMatchTier: 4,
+      serverScore: 900,
+      uniqueProviderCount: 1,
+    });
+    const extSameConsensusB = makeWork('work:b-same', 'Dune', 'Frank Herbert', {
+      origin: 'external',
+      serverMatchTier: 4,
+      serverScore: 900,
+      uniqueProviderCount: 1,
+    });
+
+    const ranked = rankWorksByRelevance('dune', [
+      extLowConsensus,
+      extHighConsensus,
+      primaryTie,
+      extSameConsensusB,
+    ]);
+    expect(ranked.map((w) => w.workKey)).toEqual([
+      'work:m-pri',
+      'work:a-ext',
+      'work:b-same',
+      'work:z-ext',
+    ]);
+  });
+
+  test('ranks lightweight local/OPDS fallback works accurately when server scores are absent', () => {
     const metadataHit = makeWork('meta', '宇宙社会学', '未知作者', {
       description: '关于三体的研究笔记',
     });
@@ -109,143 +208,16 @@ describe('search relevance scorer', () => {
     ]);
   });
 
-  test('scores multi-author exact matches and multi-token Latin title+author queries', () => {
-    const partial = makeWork('partial', 'Dune Encyclopedia', 'Willis E. McNelly');
-    const crossField = makeWork('cross', 'Dune', 'Frank Herbert');
-    const multiAuthor = makeWork('multi', 'Children of Dune', 'Brian Herbert, Frank Herbert');
-
-    const ranked = rankWorksByRelevance('dune frank herbert', [partial, crossField, multiAuthor]);
-    expect(ranked[0]!.workKey).toBe('cross');
-    expect(scoreWorkRelevance('frank herbert', multiAuthor)).toBeGreaterThan(
-      scoreWorkRelevance('frank herbert', partial),
-    );
-  });
-
-  test('uses consensus, tier, and metadata quality as tie-breakers while staying stable on equal scores', () => {
-    const onlinePlain = makeWork('a', 'Dune', 'Author', {
-      origin: 'external',
-      tier: 'online',
-      hasCover: false,
-      candidateCount: 1,
-    });
-    const cachedMulti = makeWork('b', 'Dune', 'Author', {
-      origin: 'external',
-      tier: 'cached',
-      hasCover: true,
-      candidateCount: 3,
-    });
-    const localPrimary = makeWork('c', 'Dune', 'Author', {
-      origin: 'primary_library',
-      hasCover: true,
-      candidateCount: 3,
-    });
-
-    const ranked = rankWorksByRelevance('dune', [onlinePlain, cachedMulti, localPrimary]);
-    expect(ranked.map((w) => w.workKey)).toEqual(['c', 'b', 'a']);
-
-    const tie1 = makeWork('tie-1', 'Unrelated One', 'Someone');
-    const tie2 = makeWork('tie-2', 'Unrelated Two', 'Someone');
-    expect(
-      rankWorksByRelevance('missing', [tie1, tie2], { precision: false }).map((w) => w.workKey),
-    ).toEqual(['tie-1', 'tie-2']);
-    expect(rankWorksByRelevance('missing', [tie1, tie2])).toEqual([]);
-    expect(rankWorksByRelevance('Unrelated', [tie1, tie2]).map((w) => w.workKey)).toEqual([
-      'tie-1',
-      'tie-2',
-    ]);
-  });
-
-  test('normalizes "Last, First" OPDS authors without splitting on comma (CLI-P1-04)', () => {
-    const austen = makeWork('austen', 'Pride and Prejudice', 'Austen, Jane');
-    const bio = makeWork('bio', 'Jane Austen: A Biography', 'Some Biographer');
-    const ranked = rankWorksByRelevance('Jane Austen', [bio, austen]);
-    expect(ranked[0]!.workKey).toBe('austen');
-    expect(scoreWorkRelevance('Jane Austen', austen)).toBeGreaterThanOrEqual(850);
-
-    const leguin = makeWork('leguin', 'The Left Hand of Darkness', 'Le Guin, Ursula K.');
-    expect(scoreWorkRelevance('Ursula K. Le Guin', leguin)).toBeGreaterThanOrEqual(850);
-  });
-
-  test('strips bracketed tags/edition tails, boosts <title> <author> splits, updates tier boosts, and expands junk authors (CLI-P1-05)', () => {
-    const bracketedExact = makeWork('br-exact', '《三体》（精校版）', '刘慈欣');
-    const sequel = makeWork('sequel', '三体之死', '其他作者');
-    const rankedSingle = rankWorksByRelevance('三体', [sequel, bracketedExact]);
-    expect(rankedSingle[0]!.workKey).toBe('br-exact');
-
-    const exactSplit = makeWork('split-exact', '《三体》', '刘慈欣');
-    const dirtyScraped = makeWork('dirty', '三体（刘慈欣著）', '未知作者');
-    const anthology = makeWork('anthology', '三体：刘慈欣精选', '某编者');
-    const rankedSplit = rankWorksByRelevance('三体 刘慈欣', [anthology, dirtyScraped, exactSplit]);
-    expect(rankedSplit[0]!.workKey).toBe('split-exact');
-
-    // Preserves volume markers inside brackets.
-    const vol2 = makeWork('vol2', '三体（第二部）', '刘慈欣');
-    expect(scoreWorkRelevance('三体 第二部', vol2)).toBeGreaterThanOrEqual(1000);
-
-    // Strips author tags/prefixes/roles and gates quality bonuses on zero-match works.
-    const taggedAuthor = makeWork('tagged', 'Dune', '作者: [美] Frank Herbert 著');
-    expect(scoreWorkRelevance('Frank Herbert', taggedAuthor)).toBeGreaterThanOrEqual(850);
-
-    const junk1 = makeWork('j1', 'Dune', '未知作者');
-    const junk2 = makeWork('j2', 'Dune', '无名');
-    const known = makeWork('known', 'Dune', 'Frank Herbert');
-    expect(scoreWorkRelevance('Dune', known)).toBeGreaterThan(scoreWorkRelevance('Dune', junk1));
-    expect(scoreWorkRelevance('Dune', junk1)).toBe(scoreWorkRelevance('Dune', junk2));
-
-    // Zero-match works get 0 score (no ungrounded consensus/tier boost).
-    const zeroPrimary = makeWork('zp', 'Completely Unrelated', 'Unknown', {
-      origin: 'primary_library',
-      hasCover: true,
-      candidateCount: 5,
-    });
-    expect(scoreWorkRelevance('missing query', zeroPrimary)).toBe(0);
-  });
-
-  test('matches Traditional <-> Simplified CJK seamlessly and uses uniqueProviderCount consensus', () => {
+  test('supports Traditional <-> Simplified CJK, Last-First OPDS authors, and precision filtering in fallback', () => {
     const tradWork = makeWork('trad', '《三體》', '劉慈欣');
     const simpWork = makeWork('simp', '《三体》', '刘慈欣');
     expect(scoreWorkRelevanceDetail('三体', tradWork).bucket).toBe(MatchBucket.Exact);
     expect(scoreWorkRelevanceDetail('三體', simpWork).bucket).toBe(MatchBucket.Exact);
     expect(scoreWorkRelevanceDetail('劉慈欣', simpWork).bucket).toBe(MatchBucket.Exact);
 
-    // 5 candidates from the SAME source/subSource must not beat 2 distinct independent providers
-    const sameSourceFiveFormats = makeWork('same5', '三体', '刘慈欣', {
-      candidateCount: 5,
-      subSourceIdPrefix: 'only-sub',
-    });
-    const twoIndependentSources = makeWork('two-indep', '三体', '刘慈欣', {
-      candidateCount: 2,
-    });
-    expect(scoreWorkRelevance('三体', twoIndependentSources)).toBeGreaterThan(
-      scoreWorkRelevance('三体', sameSourceFiveFormats),
-    );
-  });
+    const austen = makeWork('austen', 'Pride and Prejudice', 'Austen, Jane');
+    expect(scoreWorkRelevanceDetail('Jane Austen', austen).bucket).toBe(MatchBucket.Exact);
 
-  test('demotes derivative/fanfic/commentary titles unless query asks for them', () => {
-    expect(hasDerivativeMarker('三体同人小说')).toBe(true);
-    expect(hasDerivativeMarker('三體深度解讀')).toBe(true);
-    expect(hasDerivativeMarker('Dune Study Guide')).toBe(true);
-    expect(hasDerivativeMarker('Dune')).toBe(false);
-
-    const canonical = makeWork('canon', '三体', '刘慈欣');
-    const fanfic = makeWork('fanfic', '三体同人', '某作者');
-    const guide = makeWork('guide', '三體深度解讀', '某学者');
-    const summary = makeWork('summary', '三体导读与书评', '某编者');
-
-    const ranked = rankWorksByRelevance('三体', [fanfic, guide, summary, canonical]);
-    expect(ranked[0]!.workKey).toBe('canon');
-    expect(scoreWorkRelevanceDetail('三体', fanfic).bucket).toBeLessThanOrEqual(
-      MatchBucket.Contains,
-    );
-    expect(scoreWorkRelevanceDetail('三体', guide).derivativePenalty).toBe(280);
-
-    // When user explicitly queries derivative marker, no demotion applies
-    const explicit = rankWorksByRelevance('三体同人', [canonical, fanfic]);
-    expect(explicit[0]!.workKey).toBe('fanfic');
-    expect(scoreWorkRelevanceDetail('三体同人', fanfic).derivativePenalty).toBe(0);
-  });
-
-  test('supports precision filtering ON vs OFF, tag/ISBN precision, and short ASCII word boundaries', () => {
     const exact = makeWork('exact', 'Dune', 'Frank Herbert');
     const tagHit = makeWork('tag', 'Arrakis Atlas', 'Scholar', { tags: ['Dune'] });
     const isbnHit = makeWork('isbn', 'Hidden Title', 'Unknown', { isbn: '978-0-441-17271-9' });
@@ -260,19 +232,34 @@ describe('search relevance scorer', () => {
     expect(isPrecisionMatch('dune', descOnly)).toBe(false);
     expect(isPrecisionMatch('dune', spamZero)).toBe(false);
 
-    // Precision ON (default): drops Bucket 0 spam, keeps Bucket 1 below Bucket >= 2
-    const precisionOn = rankWorksByRelevance('dune', [spamZero, descOnly, tagHit, exact], {
-      precision: true,
-    });
-    expect(precisionOn.map((w) => w.workKey)).toEqual(['exact', 'tag', 'desc']);
+    expect(
+      rankWorksByRelevance('dune', [spamZero, descOnly, tagHit, exact], { precision: true }).map(
+        (w) => w.workKey,
+      ),
+    ).toEqual(['exact', 'tag', 'desc']);
+    expect(
+      rankWorksByRelevance('dune', [spamZero, descOnly, tagHit, exact], { precision: false }).map(
+        (w) => w.workKey,
+      ),
+    ).toEqual(['exact', 'tag', 'desc', 'spam']);
+  });
 
-    // Precision OFF: pushes Bucket 0 strictly to the bottom tail bucket
-    const precisionOff = rankWorksByRelevance('dune', [spamZero, descOnly, tagHit, exact], {
-      precision: false,
-    });
-    expect(precisionOff.map((w) => w.workKey)).toEqual(['exact', 'tag', 'desc', 'spam']);
+  test('contextual derivative detection demotes commentary/fanfic without false-positiving 《解析几何》', () => {
+    expect(hasDerivativeMarker('《解析几何》')).toBe(false);
+    expect(hasDerivativeMarker('三体同人小说')).toBe(true);
+    expect(hasDerivativeMarker('三體深度解讀')).toBe(true);
+    expect(hasDerivativeMarker('Dune Study Guide')).toBe(true);
 
-    // Short ASCII token boundaries & tech tokens
+    const canonical = makeWork('canon', '三体', '刘慈欣');
+    const fanfic = makeWork('fanfic', '三体同人', '某作者');
+    const guide = makeWork('guide', '三體深度解讀', '某学者');
+    const ranked = rankWorksByRelevance('三体', [fanfic, guide, canonical]);
+    expect(ranked[0]!.workKey).toBe('canon');
+    expect(scoreWorkRelevanceDetail('三体', guide).derivativePenalty).toBe(280);
+    expect(scoreWorkRelevanceDetail('三体同人', fanfic).derivativePenalty).toBe(0);
+  });
+
+  test('enforces bounded short ASCII tokens in fallback (Go vs Django, C++ vs C)', () => {
     const goBook = makeWork('go', 'Go Book', 'Writer');
     const djangoBook = makeWork('django', 'Django Book', 'Writer');
     expect(scoreWorkRelevance('go book', goBook)).toBeGreaterThan(

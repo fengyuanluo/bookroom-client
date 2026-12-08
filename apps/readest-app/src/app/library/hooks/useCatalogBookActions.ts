@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   fetchServerSyncBook,
   hydrateServerBook,
@@ -50,6 +50,17 @@ export const useCatalogBookActions = ({
   const [shelfBook, setShelfBook] = useState<Book | null>(null);
   const pendingExternalImportRef = useRef<SearchCandidate | null>(null);
   const detailModalSessionRef = useRef(0);
+  const shelfImportControllersRef = useRef<Set<AbortController>>(new Set());
+
+  useEffect(() => {
+    const controllers = shelfImportControllersRef.current;
+    return () => {
+      for (const ctrl of controllers) {
+        ctrl.abort();
+      }
+      controllers.clear();
+    };
+  }, []);
 
   const getImportErrorText = useCallback(
     (err: unknown) =>
@@ -165,6 +176,8 @@ export const useCatalogBookActions = ({
       pendingExternalImportRef.current = null;
 
       if (pendingCandidate && appService) {
+        const controller = new AbortController();
+        shelfImportControllersRef.current.add(controller);
         eventDispatcher.dispatch('toast', {
           type: 'info',
           timeout: 2000,
@@ -177,8 +190,10 @@ export const useCatalogBookActions = ({
           settings: useSettingsStore.getState().settings,
           shelfName: shelfName || undefined,
           groupId: group?.id,
+          signal: controller.signal,
         })
           .then((result) => {
+            if (controller.signal.aborted) return;
             eventDispatcher.dispatch('toast', {
               type: 'success',
               timeout: 2500,
@@ -188,11 +203,15 @@ export const useCatalogBookActions = ({
             });
           })
           .catch((err) => {
+            if (controller.signal.aborted) return;
             eventDispatcher.dispatch('toast', {
               type: 'error',
               timeout: 4000,
               message: getImportErrorText(err),
             });
+          })
+          .finally(() => {
+            shelfImportControllersRef.current.delete(controller);
           });
         return;
       }
