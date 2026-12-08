@@ -644,7 +644,7 @@ export function createExternalBookFromCandidate(
     title: candidate.title,
     author,
     tags: candidate.tags ?? serverBook?.tags ?? [],
-    coverHash: null,
+    coverHash: candidate.coverHash ?? serverBook?.coverHash ?? null,
     createdAt: Number.isFinite(addedAtMs) ? addedAtMs : 0,
     updatedAt: Number.isFinite(updatedAtMs) ? updatedAtMs : 0,
     metadata,
@@ -654,7 +654,8 @@ export function createExternalBookFromCandidate(
   markSyntheticServerBook(book);
   registerBookSourceMeta(book, {
     sourceId: source.id,
-    hasCover: candidate.hasCover,
+    hasCover: candidate.hasCover || Boolean(book.coverHash),
+    coverHash: book.coverHash ?? null,
     size: candidate.size ?? null,
   });
   setSearchBookRuntimeData(book, {
@@ -811,7 +812,8 @@ export function serverBookToCandidates(
       coverPath: primaryCoverPath,
       detailPath: primaryDetailPath,
       detailUrl: primaryDetailPath,
-      hasCover: Boolean(item.hasCover || primaryCoverPath),
+      hasCover: Boolean(item.hasCover || item.coverHash || primaryCoverPath),
+      coverHash: item.coverHash ?? undefined,
       directDownload: primaryDirectDownload,
       tier: item.tier,
       cached: item.cached,
@@ -877,6 +879,7 @@ export function localBookToCandidate(book: Book): SearchCandidate {
     title: book.title,
     authors: book.author ? [book.author] : [],
     hasCover: Boolean(book.coverHash || book.coverImageUrl || book.metadata?.coverImageUrl),
+    coverHash: book.coverHash ?? undefined,
     localBook: book,
     metadata: book.metadata,
     tags: book.tags,
@@ -1148,7 +1151,8 @@ const attachWorkRuntimeMetadata = (
         primaryCandidate.origin === 'primary_server'
           ? PRIMARY_SOURCE_ID
           : primaryCandidate.topSourceId,
-      hasCover: primaryCandidate.hasCover,
+      hasCover: primaryCandidate.hasCover || Boolean(displayBook.coverHash),
+      coverHash: displayBook.coverHash ?? primaryCandidate.coverHash ?? null,
       size: primaryCandidate.size ?? null,
     });
   }

@@ -6,6 +6,7 @@ import type { Book, BookFormat, ReadingStatus } from '@/types/book';
 import type { DBBook } from '@/types/records';
 import { EXTS, type BookMetadata } from '@/libs/document';
 import { getBaseUrl } from '@/services/environment';
+import { createCoverQueue, type CoverFetchPriority } from '@/services/bookroom/coverQueue';
 import * as bookroomSession from '@/services/bookroom/session';
 import type {
   Book as ContractBook,
@@ -53,6 +54,7 @@ const VALID_READING_STATUSES = new Set<ReadingStatus>([
 const syntheticServerBooks = new WeakSet<Book>();
 const bookSourceIdMap = new WeakMap<Book, string>();
 const serverCoverAvailability = new Map<string, boolean>();
+const serverCoverHashes = new Map<string, string>();
 const serverBookSizes = new Map<string, number>();
 const MAX_COVER_META_ENTRIES = 10_000;
 
@@ -62,10 +64,78 @@ interface InFlightCoverEntry {
   subscribers: number;
 }
 
-const SERVER_COVER_CACHE_MAX = 200;
-const serverCoverCache = new Map<string, string>();
+interface CachedCoverEntry {
+  url: string;
+  coverHash: string | null;
+  width: number;
+}
+
+export const DEFAULT_THUMBNAIL_COVER_WIDTH = 320;
+export const SERVER_COVER_CACHE_MAX = 2_000;
+export const COVER_CACHE_STORAGE_NAME = 'readest-covers-v1';
+const MAX_PRIMARY_COVER_CONCURRENCY = 6;
+
+const serverCoverCache = new Map<string, CachedCoverEntry>();
 const serverCoverInFlight = new Map<string, InFlightCoverEntry>();
+const primaryCoverQueue = createCoverQueue(MAX_PRIMARY_COVER_CONCURRENCY);
 let coverCacheEpoch = 0;
+
+if (typeof bookroomSession.onAccountReset === 'function') {
+  bookroomSession.onAccountReset(() => {
+    clearServerBookCoverCache();
+  });
+}
+
+const getCoverAccountScope = (): string => {
+  const session = bookroomSession.getSession?.();
+  const userScope = session?.user?.id || 'anon';
+  const base = getBaseUrl() || 'local';
+  return `${userScope}@${base}`;
+};
+
+const buildCoverCacheStorageUrl = (
+  hash: string,
+  sourceId: string,
+  coverHash: string | null,
+  width: number,
+  accountScope = getCoverAccountScope(),
+): string =>
+  `https://cover-cache.local/${encodeURIComponent(accountScope)}/${encodeURIComponent(sourceId)}/${encodeURIComponent(hash)}?v=${encodeURIComponent(coverHash ?? '0')}&w=${width}`;
+
+const readCoverFromCacheStorage = async (cacheUrl: string): Promise<Blob | null> => {
+  if (typeof caches === 'undefined') return null;
+  try {
+    const cache = await caches.open(COVER_CACHE_STORAGE_NAME);
+    const hit = await cache.match(cacheUrl);
+    if (!hit || !hit.ok) return null;
+    const blob = await hit.blob();
+    return blob.size > 0 ? blob : null;
+  } catch {
+    return null;
+  }
+};
+
+const writeCoverToCacheStorage = async (
+  cacheUrl: string,
+  blob: Blob,
+  epoch: number,
+): Promise<void> => {
+  if (typeof caches === 'undefined' || !blob.size || epoch !== coverCacheEpoch) return;
+  try {
+    const cache = await caches.open(COVER_CACHE_STORAGE_NAME);
+    const headers = new Headers({
+      'Content-Type': blob.type || 'image/jpeg',
+      'Cache-Control': 'private, max-age=31536000, immutable',
+    });
+    await cache.put(cacheUrl, new Response(blob, { status: 200, headers }));
+    // Bound CacheStorage size to SERVER_COVER_CACHE_MAX (2,000 entries LRU/FIFO)
+    const keys = await cache.keys();
+    if (keys.length > SERVER_COVER_CACHE_MAX) {
+      const excess = keys.slice(0, keys.length - SERVER_COVER_CACHE_MAX);
+      await Promise.all(excess.map((req) => cache.delete(req)));
+    }
+  } catch {}
+};
 
 export function makeSourceCacheKey(hash: string, sourceId = PRIMARY_SOURCE_ID): string {
   return `${sourceId}:${hash}`;
@@ -81,7 +151,7 @@ export function setBookRuntimeSourceId(book: Book, sourceId: string): void {
 
 export function registerBookSourceMeta(
   book: Book,
-  opts: { sourceId: string; hasCover?: boolean; size?: number | null },
+  opts: { sourceId: string; hasCover?: boolean; coverHash?: string | null; size?: number | null },
 ): void {
   bookSourceIdMap.set(book, opts.sourceId);
   const key = makeSourceCacheKey(book.hash, opts.sourceId);
@@ -90,6 +160,13 @@ export function registerBookSourceMeta(
       serverCoverAvailability.clear();
     }
     serverCoverAvailability.set(key, Boolean(opts.hasCover));
+  }
+  const resolvedCoverHash = opts.coverHash ?? book.coverHash ?? null;
+  if (resolvedCoverHash) {
+    if (serverCoverHashes.size >= MAX_COVER_META_ENTRIES) {
+      serverCoverHashes.clear();
+    }
+    serverCoverHashes.set(key, resolvedCoverHash);
   }
   if (typeof opts.size === 'number' && Number.isFinite(opts.size) && opts.size > 0) {
     if (serverBookSizes.size >= MAX_COVER_META_ENTRIES) {
@@ -114,11 +191,15 @@ export function markSyntheticServerBook(book: Book): void {
 export function hasServerBookCover(book: Book): boolean {
   const explicitSourceId = bookSourceIdMap.get(book);
   if (explicitSourceId) {
-    return serverCoverAvailability.get(makeSourceCacheKey(book.hash, explicitSourceId)) === true;
+    return (
+      serverCoverAvailability.get(makeSourceCacheKey(book.hash, explicitSourceId)) === true ||
+      Boolean(book.coverHash)
+    );
   }
   return (
     (book.remote ?? 'local') === 'bookroom' &&
-    serverCoverAvailability.get(makeSourceCacheKey(book.hash, PRIMARY_SOURCE_ID)) === true
+    (serverCoverAvailability.get(makeSourceCacheKey(book.hash, PRIMARY_SOURCE_ID)) === true ||
+      Boolean(book.coverHash))
   );
 }
 
@@ -134,14 +215,22 @@ export function getServerBookSize(book: Book): number | null {
 export function getCachedServerBookCoverUrl(
   hash: string,
   sourceId = PRIMARY_SOURCE_ID,
+  expectedCoverHash?: string | null,
+  expectedWidth?: number,
 ): string | null {
   const key = makeSourceCacheKey(hash, sourceId);
   const cached = serverCoverCache.get(key);
   if (!cached) return null;
+  if (expectedCoverHash !== undefined && expectedCoverHash !== cached.coverHash) {
+    return null;
+  }
+  if (expectedWidth !== undefined && cached.width !== expectedWidth && cached.width !== 0) {
+    return null;
+  }
   // Refresh LRU order.
   serverCoverCache.delete(key);
   serverCoverCache.set(key, cached);
-  return cached;
+  return cached.url;
 }
 
 export function storeServerBookCoverBlob(
@@ -149,6 +238,7 @@ export function storeServerBookCoverBlob(
   blob: Blob,
   sourceId = PRIMARY_SOURCE_ID,
   epoch = coverCacheEpoch,
+  meta?: { coverHash?: string | null; width?: number },
 ): string | null {
   if (!blob.size || epoch !== coverCacheEpoch) return null;
   const url = URL.createObjectURL(blob);
@@ -158,21 +248,25 @@ export function storeServerBookCoverBlob(
   }
   const key = makeSourceCacheKey(hash, sourceId);
   const prev = serverCoverCache.get(key);
-  if (prev && prev !== url) {
+  if (prev && prev.url !== url) {
     try {
-      URL.revokeObjectURL(prev);
+      URL.revokeObjectURL(prev.url);
     } catch {}
   }
   serverCoverCache.delete(key);
-  serverCoverCache.set(key, url);
+  serverCoverCache.set(key, {
+    url,
+    coverHash: meta?.coverHash ?? null,
+    width: meta?.width ?? DEFAULT_THUMBNAIL_COVER_WIDTH,
+  });
   while (serverCoverCache.size > SERVER_COVER_CACHE_MAX) {
     const oldest = serverCoverCache.keys().next().value;
     if (oldest === undefined) break;
-    const oldestUrl = serverCoverCache.get(oldest);
+    const oldestEntry = serverCoverCache.get(oldest);
     serverCoverCache.delete(oldest);
-    if (oldestUrl) {
+    if (oldestEntry) {
       try {
-        URL.revokeObjectURL(oldestUrl);
+        URL.revokeObjectURL(oldestEntry.url);
       } catch {}
     }
   }
@@ -246,36 +340,76 @@ export function getOrCreateInFlightCoverFetch(
   });
 }
 
+export interface FetchServerCoverOptions {
+  coverHash?: string | null;
+  width?: number;
+  priority?: CoverFetchPriority;
+}
+
 /**
  * Fetch a BookRoom book cover using Bearer auth and return a cached Blob URL.
- * Deduplicates concurrent requests per `${sourceId}:${hash}` and bounds cache
- * size with LRU eviction so Blob URLs never leak unboundedly.
+ * - Uses `?v=<coverHash>&w=320` immutable thumbnail cache-busting when available.
+ * - Checks RAM LRU (2,000 cap) -> per-account `CacheStorage` (`readest-covers-v1`, 2,000 cap)
+ *   -> 6-slot abortable priority fetch queue.
  */
 export async function fetchServerBookCoverUrl(
   hash: string,
   sourceId = PRIMARY_SOURCE_ID,
   signal?: AbortSignal,
+  opts?: FetchServerCoverOptions,
 ): Promise<string | null> {
-  const existing = getCachedServerBookCoverUrl(hash, sourceId);
+  const metaKey = makeSourceCacheKey(hash, sourceId);
+  const coverHash =
+    opts?.coverHash !== undefined ? opts.coverHash : (serverCoverHashes.get(metaKey) ?? null);
+  const width = opts?.width ?? DEFAULT_THUMBNAIL_COVER_WIDTH;
+  const existing = getCachedServerBookCoverUrl(hash, sourceId, coverHash, width);
   if (existing) return existing;
 
   const epoch = coverCacheEpoch;
+  const accountScope = getCoverAccountScope();
+  const cacheStorageUrl = buildCoverCacheStorageUrl(hash, sourceId, coverHash, width, accountScope);
+
   return getOrCreateInFlightCoverFetch(
     hash,
     sourceId,
     async (sharedSignal) => {
-      const base = getBaseUrl();
-      const token = await bookroomSession.getValidAccessToken();
-      if (!base || !token || sharedSignal.aborted) return null;
+      if (coverHash) {
+        const cachedBlob = await readCoverFromCacheStorage(cacheStorageUrl);
+        if (cachedBlob && !sharedSignal.aborted) {
+          return storeServerBookCoverBlob(hash, cachedBlob, sourceId, epoch, { coverHash, width });
+        }
+      }
 
-      const response = await fetch(`${base}/api/v1/books/${encodeURIComponent(hash)}/cover`, {
-        method: 'GET',
-        headers: { Authorization: `Bearer ${token}` },
-        signal: sharedSignal,
-      });
-      if (!response.ok) return null;
-      const blob = await response.blob();
-      return storeServerBookCoverBlob(hash, blob, sourceId, epoch);
+      return primaryCoverQueue
+        .enqueue(
+          sourceId,
+          sharedSignal,
+          async () => {
+            const base = getBaseUrl();
+            const token = await bookroomSession.getValidAccessToken();
+            if (!base || !token || sharedSignal.aborted) return null;
+
+            const qs = new URLSearchParams();
+            if (coverHash) qs.set('v', coverHash);
+            if (width > 0) qs.set('w', String(width));
+            const query = qs.toString();
+            const url = `${base}/api/v1/books/${encodeURIComponent(hash)}/cover${query ? `?${query}` : ''}`;
+
+            const response = await fetch(url, {
+              method: 'GET',
+              headers: { Authorization: `Bearer ${token}` },
+              signal: sharedSignal,
+            });
+            if (!response.ok) return null;
+            const blob = await response.blob();
+            if (blob.size > 0 && coverHash) {
+              void writeCoverToCacheStorage(cacheStorageUrl, blob, epoch);
+            }
+            return storeServerBookCoverBlob(hash, blob, sourceId, epoch, { coverHash, width });
+          },
+          opts?.priority ?? 'normal',
+        )
+        .catch(() => null);
     },
     signal,
   );
@@ -284,9 +418,10 @@ export async function fetchServerBookCoverUrl(
 /** Revoke and drop all cached server book cover Blob URLs (e.g. on logout). */
 export function clearServerBookCoverCache(): void {
   coverCacheEpoch += 1;
-  for (const url of serverCoverCache.values()) {
+  primaryCoverQueue.clearPending();
+  for (const entry of serverCoverCache.values()) {
     try {
-      URL.revokeObjectURL(url);
+      URL.revokeObjectURL(entry.url);
     } catch {}
   }
   serverCoverCache.clear();
@@ -295,6 +430,7 @@ export function clearServerBookCoverCache(): void {
   }
   serverCoverInFlight.clear();
   serverCoverAvailability.clear();
+  serverCoverHashes.clear();
   serverBookSizes.clear();
 }
 
@@ -458,7 +594,9 @@ export async function fetchRecommendedSearchSources(
     const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
     throw new Error(problem?.detail || response.statusText);
   }
-  const data = (await response.json().catch(() => null)) as Partial<RecommendedSearchSourceList> | null;
+  const data = (await response
+    .json()
+    .catch(() => null)) as Partial<RecommendedSearchSourceList> | null;
   return Array.isArray(data?.items) ? data.items : [];
 }
 
@@ -847,7 +985,7 @@ export function serverBookToBook(item: ServerBook): Book {
     remote: 'bookroom',
     groupName: shelf,
     groupId: shelf ? md5Fingerprint(shelf) : undefined,
-    coverHash: null,
+    coverHash: item.coverHash || null,
     uploadedAt: Date.now(),
     syncedAt: Date.now(),
     createdAt: Number.isFinite(addedAtMs) ? addedAtMs : 0,
@@ -862,7 +1000,8 @@ export function serverBookToBook(item: ServerBook): Book {
   syntheticServerBooks.add(book);
   registerBookSourceMeta(book, {
     sourceId: PRIMARY_SOURCE_ID,
-    hasCover: item.hasCover,
+    hasCover: item.hasCover || Boolean(item.coverHash),
+    coverHash: item.coverHash ?? null,
     size: item.size,
   });
 

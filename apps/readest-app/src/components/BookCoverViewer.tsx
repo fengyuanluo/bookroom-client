@@ -47,7 +47,7 @@ export const useBookCoverViewer = (book: Book) => {
     let coverUrl = hideCovers ? null : book.metadata?.coverImageUrl || book.coverImageUrl;
     if (!coverUrl && !hideCovers && hasServerBookCover(book)) {
       const sourceId = getBookRuntimeSourceId(book);
-      coverUrl = getCachedServerBookCoverUrl(book.hash, sourceId);
+      coverUrl = getCachedServerBookCoverUrl(book.hash, sourceId, book.coverHash ?? undefined, 0);
       if (!coverUrl) {
         const externalRef = getBookExternalCoverRef(book);
         coverUrl = externalRef
@@ -55,7 +55,11 @@ export const useBookCoverViewer = (book: Book) => {
               cacheKeyId: book.hash,
               coverPath: externalRef.coverPath,
             })
-          : await fetchServerBookCoverUrl(book.hash, sourceId);
+          : await fetchServerBookCoverUrl(book.hash, sourceId, undefined, {
+              coverHash: book.coverHash ?? null,
+              width: 0,
+              priority: 'high',
+            });
       }
     }
     if (!coverUrl) return;

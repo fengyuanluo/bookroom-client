@@ -7,6 +7,7 @@ import { formatAuthors, formatTitle } from '@/utils/book';
 import { getFallbackCoverColor } from '@/utils/cover';
 import { getInitializedAppService } from '@/services/environment';
 import {
+  DEFAULT_THUMBNAIL_COVER_WIDTH,
   fetchServerBookCoverUrl,
   getBookRuntimeSourceId,
   getCachedServerBookCoverUrl,
@@ -69,14 +70,26 @@ const BookCover: React.FC<BookCoverProps> = memo<BookCoverProps>(
       !book.coverImageUrl &&
       hasServerBookCover(book);
     const [serverCoverUrl, setServerCoverUrl] = useState<string | null>(() =>
-      needsServerCover ? getCachedServerBookCoverUrl(book.hash, sourceId) : null,
+      needsServerCover
+        ? getCachedServerBookCoverUrl(
+            book.hash,
+            sourceId,
+            book.coverHash ?? undefined,
+            DEFAULT_THUMBNAIL_COVER_WIDTH,
+          )
+        : null,
     );
     useEffect(() => {
       if (!needsServerCover) {
         setServerCoverUrl(null);
         return;
       }
-      const cached = getCachedServerBookCoverUrl(book.hash, sourceId);
+      const cached = getCachedServerBookCoverUrl(
+        book.hash,
+        sourceId,
+        book.coverHash ?? undefined,
+        DEFAULT_THUMBNAIL_COVER_WIDTH,
+      );
       if (cached) {
         setServerCoverUrl(cached);
         return;
@@ -89,7 +102,11 @@ const BookCover: React.FC<BookCoverProps> = memo<BookCoverProps>(
             coverPath: externalCoverRef.coverPath,
             signal: controller.signal,
           })
-        : fetchServerBookCoverUrl(book.hash, sourceId);
+        : fetchServerBookCoverUrl(book.hash, sourceId, controller.signal, {
+            coverHash: book.coverHash ?? null,
+            width: DEFAULT_THUMBNAIL_COVER_WIDTH,
+            priority: isPreview ? 'low' : 'high',
+          });
       void promise.then((url) => {
         if (!cancelled && !controller.signal.aborted) setServerCoverUrl(url);
       });
@@ -97,7 +114,7 @@ const BookCover: React.FC<BookCoverProps> = memo<BookCoverProps>(
         cancelled = true;
         controller.abort();
       };
-    }, [needsServerCover, book.hash, sourceId, externalCoverRef]);
+    }, [needsServerCover, book.hash, book.coverHash, sourceId, externalCoverRef, isPreview]);
     const coverImageUrl =
       metadataCoverImageUrl || usableThumbnail || book.coverImageUrl || serverCoverUrl || null;
     const displayCoverUrl = hideCovers ? null : coverImageUrl;

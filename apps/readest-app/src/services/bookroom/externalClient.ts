@@ -12,6 +12,7 @@ import {
   POPULAR_OPDS_SOURCE_ID,
 } from '@/services/opds/popularCatalogs';
 import type { OPDSCatalog } from '@/types/opds';
+import { createCoverQueue } from '@/services/bookroom/coverQueue';
 import {
   getCoverCacheEpoch,
   getOrCreateInFlightCoverFetch,
@@ -75,100 +76,14 @@ export const clearExternalCoverNegativeCache = (): void => {
   negativeCoverCache.clear();
 };
 
-interface CoverQueueItem {
-  signal?: AbortSignal;
-  run: () => Promise<void>;
-  reject: (err: unknown) => void;
-}
-
-interface SourceCoverQueueState {
-  active: number;
-  pending: CoverQueueItem[];
-}
-
-const coverQueues = new Map<string, SourceCoverQueueState>();
-
-const getQueue = (sourceId: string): SourceCoverQueueState => {
-  let q = coverQueues.get(sourceId);
-  if (!q) {
-    q = { active: 0, pending: [] };
-    coverQueues.set(sourceId, q);
-  }
-  return q;
-};
-
-const pumpCoverQueue = (sourceId: string): void => {
-  const q = coverQueues.get(sourceId);
-  if (!q) return;
-  while (q.active < MAX_COVER_CONCURRENCY_PER_SOURCE && q.pending.length > 0) {
-    const next = q.pending.shift()!;
-    if (next.signal?.aborted) {
-      next.reject(new DOMException('Aborted', 'AbortError'));
-      continue;
-    }
-    q.active += 1;
-    void next.run().finally(() => {
-      q.active -= 1;
-      if (q.active === 0 && q.pending.length === 0) {
-        coverQueues.delete(sourceId);
-      } else {
-        pumpCoverQueue(sourceId);
-      }
-    });
-  }
-};
+const externalCoverQueue = createCoverQueue(MAX_COVER_CONCURRENCY_PER_SOURCE);
 
 export function enqueueExternalCoverTask<T>(
   sourceId: string,
   signal: AbortSignal | undefined,
   task: () => Promise<T>,
 ): Promise<T> {
-  if (signal?.aborted) {
-    return Promise.reject(new DOMException('Aborted', 'AbortError'));
-  }
-  return new Promise<T>((resolve, reject) => {
-    const q = getQueue(sourceId);
-    let settled = false;
-    const onAbort = () => {
-      const idx = q.pending.indexOf(item);
-      if (idx >= 0) {
-        q.pending.splice(idx, 1);
-      }
-      if (!settled) {
-        settled = true;
-        reject(new DOMException('Aborted', 'AbortError'));
-      }
-    };
-    const item: CoverQueueItem = {
-      signal,
-      reject,
-      run: async () => {
-        signal?.removeEventListener('abort', onAbort);
-        if (signal?.aborted) {
-          if (!settled) {
-            settled = true;
-            reject(new DOMException('Aborted', 'AbortError'));
-          }
-          return;
-        }
-        try {
-          const res = await task();
-          if (!settled) {
-            settled = true;
-            resolve(res);
-          }
-        } catch (err) {
-          if (!settled) {
-            settled = true;
-            reject(err);
-          }
-        }
-      },
-    };
-    signal?.addEventListener('abort', onAbort, { once: true });
-    q.pending.push(item);
-    pumpCoverQueue(sourceId);
-  });
+  return externalCoverQueue.enqueue(sourceId, signal, task, 'normal');
 }
 
 export const DEFAULT_EXTERNAL_STREAM_IDLE_TIMEOUT_MS = 45_000;
@@ -310,7 +225,12 @@ export type ExternalStreamWarningFrame = {
   message: string;
 } & Pick<
   ContractStreamFrame,
-  'provider' | 'providerName' | 'sourcesDone' | 'sourcesTotal' | 'challengeKind' | 'retryAfterSeconds'
+  | 'provider'
+  | 'providerName'
+  | 'sourcesDone'
+  | 'sourcesTotal'
+  | 'challengeKind'
+  | 'retryAfterSeconds'
 >;
 
 export type ExternalStreamDoneFrame = {
@@ -379,12 +299,9 @@ const dispatchNdjsonLine = (
       if (!Array.isArray(parsed['items'])) {
         callbacks.onWarning?.({
           type: 'warning',
-          provider:
-            typeof parsed['provider'] === 'string' ? parsed['provider'] : sourceMeta.id,
+          provider: typeof parsed['provider'] === 'string' ? parsed['provider'] : sourceMeta.id,
           providerName:
-            typeof parsed['providerName'] === 'string'
-              ? parsed['providerName']
-              : sourceMeta.name,
+            typeof parsed['providerName'] === 'string' ? parsed['providerName'] : sourceMeta.name,
           code: 'malformed_frame',
           message: 'Malformed batch frame in search stream',
         });
@@ -418,9 +335,7 @@ const dispatchNdjsonLine = (
             ? (parsed['challengeKind'] as ExternalStreamWarningFrame['challengeKind'])
             : undefined,
         retryAfterSeconds:
-          typeof parsed['retryAfterSeconds'] === 'number'
-            ? parsed['retryAfterSeconds']
-            : undefined,
+          typeof parsed['retryAfterSeconds'] === 'number' ? parsed['retryAfterSeconds'] : undefined,
       });
       break;
     }
@@ -455,9 +370,7 @@ const dispatchNdjsonLine = (
             ? (parsed['challengeKind'] as ExternalStreamErrorFrame['challengeKind'])
             : undefined,
         retryAfterSeconds:
-          typeof parsed['retryAfterSeconds'] === 'number'
-            ? parsed['retryAfterSeconds']
-            : undefined,
+          typeof parsed['retryAfterSeconds'] === 'number' ? parsed['retryAfterSeconds'] : undefined,
       });
       break;
     }
@@ -785,7 +698,9 @@ export async function listExternalSubSources(
   if (!result.response.ok) {
     throw await buildExternalHttpError(result);
   }
-  const data = (await result.response.json().catch(() => null)) as Partial<RemoteSubSourceList> | null;
+  const data = (await result.response
+    .json()
+    .catch(() => null)) as Partial<RemoteSubSourceList> | null;
   const items = Array.isArray(data?.items) ? data.items : [];
   return {
     items,

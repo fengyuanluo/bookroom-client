@@ -29,7 +29,9 @@ export type SearchServerBook = ServerBook &
   > & { detailUrl?: string };
 
 export type SearchBookAlternate = BookAlternate &
-  Partial<Pick<ContractBookAlternate, 'detailPath' | 'hasCover' | 'score' | 'verifiedPartialMd5'>> & {
+  Partial<
+    Pick<ContractBookAlternate, 'detailPath' | 'hasCover' | 'score' | 'verifiedPartialMd5'>
+  > & {
     detailUrl?: string;
     upstreamSourceName?: string;
   };
@@ -88,6 +90,7 @@ export interface SearchCandidate {
   detailPath?: string;
   detailUrl?: string;
   hasCover: boolean;
+  coverHash?: string | null;
   directDownload?: boolean;
   tier?: 'cached' | 'file' | 'online';
   cached?: boolean;
