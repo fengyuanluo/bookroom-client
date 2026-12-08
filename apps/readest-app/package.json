@@ -16,6 +16,8 @@
     "dev-ios-sim": "rm -rf src-tauri/gen/apple/build/arm64-sim/BookRoom.app && dotenv -e .env.tauri -- tauri ios build --target aarch64-sim -- --features devtools && xcrun simctl install booted src-tauri/gen/apple/build/arm64-sim/BookRoom.app",
     "dev-macos": "dotenv -v KEEP_SOURCEMAPS=1 -e .env.tauri -- tauri build --features devtools --bundles app && open ../../target/release/bundle/macos/BookRoom.app",
     "i18n:extract": "i18next-scanner --config i18next-scanner.config.cjs",
+    "generate:api": "node scripts/generate-bookroom-contract.mjs",
+    "check:api": "node scripts/generate-bookroom-contract.mjs --check",
     "lint": "tsc --noEmit && biome lint .",
     "lint:lua": "node ../readest.koplugin/scripts/lint-koplugin.mjs",
     "test:lua": "node ../readest.koplugin/scripts/test-koplugin.mjs",
