@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import BookRoomCatalogBrowser from '@/app/opds/components/BookRoomCatalogBrowser';
+import { formatExploreSourceBadge } from '@/app/opds/components/bookroomCatalogHelpers';
 import { useLibraryStore } from '@/store/libraryStore';
 import { useSearchSourceStore } from '@/store/searchSourceStore';
 import type { SearchSource } from '@/types/searchSource';
@@ -236,5 +237,93 @@ describe('BookRoomCatalogBrowser UAA discovery & clean online library', () => {
     // Clicking Back to Discover returns cleanly to the bubbles view
     fireEvent.click(screen.getByRole('button', { name: 'Back to Discover' }));
     expect(screen.getByTestId('catalog-discovery-view')).toBeTruthy();
+  });
+
+  it('deduplicates secondary source badges in en, zh-CN, zh-TW and omits redundant Z-Library badge', async () => {
+    // Pure helper regression assertions across languages
+    expect(formatExploreSourceBadge('legado', '阅读书源', '阅读书源', '笔趣阁')).toBe('阅读书源');
+    expect(formatExploreSourceBadge('legado', 'Book Source', 'Book Source', 'Biquge')).toBe(
+      'Book Source',
+    );
+    expect(formatExploreSourceBadge('legado', '閱讀書源', '閱讀書源', '筆趣閣')).toBe('閱讀書源');
+    expect(formatExploreSourceBadge('legado', 'Book Source', '阅读书源', '笔趣阁')).toBe(
+      'Book Source',
+    );
+    expect(formatExploreSourceBadge('legado', '阅读书源', '阅读书源,玄幻', '笔趣阁')).toBe(
+      '阅读书源 · 玄幻',
+    );
+    expect(formatExploreSourceBadge('legado', 'Book Source', 'Fantasy', 'Biquge')).toBe(
+      'Book Source · Fantasy',
+    );
+    expect(formatExploreSourceBadge('legado', '阅读书源', undefined, '笔趣阁')).toBe('阅读书源');
+    expect(formatExploreSourceBadge('catalog', 'Book Source', 'Z-Library', 'Z-Library')).toBe(
+      undefined,
+    );
+
+    // Component-level regression test: Legado groups matching 'Book Source' / '阅读书源' and Z-Library
+    h.listExternalSubSources.mockResolvedValueOnce({
+      items: [
+        {
+          id: 'zlib',
+          name: 'Z-Library',
+          kind: 'catalog',
+          enabled: true,
+          status: 'active',
+          supportsSearch: true,
+          supportsExplore: true,
+        },
+        {
+          id: 'leg_zh',
+          name: '笔趣阁',
+          kind: 'legado',
+          group: '阅读书源',
+          enabled: true,
+          status: 'active',
+          supportsSearch: true,
+          supportsExplore: true,
+        },
+        {
+          id: 'leg_en',
+          name: 'NovelHub',
+          kind: 'legado',
+          group: 'Book Source',
+          enabled: true,
+          status: 'active',
+          supportsSearch: true,
+          supportsExplore: true,
+        },
+      ],
+      total: 3,
+    });
+    h.getExploreCatalog.mockResolvedValueOnce({
+      protocolVersion: 1,
+      mode: 'passthrough',
+      sources: [
+        { id: 'zlib', name: 'Z-Library', kind: 'catalog', hasKinds: false },
+        { id: 'leg_zh', name: '笔趣阁', group: '阅读书源', kind: 'legado', hasKinds: true },
+        { id: 'leg_en', name: 'NovelHub', group: 'Book Source', kind: 'legado', hasKinds: true },
+      ],
+    });
+    h.getExploreKinds.mockImplementation(async (_target, opts: { sourceId: string }) => ({
+      sourceId: opts.sourceId,
+      sourceName: opts.sourceId === 'leg_zh' ? '笔趣阁' : 'NovelHub',
+      kinds: [
+        { id: 'k1', title: '玄幻', type: 'url' },
+        { id: 'k2', title: '仙侠', type: 'url' },
+      ],
+    }));
+
+    render(<BookRoomCatalogBrowser onClose={vi.fn()} />);
+
+    const legZh = await waitFor(() => screen.getByTestId('catalog-section-source-leg_zh'));
+    const legEn = screen.getByTestId('catalog-section-source-leg_en');
+    const zlibSec = screen.getByTestId('catalog-section-zlib');
+
+    expect(legZh.textContent).not.toMatch(/阅读书源\s*·\s*阅读书源|Book Source\s*·\s*阅读书源/);
+    expect(legEn.textContent).not.toMatch(/Book Source\s*·\s*Book Source/);
+    expect(within(legEn).getByText('Book Source')).toBeTruthy();
+
+    // Z-Library section title is 'Z-Library'; it must NOT render a duplicate 'Z-Library' badge next to it
+    expect(within(zlibSec).getAllByText('Z-Library')).toHaveLength(1);
   });
 });

@@ -4,6 +4,7 @@ import clsx from 'clsx';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { MdCheck, MdChevronRight, MdContentCopy, MdErrorOutline, MdRefresh } from 'react-icons/md';
 
+import { ChipGroup } from '@/components/browse';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { ExploreKind } from '@/services/bookroom/exploreClient';
 
@@ -155,7 +156,7 @@ const TextKindItem: React.FC<TextKindItemProps> = ({
       spellCheck='false'
       className={clsx(
         'input input-bordered input-sm eink-bordered bg-base-100 text-base-content',
-        'placeholder:text-base-content/45 h-8 min-h-8 w-[calc(50%-0.375rem)] max-w-[calc(50%-0.375rem)] min-w-0 shrink-0 rounded-full px-3 text-xs sm:w-44 sm:max-w-[14rem]',
+        'placeholder:text-base-content/45 h-8 min-h-8 w-[calc(50%-0.375rem)] max-w-[calc(50%-0.375rem)] min-w-0 shrink rounded-full px-3 text-xs sm:w-44 sm:max-w-[14rem]',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50',
       )}
     />
@@ -213,7 +214,7 @@ const ToggleKindItem: React.FC<ToggleKindItemProps> = ({
       aria-label={displayText}
       className={clsx(
         'eink-bordered border-base-300 bg-base-200/70 hover:bg-base-200 text-base-content',
-        'inline-flex h-8 min-h-8 max-w-[calc(50%-0.375rem)] shrink-0 items-center gap-1 rounded-full border px-2.5 text-xs font-medium transition-colors sm:max-w-[14rem] sm:px-3',
+        'inline-flex h-8 min-h-8 min-w-0 max-w-[calc(50%-0.375rem)] shrink items-center gap-1 rounded-full border px-2.5 text-xs font-medium transition-colors sm:max-w-[14rem] sm:px-3',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-55',
       )}
     >
@@ -262,7 +263,7 @@ const SelectKindItem: React.FC<SelectKindItemProps> = ({
     <div
       className={clsx(
         'eink-bordered border-base-300 bg-base-100 text-base-content',
-        'inline-flex h-8 min-h-8 max-w-[calc(50%-0.375rem)] shrink-0 items-center gap-1 rounded-full border px-2.5 text-xs sm:max-w-[14rem]',
+        'inline-flex h-8 min-h-8 min-w-0 max-w-[calc(50%-0.375rem)] shrink items-center gap-1 rounded-full border px-2.5 text-xs sm:max-w-[14rem]',
         'focus-within:ring-2 focus-within:ring-primary/50',
       )}
     >
@@ -297,9 +298,9 @@ interface ExploreKindGroup {
 }
 
 /**
- * Renders Legado `exploreUrl` kinds as responsive bubble chips grouped by non-clickable
- * gray section headers. Guarantees >= 2 bubbles per row on mobile viewports (`<= 480px`)
- * via `inline-flex` + `max-w-[calc(50%-0.375rem)]` + `flex-wrap`.
+ * Renders Legado `exploreUrl` kinds as responsive balanced bubble chips grouped by non-clickable
+ * gray section headers. Uses `ChipGroup` so every row (including the final row) has >= 2 bubbles
+ * whenever a group has >= 2 items, across mobile and desktop viewports, without stretching width.
  */
 const ExploreKindGrid: React.FC<ExploreKindGridProps> = ({
   kinds,
@@ -377,7 +378,10 @@ const ExploreKindGrid: React.FC<ExploreKindGridProps> = ({
             )}
 
             {group.items.length > 0 && (
-              <div className='flex w-full min-w-0 max-w-full flex-wrap items-center gap-1.5 sm:gap-2'>
+              <ChipGroup
+                role='group'
+                aria-label={group.section ? getKindLabel(group.section) : undefined}
+              >
                 {group.items.map((kind, itemIdx) => {
                   const label = getKindLabel(kind);
                   const resolvedValue = resolveKindInitialValue(kind, values);
@@ -395,7 +399,7 @@ const ExploreKindGrid: React.FC<ExploreKindGridProps> = ({
                         title={label || _('Error')}
                         className={clsx(
                           'eink-bordered border-error/50 bg-error/10 text-error hover:bg-error/15',
-                          'inline-flex h-8 min-h-8 max-w-[calc(50%-0.375rem)] shrink-0 items-center gap-1 rounded-full border px-2.5 text-xs font-medium transition-colors sm:max-w-[14rem] sm:px-3',
+                          'inline-flex h-8 min-h-8 min-w-0 max-w-[calc(50%-0.375rem)] shrink items-center gap-1 rounded-full border px-2.5 text-xs font-medium transition-colors sm:max-w-[14rem] sm:px-3',
                           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error/50',
                         )}
                       >
@@ -463,7 +467,7 @@ const ExploreKindGrid: React.FC<ExploreKindGridProps> = ({
                         title={label}
                         className={clsx(
                           'eink-bordered border-base-300 bg-base-200/70 hover:bg-base-200 text-base-content',
-                          'inline-flex h-8 min-h-8 max-w-[calc(50%-0.375rem)] shrink-0 items-center gap-1 rounded-full border px-2.5 text-xs font-medium transition-colors sm:max-w-[14rem] sm:px-3',
+                          'inline-flex h-8 min-h-8 min-w-0 max-w-[calc(50%-0.375rem)] shrink items-center gap-1 rounded-full border px-2.5 text-xs font-medium transition-colors sm:max-w-[14rem] sm:px-3',
                           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-55',
                         )}
                       >
@@ -494,7 +498,7 @@ const ExploreKindGrid: React.FC<ExploreKindGridProps> = ({
                       onClick={() => onSelectUrlKind(kind)}
                       title={label}
                       className={clsx(
-                        'inline-flex h-8 min-h-8 max-w-[calc(50%-0.375rem)] shrink-0 items-center justify-center rounded-full border px-2.5 text-xs font-medium transition-colors sm:max-w-[14rem] sm:px-3 sm:text-[13px]',
+                        'inline-flex h-8 min-h-8 min-w-0 max-w-[calc(50%-0.375rem)] shrink items-center justify-center rounded-full border px-2.5 text-xs font-medium transition-colors sm:max-w-[14rem] sm:px-3 sm:text-[13px]',
                         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-55',
                         isSelected
                           ? 'border-primary not-eink:bg-primary not-eink:text-primary-content eink-contrast font-semibold shadow-xs'
@@ -505,7 +509,7 @@ const ExploreKindGrid: React.FC<ExploreKindGridProps> = ({
                     </button>
                   );
                 })}
-              </div>
+              </ChipGroup>
             )}
 
             {expandedErrorKind && expandedErrorKind.error && (

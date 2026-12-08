@@ -98,6 +98,7 @@ import {
   extractPrimaryShelfOptions,
   extractPrimaryTagOptions,
   extractValuesFromKinds,
+  formatExploreSourceBadge,
   hasInteractiveActionKinds,
   isBrowseableExploreSource,
   isSubSourceCallable,
@@ -2156,90 +2157,97 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
                 )}
 
                 {/* 3. 【ZLIB】 */}
-                {(zlibExploreSource || zlibChannel) && (
-                  <ChipSection
-                    title={zlibExploreSource?.name || 'ZLIB'}
-                    badge={
-                      zlibChannel && zlibChannel.name !== 'ZLIB' ? (
-                        <span className='badge badge-ghost badge-xs text-base-content/60'>
-                          {zlibChannel.name}
-                        </span>
-                      ) : undefined
-                    }
-                    count={
-                      zlibExploreSource
-                        ? countBrowsableKinds(
-                            kindsBySource.get(zlibExploreSource.id) ?? zlibExploreSource.kinds,
-                          )
-                        : ZLIB_FORMAT_BUBBLES.length + 1
-                    }
-                    collapsed={
-                      zlibExploreSource
-                        ? Boolean(collapsedBySource[zlibExploreSource.id])
-                        : undefined
-                    }
-                    onCollapsedChange={
-                      zlibExploreSource
-                        ? (next) => handleToggleExploreSourceCollapse(zlibExploreSource, next)
-                        : undefined
-                    }
-                    storageKey={
-                      zlibExploreSource
-                        ? undefined
-                        : `bookroom:catalog:ext:collapse:${selectedSourceId}:zlib`
-                    }
-                    data-testid='catalog-section-zlib'
-                    headerActions={
-                      zlibExploreSource?.hasKinds ? (
-                        <button
-                          type='button'
-                          aria-label={_('Refresh')}
-                          title={_('Refresh')}
-                          disabled={kindsLoadingBySource.has(zlibExploreSource.id)}
-                          onClick={() => void fetchKindsForSubSource(zlibExploreSource, true)}
-                          className='btn btn-ghost btn-xs h-7 min-h-7 w-7 rounded-full p-0'
-                        >
-                          <MdRefresh
-                            aria-hidden='true'
-                            className={clsx(
-                              'h-4 w-4',
-                              kindsLoadingBySource.has(zlibExploreSource.id) && 'animate-spin',
-                            )}
-                          />
-                        </button>
-                      ) : undefined
-                    }
-                  >
-                    {zlibExploreSource ? (
-                      renderExploreSourceBody(zlibExploreSource)
-                    ) : (
-                      <ChipGroup aria-label='ZLIB'>
-                        <ChipButton
-                          label={_('All Formats')}
-                          selected={
-                            searchScopeChannel?.id === zlibChannel!.id && !searchScopeFormat
-                          }
-                          disabled={!isSubSourceCallable(zlibChannel!)}
-                          variant={isSubSourceCallable(zlibChannel!) ? 'default' : 'muted'}
-                          onClick={() => handleSelectCatalogScopeBubble(zlibChannel!, '')}
-                        />
-                        {ZLIB_FORMAT_BUBBLES.map((fmt) => (
-                          <ChipButton
-                            key={fmt}
-                            label={fmt}
-                            selected={
-                              searchScopeChannel?.id === zlibChannel!.id &&
-                              searchScopeFormat === fmt
-                            }
-                            disabled={!isSubSourceCallable(zlibChannel!)}
-                            variant={isSubSourceCallable(zlibChannel!) ? 'default' : 'muted'}
-                            onClick={() => handleSelectCatalogScopeBubble(zlibChannel!, fmt)}
-                          />
-                        ))}
-                      </ChipGroup>
-                    )}
-                  </ChipSection>
-                )}
+                {(zlibExploreSource || zlibChannel) &&
+                  (() => {
+                    const zlibTitle = zlibExploreSource?.name || 'ZLIB';
+                    const showZlibBadge =
+                      Boolean(zlibChannel?.name) &&
+                      zlibChannel!.name.trim().toLowerCase() !== zlibTitle.trim().toLowerCase();
+                    return (
+                      <ChipSection
+                        title={zlibTitle}
+                        badge={
+                          showZlibBadge ? (
+                            <span className='badge badge-ghost badge-xs text-base-content/60'>
+                              {zlibChannel!.name}
+                            </span>
+                          ) : undefined
+                        }
+                        count={
+                          zlibExploreSource
+                            ? countBrowsableKinds(
+                                kindsBySource.get(zlibExploreSource.id) ?? zlibExploreSource.kinds,
+                              )
+                            : ZLIB_FORMAT_BUBBLES.length + 1
+                        }
+                        collapsed={
+                          zlibExploreSource
+                            ? Boolean(collapsedBySource[zlibExploreSource.id])
+                            : undefined
+                        }
+                        onCollapsedChange={
+                          zlibExploreSource
+                            ? (next) => handleToggleExploreSourceCollapse(zlibExploreSource, next)
+                            : undefined
+                        }
+                        storageKey={
+                          zlibExploreSource
+                            ? undefined
+                            : `bookroom:catalog:ext:collapse:${selectedSourceId}:zlib`
+                        }
+                        data-testid='catalog-section-zlib'
+                        headerActions={
+                          zlibExploreSource?.hasKinds ? (
+                            <button
+                              type='button'
+                              aria-label={_('Refresh')}
+                              title={_('Refresh')}
+                              disabled={kindsLoadingBySource.has(zlibExploreSource.id)}
+                              onClick={() => void fetchKindsForSubSource(zlibExploreSource, true)}
+                              className='btn btn-ghost btn-xs h-7 min-h-7 w-7 rounded-full p-0'
+                            >
+                              <MdRefresh
+                                aria-hidden='true'
+                                className={clsx(
+                                  'h-4 w-4',
+                                  kindsLoadingBySource.has(zlibExploreSource.id) && 'animate-spin',
+                                )}
+                              />
+                            </button>
+                          ) : undefined
+                        }
+                      >
+                        {zlibExploreSource ? (
+                          renderExploreSourceBody(zlibExploreSource)
+                        ) : (
+                          <ChipGroup aria-label='ZLIB'>
+                            <ChipButton
+                              label={_('All Formats')}
+                              selected={
+                                searchScopeChannel?.id === zlibChannel!.id && !searchScopeFormat
+                              }
+                              disabled={!isSubSourceCallable(zlibChannel!)}
+                              variant={isSubSourceCallable(zlibChannel!) ? 'default' : 'muted'}
+                              onClick={() => handleSelectCatalogScopeBubble(zlibChannel!, '')}
+                            />
+                            {ZLIB_FORMAT_BUBBLES.map((fmt) => (
+                              <ChipButton
+                                key={fmt}
+                                label={fmt}
+                                selected={
+                                  searchScopeChannel?.id === zlibChannel!.id &&
+                                  searchScopeFormat === fmt
+                                }
+                                disabled={!isSubSourceCallable(zlibChannel!)}
+                                variant={isSubSourceCallable(zlibChannel!) ? 'default' : 'muted'}
+                                onClick={() => handleSelectCatalogScopeBubble(zlibChannel!, fmt)}
+                              />
+                            ))}
+                          </ChipGroup>
+                        )}
+                      </ChipSection>
+                    );
+                  })()}
 
                 {/* Optional source-group filter pills when multiple Legado groups exist */}
                 {sourceGroupOptions.length > 1 && (
@@ -2269,12 +2277,12 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
                   const loadedKinds = kindsBySource.get(src.id) ?? src.kinds;
                   const isCollapsed = Boolean(collapsedBySource[src.id]);
                   const isLoadingKinds = kindsLoadingBySource.has(src.id);
-                  const badgeText =
-                    src.kind === 'legado'
-                      ? src.group
-                        ? `${_('Book Source')} · ${src.group}`
-                        : _('Book Source')
-                      : src.group;
+                  const badgeText = formatExploreSourceBadge(
+                    src.kind,
+                    _('Book Source'),
+                    src.group,
+                    src.name,
+                  );
                   return (
                     <ChipSection
                       key={src.id}

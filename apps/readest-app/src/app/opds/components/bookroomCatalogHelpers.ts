@@ -75,6 +75,46 @@ export function splitSourceGroups(group?: string): string[] {
   return out;
 }
 
+const CANONICAL_BOOK_SOURCE_LABELS = new Set([
+  'book source',
+  '阅读书源',
+  '閱讀書源',
+  '书源',
+  '書源',
+]);
+
+/**
+ * Formats the secondary badge next to an explore source's title without duplicating the
+ * localized type label (e.g. prevents `阅读书源 · 阅读书源` or `Book Source · Book Source`)
+ * or repeating the source's own name.
+ */
+export function formatExploreSourceBadge(
+  kind: string,
+  typeLabel: string,
+  group?: string,
+  sourceName?: string,
+): string | undefined {
+  const normalizedType = typeLabel.trim().toLowerCase();
+  const normalizedName = sourceName?.trim().toLowerCase() ?? '';
+  const distinctGroups = splitSourceGroups(group).filter((part) => {
+    const lower = part.trim().toLowerCase();
+    if (!lower) return false;
+    if (lower === normalizedType) return false;
+    if (normalizedName && lower === normalizedName) return false;
+    if (kind === 'legado' && CANONICAL_BOOK_SOURCE_LABELS.has(lower)) return false;
+    return true;
+  });
+
+  if (kind === 'legado') {
+    if (distinctGroups.length > 0) {
+      return `${typeLabel} · ${distinctGroups.join(' / ')}`;
+    }
+    return typeLabel.trim() || undefined;
+  }
+
+  return distinctGroups.length > 0 ? distinctGroups.join(' / ') : undefined;
+}
+
 export function countBrowsableKinds(kinds: ExploreKind[] | undefined): number | undefined {
   if (!kinds) return undefined;
   return kinds.filter((k) => isBrowsableExploreKind(k) || Boolean(k.error)).length;

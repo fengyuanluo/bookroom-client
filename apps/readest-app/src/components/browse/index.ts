@@ -1,3 +1,4 @@
+export { computeBalancedRows, type BalancedRowPlan } from './balancedRows';
 export {
   ChipButton,
   ChipGroup,

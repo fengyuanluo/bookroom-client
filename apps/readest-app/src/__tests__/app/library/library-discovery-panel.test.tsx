@@ -1,7 +1,13 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ChipButton, ChipGroup, ChipSection, SortMenu } from '@/components/browse';
+import {
+  ChipButton,
+  ChipGroup,
+  ChipSection,
+  computeBalancedRows,
+  SortMenu,
+} from '@/components/browse';
 import LibraryDiscoveryPanel, {
   computeLibraryCategories,
   computeLibraryTags,
@@ -86,6 +92,94 @@ describe('Browse primitives (ChipSection, ChipGroup, SortMenu)', () => {
     expect(chip.className).toContain('inline-flex');
     expect(chip.className).toContain('max-w-[calc(50%-0.375rem)]');
     expect(chip.className).toContain('min-h-8');
+  });
+
+  it('balances chip rows so no row (including the last row) ever collapses to a solitary orphan chip', () => {
+    // 13 equal chips that naturally wrap [4, 4, 4, 1] -> [4, 4, 3, 2] without compacting
+    const p13 = computeBalancedRows(Array(13).fill(78), 340, 6);
+    expect(p13.rows.map((r) => r.length)).toEqual([4, 4, 3, 2]);
+    expect(p13.compactRows).toEqual([false, false, false, false]);
+
+    // 5 chips wrapping [4, 1] -> [3, 2]
+    const p5 = computeBalancedRows(Array(5).fill(78), 340, 6);
+    expect(p5.rows.map((r) => r.length)).toEqual([3, 2]);
+    expect(p5.compactRows).toEqual([false, false]);
+
+    // 4 chips wrapping [3, 1] -> [2, 2]
+    const p4 = computeBalancedRows([104, 104, 104, 104], 340, 6);
+    expect(p4.rows.map((r) => r.length)).toEqual([2, 2]);
+    expect(p4.compactRows).toEqual([false, false]);
+
+    // 6 chips wrapping [3, 2, 1] -> cascade borrow to [2, 2, 2]
+    const p6 = computeBalancedRows([95, 95, 95, 130, 130, 120], 315, 6);
+    expect(p6.rows.map((r) => r.length)).toEqual([2, 2, 2]);
+    expect(p6.compactRows).toEqual([false, false, false]);
+
+    // 3 wide chips wrapping [2, 1] -> fallback merge [3] with compact shrink (no orphan, no overflow)
+    const p3Wide = computeBalancedRows([145, 145, 145], 310, 6);
+    expect(p3Wide.rows.map((r) => r.length)).toEqual([3]);
+    expect(p3Wide.compactRows).toEqual([true]);
+
+    // 5 wide chips wrapping [2, 2, 1] -> [2, 3]
+    const p5Wide = computeBalancedRows([145, 145, 145, 145, 145], 310, 6);
+    expect(p5Wide.rows.map((r) => r.length)).toEqual([2, 3]);
+    expect(p5Wide.compactRows).toEqual([false, true]);
+
+    // 1 single chip stays [1]
+    expect(computeBalancedRows([90], 340, 6).rows).toEqual([[0]]);
+
+    // Exhaustive invariant check across 2..20 chips and 6 breakpoints
+    for (const containerW of [310, 326, 350, 700, 1080, 1200]) {
+      for (let count = 2; count <= 20; count++) {
+        const widths = Array.from({ length: count }, (_, idx) => 56 + ((idx * 37) % 88));
+        const plan = computeBalancedRows(widths, containerW, 6);
+        const flat = plan.rows.flat();
+        expect(flat).toEqual(Array.from({ length: count }, (_, i) => i));
+        for (const row of plan.rows) {
+          expect(row.length).toBeGreaterThanOrEqual(2);
+        }
+      }
+    }
+  });
+
+  it('renders balanced [data-chip-row] containers in ChipGroup when container width is measurable', () => {
+    const clientWidthSpy = vi
+      .spyOn(HTMLElement.prototype, 'clientWidth', 'get')
+      .mockReturnValue(340);
+    const rectSpy = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        const w = this.tagName === 'BUTTON' ? 78 : 340;
+        return {
+          width: w,
+          height: 32,
+          top: 0,
+          left: 0,
+          right: w,
+          bottom: 32,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        } as DOMRect;
+      });
+
+    try {
+      const { container } = render(
+        <ChipGroup aria-label='Demo'>
+          <ChipButton label='A' />
+          <ChipButton label='B' />
+          <ChipButton label='C' />
+          <ChipButton label='D' />
+          <ChipButton label='E' />
+        </ChipGroup>,
+      );
+
+      const rows = Array.from(container.querySelectorAll('[data-chip-row]'));
+      expect(rows.map((r) => r.querySelectorAll('button').length)).toEqual([3, 2]);
+    } finally {
+      clientWidthSpy.mockRestore();
+      rectSpy.mockRestore();
+    }
   });
 
   it('renders a single SortMenu trigger that switches sort field and toggles direction', () => {
