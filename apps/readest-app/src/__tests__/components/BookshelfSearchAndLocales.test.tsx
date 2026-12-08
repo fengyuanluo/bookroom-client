@@ -197,7 +197,7 @@ describe('Bookshelf search tabs, warnings popover, LibraryHeader classes & i18n 
     expect(screen.queryByRole('dialog', { name: 'Skipped sources' })).toBeNull();
   });
 
-  it('uses valid Tailwind width classes for Select All/Deselect and clean search padding without inline +/Select buttons in LibraryHeader', () => {
+  it('uses valid Tailwind width classes for Select All/Deselect and accessible search controls without inline +/Select buttons in LibraryHeader', () => {
     const props = {
       isSelectMode: true,
       isSelectAll: false,
@@ -212,7 +212,7 @@ describe('Bookshelf search tabs, warnings popover, LibraryHeader classes & i18n 
       onSearchQueryChange: vi.fn(),
       onSearchTargetChange: vi.fn(),
     };
-    const { container, rerender } = render(<LibraryHeader {...props} />);
+    const { rerender } = render(<LibraryHeader {...props} />);
 
     const selectAllBtn = screen.getByRole('button', { name: 'Select All' });
     expect(selectAllBtn.className).toContain('min-w-[72px]');
@@ -221,18 +221,43 @@ describe('Bookshelf search tabs, warnings popover, LibraryHeader classes & i18n 
     expect(selectAllBtn.parentElement!.className).not.toContain('w-max-');
     expect(selectAllBtn.parentElement!.className).not.toContain('w-min-');
 
-    const input = container.querySelector('input.search-input')!;
-    expect(input.className).toContain('pe-4');
+    const emptySearchInput = screen.getByRole('textbox', {
+      name: 'Search Books',
+    }) as HTMLInputElement;
+    expect(emptySearchInput.value).toBe('');
+    expect(screen.queryByRole('button', { name: 'Clear Search' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Search Options' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Import Books' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Select Books' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Browse Library' })).toBeNull();
 
     rerender(<LibraryHeader {...props} isSelectMode={false} searchQuery='dune' />);
-    expect(container.querySelector('input.search-input')!.className).toContain('pe-9');
-    expect(screen.getByRole('button', { name: 'Clear Search' })).toBeTruthy();
+    const activeSearchInput = screen.getByRole('textbox', {
+      name: 'Search Books',
+    }) as HTMLInputElement;
+    expect(activeSearchInput.value).toBe('dune');
+    const clearButton = screen.getByRole('button', { name: 'Clear Search' });
+    expect(clearButton).toBeTruthy();
+    expect(activeSearchInput.parentElement?.parentElement?.contains(clearButton)).toBe(true);
+    fireEvent.click(clearButton);
+    expect(props.onSearchQueryChange).toHaveBeenCalledWith('');
     expect(screen.queryByRole('button', { name: 'Import Books' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Select Books' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Browse Library' })).toBeNull();
+
+    rerender(
+      <LibraryHeader {...props} isSelectMode={false} searchTarget='text' searchQuery='dune' />,
+    );
+    const fullTextInput = screen.getByRole('textbox', {
+      name: 'Full Text Search',
+    }) as HTMLInputElement;
+    const optionsButton = screen.getByRole('button', { name: 'Search Options' });
+    expect(fullTextInput.parentElement?.contains(optionsButton)).toBe(true);
+    expect(
+      fullTextInput.parentElement?.parentElement?.contains(
+        screen.getByRole('button', { name: 'Clear Search' }),
+      ),
+    ).toBe(true);
   });
 
   it('ensures zh-TW matches zh-CN keys completely, en pluralizes {{count}} book(s), and zero __STRING_NOT_TRANSLATED__ markers exist (CLI-P2-24)', () => {
