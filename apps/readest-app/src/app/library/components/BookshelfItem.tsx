@@ -1,5 +1,4 @@
 import clsx from 'clsx';
-import { useDndContext } from '@dnd-kit/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useEnv } from '@/context/EnvContext';
 import { useSettingsStore } from '@/store/settingsStore';
@@ -25,6 +24,7 @@ import {
 import { isTauriAppPlatform } from '@/services/environment';
 import { isLocalSendEnabled } from '@/services/localsend/devicePrefs';
 import { isExternalSearchBook } from '@/services/search/types';
+import { useBookshelfDragActiveId } from './BookshelfDragContext';
 import BookItem from './BookItem';
 import GroupItem from './GroupItem';
 import BookContextMenuPopup, { type BookContextMenuItem } from './BookContextMenuPopup';
@@ -140,18 +140,18 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
 }) => {
   const _ = useTranslation();
   const { appService } = useEnv();
-  const { active: dragActive } = useDndContext();
+  const activeDragId = useBookshelfDragActiveId();
   const itemRef = useRef<HTMLDivElement>(null);
   const pressWasDragged = useRef(false);
   useEffect(() => {
     if (
-      dragActive &&
+      activeDragId &&
       itemRef.current
         ?.closest('[data-bookshelf-drag-id]')
-        ?.getAttribute('data-bookshelf-drag-id') === String(dragActive.id)
+        ?.getAttribute('data-bookshelf-drag-id') === activeDragId
     )
       pressWasDragged.current = true;
-  }, [dragActive]);
+  }, [activeDragId]);
   const { settings } = useSettingsStore();
   const { openBook } = useOpenBook({ setLoading, handleBookDownload });
 
@@ -421,7 +421,7 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
       if (!dragEnabled) handleSelectItem();
     },
     onTap: () => {
-      if (!dragActive && !pressWasDragged.current) handleOpenItem();
+      if (!activeDragId && !pressWasDragged.current) handleOpenItem();
     },
     suppressTouchContextMenu: appService?.appPlatform === 'web',
     onContextMenu: (e) => {
@@ -492,9 +492,6 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
           transition: 'transform 0.2s',
         }}
         onKeyDown={handleKeyDown}
-        onPointerEnter={() => {
-          if (appService?.hasContextMenu && !appService.isLinuxApp) void ensureMenu();
-        }}
         {...itemDataAttrs}
         {...handlers}
         onPointerDown={(event) => {

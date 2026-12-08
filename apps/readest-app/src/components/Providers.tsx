@@ -3,6 +3,7 @@
 import '@/utils/polyfill';
 import i18n from '@/i18n/i18n';
 import { useEffect } from 'react';
+import dynamic from 'next/dynamic';
 import { IconContext } from 'react-icons';
 import { AuthProvider } from '@/context/AuthContext';
 import { useEnv } from '@/context/EnvContext';
@@ -23,7 +24,10 @@ import { getDirFromLanguage } from '@/utils/rtl';
 import { getAndroidPatchedViewportContent } from '@/utils/viewport';
 import { getLibraryViewSettings } from '@/helpers/settings';
 import { DropdownProvider } from '@/context/DropdownContext';
-import { CommandPaletteProvider, CommandPalette } from '@/components/command-palette';
+import {
+  CommandPaletteProvider,
+  useCommandPalette,
+} from '@/components/command-palette/CommandPaletteProvider';
 import AtmosphereOverlay from '@/components/AtmosphereOverlay';
 import AppLockScreen from '@/components/AppLockScreen';
 import CarMediaLibraryBridge from '@/components/CarMediaLibraryBridge';
@@ -33,6 +37,15 @@ import { upgradeToKeychainIfAvailable } from '@/libs/crypto/passphrase';
 import { cryptoSession } from '@/libs/crypto/session';
 import { useAppLockStore } from '@/store/appLockStore';
 import { initSettingsSync } from '@/services/sync/replicaSettingsSync';
+
+const LazyCommandPalette = dynamic(() => import('@/components/command-palette/CommandPalette'), {
+  ssr: false,
+});
+
+const CommandPaletteMount = () => {
+  const { isOpen } = useCommandPalette();
+  return isOpen ? <LazyCommandPalette /> : null;
+};
 
 const Providers = ({ children }: { children: React.ReactNode }) => {
   const { envConfig, appService } = useEnv();
@@ -181,7 +194,7 @@ const Providers = ({ children }: { children: React.ReactNode }) => {
                   style={appShellHidden ? { display: 'none' } : undefined}
                 >
                   {children}
-                  <CommandPalette />
+                  <CommandPaletteMount />
                   <AtmosphereOverlay />
                   <PassphrasePrompt />
                   <WindowResizeHandles />

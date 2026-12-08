@@ -16,22 +16,59 @@ vi.mock('@/services/ai/logger', () => ({
 }));
 
 // mock ai-sdk-ollama
+const mockOllamaDoGenerate = vi.fn(async () => ({ ok: true }));
+const mockOllamaDoEmbed = vi.fn(async () => ({ embeddings: [[0.1, 0.2]] }));
+const mockCreateOllama = vi.fn(() => {
+  const ollamaFn = Object.assign(
+    vi.fn((modelId: string) => ({
+      specificationVersion: 'v3',
+      provider: 'ollama',
+      modelId,
+      supportedUrls: {},
+      doGenerate: mockOllamaDoGenerate,
+      doStream: vi.fn(),
+    })),
+    {
+      embeddingModel: vi.fn((modelId: string) => ({
+        specificationVersion: 'v3',
+        provider: 'ollama',
+        modelId,
+        maxEmbeddingsPerCall: 4,
+        supportsParallelCalls: true,
+        doEmbed: mockOllamaDoEmbed,
+      })),
+    },
+  );
+  return ollamaFn;
+});
 vi.mock('ai-sdk-ollama', () => ({
-  createOllama: vi.fn(() => {
-    const ollamaFn = Object.assign(vi.fn(), {
-      embeddingModel: vi.fn(),
-    });
-    return ollamaFn;
-  }),
+  createOllama: mockCreateOllama,
 }));
 
 // mock @ai-sdk/openai-compatible so OpenRouterProvider can be constructed
 // without going over the network during unit tests.
-vi.mock('@ai-sdk/openai-compatible', () => ({
-  createOpenAICompatible: vi.fn(() => ({
-    chatModel: vi.fn(),
-    textEmbeddingModel: vi.fn(),
+const mockOpenRouterDoGenerate = vi.fn(async () => ({ ok: 'openrouter' }));
+const mockOpenRouterDoEmbed = vi.fn(async () => ({ embeddings: [[0.3, 0.4]] }));
+const mockCreateOpenAICompatible = vi.fn(() => ({
+  chatModel: vi.fn((modelId: string) => ({
+    specificationVersion: 'v3',
+    provider: 'openrouter',
+    modelId,
+    supportedUrls: {},
+    doGenerate: mockOpenRouterDoGenerate,
+    doStream: vi.fn(),
   })),
+  textEmbeddingModel: vi.fn((modelId: string) => ({
+    specificationVersion: 'v3',
+    provider: 'openrouter',
+    modelId,
+    maxEmbeddingsPerCall: 16,
+    supportsParallelCalls: true,
+    doEmbed: mockOpenRouterDoEmbed,
+  })),
+}));
+vi.mock('@ai-sdk/openai-compatible', () => ({
+  createOpenAICompatible: mockCreateOpenAICompatible,
 }));
 
 import { OllamaProvider } from '@/services/ai/providers/OllamaProvider';
@@ -233,5 +270,56 @@ describe('getAIProvider', () => {
     } as AISettings;
 
     expect(() => getAIProvider(settings)).toThrow('Unknown provider');
+  });
+
+  test('lazily loads AI SDK clients only when model execution runs', async () => {
+    vi.clearAllMocks();
+    const ollama = new OllamaProvider({
+      ...DEFAULT_AI_SETTINGS,
+      enabled: true,
+      provider: 'ollama',
+      ollamaModel: 'llama3.2',
+      ollamaEmbeddingModel: 'nomic-embed-text',
+    });
+    const openrouter = new OpenRouterProvider({
+      ...DEFAULT_AI_SETTINGS,
+      enabled: true,
+      provider: 'openrouter',
+      openrouterApiKey: 'sk-or-test',
+      openrouterModel: 'openai/gpt-4o-mini',
+      openrouterEmbeddingModel: 'openai/text-embedding-3-small',
+    });
+
+    const ollamaChat = ollama.getModel();
+    const ollamaEmbed = ollama.getEmbeddingModel();
+    const openrouterChat = openrouter.getModel();
+    const openrouterEmbed = openrouter.getEmbeddingModel();
+    expect(mockCreateOllama).not.toHaveBeenCalled();
+    expect(mockCreateOpenAICompatible).not.toHaveBeenCalled();
+
+    if (typeof ollamaChat === 'string' || ollamaChat.specificationVersion !== 'v3') {
+      throw new Error('Expected v3 ollama chat model');
+    }
+    if (typeof ollamaEmbed === 'string' || ollamaEmbed.specificationVersion !== 'v3') {
+      throw new Error('Expected v3 ollama embedding model');
+    }
+    if (typeof openrouterChat === 'string' || openrouterChat.specificationVersion !== 'v3') {
+      throw new Error('Expected v3 openrouter chat model');
+    }
+    if (typeof openrouterEmbed === 'string' || openrouterEmbed.specificationVersion !== 'v3') {
+      throw new Error('Expected v3 openrouter embedding model');
+    }
+
+    await ollamaChat.doGenerate({} as never);
+    await ollamaEmbed.doEmbed({} as never);
+    await openrouterChat.doGenerate({} as never);
+    await openrouterEmbed.doEmbed({} as never);
+
+    expect(mockCreateOllama).toHaveBeenCalledTimes(1);
+    expect(mockOllamaDoGenerate).toHaveBeenCalledTimes(1);
+    expect(mockOllamaDoEmbed).toHaveBeenCalledTimes(1);
+    expect(mockCreateOpenAICompatible).toHaveBeenCalledTimes(1);
+    expect(mockOpenRouterDoGenerate).toHaveBeenCalledTimes(1);
+    expect(mockOpenRouterDoEmbed).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import { useEnv } from '@/context/EnvContext';
 import { HIGHLIGHT_COLOR_HEX, SYNC_NOTES_INTERVAL_SEC } from '@/services/constants';
-import { GrimmoryClient, grimmoryAccountKey } from '@/services/grimmory/GrimmoryClient';
-import { GrimmorySyncStore } from '@/services/grimmory/GrimmorySyncStore';
-import { runGrimmoryPass } from '@/services/grimmory/notesPass';
+import type { GrimmoryClient } from '@/services/grimmory/GrimmoryClient';
+import type { GrimmorySyncStore } from '@/services/grimmory/GrimmorySyncStore';
 import { recordExchange } from '@/services/sync/dataFlow/log';
 import { progressSyncOf } from '@/services/remote';
 import { findTocItemBS } from '@/services/nav';
@@ -52,14 +51,12 @@ export const useGrimmoryNotesSync = (bookKey: string) => {
   const unmatchedHinted = useRef(false);
 
   const grimmory = settings.grimmory;
-  const target = useMemo(() => {
-    if (!appService || !isPassEnabled(grimmory)) return null;
-    return {
-      client: new GrimmoryClient(grimmory),
-      store: new GrimmorySyncStore(appService),
-      account: grimmoryAccountKey(grimmory),
-    };
-  }, [appService, grimmory]);
+  const passEnabled = Boolean(appService && isPassEnabled(grimmory));
+  const targetRef = useRef<{
+    account: string;
+    client: GrimmoryClient;
+    store: GrimmorySyncStore;
+  } | null>(null);
 
   const mergeNotes = useCallback(
     (upserts: BookNote[], deleteNoteIds: string[]) => {
@@ -97,7 +94,7 @@ export const useGrimmoryNotesSync = (bookKey: string) => {
   );
 
   const runPass = useCallback(async () => {
-    if (!target || passRunning.current) return;
+    if (!appService || passRunning.current) return;
     const { settings } = useSettingsStore.getState();
     const grimmory = settings.grimmory;
     if (!isPassEnabled(grimmory)) return;
@@ -112,9 +109,23 @@ export const useGrimmoryNotesSync = (bookKey: string) => {
     const notes = { connector: 'grimmory', kind: 'notes', bookTitle: book.title } as const;
     const counts = { pushed: 0, pulled: 0 };
     try {
+      const [{ GrimmoryClient, grimmoryAccountKey }, { GrimmorySyncStore }, { runGrimmoryPass }] =
+        await Promise.all([
+          import('@/services/grimmory/GrimmoryClient'),
+          import('@/services/grimmory/GrimmorySyncStore'),
+          import('@/services/grimmory/notesPass'),
+        ]);
+      const account = grimmoryAccountKey(grimmory);
+      if (!targetRef.current || targetRef.current.account !== account) {
+        targetRef.current = {
+          account,
+          client: new GrimmoryClient(grimmory),
+          store: new GrimmorySyncStore(appService),
+        };
+      }
       await runGrimmoryPass(
         {
-          ...target,
+          ...targetRef.current,
           book: {
             hash: book.hash,
             fileSize: bookData.file?.size,
@@ -150,7 +161,7 @@ export const useGrimmoryNotesSync = (bookKey: string) => {
     } finally {
       passRunning.current = false;
     }
-  }, [bookKey, target, getBookData, getConfig, mergeNotes, _]);
+  }, [bookKey, appService, getBookData, getConfig, mergeNotes, _]);
 
   const runPassRef = useRef(runPass);
   useEffect(() => {
@@ -164,9 +175,9 @@ export const useGrimmoryNotesSync = (bookKey: string) => {
   );
 
   useEffect(() => {
-    if (!target || !location) return;
+    if (!passEnabled || !location) return;
     throttledPass();
-  }, [target, location, config?.booknotes, throttledPass]);
+  }, [passEnabled, location, config?.booknotes, throttledPass]);
 
   // The reader's Sync row and closing the book.
   useEffect(() => {

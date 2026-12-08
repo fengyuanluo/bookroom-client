@@ -6,7 +6,6 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { eventDispatcher } from '@/utils/event';
 import { debounce } from '@/utils/debounce';
 import { findTocItemBS } from '@/services/nav';
-import { NotionClient, NotionSyncStore } from '@/services/notion';
 import { recordFlow } from '@/services/sync/dataFlow/log';
 import { BookNote } from '@/types/book';
 
@@ -30,6 +29,8 @@ const enqueueSync = (task: () => Promise<boolean>): Promise<boolean> => {
   syncQueue = next;
   return next;
 };
+
+const loadNotion = () => import('@/services/notion');
 
 export const useNotionSync = (bookKey: string) => {
   const _ = useTranslation();
@@ -79,6 +80,7 @@ export const useNotionSync = (bookKey: string) => {
       if (config.booknotes.length === 0) return true;
 
       const appService = await envConfig.getAppService();
+      const { NotionClient, NotionSyncStore } = await loadNotion();
       const syncStore = new NotionSyncStore(appService);
       try {
         const client = new NotionClient(settings.notion, syncStore);

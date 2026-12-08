@@ -1,10 +1,11 @@
 import clsx from 'clsx';
+import dynamic from 'next/dynamic';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useEnv } from '@/context/EnvContext';
 import { useSettingsStore } from '@/store/settingsStore';
 import { useResponsiveSize } from '@/hooks/useResponsiveSize';
 import { useTranslation } from '@/hooks/useTranslation';
-import { useCommandPalette } from '@/components/command-palette';
+import { useCommandPalette } from '@/components/command-palette/CommandPaletteProvider';
 import { RiFontSize, RiShareLine } from 'react-icons/ri';
 import { RiDashboardLine, RiTranslate2 } from 'react-icons/ri';
 import { VscSymbolColor } from 'react-icons/vsc';
@@ -21,23 +22,24 @@ import {
 import { FiSearch } from 'react-icons/fi';
 import { getDirFromUILanguage } from '@/utils/rtl';
 import { getCommandPaletteShortcut } from '@/services/environment';
-import FontPanel from './FontPanel';
-import LayoutPanel from './LayoutPanel';
-import ThemePanel from './ThemePanel';
-import IntegrationsPanel from './IntegrationsPanel';
 import Dropdown from '@/components/Dropdown';
 import Dialog from '@/components/Dialog';
 import DialogMenu from './DialogMenu';
-import ControlPanel from './ControlPanel';
-import LangPanel from './LangPanel';
-import MiscPanel from './MiscPanel';
-import AIPanel from './AIPanel';
-import TTSPanel from './TTSPanel';
 import {
   SettingsSubPageBackScope,
   stepBackSettingsSubPage,
   trackSettingsScroll,
 } from './settingsSubPageBack';
+
+const FontPanel = dynamic(() => import('./FontPanel'), { ssr: false });
+const LayoutPanel = dynamic(() => import('./LayoutPanel'), { ssr: false });
+const ThemePanel = dynamic(() => import('./ThemePanel'), { ssr: false });
+const IntegrationsPanel = dynamic(() => import('./IntegrationsPanel'), { ssr: false });
+const ControlPanel = dynamic(() => import('./ControlPanel'), { ssr: false });
+const LangPanel = dynamic(() => import('./LangPanel'), { ssr: false });
+const MiscPanel = dynamic(() => import('./MiscPanel'), { ssr: false });
+const AIPanel = dynamic(() => import('./AIPanel'), { ssr: false });
+const TTSPanel = dynamic(() => import('./TTSPanel'), { ssr: false });
 
 export type SettingsPanelType =
   | 'Font'

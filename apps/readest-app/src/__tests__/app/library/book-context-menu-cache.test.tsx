@@ -133,19 +133,21 @@ describe('library context menu caching (issue #5181)', () => {
     expect(menuNew).toHaveBeenCalledTimes(1);
   });
 
-  it('prewarms the menu on pointer enter so the first popup is instant', async () => {
+  it('does not prewarm on pointer enter and builds once on open', async () => {
     renderItem();
 
-    // React synthesizes onPointerEnter from pointerover transitions, so
-    // dispatch pointerOver (pointerEnter does not bubble and jsdom delivers
-    // it past React's delegated listeners).
+    // Pointer hover must not spawn native menu IPCs before the user actually
+    // asks for a context menu.
     fireEvent.pointerOver(screen.getByRole('button', { name: 'Test Book' }));
-
-    await waitFor(() => expect(menuNew).toHaveBeenCalledTimes(1));
+    expect(menuNew).not.toHaveBeenCalled();
     expect(popupSpy).not.toHaveBeenCalled();
 
     openContextMenu();
     await waitFor(() => expect(popupSpy).toHaveBeenCalledTimes(1));
+    expect(menuNew).toHaveBeenCalledTimes(1);
+
+    openContextMenu();
+    await waitFor(() => expect(popupSpy).toHaveBeenCalledTimes(2));
     expect(menuNew).toHaveBeenCalledTimes(1);
   });
 
@@ -208,15 +210,28 @@ describe('library context menu release while a popup is on screen', () => {
 
   it('defers a release queued by another item while a popup is on screen', async () => {
     const other = renderItem({ item: { ...book, hash: 'hash-2', title: 'Other Book' } });
-    fireEvent.pointerOver(screen.getByRole('button', { name: 'Other Book' }));
+    fireEvent.contextMenu(screen.getByRole('button', { name: 'Other Book' }), {
+      clientX: 10,
+      clientY: 20,
+    });
+    await waitFor(() => expect(popupSpy).toHaveBeenCalledTimes(1));
+    resolvePopup();
     await waitFor(() => expect(menuNew).toHaveBeenCalledTimes(1));
+
+    vi.clearAllMocks();
+    popupSpy.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          resolvePopup = resolve;
+        }),
+    );
 
     renderItem();
     openContextMenu();
     await waitFor(() => expect(popupSpy).toHaveBeenCalledTimes(1));
 
     other.unmount();
-    await waitFor(() => expect(menuNew).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(menuNew).toHaveBeenCalledTimes(1));
     expect(closeSpy).not.toHaveBeenCalled();
 
     resolvePopup();

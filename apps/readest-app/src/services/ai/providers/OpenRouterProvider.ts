@@ -1,10 +1,26 @@
-import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import type { LanguageModel, EmbeddingModel } from 'ai';
 import type { AIProvider, AISettings, AIProviderName } from '../types';
 import { aiLogger } from '../logger';
 import { AI_TIMEOUTS } from '../utils/retry';
 import { getAIFetch } from '../utils/httpFetch';
 import { BOOKROOM_SOURCE_URL } from '@/services/constants';
+import {
+  createLazyEmbeddingModel,
+  createLazyLanguageModel,
+  type EmbeddingModelV3Like,
+  type LanguageModelV3Like,
+} from './lazyModel';
+
+let openAiCompatibleModulePromise: Promise<typeof import('@ai-sdk/openai-compatible')> | null =
+  null;
+const loadOpenAICompatibleSdk = () =>
+  (openAiCompatibleModulePromise ??= import('@ai-sdk/openai-compatible'));
+
+type OpenAICompatibleClient = Awaited<
+  ReturnType<typeof loadOpenAICompatibleSdk>
+>['createOpenAICompatible'] extends (...args: never[]) => infer R
+  ? R
+  : never;
 
 const DEFAULT_BASE_URL = 'https://openrouter.ai/api/v1';
 const DEFAULT_MODEL = 'openai/gpt-4o-mini';
@@ -30,7 +46,7 @@ export class OpenRouterProvider implements AIProvider {
   requiresAuth = true;
 
   private settings: AISettings;
-  private client: ReturnType<typeof createOpenAICompatible>;
+  private clientPromise: Promise<OpenAICompatibleClient> | null = null;
   private baseUrl: string;
   private apiKey: string;
   private httpFetch: typeof fetch;
@@ -43,32 +59,44 @@ export class OpenRouterProvider implements AIProvider {
     this.apiKey = settings.openrouterApiKey;
     this.baseUrl = (settings.openrouterBaseUrl || DEFAULT_BASE_URL).replace(/\/+$/, '');
     this.httpFetch = getAIFetch();
-    this.client = createOpenAICompatible({
-      name: 'openrouter',
-      baseURL: this.baseUrl,
-      apiKey: this.apiKey,
-      // Optional OpenRouter app attribution. Harmless for other OpenAI-
-      // compatible backends (they ignore unknown headers).
-      headers: {
-        'HTTP-Referer': BOOKROOM_SOURCE_URL,
-        'X-Title': 'BookRoom',
-      },
-      // Route chat completions / embeddings through our environment-aware
-      // fetch so streaming responses bypass the renderer's CORS sandbox
-      // when running inside Tauri.
-      fetch: this.httpFetch,
-    });
     aiLogger.provider.init('openrouter', settings.openrouterModel || DEFAULT_MODEL);
+  }
+
+  private getClient(): Promise<OpenAICompatibleClient> {
+    this.clientPromise ??= loadOpenAICompatibleSdk().then(({ createOpenAICompatible }) =>
+      createOpenAICompatible({
+        name: 'openrouter',
+        baseURL: this.baseUrl,
+        apiKey: this.apiKey,
+        // Optional OpenRouter app attribution. Harmless for other OpenAI-
+        // compatible backends (they ignore unknown headers).
+        headers: {
+          'HTTP-Referer': BOOKROOM_SOURCE_URL,
+          'X-Title': 'BookRoom',
+        },
+        // Route chat completions / embeddings through our environment-aware
+        // fetch so streaming responses bypass the renderer's CORS sandbox
+        // when running inside Tauri.
+        fetch: this.httpFetch,
+      }),
+    );
+    return this.clientPromise;
   }
 
   getModel(): LanguageModel {
     const modelId = this.settings.openrouterModel || DEFAULT_MODEL;
-    return this.client.chatModel(modelId);
+    return createLazyLanguageModel('openrouter', modelId, async () => {
+      const client = await this.getClient();
+      return client.chatModel(modelId) as LanguageModelV3Like;
+    });
   }
 
   getEmbeddingModel(): EmbeddingModel {
     const modelId = this.settings.openrouterEmbeddingModel || DEFAULT_EMBEDDING_MODEL;
-    return this.client.textEmbeddingModel(modelId);
+    return createLazyEmbeddingModel('openrouter', modelId, async () => {
+      const client = await this.getClient();
+      return client.textEmbeddingModel(modelId) as EmbeddingModelV3Like;
+    });
   }
 
   async isAvailable(): Promise<boolean> {

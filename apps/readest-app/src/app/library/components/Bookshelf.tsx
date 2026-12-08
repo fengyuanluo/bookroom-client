@@ -1901,7 +1901,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
           <BookshelfDragDrop
             sections={sections}
             groupBy={globalGroupBy}
-            disabled={dragDisabled}
+            disabled={dragDisabled || !sections.some((s) => s.definition.sort.by === 'custom')}
             onDrop={handleBookshelfDrop}
             parentGroupName={manualGroupName}
           >

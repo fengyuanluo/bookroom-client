@@ -1,9 +1,23 @@
-import { createOllama } from 'ai-sdk-ollama';
 import type { LanguageModel, EmbeddingModel } from 'ai';
 import type { AIProvider, AISettings, AIProviderName } from '../types';
 import { aiLogger } from '../logger';
 import { AI_TIMEOUTS } from '../utils/retry';
 import { getAIFetch } from '../utils/httpFetch';
+import {
+  createLazyEmbeddingModel,
+  createLazyLanguageModel,
+  type EmbeddingModelV3Like,
+  type LanguageModelV3Like,
+} from './lazyModel';
+
+let ollamaModulePromise: Promise<typeof import('ai-sdk-ollama')> | null = null;
+const loadOllamaSdk = () => (ollamaModulePromise ??= import('ai-sdk-ollama'));
+
+type OllamaClient = Awaited<ReturnType<typeof loadOllamaSdk>>['createOllama'] extends (
+  ...args: never[]
+) => infer R
+  ? R
+  : never;
 
 /**
  * Provider for a local (or LAN) Ollama instance.
@@ -20,26 +34,40 @@ export class OllamaProvider implements AIProvider {
   name = 'Ollama (Local)';
   requiresAuth = false;
 
-  private ollama;
+  private clientPromise: Promise<OllamaClient> | null = null;
   private settings: AISettings;
   private httpFetch: typeof fetch;
 
   constructor(settings: AISettings) {
     this.settings = settings;
     this.httpFetch = getAIFetch();
-    this.ollama = createOllama({
-      baseURL: settings.ollamaBaseUrl || 'http://127.0.0.1:11434',
-      fetch: this.httpFetch,
-    });
     aiLogger.provider.init('ollama', settings.ollamaModel || 'llama3.2');
   }
 
+  private getClient(): Promise<OllamaClient> {
+    this.clientPromise ??= loadOllamaSdk().then(({ createOllama }) =>
+      createOllama({
+        baseURL: this.settings.ollamaBaseUrl || 'http://127.0.0.1:11434',
+        fetch: this.httpFetch,
+      }),
+    );
+    return this.clientPromise;
+  }
+
   getModel(): LanguageModel {
-    return this.ollama(this.settings.ollamaModel || 'llama3.2');
+    const modelId = this.settings.ollamaModel || 'llama3.2';
+    return createLazyLanguageModel('ollama', modelId, async () => {
+      const client = await this.getClient();
+      return client(modelId) as LanguageModelV3Like;
+    });
   }
 
   getEmbeddingModel(): EmbeddingModel {
-    return this.ollama.embeddingModel(this.settings.ollamaEmbeddingModel || 'nomic-embed-text');
+    const modelId = this.settings.ollamaEmbeddingModel || 'nomic-embed-text';
+    return createLazyEmbeddingModel('ollama', modelId, async () => {
+      const client = await this.getClient();
+      return client.embeddingModel(modelId) as EmbeddingModelV3Like;
+    });
   }
 
   async isAvailable(): Promise<boolean> {

@@ -18,9 +18,10 @@ import { getLocale } from '@/utils/misc';
 import { useResetViewSettings } from '@/hooks/useResetSettings';
 import { TRANSLATED_LANGS, TRANSLATOR_LANGS } from '@/services/constants';
 import { ConvertChineseVariant, TranslationFont, TranslationFontStyle } from '@/types/book';
-import { SettingsPanelPanelProp } from './SettingsDialog';
+import type { SettingsPanelPanelProp } from './SettingsDialog';
 import { getDirFromLanguage } from '@/utils/rtl';
 import { isCJKEnv } from '@/utils/misc';
+import dynamic from 'next/dynamic';
 import {
   BoxedList,
   NavigationRow,
@@ -28,11 +29,12 @@ import {
   SettingsSelect,
   SettingsSwitchRow,
 } from './primitives';
-import CustomDictionaries from './CustomDictionaries';
-import CustomTranslators from './CustomTranslators';
-import WordLensPanel from './WordLensPanel';
 import ColorInput from './theme/ColorInput';
 import { PiTranslate } from 'react-icons/pi';
+
+const CustomDictionaries = dynamic(() => import('./CustomDictionaries'), { ssr: false });
+const CustomTranslators = dynamic(() => import('./CustomTranslators'), { ssr: false });
+const WordLensPanel = dynamic(() => import('./WordLensPanel'), { ssr: false });
 
 const LangPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset }) => {
   const _ = useTranslation();

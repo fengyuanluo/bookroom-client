@@ -1,6 +1,7 @@
 'use client';
 
 import clsx from 'clsx';
+import dynamic from 'next/dynamic';
 import React, { useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 
@@ -33,7 +34,6 @@ import { clearDiscordPresence } from '@/utils/discord';
 import { getLockedPanX } from '../utils/lockedPan';
 import { BOOK_IDS_SEPARATOR } from '@/services/constants';
 import { saveBookMetadataEdit } from '@/services/bookMetadataEdit';
-import { BookDetailModal } from '@/components/metadata';
 import { useAuth } from '@/context/AuthContext';
 import { useNotebookDocumentStore } from '@/store/notebookDocumentStore';
 import { canTransitionWithNotebookRecovery } from '../services/notebookDocumentCoordinator';
@@ -50,12 +50,25 @@ import SideBar from './sidebar/SideBar';
 import Notebook from './notebook/Notebook';
 import LocalSendManager from '@/components/localsend/LocalSendManager';
 import BooksGrid from './BooksGrid';
-import SettingsDialog from '@/components/settings/SettingsDialog';
-import AudiobookPairingDialog from './audiobook/AudiobookPairingDialog';
-import HardcoverLinkDialog from './hardcover/HardcoverLinkDialog';
-import PageboundLinkDialog from './pagebound/PageboundLinkDialog';
 import ModalPortal from '@/components/ModalPortal';
 import NotebookTransitionAlert from './notebook/NotebookTransitionAlert';
+
+const SettingsDialog = dynamic(() => import('@/components/settings/SettingsDialog'), {
+  ssr: false,
+});
+const AudiobookPairingDialog = dynamic(() => import('./audiobook/AudiobookPairingDialog'), {
+  ssr: false,
+});
+const HardcoverLinkDialog = dynamic(() => import('./hardcover/HardcoverLinkDialog'), {
+  ssr: false,
+});
+const PageboundLinkDialog = dynamic(() => import('./pagebound/PageboundLinkDialog'), {
+  ssr: false,
+});
+const BookDetailModal = dynamic(
+  () => import('@/components/metadata').then((m) => m.BookDetailModal),
+  { ssr: false },
+);
 
 /**
  * How long the close path waits for the Notion flush before giving up on it.

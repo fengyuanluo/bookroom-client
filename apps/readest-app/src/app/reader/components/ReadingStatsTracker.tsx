@@ -12,11 +12,6 @@ import { ReadingSpeedTracker } from '@/services/statistics/readingSpeed';
 import { getBookHashFromKey, ttsSessionManager } from '@/services/tts/TTSSessionManager';
 import { DEFAULT_STATS_TRACKING_CONFIG, type ReadingSpeedSample } from '@/types/statistics';
 import { SyncClient } from '@/libs/sync';
-import { BookOrbitClient } from '@/services/bookorbit/BookOrbitClient';
-import { pushStatsToBookOrbit } from '@/services/bookorbit/statsPush';
-import { GrimmoryClient, grimmoryAccountKey } from '@/services/grimmory/GrimmoryClient';
-import { GrimmorySyncStore } from '@/services/grimmory/GrimmorySyncStore';
-import { pushStatsToGrimmory } from '@/services/grimmory/statsPush';
 import { pushStats, pullStats } from '@/services/statistics/statsSync';
 import { isSyncCategoryEnabled } from '@/services/sync/syncCategories';
 import { isBookRoomHash, syncsHashVia } from '@/services/remote';
@@ -86,8 +81,13 @@ export default function ReadingStatsTracker({ bookKey }: { bookKey: string }) {
     ) {
       return undefined;
     }
-    return pushStatsToBookOrbit(db, new BookOrbitClient(bookorbit), (hash) =>
-      syncsHashVia(settings, hash, 'bookorbit'),
+    return Promise.all([
+      import('@/services/bookorbit/BookOrbitClient'),
+      import('@/services/bookorbit/statsPush'),
+    ]).then(([{ BookOrbitClient }, { pushStatsToBookOrbit }]) =>
+      pushStatsToBookOrbit(db, new BookOrbitClient(bookorbit), (hash) =>
+        syncsHashVia(settings, hash, 'bookorbit'),
+      ),
     );
   };
 
@@ -105,14 +105,21 @@ export default function ReadingStatsTracker({ bookKey }: { bookKey: string }) {
     ) {
       return undefined;
     }
-    return pushStatsToGrimmory({
-      db,
-      client: new GrimmoryClient(grimmory),
-      store: new GrimmorySyncStore(appService),
-      account: grimmoryAccountKey(grimmory),
-      now: nowSec(),
-      readingHash: closing ? undefined : bookMd5,
-    });
+    return Promise.all([
+      import('@/services/grimmory/GrimmoryClient'),
+      import('@/services/grimmory/GrimmorySyncStore'),
+      import('@/services/grimmory/statsPush'),
+    ]).then(
+      ([{ GrimmoryClient, grimmoryAccountKey }, { GrimmorySyncStore }, { pushStatsToGrimmory }]) =>
+        pushStatsToGrimmory({
+          db,
+          client: new GrimmoryClient(grimmory),
+          store: new GrimmorySyncStore(appService),
+          account: grimmoryAccountKey(grimmory),
+          now: nowSec(),
+          readingHash: closing ? undefined : bookMd5,
+        }),
+    );
   };
 
   const pushToAllTargets = (db: StatisticsDb, closing = false) => {

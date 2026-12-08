@@ -6,13 +6,14 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { eventDispatcher } from '@/utils/event';
 import { debounce } from '@/utils/debounce';
 import { getPublicCoverUrl } from '@/utils/cover';
-import { ReadwiseClient } from '@/services/readwise';
 import { recordFlow } from '@/services/sync/dataFlow/log';
 
 const READWISE_SYNC_DEBOUNCE_MS = 5000;
 
 const recordPush = (bookTitle: string, count: number, error?: string) =>
   recordFlow({ connector: 'readwise', direction: 'push', kind: 'notes', bookTitle, count, error });
+
+const loadReadwise = () => import('@/services/readwise');
 
 export const useReadwiseSync = (bookKey: string) => {
   const _ = useTranslation();
@@ -40,6 +41,7 @@ export const useReadwiseSync = (bookKey: string) => {
       debounce(async () => {
         const { settings } = useSettingsStore.getState();
         if (!settings.readwise?.enabled || !settings.readwise?.accessToken) return;
+        const { ReadwiseClient } = await loadReadwise();
         const client = new ReadwiseClient(settings.readwise);
         const book = getBookData(bookKey)?.book;
         const config = getConfig(bookKey);
@@ -70,6 +72,7 @@ export const useReadwiseSync = (bookKey: string) => {
   const pushAllHighlights = useCallback(async () => {
     const { settings } = useSettingsStore.getState();
     if (!settings.readwise?.enabled || !settings.readwise?.accessToken) return;
+    const { ReadwiseClient } = await loadReadwise();
     const client = new ReadwiseClient(settings.readwise);
     const book = getBookData(bookKey)?.book;
     const config = getConfig(bookKey);

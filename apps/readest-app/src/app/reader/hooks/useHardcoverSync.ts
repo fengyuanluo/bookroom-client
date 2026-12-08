@@ -7,14 +7,7 @@ import { useBookProgress } from '@/store/readerProgressStore';
 import { useTranslation } from '@/hooks/useTranslation';
 import { eventDispatcher } from '@/utils/event';
 import { debounce } from '@/utils/debounce';
-import {
-  HardcoverClient,
-  HardcoverSyncMapStore,
-  HardcoverAuthError,
-  HardcoverUnmatchedError,
-  isHardcoverConnected,
-  createHardcoverTokenStore,
-} from '@/services/hardcover';
+import type { HardcoverClient } from '@/services/hardcover';
 import { recordFlow } from '@/services/sync/dataFlow/log';
 import type { FlowKind } from '@/services/sync/dataFlow/types';
 import { BookNote, HardcoverBookLink } from '@/types/book';
@@ -31,6 +24,10 @@ interface PushOptions {
   // page turn; manual menu actions stay loud.
   silent?: boolean;
 }
+
+import { createLazyModule } from '@/utils/lazyModule';
+
+const hardcoverLoader = createLazyModule(() => import('@/services/hardcover'));
 
 export const useHardcoverSync = (bookKey: string) => {
   const _ = useTranslation();
@@ -59,12 +56,27 @@ export const useHardcoverSync = (bookKey: string) => {
   // One client (and map store) per book, so progress and notes pushes share
   // the cached user id and note mappings; rebuilt when the token changes.
   const clientRef = useRef<{ token: string; client: HardcoverClient } | null>(null);
-  const notesQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const notesQueueRef = useRef<Promise<void> | null>(null);
+
+  useEffect(() => {
+    if (useSettingsStore.getState().settings.hardcover?.enabled) {
+      void hardcoverLoader.load();
+    }
+  }, []);
 
   const getClient = useCallback(async () => {
     const { settings } = useSettingsStore.getState();
     const hardcover = settings.hardcover;
-    if (!hardcover?.enabled || !isHardcoverConnected(hardcover)) {
+    if (!hardcover?.enabled) {
+      return null;
+    }
+    const {
+      HardcoverClient: Client,
+      HardcoverSyncMapStore,
+      isHardcoverConnected,
+      createHardcoverTokenStore,
+    } = hardcoverLoader.getCached() ?? (await hardcoverLoader.load());
+    if (!isHardcoverConnected(hardcover)) {
       return null;
     }
     const token = hardcover.oauth?.accessToken ?? hardcover.accessToken;
@@ -72,7 +84,7 @@ export const useHardcoverSync = (bookKey: string) => {
     if (clientRef.current?.token !== token) {
       const mapStore = new HardcoverSyncMapStore(appService);
       const tokenStore = createHardcoverTokenStore(envConfig);
-      clientRef.current = { token, client: new HardcoverClient(hardcover, mapStore, tokenStore) };
+      clientRef.current = { token, client: new Client(hardcover, mapStore, tokenStore) };
     }
     return clientRef.current.client;
   }, [envConfig]);
@@ -99,8 +111,18 @@ export const useHardcoverSync = (bookKey: string) => {
     async (options?: PushOptions) => {
       const previous = notesQueueRef.current;
       let release = () => {};
-      notesQueueRef.current = new Promise<void>((resolve) => (release = resolve));
-      await previous;
+      const current = new Promise<void>((resolve) => {
+        release = () => {
+          if (notesQueueRef.current === current) {
+            notesQueueRef.current = null;
+          }
+          resolve();
+        };
+      });
+      notesQueueRef.current = current;
+      if (previous) {
+        await previous;
+      }
       try {
         const silent = options?.silent ?? false;
         const config = getConfig(bookKey);
@@ -159,6 +181,8 @@ export const useHardcoverSync = (bookKey: string) => {
           }
         } catch (error) {
           console.error('Hardcover notes sync failed:', error);
+          const { HardcoverAuthError, HardcoverUnmatchedError } =
+            hardcoverLoader.getCached() ?? (await hardcoverLoader.load());
           const message = error instanceof Error ? error.message : String(error);
           // A book Hardcover cannot sync is not a broken sync.
           if (!(error instanceof HardcoverUnmatchedError)) {
@@ -218,6 +242,8 @@ export const useHardcoverSync = (bookKey: string) => {
         }
       } catch (error) {
         console.error('Hardcover progress sync failed:', error);
+        const { HardcoverAuthError, HardcoverUnmatchedError } =
+          hardcoverLoader.getCached() ?? (await hardcoverLoader.load());
         const message = error instanceof Error ? error.message : String(error);
         // A book Hardcover cannot sync is not a broken sync.
         if (!(error instanceof HardcoverUnmatchedError)) {

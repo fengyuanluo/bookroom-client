@@ -4,7 +4,6 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { useBookDataStore } from '@/store/bookDataStore';
 import { useSettingsStore } from '@/store/settingsStore';
 import { findTocItemBS } from '@/services/nav';
-import { syncBookToVault, toVaultHighlights } from '@/services/obsidian/vaultSync';
 import { recordFlow } from '@/services/sync/dataFlow/log';
 import type { BookNote } from '@/types/book';
 import { debounce } from '@/utils/debounce';
@@ -17,6 +16,8 @@ const withBookLock = async <T>(bookHash: string, task: () => Promise<T>): Promis
   if (!globalThis.navigator?.locks) return task();
   return globalThis.navigator.locks.request(`readest-obsidian-sync-${bookHash}`, task);
 };
+
+const loadObsidianVaultSync = () => import('@/services/obsidian/vaultSync');
 
 /** Keeps the open book's note in the Obsidian vault folder in step with its highlights. */
 export const useObsidianSync = (bookKey: string) => {
@@ -40,7 +41,10 @@ export const useObsidianSync = (bookKey: string) => {
       bookTitle: book.title,
     } as const;
     try {
-      const appService = await envConfig.getAppService();
+      const [appService, { syncBookToVault, toVaultHighlights }] = await Promise.all([
+        envConfig.getAppService(),
+        loadObsidianVaultSync(),
+      ]);
       const count = await withBookLock(book.hash, () =>
         syncBookToVault(
           appService,
