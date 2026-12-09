@@ -6,12 +6,8 @@ import type {
   ExploreSource,
 } from '@/services/bookroom/exploreClient';
 import { isBrowsableExploreKind } from '@/app/library/components/ExploreKindGrid';
-import type { RemoteSubSource } from '@/types/searchSource';
 
 export type ExternalResultSortId = 'default' | 'title' | 'author' | 'size' | 'format';
-
-export const ZLIB_FORMAT_BUBBLES = ['EPUB', 'PDF', 'MOBI', 'AZW3', 'TXT'] as const;
-export const UAA_FORMAT_BUBBLES = ['TXT', 'EPUB'] as const;
 
 export function isBrowseableExploreSource(
   catalog: Pick<ExploreCatalogResponse, 'mode'>,
@@ -127,12 +123,6 @@ export function hasInteractiveActionKinds(kinds: ExploreKind[] | undefined): boo
       !k.error &&
       (k.type === 'text' || k.type === 'toggle' || k.type === 'select' || k.type === 'button'),
   );
-}
-
-export function isSubSourceCallable(sub: RemoteSubSource): boolean {
-  if (!sub.enabled) return false;
-  if (sub.status === 'disabled' || sub.status === 'unavailable') return false;
-  return sub.supportsSearch !== false;
 }
 
 export function extractPrimaryShelfOptions(

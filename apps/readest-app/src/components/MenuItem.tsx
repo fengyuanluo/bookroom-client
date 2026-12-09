@@ -7,7 +7,6 @@ import { useResponsiveSize } from '@/hooks/useResponsiveSize';
 
 interface MenuItemProps {
   label: string;
-  active?: boolean;
   toggled?: boolean;
   description?: string;
   tooltip?: string;
@@ -29,7 +28,6 @@ interface MenuItemProps {
 
 const MenuItem: React.FC<MenuItemProps> = ({
   label,
-  active = false,
   toggled,
   description,
   tooltip,
@@ -68,10 +66,7 @@ const MenuItem: React.FC<MenuItemProps> = ({
             <span style={{ minWidth: `${iconSize}px` }}>
               {typeof IconType === 'function' ? (
                 <IconType
-                  className={clsx(
-                    disabled ? 'text-gray-400' : active ? 'text-primary' : 'text-base-content',
-                    iconClassName,
-                  )}
+                  className={clsx(disabled ? 'text-gray-400' : 'text-base-content', iconClassName)}
                   size={iconSize}
                 />
               ) : (
@@ -150,16 +145,13 @@ const MenuItem: React.FC<MenuItemProps> = ({
     <div className='flex min-w-0'>
       <button
         role={disabled ? 'none' : 'menuitem'}
-        aria-current={active ? 'page' : undefined}
-        data-active={active ? 'true' : undefined}
         aria-label={
           toggled !== undefined ? `${label} - ${toggled ? _('ON') : _('OFF')}` : undefined
         }
         aria-live={toggled === undefined ? 'polite' : 'off'}
         tabIndex={disabled ? -1 : 0}
         className={clsx(
-          'hover:bg-base-300 flex w-full min-w-0 flex-col items-center justify-center rounded-md p-1 py-[10px]',
-          active ? 'bg-primary/12 text-primary font-semibold' : 'text-base-content',
+          'hover:bg-base-300 text-base-content flex w-full min-w-0 flex-col items-center justify-center rounded-md p-1 py-[10px]',
           disabled && 'btn-disabled text-gray-400',
           buttonClass,
         )}

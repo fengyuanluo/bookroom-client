@@ -6,15 +6,13 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import type { Book, BookDataRecord } from '@/types/book';
 import { LibrarySortByType } from '@/types/settings';
 import {
-  isAbortError,
   mergeSyncedBooksBatch,
   readLibrarySwrSnapshot,
   writeLibrarySwrSnapshot,
 } from '@/app/library/utils/mergeSyncedBooks';
 import { pullBooksPaged, type PullBooksPagedBatchInfo } from '@/hooks/useSync';
 import { fetchWithTimeout } from '@/utils/fetch';
-import BackgroundSyncBadge from '@/app/library/components/BackgroundSyncBadge';
-import { HomeBooksToolbar } from '@/app/library/components/LibraryDiscoveryPanel';
+import { SortMenu, type SortMenuOption } from '@/components/browse';
 import { useLibraryStore } from '@/store/libraryStore';
 
 const appService = vi.hoisted(() => ({
@@ -23,9 +21,23 @@ const appService = vi.hoisted(() => ({
   downloadBookCovers: vi.fn(async (_books: Book[]) => {}),
 }));
 
+const envConfig = vi.hoisted(() => ({}));
+
+const translate = vi.hoisted(() => (key: string, params?: Record<string, string | number>) => {
+  if (!params) return key;
+  return key.replace(/\{\{(\w+)\}\}/g, (_m, k) => String(params[k] ?? ''));
+});
+
 const lazyHarness = vi.hoisted(() => ({
+  syncBooks: vi.fn(async () => 0),
   pullBooksLazy: vi.fn(),
 }));
+
+const stablePullBooksLazy = vi.hoisted(
+  () =>
+    (...args: unknown[]) =>
+      lazyHarness.pullBooksLazy(...args),
+);
 
 const mockUser = vi.hoisted(() => ({ id: 'user-lazy-1' }));
 
@@ -33,16 +45,13 @@ vi.mock('@/context/AuthContext', () => ({
   useAuth: () => ({ user: mockUser }),
 }));
 vi.mock('@/context/EnvContext', () => ({
-  useEnv: () => ({ envConfig: {}, appService }),
+  useEnv: () => ({ envConfig, appService }),
 }));
 vi.mock('@/context/SyncContext', () => ({
   useSyncContext: () => ({ syncClient: {} }),
 }));
 vi.mock('@/hooks/useTranslation', () => ({
-  useTranslation: () => (key: string, params?: Record<string, string | number>) => {
-    if (!params) return key;
-    return key.replace(/\{\{(\w+)\}\}/g, (_m, k) => String(params[k] ?? ''));
-  },
+  useTranslation: () => translate,
 }));
 vi.mock('@/hooks/useSync', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/hooks/useSync')>();
@@ -52,8 +61,8 @@ vi.mock('@/hooks/useSync', async (importOriginal) => {
       useSyncInited: true,
       syncedBooks: null,
       syncedBooksIsFullPull: false,
-      syncBooks: vi.fn(async () => 0),
-      pullBooksLazy: (...args: unknown[]) => lazyHarness.pullBooksLazy(...args),
+      syncBooks: lazyHarness.syncBooks,
+      pullBooksLazy: stablePullBooksLazy,
       lastSyncedAtBooks: 0,
     }),
   };
@@ -93,25 +102,57 @@ const makeRecord = (hash: string, syncedMs: number): BookDataRecord =>
     uploaded_at: new Date(syncedMs).toISOString(),
   }) as unknown as BookDataRecord;
 
+const SORT_OPTIONS: ReadonlyArray<SortMenuOption<LibrarySortByType>> = [
+  { id: LibrarySortByType.Updated, label: 'Recently Read', defaultAscending: false },
+  { id: LibrarySortByType.Title, label: 'Title', defaultAscending: true },
+];
+
 function LazyHomeHarness() {
   const { pullLibrary, cancelSync } = useBooksSync();
   const books = useLibraryStore((s) => s.visibleLibrary);
+  const isSyncing = useLibraryStore((s) => s.isSyncing);
+  const isPullingLibrary = useLibraryStore((s) => s.isPullingLibrary);
+  const syncProgress = useLibraryStore((s) => s.syncProgress);
+  const backgroundSync = useLibraryStore((s) => s.backgroundSync);
   const [sortBy, setSortBy] = useState<LibrarySortByType>(LibrarySortByType.Updated);
   const [asc, setAsc] = useState(false);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
 
+  const isBackgroundSyncing = backgroundSync.status === 'syncing';
+  const showSyncProgress = isSyncing || isBackgroundSyncing || isPullingLibrary;
+  const syncProgressValue =
+    (isBackgroundSyncing || isPullingLibrary) &&
+    backgroundSync.totalCount == null &&
+    syncProgress <= 0
+      ? undefined
+      : syncProgress * 100;
+
   return (
     <div data-view-mode={viewMode}>
-      <BackgroundSyncBadge onCancel={cancelSync} onRetry={() => void pullLibrary(false, false)} />
-      <HomeBooksToolbar
-        bookCount={books.length}
-        sortBy={sortBy}
-        sortAscending={asc}
-        onChangeSort={(by, nextAsc) => {
+      <progress
+        aria-label='Library Sync Progress'
+        aria-hidden={showSyncProgress ? 'false' : 'true'}
+        data-sync-status={backgroundSync.status}
+        data-sync-batches={backgroundSync.batchCount}
+        value={syncProgressValue}
+        max='100'
+      />
+      <SortMenu
+        options={SORT_OPTIONS}
+        value={sortBy}
+        ascending={asc}
+        onChange={(by, nextAsc) => {
           setSortBy(by);
           setAsc(nextAsc);
         }}
+        ariaLabel='Sort by'
       />
+      <button type='button' data-testid='cancel-sync' onClick={cancelSync}>
+        Cancel
+      </button>
+      <button type='button' data-testid='retry-sync' onClick={() => void pullLibrary(false, false)}>
+        Retry
+      </button>
       <button
         type='button'
         data-testid='toggle-view-mode'
@@ -132,6 +173,9 @@ function LazyHomeHarness() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  lazyHarness.pullBooksLazy.mockReset();
+  lazyHarness.syncBooks.mockReset();
+  lazyHarness.syncBooks.mockResolvedValue(0);
   window.localStorage.clear();
   useLibraryStore.getState().resetBackgroundSync();
   useLibraryStore.setState({
@@ -182,24 +226,22 @@ describe('Background lazy sync (SWR, slow 5x800ms batches, non-blocking UI, canc
         const seen = new Set<string>();
         let loaded = 0;
         for (let i = 0; i < serverBatches.length; i++) {
-          await new Promise<void>((resolve, reject) => {
-            const timer = setTimeout(resolve, 800);
+          const aborted = await new Promise<boolean>((resolve) => {
+            if (opts?.signal?.aborted) {
+              resolve(true);
+              return;
+            }
+            const timer = setTimeout(() => resolve(false), 800);
             opts?.signal?.addEventListener(
               'abort',
               () => {
                 clearTimeout(timer);
-                const err = new Error('Aborted');
-                err.name = 'AbortError';
-                reject(err);
+                resolve(true);
               },
               { once: true },
             );
-          }).catch((err) => {
-            if (isAbortError(err)) {
-              throw err;
-            }
           });
-          if (opts?.signal?.aborted) {
+          if (aborted || opts?.signal?.aborted) {
             return {
               syncedCount: loaded,
               complete: false,
@@ -237,8 +279,13 @@ describe('Background lazy sync (SWR, slow 5x800ms batches, non-blocking UI, canc
     expect(container.querySelectorAll('.book-item')).toHaveLength(3);
     expect(screen.queryByTestId('blocking-loading-overlay')).toBeNull();
 
-    // Assertion 2: Background sync badge appears non-blockingly while slow batches are in flight
-    await waitFor(() => expect(screen.getByTestId('background-sync-badge')).toBeTruthy());
+    // Assertion 2: Top <progress> bar indicates sync non-blockingly (NO floating badge, NO blocking overlay)
+    const progressEl = container.querySelector(
+      'progress[aria-label="Library Sync Progress"]',
+    ) as HTMLProgressElement;
+    await waitFor(() => expect(progressEl.getAttribute('aria-hidden')).toBe('false'));
+    expect(screen.queryByTestId('background-sync-badge')).toBeNull();
+    expect(screen.queryByTestId('home-books-toolbar')).toBeNull();
 
     // Assertion 3: User can click SortMenu and toggle view mode MID-SYNC without any blocking!
     fireEvent.click(screen.getByRole('button', { name: 'Sort by' }));
@@ -249,25 +296,23 @@ describe('Background lazy sync (SWR, slow 5x800ms batches, non-blocking UI, canc
     fireEvent.click(screen.getByTestId('toggle-view-mode'));
     expect(container.firstElementChild?.getAttribute('data-view-mode')).toBe('list');
 
-    // Assertion 4: Batch 1 arrives around ~800ms and updates books incrementally before all 5 finish
+    // Assertion 4: Batch 1 arrives around ~800ms and updates books & top progress bar incrementally
     await waitFor(
       () => expect(container.querySelectorAll('.book-item').length).toBeGreaterThanOrEqual(5),
       {
         timeout: 2500,
       },
     );
-    expect(screen.getByTestId('background-sync-bar').getAttribute('data-sync-batches')).not.toBe(
-      '0',
-    );
+    expect(progressEl.getAttribute('data-sync-batches')).not.toBe('0');
 
-    // Assertion 5: All 5 batches complete -> exact serverTotal (13), ZERO duplicates, badge clears cleanly
+    // Assertion 5: All 5 batches complete -> exact serverTotal (13), ZERO duplicates, top progress bar hides
     await waitFor(
       () => expect(container.querySelectorAll('.book-item')).toHaveLength(serverTotal),
       {
         timeout: 7000,
       },
     );
-    await waitFor(() => expect(screen.queryByTestId('background-sync-badge')).toBeNull(), {
+    await waitFor(() => expect(progressEl.getAttribute('aria-hidden')).toBe('true'), {
       timeout: 2000,
     });
 
@@ -277,7 +322,7 @@ describe('Background lazy sync (SWR, slow 5x800ms batches, non-blocking UI, canc
     expect(useLibraryStore.getState().backgroundSync.batchCount).toBe(5);
   }, 15_000);
 
-  it('cancels in-flight multi-batch sync immediately via Cancel button or unmount without zombie requests', async () => {
+  it('cancels in-flight multi-batch sync immediately via cancelSync or unmount without zombie requests', async () => {
     let observedSignal: AbortSignal | undefined;
     lazyHarness.pullBooksLazy.mockImplementation(
       async (_since: number | undefined, opts?: { signal?: AbortSignal }) => {
@@ -299,15 +344,18 @@ describe('Background lazy sync (SWR, slow 5x800ms batches, non-blocking UI, canc
       },
     );
 
-    render(<LazyHomeHarness />);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel sync' })).toBeTruthy());
+    const { container } = render(<LazyHomeHarness />);
+    const progressEl = container.querySelector(
+      'progress[aria-label="Library Sync Progress"]',
+    ) as HTMLProgressElement;
+    await waitFor(() => expect(progressEl.getAttribute('aria-hidden')).toBe('false'));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel sync' }));
+    fireEvent.click(screen.getByTestId('cancel-sync'));
     expect(observedSignal?.aborted).toBe(true);
-    await waitFor(() => expect(screen.queryByTestId('background-sync-badge')).toBeNull());
+    await waitFor(() => expect(progressEl.getAttribute('aria-hidden')).toBe('true'));
   });
 
-  it('surfaces non-blocking error badge with Retry button and recovers on retry', async () => {
+  it('records error cleanly without blocking and recovers on subsequent pullLibrary', async () => {
     lazyHarness.pullBooksLazy
       .mockResolvedValueOnce({
         syncedCount: 0,
@@ -325,14 +373,15 @@ describe('Background lazy sync (SWR, slow 5x800ms batches, non-blocking UI, canc
         cancelled: false,
       });
 
-    render(<LazyHomeHarness />);
-    await waitFor(() =>
-      expect(screen.getByTestId('background-sync-bar').getAttribute('data-sync-status')).toBe(
-        'error',
-      ),
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(screen.queryByTestId('background-sync-badge')).toBeNull());
+    const { container } = render(<LazyHomeHarness />);
+    const progressEl = container.querySelector(
+      'progress[aria-label="Library Sync Progress"]',
+    ) as HTMLProgressElement;
+    await waitFor(() => expect(progressEl.getAttribute('data-sync-status')).toBe('error'));
+    expect(progressEl.getAttribute('aria-hidden')).toBe('true');
+
+    fireEvent.click(screen.getByTestId('retry-sync'));
+    await waitFor(() => expect(progressEl.getAttribute('data-sync-status')).toBe('idle'));
     expect(lazyHarness.pullBooksLazy).toHaveBeenCalledTimes(2);
   });
 

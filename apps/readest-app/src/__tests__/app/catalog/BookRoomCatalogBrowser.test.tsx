@@ -14,7 +14,6 @@ const h = vi.hoisted(() => ({
   listExploreBooks: vi.fn(),
   listLibraryBooks: vi.fn(),
   listExternalBooks: vi.fn(),
-  listExternalSubSources: vi.fn(),
 }));
 
 vi.mock('next/navigation', () => ({
@@ -79,7 +78,6 @@ vi.mock('@/services/bookroom/externalClient', async (importOriginal) => {
   return {
     ...actual,
     listExternalBooks: (...args: unknown[]) => h.listExternalBooks(...args),
-    listExternalSubSources: (...args: unknown[]) => h.listExternalSubSources(...args),
   };
 });
 
@@ -99,8 +97,6 @@ describe('BookRoomCatalogBrowser UAA discovery & clean online library', () => {
     h.listExploreBooks.mockReset();
     h.listLibraryBooks.mockReset();
     h.listExternalBooks.mockReset();
-    h.listExternalSubSources.mockReset();
-    h.listExternalSubSources.mockResolvedValue({ items: [], total: 0 });
     useLibraryStore.getState().setLibrary([]);
     useSearchSourceStore.setState({ sources: [externalSource] });
   });
@@ -132,55 +128,31 @@ describe('BookRoomCatalogBrowser UAA discovery & clean online library', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('renders Aggregated Search Sources, UAA, ZLIB, and each Legado book source as collapsible bubble sections without preloading books', async () => {
-    h.listExternalSubSources.mockResolvedValueOnce({
-      items: [
+  it('passes through authentic explore sources (UAA, ZLIB, Legado) as collapsible bubble sections without fabricating aggregator or format chips', async () => {
+    h.getExploreCatalog.mockResolvedValueOnce({
+      protocolVersion: 1,
+      mode: 'passthrough',
+      sources: [
         {
           id: 'uaa',
           name: 'UAA小说',
-          kind: 'catalog',
-          enabled: true,
-          status: 'active',
-          supportsSearch: true,
-          supportsExplore: false,
+          kind: 'legado',
+          hasKinds: true,
+          kinds: [
+            { id: 'uaa_hot', title: '热门榜单', type: 'url' },
+            { id: 'uaa_new', title: '最新上架', type: 'url' },
+          ],
         },
         {
           id: 'zlib',
           name: 'Z-Library',
           kind: 'catalog',
-          enabled: true,
-          status: 'active',
-          supportsSearch: true,
-          supportsExplore: false,
+          hasKinds: true,
+          kinds: [
+            { id: 'z_pop', title: 'Most Popular', type: 'url' },
+            { id: 'z_rec', title: 'Recently Added', type: 'url' },
+          ],
         },
-        {
-          id: 'qm1000',
-          name: '阡陌居',
-          kind: 'catalog',
-          enabled: true,
-          status: 'active',
-          supportsSearch: true,
-          supportsExplore: false,
-        },
-        {
-          id: 'leg_1',
-          name: '笔趣阁',
-          kind: 'legado',
-          group: '小说',
-          enabled: true,
-          status: 'active',
-          supportsSearch: true,
-          supportsExplore: true,
-        },
-      ],
-      total: 4,
-    });
-    h.getExploreCatalog.mockResolvedValueOnce({
-      protocolVersion: 1,
-      mode: 'passthrough',
-      sources: [
-        { id: 'zlib', name: 'Z-Library', kind: 'catalog', hasKinds: false },
-        { id: 'uaa', name: 'UAA', kind: 'catalog', hasKinds: false },
         { id: 'leg_1', name: '笔趣阁', group: '小说', kind: 'legado', hasKinds: true },
       ],
     });
@@ -212,14 +184,16 @@ describe('BookRoomCatalogBrowser UAA discovery & clean online library', () => {
 
     render(<BookRoomCatalogBrowser onClose={vi.fn()} />);
 
-    // Renders all 4 sections cleanly and NEVER preloads books before clicking a bubble!
-    await waitFor(() => expect(screen.getByTestId('catalog-section-aggregator')).toBeTruthy());
-    expect(screen.getByTestId('catalog-section-uaa')).toBeTruthy();
+    // Renders ONLY genuine passthrough sources — ZERO fabricated aggregator section or fake format chips!
+    await waitFor(() => expect(screen.getByTestId('catalog-section-uaa')).toBeTruthy());
+    expect(screen.queryByTestId('catalog-section-aggregator')).toBeNull();
     expect(screen.getByTestId('catalog-section-zlib')).toBeTruthy();
     const legadoSection = screen.getByTestId('catalog-section-source-leg_1');
     await waitFor(() =>
       expect(within(legadoSection).getByRole('button', { name: '玄幻排行' })).toBeTruthy(),
     );
+    expect(screen.queryByRole('button', { name: 'All Formats' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'All Categories' })).toBeNull();
 
     expect(h.listExploreBooks).not.toHaveBeenCalled();
     expect(h.listExternalBooks).not.toHaveBeenCalled();
@@ -261,52 +235,28 @@ describe('BookRoomCatalogBrowser UAA discovery & clean online library', () => {
     );
 
     // Component-level regression test: Legado groups matching 'Book Source' / '阅读书源' and Z-Library
-    h.listExternalSubSources.mockResolvedValueOnce({
-      items: [
-        {
-          id: 'zlib',
-          name: 'Z-Library',
-          kind: 'catalog',
-          enabled: true,
-          status: 'active',
-          supportsSearch: true,
-          supportsExplore: true,
-        },
-        {
-          id: 'leg_zh',
-          name: '笔趣阁',
-          kind: 'legado',
-          group: '阅读书源',
-          enabled: true,
-          status: 'active',
-          supportsSearch: true,
-          supportsExplore: true,
-        },
-        {
-          id: 'leg_en',
-          name: 'NovelHub',
-          kind: 'legado',
-          group: 'Book Source',
-          enabled: true,
-          status: 'active',
-          supportsSearch: true,
-          supportsExplore: true,
-        },
-      ],
-      total: 3,
-    });
     h.getExploreCatalog.mockResolvedValueOnce({
       protocolVersion: 1,
       mode: 'passthrough',
       sources: [
-        { id: 'zlib', name: 'Z-Library', kind: 'catalog', hasKinds: false },
+        {
+          id: 'zlib',
+          name: 'Z-Library',
+          group: 'Z-Library',
+          kind: 'catalog',
+          hasKinds: true,
+          kinds: [
+            { id: 'z1', title: 'Popular', type: 'url' },
+            { id: 'z2', title: 'Recent', type: 'url' },
+          ],
+        },
         { id: 'leg_zh', name: '笔趣阁', group: '阅读书源', kind: 'legado', hasKinds: true },
         { id: 'leg_en', name: 'NovelHub', group: 'Book Source', kind: 'legado', hasKinds: true },
       ],
     });
-    h.getExploreKinds.mockImplementation(async (_target, opts: { sourceId: string }) => ({
-      sourceId: opts.sourceId,
-      sourceName: opts.sourceId === 'leg_zh' ? '笔趣阁' : 'NovelHub',
+    h.getExploreKinds.mockImplementation(async (_target, sourceId: string) => ({
+      sourceId,
+      sourceName: sourceId === 'leg_zh' ? '笔趣阁' : 'NovelHub',
       kinds: [
         { id: 'k1', title: '玄幻', type: 'url' },
         { id: 'k2', title: '仙侠', type: 'url' },

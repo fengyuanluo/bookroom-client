@@ -25,7 +25,6 @@ const h = vi.hoisted(() => ({
   listServerShelves: vi.fn(),
   listServerTags: vi.fn(),
   listExternalBooks: vi.fn(),
-  listExternalSubSources: vi.fn(),
 }));
 
 vi.mock('next/navigation', () => ({
@@ -96,7 +95,6 @@ vi.mock('@/services/bookroom/externalClient', async (importOriginal) => {
   return {
     ...actual,
     listExternalBooks: (...args: unknown[]) => h.listExternalBooks(...args),
-    listExternalSubSources: (...args: unknown[]) => h.listExternalSubSources(...args),
   };
 });
 
@@ -132,10 +130,8 @@ beforeEach(() => {
   h.listServerShelves.mockReset();
   h.listServerTags.mockReset();
   h.listExternalBooks.mockReset();
-  h.listExternalSubSources.mockReset();
   h.listServerShelves.mockResolvedValue([]);
   h.listServerTags.mockResolvedValue([]);
-  h.listExternalSubSources.mockResolvedValue({ items: [], total: 0 });
   useLibraryStore.getState().setLibrary([]);
   useSearchSourceStore.setState({ sources: [] });
 });

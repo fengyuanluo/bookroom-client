@@ -140,42 +140,24 @@ it('drops Data Sync from Advanced Settings, now Sync Settings under Account', ()
   expect(screen.queryByText('Browse Library')).toBeNull();
 });
 
-it('includes Home, Library, and Online Library entries with active route highlighting', () => {
-  const { rerender } = render(
+it('includes Online Library entry invoking the same CatalogDialog handler as the + menu without extra Home/Library items', () => {
+  const onOpenCatalogManager = vi.fn();
+  render(
     <SettingsMenu
-      activeNav='home'
       onPullLibrary={vi.fn()}
+      onOpenCatalogManager={onOpenCatalogManager}
       setIsDropdownOpen={mocks.setIsDropdownOpen}
     />,
   );
 
-  const homeBtn = screen.getByRole('menuitem', { name: 'Home' });
-  const libraryBtn = screen.getByRole('menuitem', { name: 'Library' });
-  const onlineLibBtn = screen.getByRole('menuitem', { name: 'Online Library' });
+  expect(screen.queryByRole('menuitem', { name: 'Home' })).toBeNull();
+  expect(screen.queryByRole('menuitem', { name: 'Library' })).toBeNull();
 
-  expect(homeBtn.getAttribute('aria-current')).toBe('page');
-  expect(libraryBtn.getAttribute('aria-current')).toBeNull();
-  expect(onlineLibBtn.getAttribute('aria-current')).toBeNull();
+  // Mocked appService has no isOnlineCatalogsAccessible flag -> label falls back to 'OPDS Catalogs', matching ImportMenu.
+  const catalogBtn = screen.getByRole('menuitem', { name: 'OPDS Catalogs' });
+  fireEvent.click(catalogBtn);
 
-  fireEvent.click(homeBtn);
-  expect(mocks.router.push).toHaveBeenLastCalledWith('/');
+  expect(onOpenCatalogManager).toHaveBeenCalledTimes(1);
   expect(mocks.setIsDropdownOpen).toHaveBeenCalledWith(false);
-
-  fireEvent.click(libraryBtn);
-  expect(mocks.router.push).toHaveBeenLastCalledWith('/library');
-
-  fireEvent.click(onlineLibBtn);
-  expect(mocks.router.push).toHaveBeenLastCalledWith('/catalog?protocol=bookroom');
-
-  rerender(
-    <SettingsMenu
-      activeNav='library'
-      onPullLibrary={vi.fn()}
-      setIsDropdownOpen={mocks.setIsDropdownOpen}
-    />,
-  );
-  expect(screen.getByRole('menuitem', { name: 'Home' }).getAttribute('aria-current')).toBeNull();
-  expect(screen.getByRole('menuitem', { name: 'Library' }).getAttribute('aria-current')).toBe(
-    'page',
-  );
+  expect(mocks.router.push).not.toHaveBeenCalled();
 });
