@@ -1033,10 +1033,11 @@ export const SERVER_BOOK_SEARCH_PAGE_SIZE = 200;
 export const SERVER_BOOK_SEARCH_MAX_RESULTS = 1000;
 export const SERVER_BOOK_SEARCH_DEBOUNCE_MS = 350;
 
-// Auto-refresh the BookRoom library (book rows carry shelf + metadata): one
-// throttle shared by focus/visibility/online, plus a periodic catch-up.
+// Auto-refresh the BookRoom library on visibilitychange only when stale (> 5 min),
+// with zero background periodic polling bombardment.
 export const BOOKS_PULL_FOREGROUND_THROTTLE_MS = 10_000;
 export const BOOKS_PULL_PERIODIC_INTERVAL_MS = 300_000;
+export const BOOKS_PULL_VISIBILITY_STALE_MS = 5 * 60 * 1000;
 
 export const MAX_ZOOM_LEVEL = 500;
 export const MIN_ZOOM_LEVEL = 50;

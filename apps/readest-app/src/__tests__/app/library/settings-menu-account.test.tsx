@@ -140,12 +140,42 @@ it('drops Data Sync from Advanced Settings, now Sync Settings under Account', ()
   expect(screen.queryByText('Browse Library')).toBeNull();
 });
 
-it('includes Online Library entry that navigates to /catalog?protocol=bookroom', () => {
-  render(<SettingsMenu onPullLibrary={vi.fn()} setIsDropdownOpen={mocks.setIsDropdownOpen} />);
+it('includes Home, Library, and Online Library entries with active route highlighting', () => {
+  const { rerender } = render(
+    <SettingsMenu
+      activeNav='home'
+      onPullLibrary={vi.fn()}
+      setIsDropdownOpen={mocks.setIsDropdownOpen}
+    />,
+  );
 
-  const onlineLibItem = screen.getByText('Online Library');
-  expect(onlineLibItem).toBeTruthy();
-  fireEvent.click(onlineLibItem);
-  expect(mocks.router.push).toHaveBeenCalledWith('/catalog?protocol=bookroom');
+  const homeBtn = screen.getByRole('menuitem', { name: 'Home' });
+  const libraryBtn = screen.getByRole('menuitem', { name: 'Library' });
+  const onlineLibBtn = screen.getByRole('menuitem', { name: 'Online Library' });
+
+  expect(homeBtn.getAttribute('aria-current')).toBe('page');
+  expect(libraryBtn.getAttribute('aria-current')).toBeNull();
+  expect(onlineLibBtn.getAttribute('aria-current')).toBeNull();
+
+  fireEvent.click(homeBtn);
+  expect(mocks.router.push).toHaveBeenLastCalledWith('/');
   expect(mocks.setIsDropdownOpen).toHaveBeenCalledWith(false);
+
+  fireEvent.click(libraryBtn);
+  expect(mocks.router.push).toHaveBeenLastCalledWith('/library');
+
+  fireEvent.click(onlineLibBtn);
+  expect(mocks.router.push).toHaveBeenLastCalledWith('/catalog?protocol=bookroom');
+
+  rerender(
+    <SettingsMenu
+      activeNav='library'
+      onPullLibrary={vi.fn()}
+      setIsDropdownOpen={mocks.setIsDropdownOpen}
+    />,
+  );
+  expect(screen.getByRole('menuitem', { name: 'Home' }).getAttribute('aria-current')).toBeNull();
+  expect(screen.getByRole('menuitem', { name: 'Library' }).getAttribute('aria-current')).toBe(
+    'page',
+  );
 });

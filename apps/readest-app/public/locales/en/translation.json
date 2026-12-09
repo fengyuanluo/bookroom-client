@@ -554,5 +554,12 @@
   "Filters": "Filters",
   "Collapse": "Collapse",
   "Expand": "Expand",
+  "Home": "Home",
+  "Library": "Library",
+  "Navigation": "Navigation",
+  "Syncing {{loaded}}/{{total}}": "Syncing {{loaded}}/{{total}}",
+  "Syncing ({{loaded}})…": "Syncing ({{loaded}})…",
+  "Syncing library…": "Syncing library…",
+  "Cancel sync": "Cancel sync",
   "Scope active: {{scope}}. Type a keyword above and press Enter to search.": "Scope active: {{scope}}. Type a keyword above and press Enter to search."
 }

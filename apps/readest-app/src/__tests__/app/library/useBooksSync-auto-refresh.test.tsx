@@ -1,10 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import type { Book } from '@/types/book';
-import {
-  BOOKS_PULL_FOREGROUND_THROTTLE_MS,
-  BOOKS_PULL_PERIODIC_INTERVAL_MS,
-} from '@/services/constants';
+import { BOOKS_PULL_VISIBILITY_STALE_MS } from '@/services/constants';
 
 const appService = vi.hoisted(() => ({
   saveLibraryBooks: vi.fn(async () => {}),
@@ -69,96 +66,71 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('useBooksSync auto-refresh', () => {
-  it('pulls on focus/visibility/online with a shared throttle and skips hidden visibility', async () => {
+describe('useBooksSync lazy refresh policy', () => {
+  it('pulls once on mount and again on visibilitychange only when > 5 minutes stale (no focus spam)', async () => {
     const { unmount } = renderHook(() => useBooksSync());
-    // Flush initial mount pull.
     await act(async () => {
       await Promise.resolve();
     });
     expect(syncState.syncBooks).toHaveBeenCalledTimes(1);
 
-    // Immediate focus right after the initial mount pull is suppressed by the
-    // shared foreground throttle so opening the tab doesn't double-pull.
+    // Focus events and visibilitychange within 5 minutes do NOT trigger redundant pulls.
+    vi.advanceTimersByTime(BOOKS_PULL_VISIBILITY_STALE_MS - 10_000);
     await act(async () => {
       window.dispatchEvent(new Event('focus'));
-      await Promise.resolve();
-    });
-    expect(syncState.syncBooks).toHaveBeenCalledTimes(1);
-
-    // Once the throttle window elapses, focus triggers the next foreground pull.
-    vi.advanceTimersByTime(BOOKS_PULL_FOREGROUND_THROTTLE_MS + 100);
-    await act(async () => {
-      window.dispatchEvent(new Event('focus'));
-      await Promise.resolve();
-    });
-    expect(syncState.syncBooks).toHaveBeenCalledTimes(2);
-
-    // Rapid visibilitychange + online within throttle window are suppressed.
-    await act(async () => {
       document.dispatchEvent(new Event('visibilitychange'));
-      window.dispatchEvent(new Event('online'));
       await Promise.resolve();
     });
-    expect(syncState.syncBooks).toHaveBeenCalledTimes(2);
+    expect(syncState.syncBooks).toHaveBeenCalledTimes(1);
 
-    // After throttle window, hidden visibilitychange is still ignored.
-    vi.advanceTimersByTime(BOOKS_PULL_FOREGROUND_THROTTLE_MS + 100);
+    // Hidden visibilitychange after > 5 minutes is ignored.
+    vi.advanceTimersByTime(20_000);
     setVisibility('hidden');
     await act(async () => {
       document.dispatchEvent(new Event('visibilitychange'));
       await Promise.resolve();
     });
-    expect(syncState.syncBooks).toHaveBeenCalledTimes(2);
+    expect(syncState.syncBooks).toHaveBeenCalledTimes(1);
 
-    // Returning to visible triggers a pull.
+    // Returning to visible after > 5 minutes triggers one lazy refresh.
     setVisibility('visible');
     await act(async () => {
       document.dispatchEvent(new Event('visibilitychange'));
       await Promise.resolve();
     });
-    expect(syncState.syncBooks).toHaveBeenCalledTimes(3);
+    expect(syncState.syncBooks).toHaveBeenCalledTimes(2);
 
-    // After unmount, listeners are cleaned up.
+    // Unmount cleans up listeners cleanly.
     unmount();
-    vi.advanceTimersByTime(BOOKS_PULL_FOREGROUND_THROTTLE_MS + 100);
+    vi.advanceTimersByTime(BOOKS_PULL_VISIBILITY_STALE_MS + 10_000);
     await act(async () => {
-      window.dispatchEvent(new Event('focus'));
+      document.dispatchEvent(new Event('visibilitychange'));
       await Promise.resolve();
     });
-    expect(syncState.syncBooks).toHaveBeenCalledTimes(3);
+    expect(syncState.syncBooks).toHaveBeenCalledTimes(2);
   });
 
-  it('pulls on periodic interval only while document is visible', async () => {
+  it('does NOT run periodic polling timers while idle on the page', async () => {
     renderHook(() => useBooksSync());
     await act(async () => {
       await Promise.resolve();
     });
     expect(syncState.syncBooks).toHaveBeenCalledTimes(1);
 
-    // Hidden tab skips periodic tick.
-    setVisibility('hidden');
+    // Even after 30 minutes idle with no visibilitychange, zero background polling fires.
     await act(async () => {
-      vi.advanceTimersByTime(BOOKS_PULL_PERIODIC_INTERVAL_MS);
+      vi.advanceTimersByTime(30 * 60 * 1000);
       await Promise.resolve();
     });
     expect(syncState.syncBooks).toHaveBeenCalledTimes(1);
-
-    // Visible tab runs periodic tick.
-    setVisibility('visible');
-    await act(async () => {
-      vi.advanceTimersByTime(BOOKS_PULL_PERIODIC_INTERVAL_MS);
-      await Promise.resolve();
-    });
-    expect(syncState.syncBooks).toHaveBeenCalledTimes(2);
   });
 
   it('does not attach listeners before libraryLoaded is true', async () => {
     useLibraryStore.setState({ library: [], libraryLoaded: false, isSyncing: false });
     renderHook(() => useBooksSync());
     await act(async () => {
-      window.dispatchEvent(new Event('focus'));
-      vi.advanceTimersByTime(BOOKS_PULL_PERIODIC_INTERVAL_MS);
+      vi.advanceTimersByTime(BOOKS_PULL_VISIBILITY_STALE_MS + 10_000);
+      document.dispatchEvent(new Event('visibilitychange'));
       await Promise.resolve();
     });
     expect(syncState.syncBooks).not.toHaveBeenCalled();

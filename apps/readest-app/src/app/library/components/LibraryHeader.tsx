@@ -26,11 +26,13 @@ import {
   loadLibrarySearchHistory,
   removeLibrarySearchHistory,
 } from '../utils/searchHistory';
+import type { BrowseNavSection } from '@/components/browse';
 import SettingsMenu from './SettingsMenu';
 import LibrarySearchOptionsMenu from './LibrarySearchOptionsMenu';
 import ViewMenu from './ViewMenu';
 
 interface LibraryHeaderProps {
+  activeNav?: BrowseNavSection;
   isSelectMode: boolean;
   isSelectAll: boolean;
   onPullLibrary: () => void;
@@ -47,6 +49,7 @@ interface LibraryHeaderProps {
 }
 
 const LibraryHeader: React.FC<LibraryHeaderProps> = ({
+  activeNav,
   isSelectMode,
   isSelectAll,
   onPullLibrary,
@@ -425,7 +428,7 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
               buttonClassName='btn btn-ghost h-8 min-h-8 w-8 p-0'
               toggleButton={<MdOutlineMenu role='none' size={iconSize18} />}
             >
-              <SettingsMenu onPullLibrary={onPullLibrary} />
+              <SettingsMenu activeNav={activeNav} onPullLibrary={onPullLibrary} />
             </Dropdown>
             {appService?.hasWindowBar && (
               <WindowButtons

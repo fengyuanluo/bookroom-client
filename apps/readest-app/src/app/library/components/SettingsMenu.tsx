@@ -1,10 +1,16 @@
 import clsx from 'clsx';
+import { usePathname } from 'next/navigation';
 import React, { useEffect, useState } from 'react';
 import { PiUserCircle, PiUserCircleCheck, PiGear, PiChartBar, PiCardsThree } from 'react-icons/pi';
 import { PiSun, PiMoon } from 'react-icons/pi';
 import { TbSunMoon } from 'react-icons/tb';
-import { LuLibrary } from 'react-icons/lu';
 import { MdCloudSync, MdSync, MdSyncProblem, MdOutlineSensors } from 'react-icons/md';
+
+import {
+  BROWSE_NAV_ITEMS,
+  resolveActiveBrowseNav,
+  type BrowseNavSection,
+} from '@/components/browse';
 
 import { useAppRouter } from '@/hooks/useAppRouter';
 import { isTauriAppPlatform } from '@/services/environment';
@@ -41,11 +47,18 @@ import { getRemoteDisplay } from '../utils/remoteDisplay';
 interface SettingsMenuProps {
   onPullLibrary: (fullRefresh?: boolean, verbose?: boolean) => void;
   setIsDropdownOpen?: (isOpen: boolean) => void;
+  activeNav?: BrowseNavSection;
 }
 
-const SettingsMenu: React.FC<SettingsMenuProps> = ({ onPullLibrary, setIsDropdownOpen }) => {
+const SettingsMenu: React.FC<SettingsMenuProps> = ({
+  onPullLibrary,
+  setIsDropdownOpen,
+  activeNav,
+}) => {
   const _ = useTranslation();
   const router = useAppRouter();
+  const pathname = usePathname();
+  const resolvedActiveNav = activeNav ?? resolveActiveBrowseNav(pathname);
   const { envConfig, appService } = useEnv();
   const { user, logout } = useAuth();
   const { themeMode, setThemeMode } = useThemeStore();
@@ -230,9 +243,9 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ onPullLibrary, setIsDropdow
     setSettingsDialogOpen(true);
   };
 
-  const handleOpenOnlineLibrary = () => {
+  const handleNavigateBrowse = (href: string) => {
     setIsDropdownOpen?.(false);
-    router.push('/catalog?protocol=bookroom');
+    router.push(href);
   };
 
   const handleSetSavedBookCoverForLockScreen = async () => {
@@ -339,7 +352,17 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ onPullLibrary, setIsDropdow
         <MenuItem label={_('Sign In')} Icon={PiUserCircle} onClick={handleUserLogin}></MenuItem>
       )}
 
-      <MenuItem label={_('Online Library')} Icon={LuLibrary} onClick={handleOpenOnlineLibrary} />
+      <hr aria-hidden='true' className='border-base-200 my-1' />
+      {BROWSE_NAV_ITEMS.map(({ id, labelKey, href, Icon }) => (
+        <MenuItem
+          key={id}
+          label={_(labelKey)}
+          Icon={Icon}
+          active={resolvedActiveNav === id}
+          onClick={() => handleNavigateBrowse(href)}
+        />
+      ))}
+      <hr aria-hidden='true' className='border-base-200 my-1' />
       <MenuItem
         label={_('Cloud File Transfers')}
         Icon={MdCloudSync}

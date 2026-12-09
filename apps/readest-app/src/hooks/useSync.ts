@@ -16,6 +16,7 @@ import { transformBookNoteFromDB } from '@/utils/transform';
 import { transformBookFromDB } from '@/utils/transform';
 import { DBBook, DBBookConfig, DBBookNote } from '@/types/records';
 import { Book, BookConfig, BookDataRecord, BookNote } from '@/types/book';
+import { isAbortError, yieldToMainThread } from '@/app/library/utils/mergeSyncedBooks';
 import { navigateToLogin } from '@/utils/nav';
 import { useReaderStore } from '@/store/readerStore';
 
@@ -76,35 +77,62 @@ const recordCloudFlow = (
   recordFlow({ connector: 'readest-cloud', direction, kind, count: entries, error });
 };
 
-export const BOOKS_PULL_PAGE_SIZE = 1000;
+export const BOOKS_PULL_PAGE_SIZE = 150;
+
+export interface PullBooksPagedBatchInfo {
+  batchIndex: number;
+  loadedCount: number;
+  cursor: number;
+  totalCount: number | null;
+}
+
+export interface PullBooksPagedOptions {
+  signal?: AbortSignal;
+  onBatch?: (batch: BookDataRecord[], info: PullBooksPagedBatchInfo) => void | Promise<void>;
+  /** Yields to main thread (requestIdleCallback / setTimeout) between batches to keep UI responsive. */
+  yieldBetweenBatches?: boolean;
+  /** Optional total count accessor updated from each pull response. */
+  getTotalCount?: () => number | null;
+}
 
 /**
- * Pull the books delta in bounded pages: a delta grown to a whole 10k-book
- * library in one response exceeded Cloudflare Worker limits (error 1102) and
- * wedged the device — the pull failed forever and the cursor never advanced.
- * The server orders each page by synced_at ascending and completes it to the
- * trailing timestamp, so advancing the cursor to the newest row seen never
- * skips rows; the millisecond-truncated cursor can re-return boundary rows,
- * deduped here with last-wins. A page shorter than the limit — or a cursor
- * that cannot advance — ends the walk. `onPage` runs after each page so the
- * caller can persist the cursor and an interrupted initial sync resumes
- * instead of restarting.
+ * Pull the books delta in bounded pages (default 150 rows/batch): keeps each
+ * response small, streams every batch via `onBatch` so the UI merges and renders
+ * incrementally without waiting for all pages, yields between batches so user
+ * interactions stay non-blocking, and supports full cancellation via `signal`.
  */
 export async function pullBooksPaged(
-  pull: (since: number, limit: number) => Promise<BookDataRecord[] | null | undefined>,
+  pull: (
+    since: number,
+    limit: number,
+    signal?: AbortSignal,
+  ) => Promise<BookDataRecord[] | null | undefined>,
   since: number,
   onPage?: (cursor: number) => void,
   pageSize = BOOKS_PULL_PAGE_SIZE,
   onComplete?: (complete: boolean) => void,
+  options?: PullBooksPagedOptions,
 ): Promise<BookDataRecord[]> {
   const byHash = new Map<string, BookDataRecord>();
   let cursor = since;
   let completed = true;
+  let batchIndex = 0;
+  const signal = options?.signal;
+  const shouldYield = options?.yieldBetweenBatches ?? Boolean(options?.onBatch);
+
   for (;;) {
+    if (signal?.aborted) {
+      const err = new Error('Aborted');
+      err.name = 'AbortError';
+      throw err;
+    }
     let page: BookDataRecord[];
     try {
-      page = (await pull(cursor, pageSize)) ?? [];
+      page = (await pull(cursor, pageSize, signal)) ?? [];
     } catch (err) {
+      if (isAbortError(err) || signal?.aborted) {
+        throw err;
+      }
       // A failed FIRST page delivered nothing — let the caller handle it
       // (auth redirect, error surface). A failed LATER page must not discard
       // the pages already pulled: the cursor persisted by onPage has advanced
@@ -122,9 +150,28 @@ export async function pullBooksPaged(
       cursor = pageMax;
       onPage?.(cursor);
     } else if (page.length > 0) {
+      batchIndex += 1;
+      await options?.onBatch?.(page, {
+        batchIndex,
+        loadedCount: byHash.size,
+        cursor,
+        totalCount: options?.getTotalCount?.() ?? null,
+      });
       break;
     }
+    if (page.length > 0) {
+      batchIndex += 1;
+      await options?.onBatch?.(page, {
+        batchIndex,
+        loadedCount: byHash.size,
+        cursor,
+        totalCount: options?.getTotalCount?.() ?? null,
+      });
+    }
     if (page.length < pageSize) break;
+    if (shouldYield) {
+      await yieldToMainThread(signal);
+    }
   }
   onComplete?.(completed);
   return [...byHash.values()];
@@ -521,6 +568,159 @@ export function useSync(bookKey?: string) {
     }
   }, [syncResult, syncing]);
 
+  const pullBooksLazy = useCallback(
+    async (
+      since?: number,
+      options?: {
+        signal?: AbortSignal;
+        pageSize?: number;
+        onBatch?: (books: Book[], info: PullBooksPagedBatchInfo) => void | Promise<void>;
+      },
+    ): Promise<{
+      syncedCount: number;
+      complete: boolean;
+      batchCount: number;
+      hashes: Set<string>;
+      cancelled: boolean;
+      error?: string;
+    }> => {
+      if (!lastSyncedAtInited || !isSyncCategoryEnabled('book')) {
+        return {
+          syncedCount: 0,
+          complete: false,
+          batchCount: 0,
+          hashes: new Set(),
+          cancelled: false,
+        };
+      }
+
+      const effectiveSince = since ?? lastSyncedAtBooksRef.current + 1;
+      setSyncingBooks(true);
+      setSyncError(null);
+      let isCompleteFullBooksPull = false;
+      let latestTotalCount: number | null = null;
+      let batchCount = 0;
+
+      try {
+        const records = await pullBooksPaged(
+          async (cursor, limit, sig) => {
+            const result = await syncClient.pullChanges(
+              cursor,
+              'books',
+              undefined,
+              undefined,
+              limit,
+              sig,
+            );
+            const hintedTotal =
+              typeof result.books_total === 'number'
+                ? result.books_total
+                : typeof result.total === 'number'
+                  ? result.total
+                  : null;
+            if (hintedTotal !== null && hintedTotal >= 0) {
+              latestTotalCount = hintedTotal;
+            }
+            return result.books;
+          },
+          effectiveSince,
+          (cursor) => {
+            setLastSyncedAtBooks(cursor);
+            const liveSettings = useSettingsStore.getState().settings;
+            liveSettings.lastSyncedAtBooks = cursor;
+            setSettings(liveSettings);
+          },
+          options?.pageSize ?? BOOKS_PULL_PAGE_SIZE,
+          (complete) => {
+            isCompleteFullBooksPull = effectiveSince === 0 && complete;
+          },
+          {
+            signal: options?.signal,
+            yieldBetweenBatches: true,
+            getTotalCount: () => latestTotalCount,
+            onBatch: async (pageRecords, info) => {
+              batchCount = info.batchIndex;
+              const transformed = pageRecords.map((dbBook) =>
+                transformsFromDB['books'](dbBook as unknown as DBBook),
+              );
+              await options?.onBatch?.(transformed, info);
+            },
+          },
+        );
+
+        const seenUpTo = lastSeenAt('books');
+        const newRecords = records.filter((rec) => computeMaxTimestamp([rec]) > seenUpTo);
+        recordCloudFlow('pull', 'books', countSyncedRecords('books', newRecords));
+
+        if (!(effectiveSince > 1000 && records.length === 0)) {
+          const maxTime = records.length ? computeMaxTimestamp(records) : Date.now();
+          setLastSyncedAtBooks(maxTime);
+          const liveSettings = useSettingsStore.getState().settings;
+          liveSettings.lastSyncedAtBooks = maxTime;
+          setSettings(liveSettings);
+        }
+
+        const hashes = new Set<string>();
+        for (const rec of records) {
+          const h = rec.book_hash ?? rec.id;
+          if (h) hashes.add(h);
+        }
+
+        return {
+          syncedCount: countSyncedRecords('books', records),
+          complete: isCompleteFullBooksPull,
+          batchCount,
+          hashes,
+          cancelled: false,
+        };
+      } catch (err: unknown) {
+        if (isAbortError(err) || options?.signal?.aborted) {
+          return {
+            syncedCount: 0,
+            complete: false,
+            batchCount,
+            hashes: new Set(),
+            cancelled: true,
+          };
+        }
+        console.error(err);
+        const msg = err instanceof Error ? err.message : 'Error pulling books';
+        recordCloudFlow('pull', 'books', 0, msg);
+        if (err instanceof Error) {
+          const latest = useSettingsStore.getState().settings;
+          if (err.message.includes('Not authenticated') && latest.keepLogin) {
+            latest.keepLogin = false;
+            setSettings(latest);
+            navigateToLogin(router);
+          }
+          setSyncError(msg);
+        } else {
+          setSyncError(msg);
+        }
+        return {
+          syncedCount: 0,
+          complete: false,
+          batchCount,
+          hashes: new Set(),
+          cancelled: false,
+          error: msg,
+        };
+      } finally {
+        setSyncingBooks(false);
+        saveSettings(envConfig, useSettingsStore.getState().settings);
+      }
+    },
+    [
+      lastSyncedAtInited,
+      syncClient,
+      setLastSyncedAtBooks,
+      setSettings,
+      saveSettings,
+      envConfig,
+      router,
+    ],
+  );
+
   return {
     syncing: syncingBooks || syncingConfigs || syncingNotes,
     syncError,
@@ -536,6 +736,7 @@ export function useSync(bookKey?: string) {
     pullChanges,
     pushChanges,
     syncBooks,
+    pullBooksLazy,
     syncConfigs,
     syncNotes,
   };

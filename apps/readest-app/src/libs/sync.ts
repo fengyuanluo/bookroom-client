@@ -13,6 +13,7 @@ const syncUrl = () => `${getAPIBaseUrl()}/sync`;
  * updated) and failed on every sync. 100 books stay well under it.
  */
 export const BOOKS_PUSH_BATCH_SIZE = 100;
+export const SYNC_REQUEST_TIMEOUT_MS = 15_000;
 
 export type SyncType = 'books' | 'configs' | 'notes' | 'stats';
 export type SyncOp = 'push' | 'pull' | 'both';
@@ -53,6 +54,9 @@ export interface SyncResult {
   configs: BookConfigRecord[] | null;
   statBooks?: StatBookRecord[] | null;
   statPages?: StatPageRecord[] | null;
+  /** Optional server hint for total book count (used for "Syncing N/M" progress display). */
+  books_total?: number;
+  total?: number;
 }
 
 export type SyncRecord = BookRecord & BookConfigRecord & BookNoteRecord;
@@ -76,7 +80,13 @@ export class SyncClient {
     book?: string,
     metaHash?: string,
     limit?: number,
+    signal?: AbortSignal,
   ): Promise<SyncResult> {
+    if (signal?.aborted) {
+      const err = new Error('Aborted');
+      err.name = 'AbortError';
+      throw err;
+    }
     const token = await getAccessToken();
     if (!token) throw new Error('Not authenticated');
 
@@ -88,8 +98,9 @@ export class SyncClient {
         headers: {
           Authorization: `Bearer ${token}`,
         },
+        signal,
       },
-      15000,
+      SYNC_REQUEST_TIMEOUT_MS,
     );
 
     if (!res.ok) {

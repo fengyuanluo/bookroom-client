@@ -5,11 +5,7 @@ import { useEnv } from '@/context/EnvContext';
 import { useAuth } from '@/context/AuthContext';
 import { useLibraryStore } from '@/store/libraryStore';
 import { useTranslation } from '@/hooks/useTranslation';
-import {
-  SYNC_BOOKS_INTERVAL_SEC,
-  BOOKS_PULL_FOREGROUND_THROTTLE_MS,
-  BOOKS_PULL_PERIODIC_INTERVAL_MS,
-} from '@/services/constants';
+import { SYNC_BOOKS_INTERVAL_SEC, BOOKS_PULL_VISIBILITY_STALE_MS } from '@/services/constants';
 import { throttle } from '@/utils/throttle';
 import { debounce } from '@/utils/debounce';
 import { eventDispatcher } from '@/utils/event';
@@ -28,26 +24,16 @@ import {
   pickFresherMetadata,
 } from '@/app/library/utils/libraryUtils';
 import { getBookChangedAt, getPrimaryLanguage, pickFresherGroup } from '@/utils/book';
+import {
+  isUntouchedBookRoomPlaceholder,
+  mergeSyncedBooksBatch,
+  writeLibrarySwrSnapshot,
+  yieldToMainThread,
+} from '@/app/library/utils/mergeSyncedBooks';
 
 const SHELF_SCOPED_RECONCILE_PREFIX = 'bookroom:shelf-scoped-reconciled-v1:';
 
 const getReconcileKey = (userId: string) => `${SHELF_SCOPED_RECONCILE_PREFIX}${userId}`;
-
-/**
- * True for an untouched ADR 0013 cloud-only placeholder (no shelf, no reading
- * status, no progress, not downloaded, no local path). Under ADR 0014, a full
- * pull (`since === 0`) prunes these placeholders when the server no longer
- * returns them in the user's shelf-scoped `books` table.
- */
-const isUntouchedBookRoomPlaceholder = (book: Book): boolean =>
-  isOnBookRoom(book) &&
-  !!book.syncedAt &&
-  !book.downloadedAt &&
-  !book.filePath &&
-  !book.deletedAt &&
-  !book.groupName &&
-  !book.readingStatus &&
-  !book.progress;
 
 export const useBooksSync = () => {
   const _ = useTranslation();
@@ -60,14 +46,17 @@ export const useBooksSync = () => {
   const setIsSyncing = useLibraryStore((s) => s.setIsSyncing);
   const setIsPullingLibrary = useLibraryStore((s) => s.setIsPullingLibrary);
   const setSyncProgress = useLibraryStore((s) => s.setSyncProgress);
+  const setBackgroundSync = useLibraryStore((s) => s.setBackgroundSync);
   const {
     useSyncInited,
     syncedBooks,
     syncedBooksIsFullPull = false,
     syncBooks,
+    pullBooksLazy,
     lastSyncedAtBooks,
   } = useSync();
   const isPullingRef = useRef(false);
+  const pullAbortRef = useRef<AbortController | null>(null);
   const lastForegroundPullAtRef = useRef(0);
   // A library change that lands while a sync is in flight must not be lost.
   // The post-import chain (push, pull, follow-up pull) runs for seconds and a
@@ -114,6 +103,27 @@ export const useBooksSync = () => {
   const getNewBooksRef = useRef(getNewBooks);
   getNewBooksRef.current = getNewBooks;
 
+  const cancelSync = useCallback(() => {
+    if (pullAbortRef.current) {
+      pullAbortRef.current.abort();
+      pullAbortRef.current = null;
+    }
+    setIsSyncing(false);
+    setIsPullingLibrary(false);
+    setSyncProgress(0);
+    setBackgroundSync({ status: 'cancelled', error: null });
+  }, [setIsSyncing, setIsPullingLibrary, setSyncProgress, setBackgroundSync]);
+
+  // Abort any in-flight background sync cleanly when unmounting / leaving page.
+  useEffect(() => {
+    return () => {
+      if (pullAbortRef.current) {
+        pullAbortRef.current.abort();
+        pullAbortRef.current = null;
+      }
+    };
+  }, []);
+
   const pullLibrary = useCallback(
     async (fullRefresh = false, verbose = false) => {
       // Providers are independently selectable (#5062): an enabled file
@@ -133,22 +143,16 @@ export const useBooksSync = () => {
 
       isPullingRef.current = true;
       lastForegroundPullAtRef.current = Date.now();
+      const controller = new AbortController();
+      pullAbortRef.current = controller;
+      let cancelled = false;
+      let nativeSucceeded = false;
+
       try {
-        // Both legs run to completion (under the same isPullingRef guard)
-        // before anything is reported: a `verbose` pull emits exactly ONE
-        // toast for the combined outcome, never one per provider. Reporting
-        // from the file leg alone would fire before the native pull even
-        // started, and would show its outcome only — a file-pass failure
-        // masking a native pull that then succeeds, or a book count that
-        // ignores what the native pull actually synced.
         let fileSynced = 0;
         let fileSucceeded = false;
         if (runFilePass) {
           const result = await runFileLibrarySyncPass(envConfig, _);
-          // A run that could not write library.json converged NOTHING, however
-          // many books it uploaded: peers read membership, tombstones and the
-          // uploaded-file record from that one file. Reporting it as "N books
-          // synced" is what let #5900 go unnoticed for so long.
           fileSucceeded = result !== null && !result.indexPushFailed && !result.failures;
           fileSynced = result?.booksSynced ?? 0;
         }
@@ -157,23 +161,120 @@ export const useBooksSync = () => {
         if (runNativePull) {
           const library = useLibraryStore.getState().library;
           const since = (libraryLoaded && library.length === 0) || fullRefresh ? 0 : undefined;
-          // The shelf shows nothing (deleted books stay in the library as tombstones). Not
-          // isSyncing: books arriving while it is set wait 10 s to be added.
           const emptyShelf = libraryLoaded && library.every((book) => book.deletedAt);
           if (emptyShelf) setIsPullingLibrary(true);
+          setBackgroundSync({
+            status: 'syncing',
+            loadedCount: 0,
+            totalCount: null,
+            batchCount: 0,
+            error: null,
+          });
+          setSyncProgress(0);
           try {
-            nativeSynced = (await syncBooks([], 'pull', since)) ?? 0;
+            if (typeof pullBooksLazy === 'function') {
+              let anyLibraryChanged = false;
+              const lazyResult = await pullBooksLazy(since, {
+                signal: controller.signal,
+                onBatch: async (batchBooks, info) => {
+                  const liveLibrary = useLibraryStore.getState().library;
+                  const merge = mergeSyncedBooksBatch(liveLibrary, batchBooks, {
+                    lastSyncedAtBooks,
+                  });
+                  if (merge.addedBooks.length > 0 && appService) {
+                    await Promise.all(
+                      merge.addedBooks.map(async (b) => {
+                        b.coverImageUrl = await appService.generateCoverImageUrl(b);
+                      }),
+                    );
+                  }
+                  if (merge.changed) {
+                    anyLibraryChanged = true;
+                    setLibrary(merge.merged);
+                  }
+                  const progress =
+                    info.totalCount && info.totalCount > 0
+                      ? Math.min(info.loadedCount / info.totalCount, 1)
+                      : 0;
+                  setSyncProgress(progress);
+                  setBackgroundSync({
+                    status: 'syncing',
+                    loadedCount: info.loadedCount,
+                    totalCount: info.totalCount,
+                    batchCount: info.batchIndex,
+                    error: null,
+                  });
+                  // Fire-and-forget cover refresh for updated/added books so cover downloads
+                  // never block the visible book wall.
+                  const coversToFetch = [...merge.coverRefreshBooks, ...merge.addedBooks];
+                  if (coversToFetch.length > 0 && appService) {
+                    void appService.downloadBookCovers(coversToFetch).catch((error) => {
+                      console.warn('Background cover download failed; continuing:', error);
+                    });
+                  }
+                },
+              });
+
+              cancelled = lazyResult.cancelled;
+              nativeSynced = lazyResult.syncedCount;
+              if (lazyResult.cancelled) {
+                setBackgroundSync({ status: 'cancelled', error: null });
+              } else if (lazyResult.error) {
+                setBackgroundSync({
+                  status: 'error',
+                  error: lazyResult.error,
+                  batchCount: lazyResult.batchCount,
+                });
+              } else {
+                nativeSucceeded = true;
+                if (lazyResult.complete) {
+                  const liveNow = useLibraryStore.getState().library;
+                  const pruned = mergeSyncedBooksBatch(liveNow, [], {
+                    isCompleteFullPull: true,
+                    fullPullHashes: lazyResult.hashes,
+                    lastSyncedAtBooks,
+                  });
+                  if (pruned.changed) {
+                    anyLibraryChanged = true;
+                    setLibrary(pruned.merged);
+                  }
+                  if (typeof window !== 'undefined' && user?.id) {
+                    try {
+                      window.localStorage.setItem(getReconcileKey(user.id), '1');
+                    } catch {}
+                  }
+                }
+                const finalLibrary = useLibraryStore.getState().library;
+                if (anyLibraryChanged) {
+                  await appService?.saveLibraryBooks(finalLibrary);
+                }
+                writeLibrarySwrSnapshot(user?.id, finalLibrary);
+                lastForegroundPullAtRef.current = Date.now();
+                setBackgroundSync({
+                  status: 'idle',
+                  error: null,
+                  batchCount: lazyResult.batchCount,
+                  lastCompletedAt: Date.now(),
+                });
+              }
+            } else {
+              // Compatibility fallback for callers/tests mocking only `syncBooks`.
+              nativeSynced = (await syncBooks([], 'pull', since)) ?? 0;
+              nativeSucceeded = true;
+              setBackgroundSync({
+                status: 'idle',
+                error: null,
+                lastCompletedAt: Date.now(),
+              });
+            }
           } finally {
             if (emptyShelf) setIsPullingLibrary(false);
+            setSyncProgress(0);
           }
         }
 
-        if (verbose) {
-          // The native pull swallows its own errors (returns a count, never
-          // throws), so it never contributes a "failed" leg here — matching
-          // its pre-existing standalone behaviour. Only report failure when
-          // every leg that ran actually failed.
-          const succeeded = (runFilePass && fileSucceeded) || runNativePull;
+        if (verbose && !cancelled) {
+          const succeeded = (runFilePass && fileSucceeded) || (runNativePull && nativeSucceeded);
           eventDispatcher.dispatch('toast', {
             type: succeeded ? 'info' : 'error',
             message: succeeded
@@ -182,10 +283,27 @@ export const useBooksSync = () => {
           });
         }
       } finally {
+        if (pullAbortRef.current === controller) {
+          pullAbortRef.current = null;
+        }
         releaseSyncLock();
       }
     },
-    [_, user, libraryLoaded, syncBooks, envConfig, releaseSyncLock, setIsPullingLibrary],
+    [
+      _,
+      user,
+      libraryLoaded,
+      syncBooks,
+      pullBooksLazy,
+      lastSyncedAtBooks,
+      appService,
+      envConfig,
+      releaseSyncLock,
+      setLibrary,
+      setIsPullingLibrary,
+      setSyncProgress,
+      setBackgroundSync,
+    ],
   );
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -258,46 +376,38 @@ export const useBooksSync = () => {
     pullLibrary(needsFullReconcile);
   }, [user, useSyncInited, libraryLoaded, pullLibrary]);
 
-  // Keep the library fresh while it stays open: book rows carry shelf (group)
-  // and metadata, and the mount/import/manual triggers above are not enough to
-  // surface a change made on the server or another device. Pull incrementally
-  // on focus/visibility/online (one shared throttle, also updated on mount
-  // pull) and on a periodic tick. `pullLibrary` is single-flight
-  // (isPullingRef), so overlaps are dropped.
+  // Lazy refresh policy:
+  // - Mount triggers once (above).
+  // - Returning to a visible tab triggers a background pull ONLY if > 5 min since last sync.
+  // - Regaining network connectivity triggers recovery if stale or errored.
+  // - Zero periodic `setInterval` polling bombardment.
   const pullLibraryRef = useRef(pullLibrary);
   useEffect(() => {
     pullLibraryRef.current = pullLibrary;
   }, [pullLibrary]);
   useEffect(() => {
     if (!user || !useSyncInited || !libraryLoaded) return;
-    const foreground = (source: 'focus' | 'visibilitychange' | 'online') => {
-      if (
-        source === 'visibilitychange' &&
-        typeof document !== 'undefined' &&
-        document.visibilityState !== 'visible'
-      )
-        return;
+    const onVisibility = () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       const now = Date.now();
-      if (now - lastForegroundPullAtRef.current < BOOKS_PULL_FOREGROUND_THROTTLE_MS) return;
+      if (now - lastForegroundPullAtRef.current < BOOKS_PULL_VISIBILITY_STALE_MS) return;
       lastForegroundPullAtRef.current = now;
-      pullLibraryRef.current();
+      void pullLibraryRef.current();
     };
-    const onFocus = () => foreground('focus');
-    const onVisibility = () => foreground('visibilitychange');
-    const onOnline = () => foreground('online');
-    const onTick = () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      pullLibraryRef.current();
+    const onOnline = () => {
+      const now = Date.now();
+      const hadError = useLibraryStore.getState().backgroundSync.status === 'error';
+      if (!hadError && now - lastForegroundPullAtRef.current < BOOKS_PULL_VISIBILITY_STALE_MS) {
+        return;
+      }
+      lastForegroundPullAtRef.current = now;
+      void pullLibraryRef.current();
     };
-    window.addEventListener('focus', onFocus);
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('online', onOnline);
-    const timer = setInterval(onTick, BOOKS_PULL_PERIODIC_INTERVAL_MS);
     return () => {
-      window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('online', onOnline);
-      clearInterval(timer);
     };
   }, [user, useSyncInited, libraryLoaded]);
 
@@ -474,6 +584,11 @@ export const useBooksSync = () => {
         addedNewBooks += batch.length;
         const progress = Math.min((i + batchSize) / newBooks.length, 1);
         setSyncProgress(progress);
+        // Commit each batch incrementally and yield to the main thread so the UI never freezes.
+        setLibrary([...updatedLibrary]);
+        if (i + batchSize < newBooks.length) {
+          await yieldToMainThread().catch(() => {});
+        }
       }
     } catch (err) {
       console.error('Error updating new books:', err);
@@ -481,6 +596,7 @@ export const useBooksSync = () => {
       if (addedNewBooks > 0) {
         setLibrary([...updatedLibrary]);
         await appService?.saveLibraryBooks(updatedLibrary);
+        writeLibrarySwrSnapshot(user?.id, updatedLibrary);
       }
       if (newBooks.length > 0) {
         setIsSyncing(false);
@@ -513,5 +629,5 @@ export const useBooksSync = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [syncedBooks, updateLibrary, debouncedUpdateLibrary, libraryLoaded]);
 
-  return { pullLibrary, pushLibrary };
+  return { pullLibrary, pushLibrary, cancelSync };
 };

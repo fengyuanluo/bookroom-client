@@ -158,6 +158,67 @@ export function filterLibraryBooksByFacets(
   });
 }
 
+export function getLibrarySortOptions(
+  _: (key: string) => string,
+): ReadonlyArray<SortMenuOption<LibrarySortByType>> {
+  return [
+    { id: LibrarySortByType.Updated, label: _('Recently Read'), defaultAscending: false },
+    { id: LibrarySortByType.Created, label: _('Date Added'), defaultAscending: false },
+    { id: LibrarySortByType.Title, label: _('Title'), defaultAscending: true },
+    { id: LibrarySortByType.Author, label: _('Author'), defaultAscending: true },
+    { id: LibrarySortByType.Size, label: _('Size'), defaultAscending: false },
+    { id: LibrarySortByType.Progress, label: _('Progress Read'), defaultAscending: false },
+  ];
+}
+
+export interface HomeBooksToolbarProps {
+  bookCount: number;
+  sortBy: LibrarySortByType;
+  sortAscending: boolean;
+  onChangeSort: (sortBy: LibrarySortByType, ascending: boolean) => void;
+}
+
+/**
+ * Compact Home (`/`) books-wall bar: title + book count on the left, single SortMenu on the right.
+ * Intentionally renders ZERO category/tag chip walls (chips live exclusively on `/library`).
+ */
+export const HomeBooksToolbar: React.FC<HomeBooksToolbarProps> = ({
+  bookCount,
+  sortBy,
+  sortAscending,
+  onChangeSort,
+}) => {
+  const _ = useTranslation();
+  const sortOptions = useMemo(() => getLibrarySortOptions(_), [_]);
+  const activeSortKey: LibrarySortByType =
+    sortOptions.find((o) => o.id === sortBy)?.id ?? LibrarySortByType.Updated;
+
+  return (
+    <div
+      data-testid='home-books-toolbar'
+      className='border-base-300/60 bg-base-200/40 shrink-0 border-b px-3 py-2 sm:px-6 sm:py-2.5'
+    >
+      <div className='mx-auto flex w-full max-w-6xl items-center justify-between gap-2'>
+        <div className='flex min-w-0 items-center gap-2'>
+          <h1 className='text-base-content truncate text-sm font-semibold sm:text-base'>
+            {_('Home')}
+          </h1>
+          <span className='badge badge-ghost badge-sm text-base-content/65 shrink-0 font-medium tabular-nums'>
+            {_('{{count}} book(s)', { count: bookCount })}
+          </span>
+        </div>
+        <SortMenu
+          options={sortOptions}
+          value={activeSortKey}
+          ascending={sortAscending}
+          onChange={onChangeSort}
+          ariaLabel={_('Sort by')}
+        />
+      </div>
+    </div>
+  );
+};
+
 export interface LibraryDiscoveryPanelProps {
   books: Book[];
   serverShelves?: ServerShelf[];
@@ -206,14 +267,7 @@ const LibraryDiscoveryPanel: React.FC<LibraryDiscoveryPanelProps> = ({
   const tags = useMemo(() => computeLibraryTags(books, serverTags), [books, serverTags]);
 
   const sortOptions = useMemo<ReadonlyArray<SortMenuOption<LibrarySortByType>>>(
-    () => [
-      { id: LibrarySortByType.Updated, label: _('Recently Read'), defaultAscending: false },
-      { id: LibrarySortByType.Created, label: _('Date Added'), defaultAscending: false },
-      { id: LibrarySortByType.Title, label: _('Title'), defaultAscending: true },
-      { id: LibrarySortByType.Author, label: _('Author'), defaultAscending: true },
-      { id: LibrarySortByType.Size, label: _('Size'), defaultAscending: false },
-      { id: LibrarySortByType.Progress, label: _('Progress Read'), defaultAscending: false },
-    ],
+    () => getLibrarySortOptions(_),
     [_],
   );
 

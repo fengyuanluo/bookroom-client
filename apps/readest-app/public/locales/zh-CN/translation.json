@@ -3286,5 +3286,9 @@
   "No categories yet": "暂无分类",
   "Collapse": "收起",
   "Expand": "展开",
+  "Syncing {{loaded}}/{{total}}": "同步中 {{loaded}}/{{total}}",
+  "Syncing ({{loaded}})…": "同步中 ({{loaded}})…",
+  "Syncing library…": "后台同步中…",
+  "Cancel sync": "取消同步",
   "Scope active: {{scope}}. Type a keyword above and press Enter to search.": "已选定 {{scope}}，在顶部输入关键词并回车即可搜索"
 }

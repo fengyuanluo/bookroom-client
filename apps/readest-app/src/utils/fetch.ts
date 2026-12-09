@@ -2,12 +2,32 @@ import { getAccessToken } from './access';
 
 export const fetchWithTimeout = (url: string, options: RequestInit = {}, timeout = 10000) => {
   const controller = new AbortController();
-  const id = setTimeout(() => controller.abort('Request timed out'), timeout);
+  const externalSignal = options.signal;
+  const onExternalAbort = () => {
+    const abortErr = new Error('Aborted');
+    abortErr.name = 'AbortError';
+    controller.abort(externalSignal?.reason ?? abortErr);
+  };
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      onExternalAbort();
+    } else {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
+  const id = setTimeout(() => {
+    const timeoutErr = new Error('Request timed out');
+    timeoutErr.name = 'TimeoutError';
+    controller.abort(timeoutErr);
+  }, timeout);
 
   return fetch(url, {
     ...options,
     signal: controller.signal,
-  }).finally(() => clearTimeout(id));
+  }).finally(() => {
+    clearTimeout(id);
+    externalSignal?.removeEventListener('abort', onExternalAbort);
+  });
 };
 
 export const fetchWithAuth = async (url: string, options: RequestInit) => {

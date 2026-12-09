@@ -1,7 +1,7 @@
 'use client';
 
-import LibraryPage from './library/page';
+import LibraryPageView from './library/LibraryPageView';
 
 export default function HomePage() {
-  return <LibraryPage />;
+  return <LibraryPageView enableDiscovery={false} />;
 }

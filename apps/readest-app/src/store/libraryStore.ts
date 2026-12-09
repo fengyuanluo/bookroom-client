@@ -5,6 +5,26 @@ import { BOOK_UNGROUPED_NAME } from '@/services/constants';
 import { md5Fingerprint } from '@/utils/md5';
 import { isMainAppWindow } from '@/utils/window';
 
+export type BackgroundSyncStatus = 'idle' | 'syncing' | 'error' | 'cancelled';
+
+export interface BackgroundSyncState {
+  status: BackgroundSyncStatus;
+  loadedCount: number;
+  totalCount: number | null;
+  batchCount: number;
+  error: string | null;
+  lastCompletedAt: number | null;
+}
+
+const INITIAL_BACKGROUND_SYNC: BackgroundSyncState = {
+  status: 'idle',
+  loadedCount: 0,
+  totalCount: null,
+  batchCount: 0,
+  error: null,
+  lastCompletedAt: null,
+};
+
 interface LibraryState {
   library: Book[]; // might contain deleted books
   libraryLoaded: boolean;
@@ -13,6 +33,7 @@ interface LibraryState {
   // a slow network), before isSyncing shows the books being added.
   isPullingLibrary: boolean;
   syncProgress: number;
+  backgroundSync: BackgroundSyncState;
   checkOpenWithBooks: boolean;
   checkLastOpenBooks: boolean;
   checkPendingLaunchLink: boolean;
@@ -26,6 +47,8 @@ interface LibraryState {
   setIsSyncing: (syncing: boolean) => void;
   setIsPullingLibrary: (pulling: boolean) => void;
   setSyncProgress: (progress: number) => void;
+  setBackgroundSync: (patch: Partial<BackgroundSyncState>) => void;
+  resetBackgroundSync: () => void;
   setSelectedBooks: (ids: string[]) => void;
   getSelectedBooks: () => string[];
   toggleSelectedBook: (id: string) => void;
@@ -35,6 +58,8 @@ interface LibraryState {
   setCheckLastOpenBooks: (check: boolean) => void;
   setCheckPendingLaunchLink: (check: boolean) => void;
   setLibrary: (books: Book[]) => void;
+  /** Hydrates instant first-paint SWR snapshot without flipping `libraryLoaded` before disk read completes. */
+  hydrateSwrLibrary: (books: Book[]) => void;
   setBookCoverThumbnail: (hash: string, coverHash: string | null, url: string) => void;
   // The third parameter is required (no `?`) so a future caller cannot
   // accidentally clear `readingStatus` by omitting it. Pass the desired final
@@ -93,6 +118,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   isSyncing: false,
   isPullingLibrary: false,
   syncProgress: 0,
+  backgroundSync: { ...INITIAL_BACKGROUND_SYNC },
   currentBookshelf: [],
   selectedBooks: new Set(),
   groups: {},
@@ -110,6 +136,11 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   setIsSyncing: (syncing: boolean) => set({ isSyncing: syncing }),
   setIsPullingLibrary: (pulling: boolean) => set({ isPullingLibrary: pulling }),
   setSyncProgress: (progress: number) => set({ syncProgress: progress }),
+  setBackgroundSync: (patch) =>
+    set((state) => ({
+      backgroundSync: { ...state.backgroundSync, ...patch },
+    })),
+  resetBackgroundSync: () => set({ backgroundSync: { ...INITIAL_BACKGROUND_SYNC } }),
   getVisibleLibrary: () => get().visibleLibrary,
   getBookByHash: (hash: string) => {
     const { library, hashIndex } = get();
@@ -140,6 +171,20 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       visibleLibrary,
       visibleHashIndex,
       coverThumbnails,
+    });
+    get().refreshGroups();
+  },
+
+  hydrateSwrLibrary: (books) => {
+    if (!books.length) return;
+    const state = get();
+    if (state.libraryLoaded || state.library.length > 0) return;
+    const { visibleLibrary, visibleHashIndex } = buildVisibleLibrary(books);
+    set({
+      library: books,
+      hashIndex: buildHashIndex(books),
+      visibleLibrary,
+      visibleHashIndex,
     });
     get().refreshGroups();
   },

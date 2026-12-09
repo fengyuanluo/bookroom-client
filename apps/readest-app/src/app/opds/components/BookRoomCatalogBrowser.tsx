@@ -23,6 +23,7 @@ import Spinner from '@/components/Spinner';
 import { Toast } from '@/components/Toast';
 import WindowButtons from '@/components/WindowButtons';
 import {
+  BrowseNavSidebar,
   ChipButton,
   ChipGroup,
   ChipSection,
@@ -1660,826 +1661,857 @@ const BookRoomCatalogBrowser: React.FC<BookRoomCatalogBrowserProps> = ({
         </header>
       </div>
 
-      {/* Minimal Top Search + Source Switcher Bar */}
-      {!missingExplicitExternalSource && !waitingForExplicitExternalSource && (
-        <div className='border-base-300/70 bg-base-200/35 shrink-0 border-b px-3 py-2.5 sm:px-5 sm:py-3'>
-          <div className='mx-auto flex w-full max-w-6xl flex-col gap-2'>
-            {selectableExternalSources.length > 0 && (
-              <div
-                role='tablist'
-                aria-label={_('Browse source')}
-                className='no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5'
-              >
-                {(user || selectedSourceId === PRIMARY_SOURCE_ID) && (
-                  <button
-                    type='button'
-                    role='tab'
-                    aria-selected={selectedSourceId === PRIMARY_SOURCE_ID}
-                    onClick={() => handleChangeTopSource(PRIMARY_SOURCE_ID)}
-                    className={clsx(
-                      'inline-flex h-8 min-h-8 shrink-0 items-center rounded-full border px-3 text-xs font-medium whitespace-nowrap transition-colors',
-                      selectedSourceId === PRIMARY_SOURCE_ID
-                        ? 'border-primary not-eink:bg-primary not-eink:text-primary-content eink-contrast font-semibold'
-                        : 'eink-bordered border-base-300 bg-base-100 hover:bg-base-200 text-base-content/85',
-                    )}
+      <div className='flex min-h-0 flex-1 overflow-hidden'>
+        <BrowseNavSidebar activeRoute='catalog' onNavigate={(href) => router.push(href)} />
+        <div className='flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden'>
+          {/* Minimal Top Search + Source Switcher Bar */}
+          {!missingExplicitExternalSource && !waitingForExplicitExternalSource && (
+            <div className='border-base-300/70 bg-base-200/35 shrink-0 border-b px-3 py-2.5 sm:px-5 sm:py-3'>
+              <div className='mx-auto flex w-full max-w-6xl flex-col gap-2'>
+                {selectableExternalSources.length > 0 && (
+                  <div
+                    role='tablist'
+                    aria-label={_('Browse source')}
+                    className='no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5'
                   >
-                    {_('Main Library')}
-                  </button>
+                    {(user || selectedSourceId === PRIMARY_SOURCE_ID) && (
+                      <button
+                        type='button'
+                        role='tab'
+                        aria-selected={selectedSourceId === PRIMARY_SOURCE_ID}
+                        onClick={() => handleChangeTopSource(PRIMARY_SOURCE_ID)}
+                        className={clsx(
+                          'inline-flex h-8 min-h-8 shrink-0 items-center rounded-full border px-3 text-xs font-medium whitespace-nowrap transition-colors',
+                          selectedSourceId === PRIMARY_SOURCE_ID
+                            ? 'border-primary not-eink:bg-primary not-eink:text-primary-content eink-contrast font-semibold'
+                            : 'eink-bordered border-base-300 bg-base-100 hover:bg-base-200 text-base-content/85',
+                        )}
+                      >
+                        {_('Main Library')}
+                      </button>
+                    )}
+                    {selectableExternalSources.map((src) => {
+                      const isActive = selectedSourceId === src.id;
+                      return (
+                        <button
+                          key={src.id}
+                          type='button'
+                          role='tab'
+                          aria-selected={isActive}
+                          onClick={() => handleChangeTopSource(src.id)}
+                          className={clsx(
+                            'inline-flex h-8 min-h-8 max-w-44 shrink-0 items-center rounded-full border px-3 text-xs font-medium transition-colors',
+                            isActive
+                              ? 'border-primary not-eink:bg-primary not-eink:text-primary-content eink-contrast font-semibold'
+                              : 'eink-bordered border-base-300 bg-base-100 hover:bg-base-200 text-base-content/85',
+                          )}
+                        >
+                          <span className='truncate'>{src.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 )}
-                {selectableExternalSources.map((src) => {
-                  const isActive = selectedSourceId === src.id;
-                  return (
-                    <button
-                      key={src.id}
-                      type='button'
-                      role='tab'
-                      aria-selected={isActive}
-                      onClick={() => handleChangeTopSource(src.id)}
-                      className={clsx(
-                        'inline-flex h-8 min-h-8 max-w-44 shrink-0 items-center rounded-full border px-3 text-xs font-medium transition-colors',
-                        isActive
-                          ? 'border-primary not-eink:bg-primary not-eink:text-primary-content eink-contrast font-semibold'
-                          : 'eink-bordered border-base-300 bg-base-100 hover:bg-base-200 text-base-content/85',
-                      )}
-                    >
-                      <span className='truncate'>{src.name}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
 
-            {!isSearchOnlyEmptyExternal && (
-              <div className='flex items-center gap-2'>
-                <div className='relative flex min-w-0 flex-1 items-center'>
-                  <FaSearch
-                    aria-hidden='true'
-                    className='text-base-content/45 pointer-events-none absolute start-3.5 h-3.5 w-3.5'
-                  />
-                  <input
-                    ref={searchInputRef}
-                    type='text'
-                    value={queryInput}
-                    onChange={(e) => setQueryInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.nativeEvent.isComposing) return;
-                      if (e.key === 'Enter') {
-                        const trimmed = queryInput.trim();
-                        setAppliedQuery(trimmed);
-                        if (trimmed) setScopeHint(null);
-                        if (
-                          appService?.isMobileApp ||
-                          (typeof window !== 'undefined' && window.innerWidth < 640)
-                        ) {
-                          searchInputRef.current?.blur();
-                        }
-                      }
-                    }}
-                    placeholder={searchPlaceholder}
-                    aria-label={_('Search BookRoom Library')}
-                    spellCheck='false'
-                    className='input input-bordered input-sm eink-bordered bg-base-100 h-9 min-h-9 w-full rounded-full ps-9 pe-9 text-sm'
-                  />
-                  {queryInput && (
-                    <button
-                      type='button'
-                      aria-label={_('Clear Search')}
-                      onClick={() => {
-                        setQueryInput('');
-                        setAppliedQuery('');
-                        searchInputRef.current?.focus();
+                {!isSearchOnlyEmptyExternal && (
+                  <div className='flex items-center gap-2'>
+                    <div className='relative flex min-w-0 flex-1 items-center'>
+                      <FaSearch
+                        aria-hidden='true'
+                        className='text-base-content/45 pointer-events-none absolute start-3.5 h-3.5 w-3.5'
+                      />
+                      <input
+                        ref={searchInputRef}
+                        type='text'
+                        value={queryInput}
+                        onChange={(e) => setQueryInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.nativeEvent.isComposing) return;
+                          if (e.key === 'Enter') {
+                            const trimmed = queryInput.trim();
+                            setAppliedQuery(trimmed);
+                            if (trimmed) setScopeHint(null);
+                            if (
+                              appService?.isMobileApp ||
+                              (typeof window !== 'undefined' && window.innerWidth < 640)
+                            ) {
+                              searchInputRef.current?.blur();
+                            }
+                          }
+                        }}
+                        placeholder={searchPlaceholder}
+                        aria-label={_('Search BookRoom Library')}
+                        spellCheck='false'
+                        className='input input-bordered input-sm eink-bordered bg-base-100 h-9 min-h-9 w-full rounded-full ps-9 pe-9 text-sm'
+                      />
+                      {queryInput && (
+                        <button
+                          type='button'
+                          aria-label={_('Clear Search')}
+                          onClick={() => {
+                            setQueryInput('');
+                            setAppliedQuery('');
+                            searchInputRef.current?.focus();
+                          }}
+                          className='text-base-content/45 hover:text-base-content/75 absolute end-2.5 flex h-6 w-6 items-center justify-center'
+                        >
+                          <IoMdCloseCircle aria-hidden='true' className='h-4 w-4' />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {isExternalSelected &&
+                  (searchScopeChannel || searchScopeFormat) &&
+                  !isResultsView && (
+                    <div className='flex flex-wrap items-center gap-1.5 text-xs'>
+                      <button
+                        type='button'
+                        onClick={() => {
+                          setSearchScopeChannel(null);
+                          setSearchScopeFormat('');
+                          setScopeHint(null);
+                        }}
+                        className='border-primary/40 bg-primary/10 text-primary inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-xs font-medium'
+                      >
+                        <span className='truncate'>
+                          {[searchScopeChannel?.name, searchScopeFormat]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </span>
+                        <MdClose aria-hidden='true' className='h-3.5 w-3.5 shrink-0' />
+                      </button>
+                      {scopeHint && <span className='text-base-content/65'>{scopeHint}</span>}
+                    </div>
+                  )}
+              </div>
+            </div>
+          )}
+
+          {/* Results View Compact Header Bar (Back + Active Filters + Single Sort Button) */}
+          {isResultsView && !missingExplicitExternalSource && !waitingForExplicitExternalSource && (
+            <div
+              data-testid='catalog-results-bar'
+              className='border-base-300/70 bg-base-100 shrink-0 border-b px-3 py-2 sm:px-5'
+            >
+              <div className='mx-auto flex w-full max-w-6xl flex-col gap-2'>
+                <div className='flex flex-wrap items-center justify-between gap-2'>
+                  <div className='flex min-w-0 flex-1 flex-wrap items-center gap-1.5'>
+                    {(isExternalSelected || hasPrimaryFacets) && (
+                      <button
+                        type='button'
+                        onClick={handleBackToDiscovery}
+                        className={clsx(
+                          'eink-bordered border-base-300 bg-base-100 hover:bg-base-200/80 text-base-content',
+                          'inline-flex h-8 min-h-8 shrink-0 items-center gap-1 rounded-full border px-2.5 text-xs font-medium transition-colors',
+                        )}
+                      >
+                        <IoChevronBack aria-hidden='true' className='h-3.5 w-3.5 shrink-0' />
+                        <span>
+                          {isExternalSelected ? _('Back to Discover') : _('Back to Categories')}
+                        </span>
+                      </button>
+                    )}
+
+                    {!isExternalSelected && selectedShelf && (
+                      <button
+                        type='button'
+                        onClick={() => setSelectedShelf(null)}
+                        className='border-primary/40 bg-primary/10 text-primary inline-flex h-7 max-w-44 items-center gap-1 rounded-full border px-2.5 text-xs font-medium'
+                      >
+                        <span className='truncate'>
+                          {_('Category')}: {selectedShelf}
+                        </span>
+                        <MdClose aria-hidden='true' className='h-3.5 w-3.5 shrink-0' />
+                      </button>
+                    )}
+
+                    {!isExternalSelected && selectedTag && (
+                      <button
+                        type='button'
+                        onClick={() => setSelectedTag(null)}
+                        className='border-primary/40 bg-primary/10 text-primary inline-flex h-7 max-w-44 items-center gap-1 rounded-full border px-2.5 text-xs font-medium'
+                      >
+                        <span className='truncate'>
+                          {_('Tag')}: {selectedTag}
+                        </span>
+                        <MdClose aria-hidden='true' className='h-3.5 w-3.5 shrink-0' />
+                      </button>
+                    )}
+
+                    {!isExternalSelected && hasPrimaryFacets && (
+                      <button
+                        type='button'
+                        aria-expanded={showPrimaryFacetDrawer}
+                        onClick={() => setShowPrimaryFacetDrawer((v) => !v)}
+                        className={clsx(
+                          'eink-bordered border-base-300 inline-flex h-7 min-h-7 items-center gap-1 rounded-full border px-2.5 text-xs font-medium transition-colors',
+                          showPrimaryFacetDrawer
+                            ? 'border-primary bg-primary/10 text-primary'
+                            : 'bg-base-100 hover:bg-base-200 text-base-content/80',
+                        )}
+                      >
+                        <MdFilterList aria-hidden='true' className='h-3.5 w-3.5' />
+                        <span>{_('Filters')}</span>
+                      </button>
+                    )}
+
+                    {isExternalSelected && activeExternalExplore && !appliedQuery && (
+                      <span className='border-primary/40 bg-primary/10 text-primary inline-flex h-7 max-w-56 items-center gap-1 rounded-full border px-2.5 text-xs font-medium'>
+                        <span className='truncate'>
+                          {activeExternalExplore.source.name} ·{' '}
+                          {activeExternalExplore.kind.displayName ||
+                            activeExternalExplore.kind.title}
+                        </span>
+                      </span>
+                    )}
+
+                    {isExternalSelected && appliedQuery && (
+                      <span className='border-primary/40 bg-primary/10 text-primary inline-flex h-7 max-w-56 items-center gap-1 rounded-full border px-2.5 text-xs font-medium'>
+                        <span className='truncate'>
+                          {[searchScopeChannel?.name, searchScopeFormat, appliedQuery]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </span>
+                      </span>
+                    )}
+
+                    {isExternalSelected &&
+                      activeExternalExplore &&
+                      !appliedQuery &&
+                      activeExploreHasActions && (
+                        <button
+                          type='button'
+                          aria-expanded={showExternalActionDrawer}
+                          onClick={() => setShowExternalActionDrawer((v) => !v)}
+                          className={clsx(
+                            'eink-bordered border-base-300 inline-flex h-7 min-h-7 items-center gap-1 rounded-full border px-2.5 text-xs font-medium transition-colors',
+                            showExternalActionDrawer
+                              ? 'border-primary bg-primary/10 text-primary'
+                              : 'bg-base-100 hover:bg-base-200 text-base-content/80',
+                          )}
+                        >
+                          <MdFilterList aria-hidden='true' className='h-3.5 w-3.5' />
+                          <span>{_('Filters')}</span>
+                        </button>
+                      )}
+
+                    {!loading && !error && (
+                      <span className='text-base-content/60 text-xs tabular-nums'>
+                        {_('{{count}} book(s)', { count: Math.max(total, resolvedRows.length) })}
+                      </span>
+                    )}
+                  </div>
+
+                  {isExternalSelected ? (
+                    <SortMenu
+                      options={externalSortOptions}
+                      value={externalSortBy}
+                      ascending={externalSortAsc}
+                      onChange={(nextBy, nextAsc) => {
+                        setExternalSortBy(nextBy);
+                        setExternalSortAsc(nextAsc);
                       }}
-                      className='text-base-content/45 hover:text-base-content/75 absolute end-2.5 flex h-6 w-6 items-center justify-center'
-                    >
-                      <IoMdCloseCircle aria-hidden='true' className='h-4 w-4' />
-                    </button>
+                      ariaLabel={_('Sort by')}
+                    />
+                  ) : (
+                    <SortMenu
+                      options={primarySortOptions}
+                      value={primarySortBy}
+                      ascending={primarySortAsc}
+                      onChange={(nextBy, nextAsc) => {
+                        setPrimarySortBy(nextBy);
+                        setPrimarySortAsc(nextAsc);
+                      }}
+                      ariaLabel={_('Sort by')}
+                    />
                   )}
                 </div>
-              </div>
-            )}
 
-            {isExternalSelected && (searchScopeChannel || searchScopeFormat) && !isResultsView && (
-              <div className='flex flex-wrap items-center gap-1.5 text-xs'>
-                <button
-                  type='button'
-                  onClick={() => {
-                    setSearchScopeChannel(null);
-                    setSearchScopeFormat('');
-                    setScopeHint(null);
-                  }}
-                  className='border-primary/40 bg-primary/10 text-primary inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-xs font-medium'
-                >
-                  <span className='truncate'>
-                    {[searchScopeChannel?.name, searchScopeFormat].filter(Boolean).join(' · ')}
-                  </span>
-                  <MdClose aria-hidden='true' className='h-3.5 w-3.5 shrink-0' />
-                </button>
-                {scopeHint && <span className='text-base-content/65'>{scopeHint}</span>}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Results View Compact Header Bar (Back + Active Filters + Single Sort Button) */}
-      {isResultsView && !missingExplicitExternalSource && !waitingForExplicitExternalSource && (
-        <div
-          data-testid='catalog-results-bar'
-          className='border-base-300/70 bg-base-100 shrink-0 border-b px-3 py-2 sm:px-5'
-        >
-          <div className='mx-auto flex w-full max-w-6xl flex-col gap-2'>
-            <div className='flex flex-wrap items-center justify-between gap-2'>
-              <div className='flex min-w-0 flex-1 flex-wrap items-center gap-1.5'>
-                {(isExternalSelected || hasPrimaryFacets) && (
-                  <button
-                    type='button'
-                    onClick={handleBackToDiscovery}
-                    className={clsx(
-                      'eink-bordered border-base-300 bg-base-100 hover:bg-base-200/80 text-base-content',
-                      'inline-flex h-8 min-h-8 shrink-0 items-center gap-1 rounded-full border px-2.5 text-xs font-medium transition-colors',
-                    )}
-                  >
-                    <IoChevronBack aria-hidden='true' className='h-3.5 w-3.5 shrink-0' />
-                    <span>
-                      {isExternalSelected ? _('Back to Discover') : _('Back to Categories')}
-                    </span>
-                  </button>
-                )}
-
-                {!isExternalSelected && selectedShelf && (
-                  <button
-                    type='button'
-                    onClick={() => setSelectedShelf(null)}
-                    className='border-primary/40 bg-primary/10 text-primary inline-flex h-7 max-w-44 items-center gap-1 rounded-full border px-2.5 text-xs font-medium'
-                  >
-                    <span className='truncate'>
-                      {_('Category')}: {selectedShelf}
-                    </span>
-                    <MdClose aria-hidden='true' className='h-3.5 w-3.5 shrink-0' />
-                  </button>
-                )}
-
-                {!isExternalSelected && selectedTag && (
-                  <button
-                    type='button'
-                    onClick={() => setSelectedTag(null)}
-                    className='border-primary/40 bg-primary/10 text-primary inline-flex h-7 max-w-44 items-center gap-1 rounded-full border px-2.5 text-xs font-medium'
-                  >
-                    <span className='truncate'>
-                      {_('Tag')}: {selectedTag}
-                    </span>
-                    <MdClose aria-hidden='true' className='h-3.5 w-3.5 shrink-0' />
-                  </button>
-                )}
-
-                {!isExternalSelected && hasPrimaryFacets && (
-                  <button
-                    type='button'
-                    aria-expanded={showPrimaryFacetDrawer}
-                    onClick={() => setShowPrimaryFacetDrawer((v) => !v)}
-                    className={clsx(
-                      'eink-bordered border-base-300 inline-flex h-7 min-h-7 items-center gap-1 rounded-full border px-2.5 text-xs font-medium transition-colors',
-                      showPrimaryFacetDrawer
-                        ? 'border-primary bg-primary/10 text-primary'
-                        : 'bg-base-100 hover:bg-base-200 text-base-content/80',
-                    )}
-                  >
-                    <MdFilterList aria-hidden='true' className='h-3.5 w-3.5' />
-                    <span>{_('Filters')}</span>
-                  </button>
-                )}
-
-                {isExternalSelected && activeExternalExplore && !appliedQuery && (
-                  <span className='border-primary/40 bg-primary/10 text-primary inline-flex h-7 max-w-56 items-center gap-1 rounded-full border px-2.5 text-xs font-medium'>
-                    <span className='truncate'>
-                      {activeExternalExplore.source.name} ·{' '}
-                      {activeExternalExplore.kind.displayName || activeExternalExplore.kind.title}
-                    </span>
-                  </span>
-                )}
-
-                {isExternalSelected && appliedQuery && (
-                  <span className='border-primary/40 bg-primary/10 text-primary inline-flex h-7 max-w-56 items-center gap-1 rounded-full border px-2.5 text-xs font-medium'>
-                    <span className='truncate'>
-                      {[searchScopeChannel?.name, searchScopeFormat, appliedQuery]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </span>
-                  </span>
+                {!isExternalSelected && showPrimaryFacetDrawer && (
+                  <div className='max-h-[34dvh] overflow-y-auto pt-1'>
+                    {renderPrimaryDiscoverySections()}
+                  </div>
                 )}
 
                 {isExternalSelected &&
                   activeExternalExplore &&
                   !appliedQuery &&
-                  activeExploreHasActions && (
-                    <button
-                      type='button'
-                      aria-expanded={showExternalActionDrawer}
-                      onClick={() => setShowExternalActionDrawer((v) => !v)}
-                      className={clsx(
-                        'eink-bordered border-base-300 inline-flex h-7 min-h-7 items-center gap-1 rounded-full border px-2.5 text-xs font-medium transition-colors',
-                        showExternalActionDrawer
-                          ? 'border-primary bg-primary/10 text-primary'
-                          : 'bg-base-100 hover:bg-base-200 text-base-content/80',
-                      )}
-                    >
-                      <MdFilterList aria-hidden='true' className='h-3.5 w-3.5' />
-                      <span>{_('Filters')}</span>
-                    </button>
+                  showExternalActionDrawer && (
+                    <div className='border-base-300/60 bg-base-200/35 max-h-[30dvh] overflow-y-auto rounded-xl border p-2.5'>
+                      {renderExploreSourceBody(activeExternalExplore.source)}
+                    </div>
                   )}
 
-                {!loading && !error && (
-                  <span className='text-base-content/60 text-xs tabular-nums'>
-                    {_('{{count}} book(s)', { count: Math.max(total, resolvedRows.length) })}
-                  </span>
+                {actionMessage && (
+                  <p role='status' className='text-base-content/70 text-xs'>
+                    {actionMessage}
+                  </p>
                 )}
               </div>
-
-              {isExternalSelected ? (
-                <SortMenu
-                  options={externalSortOptions}
-                  value={externalSortBy}
-                  ascending={externalSortAsc}
-                  onChange={(nextBy, nextAsc) => {
-                    setExternalSortBy(nextBy);
-                    setExternalSortAsc(nextAsc);
-                  }}
-                  ariaLabel={_('Sort by')}
-                />
-              ) : (
-                <SortMenu
-                  options={primarySortOptions}
-                  value={primarySortBy}
-                  ascending={primarySortAsc}
-                  onChange={(nextBy, nextAsc) => {
-                    setPrimarySortBy(nextBy);
-                    setPrimarySortAsc(nextAsc);
-                  }}
-                  ariaLabel={_('Sort by')}
-                />
-              )}
             </div>
+          )}
 
-            {!isExternalSelected && showPrimaryFacetDrawer && (
-              <div className='max-h-[34dvh] overflow-y-auto pt-1'>
-                {renderPrimaryDiscoverySections()}
-              </div>
-            )}
-
-            {isExternalSelected &&
-              activeExternalExplore &&
-              !appliedQuery &&
-              showExternalActionDrawer && (
-                <div className='border-base-300/60 bg-base-200/35 max-h-[30dvh] overflow-y-auto rounded-xl border p-2.5'>
-                  {renderExploreSourceBody(activeExternalExplore.source)}
-                </div>
-              )}
-
-            {actionMessage && (
-              <p role='status' className='text-base-content/70 text-xs'>
-                {actionMessage}
-              </p>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Main Content Area: Discovery Bubble Hub OR Book Results Gallery */}
-      <main
-        ref={scrollContainerRef}
-        className='min-h-0 flex-1 overflow-y-auto px-3 py-3 sm:px-5 sm:py-4'
-        style={getHorizontalInsetStyle(safeAreaInsets, isIPhoneDuo)}
-      >
-        {missingExplicitExternalSource ? (
-          <div className='flex min-h-48 flex-col items-center justify-center gap-3 text-center'>
-            <p className='text-base-content/75 max-w-md text-sm'>{_('Search source not found.')}</p>
-            <button
-              type='button'
-              onClick={handleClose}
-              className='btn btn-outline btn-sm rounded-lg'
-            >
-              {_('Go Back')}
-            </button>
-          </div>
-        ) : waitingForExplicitExternalSource ||
-          catalogLoading ||
-          (isResultsView && loading && resolvedRows.length === 0) ? (
-          <div className='flex min-h-48 flex-col items-center justify-center gap-3 text-center'>
-            <span className='loading loading-spinner loading-md' aria-hidden='true' />
-            <p className='text-base-content/65 text-sm'>{_('Loading BookRoom library…')}</p>
-          </div>
-        ) : error && resolvedRows.length === 0 ? (
-          <div className='flex min-h-48 flex-col items-center justify-center gap-3 text-center'>
-            <p className='text-base-content/75 max-w-md text-sm'>{error}</p>
-            <div className='flex flex-wrap items-center justify-center gap-2'>
-              {!isExternalSelected && !user && (
+          {/* Main Content Area: Discovery Bubble Hub OR Book Results Gallery */}
+          <main
+            ref={scrollContainerRef}
+            className='min-h-0 flex-1 overflow-y-auto px-3 py-3 sm:px-5 sm:py-4'
+            style={getHorizontalInsetStyle(safeAreaInsets, isIPhoneDuo)}
+          >
+            {missingExplicitExternalSource ? (
+              <div className='flex min-h-48 flex-col items-center justify-center gap-3 text-center'>
+                <p className='text-base-content/75 max-w-md text-sm'>
+                  {_('Search source not found.')}
+                </p>
                 <button
                   type='button'
-                  onClick={() => navigateToLogin(router)}
-                  className='btn btn-primary btn-sm rounded-lg'
+                  onClick={handleClose}
+                  className='btn btn-outline btn-sm rounded-lg'
                 >
-                  {_('Sign in to BookRoom')}
+                  {_('Go Back')}
                 </button>
-              )}
-              <button
-                type='button'
-                onClick={() => {
-                  if (!catalogResolved) {
-                    setCatalogReloadNonce((n) => n + 1);
-                  } else {
-                    setBooksReloadNonce((n) => n + 1);
-                  }
-                }}
-                className='btn btn-outline btn-sm rounded-lg'
-              >
-                {_('Retry')}
-              </button>
-            </div>
-          </div>
-        ) : isSearchOnlyEmptyExternal ? (
-          <div className='flex min-h-48 flex-col items-center justify-center gap-3 text-center'>
-            <FaSearch aria-hidden='true' className='text-base-content/40 h-8 w-8' />
-            <div className='space-y-1'>
-              <p className='text-base-content/85 text-sm font-medium'>
-                {_('This search source only supports keyword search.')}
-              </p>
-              <p className='text-base-content/60 max-w-md text-xs'>
-                {_('Use the library search bar to search books across its channels.')}
-              </p>
-            </div>
-            <button
-              type='button'
-              onClick={handleClose}
-              className='btn btn-outline btn-sm rounded-lg'
-            >
-              {_('Back to Library')}
-            </button>
-          </div>
-        ) : !isResultsView ? (
-          /* Discovery View (Bubbles Only — NO Books Rendered Until Clicked) */
-          <div
-            data-testid='catalog-discovery-view'
-            className='mx-auto flex w-full max-w-6xl flex-col gap-3'
-          >
-            {!isExternalSelected ? (
-              <>
-                {renderPrimaryDiscoverySections()}
-                <div className='text-base-content/60 flex flex-col items-center justify-center gap-2 px-4 py-5 text-center'>
-                  <PiBooks aria-hidden='true' className='text-base-content/35 h-8 w-8' />
-                  <p className='max-w-md text-xs sm:text-sm'>
-                    {_('Select a category or tag above to view books, or search from the top bar.')}
-                  </p>
+              </div>
+            ) : waitingForExplicitExternalSource ||
+              catalogLoading ||
+              (isResultsView && loading && resolvedRows.length === 0) ? (
+              <div className='flex min-h-48 flex-col items-center justify-center gap-3 text-center'>
+                <span className='loading loading-spinner loading-md' aria-hidden='true' />
+                <p className='text-base-content/65 text-sm'>{_('Loading BookRoom library…')}</p>
+              </div>
+            ) : error && resolvedRows.length === 0 ? (
+              <div className='flex min-h-48 flex-col items-center justify-center gap-3 text-center'>
+                <p className='text-base-content/75 max-w-md text-sm'>{error}</p>
+                <div className='flex flex-wrap items-center justify-center gap-2'>
+                  {!isExternalSelected && !user && (
+                    <button
+                      type='button'
+                      onClick={() => navigateToLogin(router)}
+                      className='btn btn-primary btn-sm rounded-lg'
+                    >
+                      {_('Sign in to BookRoom')}
+                    </button>
+                  )}
                   <button
                     type='button'
-                    onClick={() => setShowAllPrimaryBooks(true)}
-                    className='btn btn-outline btn-sm eink-bordered h-8 min-h-8 rounded-full px-3.5 text-xs font-medium'
+                    onClick={() => {
+                      if (!catalogResolved) {
+                        setCatalogReloadNonce((n) => n + 1);
+                      } else {
+                        setBooksReloadNonce((n) => n + 1);
+                      }
+                    }}
+                    className='btn btn-outline btn-sm rounded-lg'
                   >
-                    {_('Browse All Books')}
+                    {_('Retry')}
                   </button>
                 </div>
-              </>
-            ) : (
-              <>
-                {/* 1. 【聚合搜索源】 */}
-                {catalogChannels.length > 0 && (
-                  <ChipSection
-                    title={_('Aggregated Search Sources')}
-                    count={catalogChannels.length + 1}
-                    storageKey={`bookroom:catalog:ext:collapse:${selectedSourceId}:aggregator`}
-                    data-testid='catalog-section-aggregator'
-                  >
-                    <ChipGroup aria-label={_('Aggregated Search Sources')}>
-                      <ChipButton
-                        label={_('All')}
-                        selected={searchScopeChannel === null && !searchScopeFormat}
-                        onClick={() => handleSelectCatalogScopeBubble(null, '')}
-                      />
-                      {catalogChannels.map((ch) => {
-                        const callable = isSubSourceCallable(ch);
-                        const isPaused = ch.status === 'paused';
-                        const isSelected = searchScopeChannel?.id === ch.id && !searchScopeFormat;
-                        return (
-                          <ChipButton
-                            key={ch.id}
-                            label={ch.name}
-                            selected={isSelected}
-                            disabled={!callable}
-                            variant={!callable || isPaused ? 'muted' : 'default'}
-                            title={ch.disabledReason || ch.description || ch.name}
-                            trailing={
-                              isPaused ? (
-                                <span
-                                  aria-hidden='true'
-                                  className='bg-warning inline-block h-1.5 w-1.5 rounded-full'
-                                />
-                              ) : undefined
-                            }
-                            onClick={() => handleSelectCatalogScopeBubble(ch, '')}
-                          />
-                        );
-                      })}
-                    </ChipGroup>
-                  </ChipSection>
-                )}
-
-                {/* 2. 【UAA】 */}
-                {(uaaExploreSource || uaaChannel) && (
-                  <ChipSection
-                    title={uaaExploreSource?.name || uaaChannel?.name || 'UAA'}
-                    count={
-                      uaaExploreSource
-                        ? countBrowsableKinds(
-                            kindsBySource.get(uaaExploreSource.id) ?? uaaExploreSource.kinds,
-                          )
-                        : UAA_FORMAT_BUBBLES.length + 1
-                    }
-                    collapsed={
-                      uaaExploreSource ? Boolean(collapsedBySource[uaaExploreSource.id]) : undefined
-                    }
-                    onCollapsedChange={
-                      uaaExploreSource
-                        ? (next) => handleToggleExploreSourceCollapse(uaaExploreSource, next)
-                        : undefined
-                    }
-                    storageKey={
-                      uaaExploreSource
-                        ? undefined
-                        : `bookroom:catalog:ext:collapse:${selectedSourceId}:uaa`
-                    }
-                    data-testid='catalog-section-uaa'
-                    headerActions={
-                      uaaExploreSource?.hasKinds ? (
-                        <button
-                          type='button'
-                          aria-label={_('Refresh')}
-                          title={_('Refresh')}
-                          disabled={kindsLoadingBySource.has(uaaExploreSource.id)}
-                          onClick={() => void fetchKindsForSubSource(uaaExploreSource, true)}
-                          className='btn btn-ghost btn-xs h-7 min-h-7 w-7 rounded-full p-0'
-                        >
-                          <MdRefresh
-                            aria-hidden='true'
-                            className={clsx(
-                              'h-4 w-4',
-                              kindsLoadingBySource.has(uaaExploreSource.id) && 'animate-spin',
-                            )}
-                          />
-                        </button>
-                      ) : undefined
-                    }
-                  >
-                    {uaaExploreSource ? (
-                      renderExploreSourceBody(uaaExploreSource)
-                    ) : (
-                      <ChipGroup aria-label={uaaChannel?.name || 'UAA'}>
-                        <ChipButton
-                          label={_('All Categories')}
-                          selected={searchScopeChannel?.id === uaaChannel!.id && !searchScopeFormat}
-                          disabled={!isSubSourceCallable(uaaChannel!)}
-                          variant={isSubSourceCallable(uaaChannel!) ? 'default' : 'muted'}
-                          onClick={() => handleSelectCatalogScopeBubble(uaaChannel!, '')}
-                        />
-                        {UAA_FORMAT_BUBBLES.map((fmt) => (
-                          <ChipButton
-                            key={fmt}
-                            label={fmt}
-                            selected={
-                              searchScopeChannel?.id === uaaChannel!.id && searchScopeFormat === fmt
-                            }
-                            disabled={!isSubSourceCallable(uaaChannel!)}
-                            variant={isSubSourceCallable(uaaChannel!) ? 'default' : 'muted'}
-                            onClick={() => handleSelectCatalogScopeBubble(uaaChannel!, fmt)}
-                          />
-                        ))}
-                      </ChipGroup>
-                    )}
-                  </ChipSection>
-                )}
-
-                {/* 3. 【ZLIB】 */}
-                {(zlibExploreSource || zlibChannel) &&
-                  (() => {
-                    const zlibTitle = zlibExploreSource?.name || 'ZLIB';
-                    const showZlibBadge =
-                      Boolean(zlibChannel?.name) &&
-                      zlibChannel!.name.trim().toLowerCase() !== zlibTitle.trim().toLowerCase();
-                    return (
+              </div>
+            ) : isSearchOnlyEmptyExternal ? (
+              <div className='flex min-h-48 flex-col items-center justify-center gap-3 text-center'>
+                <FaSearch aria-hidden='true' className='text-base-content/40 h-8 w-8' />
+                <div className='space-y-1'>
+                  <p className='text-base-content/85 text-sm font-medium'>
+                    {_('This search source only supports keyword search.')}
+                  </p>
+                  <p className='text-base-content/60 max-w-md text-xs'>
+                    {_('Use the library search bar to search books across its channels.')}
+                  </p>
+                </div>
+                <button
+                  type='button'
+                  onClick={handleClose}
+                  className='btn btn-outline btn-sm rounded-lg'
+                >
+                  {_('Back to Library')}
+                </button>
+              </div>
+            ) : !isResultsView ? (
+              /* Discovery View (Bubbles Only — NO Books Rendered Until Clicked) */
+              <div
+                data-testid='catalog-discovery-view'
+                className='mx-auto flex w-full max-w-6xl flex-col gap-3'
+              >
+                {!isExternalSelected ? (
+                  <>
+                    {renderPrimaryDiscoverySections()}
+                    <div className='text-base-content/60 flex flex-col items-center justify-center gap-2 px-4 py-5 text-center'>
+                      <PiBooks aria-hidden='true' className='text-base-content/35 h-8 w-8' />
+                      <p className='max-w-md text-xs sm:text-sm'>
+                        {_(
+                          'Select a category or tag above to view books, or search from the top bar.',
+                        )}
+                      </p>
+                      <button
+                        type='button'
+                        onClick={() => setShowAllPrimaryBooks(true)}
+                        className='btn btn-outline btn-sm eink-bordered h-8 min-h-8 rounded-full px-3.5 text-xs font-medium'
+                      >
+                        {_('Browse All Books')}
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    {/* 1. 【聚合搜索源】 */}
+                    {catalogChannels.length > 0 && (
                       <ChipSection
-                        title={zlibTitle}
-                        badge={
-                          showZlibBadge ? (
-                            <span className='badge badge-ghost badge-xs text-base-content/60'>
-                              {zlibChannel!.name}
-                            </span>
-                          ) : undefined
-                        }
+                        title={_('Aggregated Search Sources')}
+                        count={catalogChannels.length + 1}
+                        storageKey={`bookroom:catalog:ext:collapse:${selectedSourceId}:aggregator`}
+                        data-testid='catalog-section-aggregator'
+                      >
+                        <ChipGroup aria-label={_('Aggregated Search Sources')}>
+                          <ChipButton
+                            label={_('All')}
+                            selected={searchScopeChannel === null && !searchScopeFormat}
+                            onClick={() => handleSelectCatalogScopeBubble(null, '')}
+                          />
+                          {catalogChannels.map((ch) => {
+                            const callable = isSubSourceCallable(ch);
+                            const isPaused = ch.status === 'paused';
+                            const isSelected =
+                              searchScopeChannel?.id === ch.id && !searchScopeFormat;
+                            return (
+                              <ChipButton
+                                key={ch.id}
+                                label={ch.name}
+                                selected={isSelected}
+                                disabled={!callable}
+                                variant={!callable || isPaused ? 'muted' : 'default'}
+                                title={ch.disabledReason || ch.description || ch.name}
+                                trailing={
+                                  isPaused ? (
+                                    <span
+                                      aria-hidden='true'
+                                      className='bg-warning inline-block h-1.5 w-1.5 rounded-full'
+                                    />
+                                  ) : undefined
+                                }
+                                onClick={() => handleSelectCatalogScopeBubble(ch, '')}
+                              />
+                            );
+                          })}
+                        </ChipGroup>
+                      </ChipSection>
+                    )}
+
+                    {/* 2. 【UAA】 */}
+                    {(uaaExploreSource || uaaChannel) && (
+                      <ChipSection
+                        title={uaaExploreSource?.name || uaaChannel?.name || 'UAA'}
                         count={
-                          zlibExploreSource
+                          uaaExploreSource
                             ? countBrowsableKinds(
-                                kindsBySource.get(zlibExploreSource.id) ?? zlibExploreSource.kinds,
+                                kindsBySource.get(uaaExploreSource.id) ?? uaaExploreSource.kinds,
                               )
-                            : ZLIB_FORMAT_BUBBLES.length + 1
+                            : UAA_FORMAT_BUBBLES.length + 1
                         }
                         collapsed={
-                          zlibExploreSource
-                            ? Boolean(collapsedBySource[zlibExploreSource.id])
+                          uaaExploreSource
+                            ? Boolean(collapsedBySource[uaaExploreSource.id])
                             : undefined
                         }
                         onCollapsedChange={
-                          zlibExploreSource
-                            ? (next) => handleToggleExploreSourceCollapse(zlibExploreSource, next)
+                          uaaExploreSource
+                            ? (next) => handleToggleExploreSourceCollapse(uaaExploreSource, next)
                             : undefined
                         }
                         storageKey={
-                          zlibExploreSource
+                          uaaExploreSource
                             ? undefined
-                            : `bookroom:catalog:ext:collapse:${selectedSourceId}:zlib`
+                            : `bookroom:catalog:ext:collapse:${selectedSourceId}:uaa`
                         }
-                        data-testid='catalog-section-zlib'
+                        data-testid='catalog-section-uaa'
                         headerActions={
-                          zlibExploreSource?.hasKinds ? (
+                          uaaExploreSource?.hasKinds ? (
                             <button
                               type='button'
                               aria-label={_('Refresh')}
                               title={_('Refresh')}
-                              disabled={kindsLoadingBySource.has(zlibExploreSource.id)}
-                              onClick={() => void fetchKindsForSubSource(zlibExploreSource, true)}
+                              disabled={kindsLoadingBySource.has(uaaExploreSource.id)}
+                              onClick={() => void fetchKindsForSubSource(uaaExploreSource, true)}
                               className='btn btn-ghost btn-xs h-7 min-h-7 w-7 rounded-full p-0'
                             >
                               <MdRefresh
                                 aria-hidden='true'
                                 className={clsx(
                                   'h-4 w-4',
-                                  kindsLoadingBySource.has(zlibExploreSource.id) && 'animate-spin',
+                                  kindsLoadingBySource.has(uaaExploreSource.id) && 'animate-spin',
                                 )}
                               />
                             </button>
                           ) : undefined
                         }
                       >
-                        {zlibExploreSource ? (
-                          renderExploreSourceBody(zlibExploreSource)
+                        {uaaExploreSource ? (
+                          renderExploreSourceBody(uaaExploreSource)
                         ) : (
-                          <ChipGroup aria-label='ZLIB'>
+                          <ChipGroup aria-label={uaaChannel?.name || 'UAA'}>
                             <ChipButton
-                              label={_('All Formats')}
+                              label={_('All Categories')}
                               selected={
-                                searchScopeChannel?.id === zlibChannel!.id && !searchScopeFormat
+                                searchScopeChannel?.id === uaaChannel!.id && !searchScopeFormat
                               }
-                              disabled={!isSubSourceCallable(zlibChannel!)}
-                              variant={isSubSourceCallable(zlibChannel!) ? 'default' : 'muted'}
-                              onClick={() => handleSelectCatalogScopeBubble(zlibChannel!, '')}
+                              disabled={!isSubSourceCallable(uaaChannel!)}
+                              variant={isSubSourceCallable(uaaChannel!) ? 'default' : 'muted'}
+                              onClick={() => handleSelectCatalogScopeBubble(uaaChannel!, '')}
                             />
-                            {ZLIB_FORMAT_BUBBLES.map((fmt) => (
+                            {UAA_FORMAT_BUBBLES.map((fmt) => (
                               <ChipButton
                                 key={fmt}
                                 label={fmt}
                                 selected={
-                                  searchScopeChannel?.id === zlibChannel!.id &&
+                                  searchScopeChannel?.id === uaaChannel!.id &&
                                   searchScopeFormat === fmt
                                 }
-                                disabled={!isSubSourceCallable(zlibChannel!)}
-                                variant={isSubSourceCallable(zlibChannel!) ? 'default' : 'muted'}
-                                onClick={() => handleSelectCatalogScopeBubble(zlibChannel!, fmt)}
+                                disabled={!isSubSourceCallable(uaaChannel!)}
+                                variant={isSubSourceCallable(uaaChannel!) ? 'default' : 'muted'}
+                                onClick={() => handleSelectCatalogScopeBubble(uaaChannel!, fmt)}
                               />
                             ))}
                           </ChipGroup>
                         )}
                       </ChipSection>
-                    );
-                  })()}
-
-                {/* Optional source-group filter pills when multiple Legado groups exist */}
-                {sourceGroupOptions.length > 1 && (
-                  <ChipGroup aria-label={_('Book Source')} className='px-0.5'>
-                    <ChipButton
-                      label={_('All')}
-                      count={bookSourceSections.length}
-                      selected={selectedSourceGroup === ''}
-                      onClick={() => setSelectedSourceGroup('')}
-                    />
-                    {sourceGroupOptions.map((grp) => (
-                      <ChipButton
-                        key={grp.value}
-                        label={grp.label}
-                        count={grp.count}
-                        selected={selectedSourceGroup === grp.value}
-                        onClick={() =>
-                          setSelectedSourceGroup(selectedSourceGroup === grp.value ? '' : grp.value)
-                        }
-                      />
-                    ))}
-                  </ChipGroup>
-                )}
-
-                {/* 4. 【阅读书源 · <书源名>】 — each Legado / SDK explore source as an independent collapsible section */}
-                {filteredBookSourceSections.map((src) => {
-                  const loadedKinds = kindsBySource.get(src.id) ?? src.kinds;
-                  const isCollapsed = Boolean(collapsedBySource[src.id]);
-                  const isLoadingKinds = kindsLoadingBySource.has(src.id);
-                  const badgeText = formatExploreSourceBadge(
-                    src.kind,
-                    _('Book Source'),
-                    src.group,
-                    src.name,
-                  );
-                  return (
-                    <ChipSection
-                      key={src.id}
-                      title={src.name}
-                      badge={
-                        badgeText ? (
-                          <span className='badge badge-ghost badge-xs text-base-content/60 max-w-28 truncate'>
-                            {badgeText}
-                          </span>
-                        ) : undefined
-                      }
-                      count={countBrowsableKinds(loadedKinds)}
-                      collapsed={isCollapsed}
-                      onCollapsedChange={(next) => handleToggleExploreSourceCollapse(src, next)}
-                      data-testid={`catalog-section-source-${src.id}`}
-                      headerActions={
-                        src.hasKinds ? (
-                          <button
-                            type='button'
-                            aria-label={`${_('Refresh')} ${src.name}`}
-                            title={_('Refresh')}
-                            disabled={isLoadingKinds}
-                            onClick={() => void fetchKindsForSubSource(src, true)}
-                            className='btn btn-ghost btn-xs h-7 min-h-7 w-7 rounded-full p-0'
-                          >
-                            <MdRefresh
-                              aria-hidden='true'
-                              className={clsx('h-4 w-4', isLoadingKinds && 'animate-spin')}
-                            />
-                          </button>
-                        ) : undefined
-                      }
-                    >
-                      {renderExploreSourceBody(src)}
-                    </ChipSection>
-                  );
-                })}
-
-                {actionMessage && (
-                  <p role='status' className='text-base-content/70 px-1 text-xs'>
-                    {actionMessage}
-                  </p>
-                )}
-
-                <div className='text-base-content/55 flex flex-col items-center justify-center gap-1.5 px-4 py-4 text-center'>
-                  <p className='max-w-md text-xs'>
-                    {_(
-                      'Select a source bubble above to browse books, or enter a keyword in the top search bar.',
                     )}
-                  </p>
-                </div>
-              </>
-            )}
-          </div>
-        ) : resolvedRows.length === 0 ? (
-          <div className='flex min-h-48 flex-col items-center justify-center gap-3 text-center'>
-            <PiBooks aria-hidden='true' className='text-base-content/40 h-10 w-10' />
-            <p className='text-base-content/70 text-sm'>
-              {_('No matching books found in BookRoom library.')}
-            </p>
-            {(isExternalSelected || hasPrimaryFacets) && (
-              <button
-                type='button'
-                onClick={handleBackToDiscovery}
-                className='btn btn-outline btn-sm rounded-full px-4'
-              >
-                {isExternalSelected ? _('Back to Discover') : _('Clear filters')}
-              </button>
-            )}
-          </div>
-        ) : (
-          /* Book Results Gallery */
-          <>
-            <div className='mx-auto grid max-w-6xl grid-cols-1 gap-3 md:grid-cols-2'>
-              {resolvedRows.map(({ item, book, shelfName }, index) => (
-                <div
-                  key={`${item.hash}:${item.source?.id ?? ''}:${index}`}
-                  className={clsx(
-                    'eink-bordered border-base-300/80 bg-base-200/40 hover:bg-base-200/75',
-                    'flex gap-3 rounded-xl border p-3 transition-colors duration-150',
-                  )}
-                >
+
+                    {/* 3. 【ZLIB】 */}
+                    {(zlibExploreSource || zlibChannel) &&
+                      (() => {
+                        const zlibTitle = zlibExploreSource?.name || 'ZLIB';
+                        const showZlibBadge =
+                          Boolean(zlibChannel?.name) &&
+                          zlibChannel!.name.trim().toLowerCase() !== zlibTitle.trim().toLowerCase();
+                        return (
+                          <ChipSection
+                            title={zlibTitle}
+                            badge={
+                              showZlibBadge ? (
+                                <span className='badge badge-ghost badge-xs text-base-content/60'>
+                                  {zlibChannel!.name}
+                                </span>
+                              ) : undefined
+                            }
+                            count={
+                              zlibExploreSource
+                                ? countBrowsableKinds(
+                                    kindsBySource.get(zlibExploreSource.id) ??
+                                      zlibExploreSource.kinds,
+                                  )
+                                : ZLIB_FORMAT_BUBBLES.length + 1
+                            }
+                            collapsed={
+                              zlibExploreSource
+                                ? Boolean(collapsedBySource[zlibExploreSource.id])
+                                : undefined
+                            }
+                            onCollapsedChange={
+                              zlibExploreSource
+                                ? (next) =>
+                                    handleToggleExploreSourceCollapse(zlibExploreSource, next)
+                                : undefined
+                            }
+                            storageKey={
+                              zlibExploreSource
+                                ? undefined
+                                : `bookroom:catalog:ext:collapse:${selectedSourceId}:zlib`
+                            }
+                            data-testid='catalog-section-zlib'
+                            headerActions={
+                              zlibExploreSource?.hasKinds ? (
+                                <button
+                                  type='button'
+                                  aria-label={_('Refresh')}
+                                  title={_('Refresh')}
+                                  disabled={kindsLoadingBySource.has(zlibExploreSource.id)}
+                                  onClick={() =>
+                                    void fetchKindsForSubSource(zlibExploreSource, true)
+                                  }
+                                  className='btn btn-ghost btn-xs h-7 min-h-7 w-7 rounded-full p-0'
+                                >
+                                  <MdRefresh
+                                    aria-hidden='true'
+                                    className={clsx(
+                                      'h-4 w-4',
+                                      kindsLoadingBySource.has(zlibExploreSource.id) &&
+                                        'animate-spin',
+                                    )}
+                                  />
+                                </button>
+                              ) : undefined
+                            }
+                          >
+                            {zlibExploreSource ? (
+                              renderExploreSourceBody(zlibExploreSource)
+                            ) : (
+                              <ChipGroup aria-label='ZLIB'>
+                                <ChipButton
+                                  label={_('All Formats')}
+                                  selected={
+                                    searchScopeChannel?.id === zlibChannel!.id && !searchScopeFormat
+                                  }
+                                  disabled={!isSubSourceCallable(zlibChannel!)}
+                                  variant={isSubSourceCallable(zlibChannel!) ? 'default' : 'muted'}
+                                  onClick={() => handleSelectCatalogScopeBubble(zlibChannel!, '')}
+                                />
+                                {ZLIB_FORMAT_BUBBLES.map((fmt) => (
+                                  <ChipButton
+                                    key={fmt}
+                                    label={fmt}
+                                    selected={
+                                      searchScopeChannel?.id === zlibChannel!.id &&
+                                      searchScopeFormat === fmt
+                                    }
+                                    disabled={!isSubSourceCallable(zlibChannel!)}
+                                    variant={
+                                      isSubSourceCallable(zlibChannel!) ? 'default' : 'muted'
+                                    }
+                                    onClick={() =>
+                                      handleSelectCatalogScopeBubble(zlibChannel!, fmt)
+                                    }
+                                  />
+                                ))}
+                              </ChipGroup>
+                            )}
+                          </ChipSection>
+                        );
+                      })()}
+
+                    {/* Optional source-group filter pills when multiple Legado groups exist */}
+                    {sourceGroupOptions.length > 1 && (
+                      <ChipGroup aria-label={_('Book Source')} className='px-0.5'>
+                        <ChipButton
+                          label={_('All')}
+                          count={bookSourceSections.length}
+                          selected={selectedSourceGroup === ''}
+                          onClick={() => setSelectedSourceGroup('')}
+                        />
+                        {sourceGroupOptions.map((grp) => (
+                          <ChipButton
+                            key={grp.value}
+                            label={grp.label}
+                            count={grp.count}
+                            selected={selectedSourceGroup === grp.value}
+                            onClick={() =>
+                              setSelectedSourceGroup(
+                                selectedSourceGroup === grp.value ? '' : grp.value,
+                              )
+                            }
+                          />
+                        ))}
+                      </ChipGroup>
+                    )}
+
+                    {/* 4. 【阅读书源 · <书源名>】 — each Legado / SDK explore source as an independent collapsible section */}
+                    {filteredBookSourceSections.map((src) => {
+                      const loadedKinds = kindsBySource.get(src.id) ?? src.kinds;
+                      const isCollapsed = Boolean(collapsedBySource[src.id]);
+                      const isLoadingKinds = kindsLoadingBySource.has(src.id);
+                      const badgeText = formatExploreSourceBadge(
+                        src.kind,
+                        _('Book Source'),
+                        src.group,
+                        src.name,
+                      );
+                      return (
+                        <ChipSection
+                          key={src.id}
+                          title={src.name}
+                          badge={
+                            badgeText ? (
+                              <span className='badge badge-ghost badge-xs text-base-content/60 max-w-28 truncate'>
+                                {badgeText}
+                              </span>
+                            ) : undefined
+                          }
+                          count={countBrowsableKinds(loadedKinds)}
+                          collapsed={isCollapsed}
+                          onCollapsedChange={(next) => handleToggleExploreSourceCollapse(src, next)}
+                          data-testid={`catalog-section-source-${src.id}`}
+                          headerActions={
+                            src.hasKinds ? (
+                              <button
+                                type='button'
+                                aria-label={`${_('Refresh')} ${src.name}`}
+                                title={_('Refresh')}
+                                disabled={isLoadingKinds}
+                                onClick={() => void fetchKindsForSubSource(src, true)}
+                                className='btn btn-ghost btn-xs h-7 min-h-7 w-7 rounded-full p-0'
+                              >
+                                <MdRefresh
+                                  aria-hidden='true'
+                                  className={clsx('h-4 w-4', isLoadingKinds && 'animate-spin')}
+                                />
+                              </button>
+                            ) : undefined
+                          }
+                        >
+                          {renderExploreSourceBody(src)}
+                        </ChipSection>
+                      );
+                    })}
+
+                    {actionMessage && (
+                      <p role='status' className='text-base-content/70 px-1 text-xs'>
+                        {actionMessage}
+                      </p>
+                    )}
+
+                    <div className='text-base-content/55 flex flex-col items-center justify-center gap-1.5 px-4 py-4 text-center'>
+                      <p className='max-w-md text-xs'>
+                        {_(
+                          'Select a source bubble above to browse books, or enter a keyword in the top search bar.',
+                        )}
+                      </p>
+                    </div>
+                  </>
+                )}
+              </div>
+            ) : resolvedRows.length === 0 ? (
+              <div className='flex min-h-48 flex-col items-center justify-center gap-3 text-center'>
+                <PiBooks aria-hidden='true' className='text-base-content/40 h-10 w-10' />
+                <p className='text-base-content/70 text-sm'>
+                  {_('No matching books found in BookRoom library.')}
+                </p>
+                {(isExternalSelected || hasPrimaryFacets) && (
                   <button
                     type='button'
-                    onClick={() => triggerShowDetails(book)}
-                    aria-label={formatTitle(book.title)}
-                    className='aspect-[28/41] w-14 shrink-0 overflow-hidden rounded-md shadow-xs sm:w-16'
+                    onClick={handleBackToDiscovery}
+                    className='btn btn-outline btn-sm rounded-full px-4'
                   >
-                    <BookCover mode='list' book={book} />
+                    {isExternalSelected ? _('Back to Discover') : _('Clear filters')}
                   </button>
-
-                  <div className='flex min-w-0 flex-1 flex-col justify-between gap-2'>
-                    <div className='min-w-0'>
+                )}
+              </div>
+            ) : (
+              /* Book Results Gallery */
+              <>
+                <div className='mx-auto grid max-w-6xl grid-cols-1 gap-3 md:grid-cols-2'>
+                  {resolvedRows.map(({ item, book, shelfName }, index) => (
+                    <div
+                      key={`${item.hash}:${item.source?.id ?? ''}:${index}`}
+                      className={clsx(
+                        'eink-bordered border-base-300/80 bg-base-200/40 hover:bg-base-200/75',
+                        'flex gap-3 rounded-xl border p-3 transition-colors duration-150',
+                      )}
+                    >
                       <button
                         type='button'
                         onClick={() => triggerShowDetails(book)}
-                        className='hover:text-primary line-clamp-2 w-full text-start text-sm font-semibold leading-snug break-words transition-colors'
+                        aria-label={formatTitle(book.title)}
+                        className='aspect-[28/41] w-14 shrink-0 overflow-hidden rounded-md shadow-xs sm:w-16'
                       >
-                        {formatTitle(book.title) || _('Untitled')}
+                        <BookCover mode='list' book={book} />
                       </button>
-                      <p className='text-base-content/65 mt-0.5 line-clamp-1 text-xs'>
-                        {formatAuthors(book.author, book.primaryLanguage) || _('Unknown')}
-                      </p>
-                      <div className='mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]'>
-                        <span className='badge badge-ghost badge-xs px-1.5 py-0.5 font-medium'>
-                          {item.format}
-                        </span>
-                        {item.size > 0 && (
-                          <span className='text-base-content/55 tabular-nums'>
-                            {formatBytes(item.size)}
-                          </span>
-                        )}
-                        {item.cached && (
-                          <span className='badge badge-ghost badge-xs px-1.5 py-0.5 font-medium'>
-                            {_('Cached')}
-                          </span>
-                        )}
-                        {item.chapterCount != null && item.chapterCount > 0 && (
-                          <span className='text-base-content/55 tabular-nums'>
-                            {_('{{count}} ch', { count: item.chapterCount })}
-                          </span>
-                        )}
-                        {item.source?.name && (
-                          <span className='text-base-content/60 max-w-36 truncate'>
-                            {item.source.name}
-                          </span>
-                        )}
-                        {shelfName && (
-                          <span
-                            title={shelfName}
-                            className='badge badge-outline badge-xs text-base-content/80 inline-flex max-w-44 items-center gap-1 truncate px-1.5 py-0.5'
+
+                      <div className='flex min-w-0 flex-1 flex-col justify-between gap-2'>
+                        <div className='min-w-0'>
+                          <button
+                            type='button'
+                            onClick={() => triggerShowDetails(book)}
+                            className='hover:text-primary line-clamp-2 w-full text-start text-sm font-semibold leading-snug break-words transition-colors'
                           >
-                            <HiOutlineFolder aria-hidden='true' className='h-3 w-3 shrink-0' />
-                            <span className='truncate'>{shelfName}</span>
-                          </span>
-                        )}
+                            {formatTitle(book.title) || _('Untitled')}
+                          </button>
+                          <p className='text-base-content/65 mt-0.5 line-clamp-1 text-xs'>
+                            {formatAuthors(book.author, book.primaryLanguage) || _('Unknown')}
+                          </p>
+                          <div className='mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]'>
+                            <span className='badge badge-ghost badge-xs px-1.5 py-0.5 font-medium'>
+                              {item.format}
+                            </span>
+                            {item.size > 0 && (
+                              <span className='text-base-content/55 tabular-nums'>
+                                {formatBytes(item.size)}
+                              </span>
+                            )}
+                            {item.cached && (
+                              <span className='badge badge-ghost badge-xs px-1.5 py-0.5 font-medium'>
+                                {_('Cached')}
+                              </span>
+                            )}
+                            {item.chapterCount != null && item.chapterCount > 0 && (
+                              <span className='text-base-content/55 tabular-nums'>
+                                {_('{{count}} ch', { count: item.chapterCount })}
+                              </span>
+                            )}
+                            {item.source?.name && (
+                              <span className='text-base-content/60 max-w-36 truncate'>
+                                {item.source.name}
+                              </span>
+                            )}
+                            {shelfName && (
+                              <span
+                                title={shelfName}
+                                className='badge badge-outline badge-xs text-base-content/80 inline-flex max-w-44 items-center gap-1 truncate px-1.5 py-0.5'
+                              >
+                                <HiOutlineFolder aria-hidden='true' className='h-3 w-3 shrink-0' />
+                                <span className='truncate'>{shelfName}</span>
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className='flex flex-wrap items-center gap-2'>
+                          <button
+                            type='button'
+                            onClick={() => triggerAddToShelf(book)}
+                            className={clsx(
+                              'btn btn-xs h-8 min-h-8 gap-1 rounded-lg px-2.5 text-xs font-medium',
+                              shelfName ? 'btn-outline eink-bordered' : 'btn-primary',
+                            )}
+                          >
+                            <MdOutlineCreateNewFolder aria-hidden='true' className='h-3.5 w-3.5' />
+                            <span>{shelfName ? _('Change Shelf') : _('Add to Shelf')}</span>
+                          </button>
+                          <button
+                            type='button'
+                            onClick={() => triggerReadBook(book)}
+                            className='btn btn-ghost btn-xs h-8 min-h-8 gap-1 rounded-lg px-2.5 text-xs font-medium'
+                          >
+                            <MdMenuBook aria-hidden='true' className='h-3.5 w-3.5' />
+                            <span>{_('Read')}</span>
+                          </button>
+                        </div>
                       </div>
                     </div>
-
-                    <div className='flex flex-wrap items-center gap-2'>
-                      <button
-                        type='button'
-                        onClick={() => triggerAddToShelf(book)}
-                        className={clsx(
-                          'btn btn-xs h-8 min-h-8 gap-1 rounded-lg px-2.5 text-xs font-medium',
-                          shelfName ? 'btn-outline eink-bordered' : 'btn-primary',
-                        )}
-                      >
-                        <MdOutlineCreateNewFolder aria-hidden='true' className='h-3.5 w-3.5' />
-                        <span>{shelfName ? _('Change Shelf') : _('Add to Shelf')}</span>
-                      </button>
-                      <button
-                        type='button'
-                        onClick={() => triggerReadBook(book)}
-                        className='btn btn-ghost btn-xs h-8 min-h-8 gap-1 rounded-lg px-2.5 text-xs font-medium'
-                      >
-                        <MdMenuBook aria-hidden='true' className='h-3.5 w-3.5' />
-                        <span>{_('Read')}</span>
-                      </button>
-                    </div>
-                  </div>
+                  ))}
                 </div>
-              ))}
-            </div>
-            <div ref={loadMoreSentinelRef} aria-hidden='true' className='h-4 w-full' />
-            {loadingMore && (
-              <div className='text-base-content/65 flex items-center justify-center gap-2 py-2 text-xs'>
-                <span className='loading loading-spinner loading-xs' aria-hidden='true' />
-                <span>{_('Loading more…')}</span>
-              </div>
+                <div ref={loadMoreSentinelRef} aria-hidden='true' className='h-4 w-full' />
+                {loadingMore && (
+                  <div className='text-base-content/65 flex items-center justify-center gap-2 py-2 text-xs'>
+                    <span className='loading loading-spinner loading-xs' aria-hidden='true' />
+                    <span>{_('Loading more…')}</span>
+                  </div>
+                )}
+                {loadMoreError && !loadingMore && (
+                  <div className='flex flex-wrap items-center justify-center gap-2 py-2 text-xs'>
+                    <span className='text-error'>{loadMoreError}</span>
+                    <button
+                      type='button'
+                      onClick={handleLoadMore}
+                      className='btn btn-outline btn-xs rounded-lg'
+                    >
+                      {_('Retry')}
+                    </button>
+                  </div>
+                )}
+                {nextCursor && !loadingMore && !loadMoreError && (
+                  <div className='flex justify-center pt-3 pb-2'>
+                    <button
+                      type='button'
+                      onClick={handleLoadMore}
+                      className='btn btn-outline btn-sm rounded-lg'
+                    >
+                      {_('Load more')}
+                    </button>
+                  </div>
+                )}
+              </>
             )}
-            {loadMoreError && !loadingMore && (
-              <div className='flex flex-wrap items-center justify-center gap-2 py-2 text-xs'>
-                <span className='text-error'>{loadMoreError}</span>
-                <button
-                  type='button'
-                  onClick={handleLoadMore}
-                  className='btn btn-outline btn-xs rounded-lg'
-                >
-                  {_('Retry')}
-                </button>
-              </div>
-            )}
-            {nextCursor && !loadingMore && !loadMoreError && (
-              <div className='flex justify-center pt-3 pb-2'>
-                <button
-                  type='button'
-                  onClick={handleLoadMore}
-                  className='btn btn-outline btn-sm rounded-lg'
-                >
-                  {_('Load more')}
-                </button>
-              </div>
-            )}
-          </>
-        )}
-      </main>
+          </main>
+        </div>
+      </div>
 
       {openingBook && (
         <div className='fixed inset-0 z-50 flex items-center justify-center'>
