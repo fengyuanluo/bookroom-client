@@ -25,7 +25,7 @@ export interface WorkGrouperClient {
     epoch: number,
     groupedItems: RawCandidateGroupItem[],
     synthEntries: Array<[string, Book]>,
-    opts: { frozenWorkKeys?: ReadonlySet<string> },
+    opts: { frozenWorkKeys?: ReadonlySet<string>; preserveOrder?: boolean },
     onComplete: (result: WorkGrouperResult) => void,
   ) => void;
   rerank: (
@@ -53,6 +53,28 @@ export function createWorkGrouperClient(): WorkGrouperClient {
   let currentPrecision = true;
   let localSynthByKey = new Map<string, Book>();
   let localGrouper = new IncrementalWorkGrouper();
+  let localOrderedKeys: string[] = [];
+
+  const orderPreservingAppend = (merged: AggregatedSearchWork[]): AggregatedSearchWork[] => {
+    const byKey = new Map(merged.map((w) => [w.workKey, w]));
+    const ordered: AggregatedSearchWork[] = [];
+    const seen = new Set<string>();
+    for (const key of localOrderedKeys) {
+      const work = byKey.get(key);
+      if (work && !seen.has(key)) {
+        ordered.push(work);
+        seen.add(key);
+      }
+    }
+    for (const work of merged) {
+      if (!seen.has(work.workKey)) {
+        ordered.push(work);
+        seen.add(work.workKey);
+      }
+    }
+    localOrderedKeys = ordered.map((w) => w.workKey);
+    return ordered;
+  };
 
   const pendingCallbacks = new Map<
     number,
@@ -131,13 +153,14 @@ export function createWorkGrouperClient(): WorkGrouperClient {
     currentPrecision = precision;
     localSynthByKey = new Map();
     localGrouper = new IncrementalWorkGrouper([], resolveLocalDisplayBook);
+    localOrderedKeys = [];
   };
 
   const appendBatchSync = (
     epoch: number,
     groupedItems: RawCandidateGroupItem[],
     synthEntries: Array<[string, Book]>,
-    opts: { frozenWorkKeys?: ReadonlySet<string> },
+    opts: { frozenWorkKeys?: ReadonlySet<string>; preserveOrder?: boolean },
     onComplete: (result: WorkGrouperResult) => void,
   ) => {
     if (epoch !== currentEpoch) return;
@@ -150,8 +173,16 @@ export function createWorkGrouperClient(): WorkGrouperClient {
       resolveDisplayBook: resolveLocalDisplayBook,
       frozenWorkKeys: opts.frozenWorkKeys,
     });
-    const ranked = rankWorksByRelevance(currentQuery, merged, { precision: currentPrecision });
-    onComplete({ works: ranked, synthEntries });
+    const works = opts.preserveOrder
+      ? orderPreservingAppend(merged)
+      : (() => {
+          const ranked = rankWorksByRelevance(currentQuery, merged, {
+            precision: currentPrecision,
+          });
+          localOrderedKeys = ranked.map((w) => w.workKey);
+          return ranked;
+        })();
+    onComplete({ works, synthEntries });
   };
 
   return {
@@ -200,6 +231,7 @@ export function createWorkGrouperClient(): WorkGrouperClient {
         groupedItems,
         synthEntries,
         frozenWorkKeys: opts.frozenWorkKeys ? Array.from(opts.frozenWorkKeys) : [],
+        preserveOrder: opts.preserveOrder,
       };
       try {
         w.postMessage(msg);
@@ -223,6 +255,7 @@ export function createWorkGrouperClient(): WorkGrouperClient {
       const w = ensureWorker();
       if (!w) {
         const ranked = rankWorksByRelevance(query, localGrouper.getWorks(), { precision });
+        localOrderedKeys = ranked.map((work) => work.workKey);
         onComplete(ranked);
         return;
       }
@@ -250,6 +283,7 @@ export function createWorkGrouperClient(): WorkGrouperClient {
         worker?.terminate();
         worker = null;
         const ranked = rankWorksByRelevance(query, localGrouper.getWorks(), { precision });
+        localOrderedKeys = ranked.map((work) => work.workKey);
         onComplete(ranked);
         drainIdle(epoch);
       }

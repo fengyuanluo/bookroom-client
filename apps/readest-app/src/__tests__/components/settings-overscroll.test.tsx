@@ -7,12 +7,35 @@ const env = vi.hoisted(() => ({ isAndroidApp: true, isMobile: true }));
 // OverlayScrollbars initializes with `defer`, so on open the contents element
 // exists but is not yet the scrolling viewport.
 const scroller = vi.hoisted(() => ({ initialized: true }));
+const dynamicReady = vi.hoisted(() => ({ pending: [] as Promise<unknown>[] }));
+
+vi.mock('next/dynamic', async () => {
+  const ReactMod = await import('react');
+  return {
+    default: (loader: () => Promise<{ default: React.ComponentType<Record<string, unknown>> }>) => {
+      let Loaded: React.ComponentType<Record<string, unknown>> | null = null;
+      dynamicReady.pending.push(
+        loader().then((mod) => {
+          Loaded = mod.default;
+        }),
+      );
+      return (props: Record<string, unknown>) =>
+        Loaded ? ReactMod.createElement(Loaded, props) : null;
+    },
+  };
+});
 vi.mock('@/context/EnvContext', () => ({ useEnv: () => ({ appService: env }) }));
 vi.mock('@/hooks/useTranslation', () => ({ useTranslation: () => (text: string) => text }));
 vi.mock('@/hooks/useResponsiveSize', () => ({ useResponsiveSize: (size: number) => size }));
 vi.mock('@/utils/rtl', () => ({ getDirFromUILanguage: () => 'ltr' }));
-vi.mock('@/services/environment', () => ({ getCommandPaletteShortcut: () => '' }));
+vi.mock('@/services/environment', () => ({
+  getCommandPaletteShortcut: () => '',
+  isTauriAppPlatform: () => false,
+}));
 vi.mock('@/components/command-palette', () => ({ useCommandPalette: () => ({ open: vi.fn() }) }));
+vi.mock('@/components/command-palette/CommandPaletteProvider', () => ({
+  useCommandPalette: () => ({ open: vi.fn() }),
+}));
 vi.mock('@/components/Dropdown', () => ({ default: () => null }));
 vi.mock('@/components/settings/DialogMenu', () => ({ default: () => null }));
 vi.mock('@/store/settingsStore', () => ({
@@ -57,6 +80,7 @@ vi.mock('@/components/settings/MiscPanel', () => ({ default: () => null }));
 const { default: SettingsDialog, resetSettingsScrollPosition } = await import(
   '@/components/settings/SettingsDialog'
 );
+await Promise.all(dynamicReady.pending);
 
 beforeEach(() => {
   vi.stubGlobal(

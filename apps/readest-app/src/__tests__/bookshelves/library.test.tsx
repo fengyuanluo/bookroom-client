@@ -86,6 +86,7 @@ vi.mock('@/app/library/components/BookshelfItem', () => ({
     skeuomorphicCovers,
     showPageCount,
     isSelectMode,
+    shelfId,
     handleLibraryNavigation,
     showSeriesIndex,
     showTimeRemaining,
@@ -95,13 +96,14 @@ vi.mock('@/app/library/components/BookshelfItem', () => ({
     item: Book | BooksGroup;
     dragEnabled?: boolean;
     coverOnly?: boolean;
-    toggleSelection: (id: string) => void;
+    toggleSelection: (id: string, group?: BooksGroup) => void;
     itemSelected: boolean;
     coverFit: string;
     skeuomorphicCovers: boolean;
     showPageCount?: boolean;
     isSelectMode: boolean;
-    handleLibraryNavigation: (group: string) => void;
+    shelfId?: string;
+    handleLibraryNavigation: (group: string, shelfId?: string) => void;
     showSeriesIndex?: boolean;
     showTimeRemaining: boolean;
   }) => {
@@ -111,8 +113,10 @@ vi.mock('@/app/library/components/BookshelfItem', () => ({
     const onClick = React.useCallback(
       () =>
         isSelectMode
-          ? toggleSelection('hash' in item ? item.hash : item.id)
-          : 'books' in item && handleLibraryNavigation(item.id),
+          ? 'hash' in item
+            ? toggleSelection(item.hash)
+            : toggleSelection(item.id, item)
+          : 'books' in item && handleLibraryNavigation(item.id, shelfId),
       // eslint-disable-next-line react-hooks/exhaustive-deps
       [isSelectMode],
     );

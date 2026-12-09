@@ -253,7 +253,7 @@ export function useServerBookSearch(
   }, [clearDebounceTimer, clearFlushTimer]);
 
   const flushPendingItems = useCallback(
-    (expectedEpoch: number) => {
+    (expectedEpoch: number, opts?: { preserveOrder?: boolean }) => {
       clearFlushTimer();
       if (searchEpochRef.current !== expectedEpoch) return;
       const chunks = pendingItemsRef.current;
@@ -273,7 +273,10 @@ export function useServerBookSearch(
         expectedEpoch,
         groupedItems,
         synthEntries,
-        { frozenWorkKeys: frozen.size > 0 ? frozen : undefined },
+        {
+          frozenWorkKeys: frozen.size > 0 ? frozen : undefined,
+          preserveOrder: opts?.preserveOrder,
+        },
         (result) => {
           if (searchEpochRef.current !== expectedEpoch) return;
           dispatchStream({
@@ -658,7 +661,7 @@ export function useServerBookSearch(
           lastPaginatedSourceIdRef.current = provider.id;
           if (result.items.length > 0) {
             pendingItemsRef.current.push({ provider, items: result.items });
-            flushPendingItems(epoch);
+            flushPendingItems(epoch, { preserveOrder: true });
           }
           const repeatedCursor = result.nextCursor === sentCursor;
           const nextCursor = repeatedCursor ? undefined : result.nextCursor;
@@ -707,8 +710,11 @@ export function useServerBookSearch(
         }),
         candidates: [localBookToCandidate(book)],
       }));
+      const hadRemoteWorks = baseWorks.length > 0;
       baseWorks = mergeCandidatesIntoWorks(baseWorks, localItems);
-      baseWorks = rankWorksByRelevance(trimmed, baseWorks, { precision: false });
+      if (hadRemoteWorks) {
+        baseWorks = rankWorksByRelevance(trimmed, baseWorks, { precision: false });
+      }
     }
 
     if (activeSourceId === 'all') {

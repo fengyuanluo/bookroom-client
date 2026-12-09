@@ -48,7 +48,7 @@ import type { SystemSettings } from '@/types/settings';
 import type { AppService } from '@/types/system';
 import { getCoverFilename, formatTitle, setBookGroup } from '@/utils/book';
 import { makeSafeFilename, uniqueId } from '@/utils/misc';
-import { md5Fingerprint } from '@/utils/md5';
+import { md5, md5Fingerprint } from '@/utils/md5';
 
 export interface ImportBookMetadataPayload {
   title?: string;
@@ -358,9 +358,7 @@ const computeImportIdempotencyKey = (
   filename: string,
   shelfName?: string,
 ): string =>
-  md5Fingerprint(
-    [candidate.topSourceId, candidate.bookId, url, filename, shelfName ?? ''].join('\0'),
-  );
+  md5([candidate.topSourceId, candidate.bookId, url, filename, shelfName ?? ''].join('\0'));
 
 async function postPrimaryBookImport(
   candidate: SearchCandidate,

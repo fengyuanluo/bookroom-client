@@ -31,9 +31,7 @@ const useSubSourceEnv: () => { appService?: { isAndroidApp?: boolean } | null } 
       ? envContext.useEnv
       : () => undefined;
 
-export function splitSubSourceGroups(
-  item: Pick<RemoteSubSource, 'group' | 'groups'>,
-): string[] {
+export function splitSubSourceGroups(item: Pick<RemoteSubSource, 'group' | 'groups'>): string[] {
   if (Array.isArray(item.groups) && item.groups.length > 0) {
     const seen = new Set<string>();
     const out: string[] = [];
@@ -96,6 +94,8 @@ const SubSourcePickerModal: React.FC<SubSourcePickerModalProps> = ({
   onClose,
 }) => {
   const _ = useTranslation();
+  const tRef = useRef(_);
+  tRef.current = _;
   const appService = useSubSourceEnv()?.appService;
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -114,9 +114,7 @@ const SubSourcePickerModal: React.FC<SubSourcePickerModalProps> = ({
   const seedDraftSelection = useCallback(
     (loadedItems: RemoteSubSource[]) => {
       if (initialSelectedIds && initialSelectedIds.length > 0) {
-        const knownEnabledIds = new Set(
-          loadedItems.filter(isSubSourceSelectable).map((i) => i.id),
-        );
+        const knownEnabledIds = new Set(loadedItems.filter(isSubSourceSelectable).map((i) => i.id));
         const kept = initialSelectedIds.filter((id) => knownEnabledIds.has(id));
         setDraftSelected(
           kept.length > 0
@@ -177,11 +175,13 @@ const SubSourcePickerModal: React.FC<SubSourcePickerModalProps> = ({
           (err.status === 401 || err.status === 403 || err.isUpstreamAuthError);
         if (isAuth) {
           setAuthError(true);
-          setError(_('Authentication required — configure access token or login credentials'));
+          setError(
+            tRef.current('Authentication required — configure access token or login credentials'),
+          );
           setErrorDetail(err instanceof Error && err.message ? err.message : null);
         } else {
           setAuthError(false);
-          setError(err instanceof Error ? err.message : _('Failed to load sub-sources'));
+          setError(err instanceof Error ? err.message : tRef.current('Failed to load sub-sources'));
           setErrorDetail(null);
         }
       })
@@ -194,7 +194,7 @@ const SubSourcePickerModal: React.FC<SubSourcePickerModalProps> = ({
     return () => {
       controller.abort();
     };
-  }, [isOpen, source, staticSubSources, seedDraftSelection, reloadNonce, _]);
+  }, [isOpen, source, staticSubSources, seedDraftSelection, reloadNonce]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -343,7 +343,9 @@ const SubSourcePickerModal: React.FC<SubSourcePickerModalProps> = ({
   if (!isOpen || typeof document === 'undefined') return null;
 
   const canSave = !loading && !error && !notSupported && items.length > 0 && draftSelected.size > 0;
-  const hasStaleSelection = Boolean(notSupported && initialSelectedIds && initialSelectedIds.length > 0);
+  const hasStaleSelection = Boolean(
+    notSupported && initialSelectedIds && initialSelectedIds.length > 0,
+  );
 
   return (
     <ModalPortal>
@@ -387,7 +389,9 @@ const SubSourcePickerModal: React.FC<SubSourcePickerModalProps> = ({
                 )}
                 {authError && !(onEditCredentials && source) && (
                   <p className='text-base-content/70 text-xs'>
-                    {_('Open Search Sources settings to configure an access token or login credentials.')}
+                    {_(
+                      'Open Search Sources settings to configure an access token or login credentials.',
+                    )}
                   </p>
                 )}
                 <div className='flex flex-wrap items-center justify-center gap-2'>

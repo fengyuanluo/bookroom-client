@@ -24,6 +24,7 @@ export type WorkGroupingWorkerRequest =
       groupedItems: RawCandidateGroupItem[];
       synthEntries: Array<[string, Book]>;
       frozenWorkKeys: string[];
+      preserveOrder?: boolean;
     }
   | {
       type: 'rerank';
@@ -47,6 +48,28 @@ let activeQuery = '';
 let activePrecision = true;
 let synthByKey = new Map<string, Book>();
 let grouper = new IncrementalWorkGrouper();
+let lastOrderedKeys: string[] = [];
+
+const orderPreservingAppend = (merged: AggregatedSearchWork[]): AggregatedSearchWork[] => {
+  const byKey = new Map(merged.map((w) => [w.workKey, w]));
+  const ordered: AggregatedSearchWork[] = [];
+  const seen = new Set<string>();
+  for (const key of lastOrderedKeys) {
+    const work = byKey.get(key);
+    if (work && !seen.has(key)) {
+      ordered.push(work);
+      seen.add(key);
+    }
+  }
+  for (const work of merged) {
+    if (!seen.has(work.workKey)) {
+      ordered.push(work);
+      seen.add(work.workKey);
+    }
+  }
+  lastOrderedKeys = ordered.map((w) => w.workKey);
+  return ordered;
+};
 
 const resolveDisplayBook = (candidate: SearchCandidate): Book => {
   if (candidate.origin === 'primary_server') {
@@ -64,6 +87,7 @@ self.onmessage = (event: MessageEvent<WorkGroupingWorkerRequest>) => {
     activePrecision = msg.precision;
     synthByKey = new Map();
     grouper = new IncrementalWorkGrouper([], resolveDisplayBook);
+    lastOrderedKeys = [];
     return;
   }
 
@@ -89,13 +113,19 @@ self.onmessage = (event: MessageEvent<WorkGroupingWorkerRequest>) => {
       resolveDisplayBook,
       frozenWorkKeys: msg.frozenWorkKeys.length > 0 ? new Set(msg.frozenWorkKeys) : undefined,
     });
-    const ranked = rankWorksByRelevance(activeQuery, merged, { precision: activePrecision });
+    const works = msg.preserveOrder
+      ? orderPreservingAppend(merged)
+      : (() => {
+          const ranked = rankWorksByRelevance(activeQuery, merged, { precision: activePrecision });
+          lastOrderedKeys = ranked.map((w) => w.workKey);
+          return ranked;
+        })();
     const response: WorkGroupingWorkerResponse = {
       type: 'result',
       reqId: msg.reqId,
       epoch: msg.epoch,
       stale: false,
-      works: ranked,
+      works,
       synthEntries: msg.synthEntries,
     };
     self.postMessage(response);
@@ -108,6 +138,7 @@ self.onmessage = (event: MessageEvent<WorkGroupingWorkerRequest>) => {
     const ranked = rankWorksByRelevance(activeQuery, grouper.getWorks(), {
       precision: activePrecision,
     });
+    lastOrderedKeys = ranked.map((w) => w.workKey);
     const response: WorkGroupingWorkerResponse = {
       type: 'result',
       reqId: msg.reqId,

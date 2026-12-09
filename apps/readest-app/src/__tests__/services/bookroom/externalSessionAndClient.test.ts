@@ -563,11 +563,7 @@ describe('externalSession & externalClient', () => {
       { q: 'bad-frames' },
       { onWarning: (w) => malformedWarnings.push(w.code) },
     );
-    expect(malformedWarnings).toEqual([
-      'malformed_frame',
-      'unknown_frame_type',
-      'truncated_frame',
-    ]);
+    expect(malformedWarnings).toEqual(['malformed_frame', 'unknown_frame_type', 'truncated_frame']);
 
     // Idle stream timeout emits stream_interrupted warning and throws 504 (CLI-SEARCH-007/010)
     const stalledStream = new ReadableStream<Uint8Array>({

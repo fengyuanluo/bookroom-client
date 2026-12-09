@@ -48,12 +48,7 @@ export interface SearchSource {
   lastSeenCipher?: Record<string, string>;
 }
 
-const VALID_AUTH_MODES = new Set<SearchSourceAuthMode>([
-  'public',
-  'token',
-  'account',
-  'delegated',
-]);
+const VALID_AUTH_MODES = new Set<SearchSourceAuthMode>(['public', 'token', 'account', 'delegated']);
 
 /**
  * Resolve the effective authentication mode for a SearchSource, preserving

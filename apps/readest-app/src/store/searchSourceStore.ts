@@ -4,12 +4,7 @@ import {
   type RecommendedSearchSource,
 } from '@/services/bookroom/api';
 import { clearSearchSourceSession } from '@/services/bookroom/externalSession';
-import {
-  getServerUrl,
-  getSession,
-  onAccountReset,
-  onPostLogin,
-} from '@/services/bookroom/session';
+import { getServerUrl, getSession, onAccountReset, onPostLogin } from '@/services/bookroom/session';
 import type { EnvConfigType } from '@/services/environment';
 import {
   computeSearchSourceContentId,
@@ -68,8 +63,7 @@ const backfillSyncFields = (sources: SearchSource[]): SearchSource[] => {
     const expectedId = s.id || expectedContentId;
     const expectedAddedAt = s.addedAt ?? baseTime - i;
     const expectedAnonymous =
-      s.anonymous ??
-      (!s.username && !s.password && !s.apiToken && s.authMode !== 'delegated');
+      s.anonymous ?? (!s.username && !s.password && !s.apiToken && s.authMode !== 'delegated');
     if (
       s.contentId === expectedContentId &&
       s.id === expectedId &&
@@ -508,7 +502,9 @@ export const useSearchSourceStore = create<SearchSourceStoreState>((set, get) =>
         if (added.length > 0) {
           const persistEnv = envConfig ?? getReplicaPersistEnv();
           if (persistEnv) {
-            await get().saveSearchSources(persistEnv).catch(() => {});
+            await get()
+              .saveSearchSources(persistEnv)
+              .catch(() => {});
           }
         }
         return recs;

@@ -95,12 +95,18 @@ const mount = (layout: 'grid' | 'list' = 'grid', disabled = false, parentGroupNa
       </BookshelfDragDrop>
     </div>,
   );
+const waitForDndReady = async () => {
+  await waitFor(() =>
+    expect(document.querySelector('[data-bookshelf-dnd-ready="true"]')).toBeTruthy(),
+  );
+};
 const drag = async (
   name: string,
   targetName: string,
   center = false,
   layout: 'grid' | 'list' = 'grid',
 ) => {
+  await waitForDndReady();
   await new Promise<void>((resolve) =>
     requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
   );
@@ -165,6 +171,7 @@ describe('bookshelf dragging', () => {
     'does not move up merely because a long press starts under the parent region',
     async () => {
       mount('grid', false, 'Fiction');
+      await waitForDndReady();
       await new Promise<void>((resolve) =>
         requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
       );
@@ -199,6 +206,7 @@ describe('bookshelf dragging', () => {
     'starts a touch drag only after holding, and preserves immediate vertical swipes',
     async () => {
       mount();
+      await waitForDndReady();
       await new Promise<void>((resolve) =>
         requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
       );
@@ -226,6 +234,7 @@ describe('bookshelf dragging', () => {
       document.documentElement.setAttribute('data-eink', 'true');
       document.documentElement.setAttribute('data-theme', 'default-dark');
       mount();
+      await waitForDndReady();
       await new Promise<void>((resolve) =>
         requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
       );
@@ -254,6 +263,7 @@ describe('bookshelf dragging', () => {
     await page.viewport(360, 800);
     try {
       mount();
+      await waitForDndReady();
       await new Promise<void>((resolve) =>
         requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
       );
@@ -288,6 +298,7 @@ describe('bookshelf dragging', () => {
 
   it('does not open a book on release after a small drag is cancelled with Escape', async () => {
     mount();
+    await waitForDndReady();
     await new Promise<void>((resolve) =>
       requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
     );
@@ -359,6 +370,7 @@ describe('bookshelf dragging', () => {
   });
   it('supports Alt+arrow reordering, including RTL, while normal activation still opens the book', async () => {
     mount();
+    await waitForDndReady();
     fireEvent.keyDown(card('Beta'), { key: 'ArrowLeft', altKey: true });
     expect(mocks.drop).toHaveBeenLastCalledWith(
       expect.objectContaining({ mode: 'before', target: books[0] }),

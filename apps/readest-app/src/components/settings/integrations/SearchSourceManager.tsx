@@ -34,10 +34,7 @@ import { isCredentialsSyncEnabled } from '@/services/sync/syncCategories';
 import { ensurePassphraseUnlocked } from '@/services/sync/passphraseGate';
 import { cryptoSession } from '@/libs/crypto/session';
 import { isSyncError } from '@/libs/errors';
-import {
-  resolveSearchSourceAuthMode,
-  useSearchSourceStore,
-} from '@/store/searchSourceStore';
+import { resolveSearchSourceAuthMode, useSearchSourceStore } from '@/store/searchSourceStore';
 import { useSettingsStore } from '@/store/settingsStore';
 import type { SearchSource, SearchSourceAuthMode } from '@/types/searchSource';
 import { eventDispatcher } from '@/utils/event';
@@ -78,12 +75,7 @@ const EMPTY_FORM: SourceFormState = {
   viaProxy: false,
 };
 
-const VALID_AUTH_MODES = new Set<SearchSourceAuthMode>([
-  'public',
-  'token',
-  'account',
-  'delegated',
-]);
+const VALID_AUTH_MODES = new Set<SearchSourceAuthMode>(['public', 'token', 'account', 'delegated']);
 
 export function buildSearchSourceInput(
   form: SourceFormState,
@@ -94,14 +86,17 @@ export function buildSearchSourceInput(
   const username = authMode === 'account' ? form.username.trim() || undefined : undefined;
   const password =
     authMode === 'account'
-      ? form.password || (existing?.password && form.username.trim() ? existing.password : undefined)
+      ? form.password ||
+        (existing?.password && form.username.trim() ? existing.password : undefined)
       : undefined;
   const apiToken =
     authMode === 'token'
       ? form.apiToken.trim() || (existing?.apiToken ? existing.apiToken : undefined)
       : undefined;
   const recommendedId =
-    authMode === 'delegated' ? form.recommendedId.trim() || existing?.recommendedId || undefined : undefined;
+    authMode === 'delegated'
+      ? form.recommendedId.trim() || existing?.recommendedId || undefined
+      : undefined;
 
   return {
     name: form.name.trim(),
@@ -211,7 +206,8 @@ export function buildSearchSourceImportPreview(
         ? rec['recommendedId'].trim()
         : undefined;
     const rawAuthMode =
-      typeof rec['authMode'] === 'string' && VALID_AUTH_MODES.has(rec['authMode'] as SearchSourceAuthMode)
+      typeof rec['authMode'] === 'string' &&
+      VALID_AUTH_MODES.has(rec['authMode'] as SearchSourceAuthMode)
         ? (rec['authMode'] as SearchSourceAuthMode)
         : undefined;
     const group =
@@ -570,9 +566,7 @@ const SearchSourceManager: React.FC<SearchSourceManagerProps> = ({ onBack }) => 
       return;
     }
 
-    const hasCreds = Boolean(
-      editingForm.authMode === 'account' && (username || password),
-    );
+    const hasCreds = Boolean(editingForm.authMode === 'account' && (username || password));
 
     if (hasCreds && credentialsSyncOn && !cryptoSession.isUnlocked()) {
       try {
@@ -602,7 +596,7 @@ const SearchSourceManager: React.FC<SearchSourceManagerProps> = ({ onBack }) => 
               ? password || (existing?.password && !username ? '' : undefined)
               : '',
           apiToken: built.authMode === 'token' ? apiToken || '' : '',
-          recommendedId: built.authMode === 'delegated' ? built.recommendedId ?? '' : '',
+          recommendedId: built.authMode === 'delegated' ? (built.recommendedId ?? '') : '',
           allowSelfSignedCert: built.allowSelfSignedCert,
           viaProxy: built.viaProxy,
         });
@@ -740,9 +734,7 @@ const SearchSourceManager: React.FC<SearchSourceManagerProps> = ({ onBack }) => 
 
           {editingForm.authMode === 'token' && (
             <label className='form-control block w-full'>
-              <span className='label-text mb-1 block text-xs font-medium'>
-                {_('Access Token')}
-              </span>
+              <span className='label-text mb-1 block text-xs font-medium'>{_('Access Token')}</span>
               <input
                 type='password'
                 value={editingForm.apiToken}
@@ -1041,10 +1033,7 @@ const SearchSourceManager: React.FC<SearchSourceManagerProps> = ({ onBack }) => 
                   s.recommendedId === rec.id,
               );
               return (
-                <div
-                  key={rec.id}
-                  className='flex items-center justify-between gap-3 px-4 py-2.5'
-                >
+                <div key={rec.id} className='flex items-center justify-between gap-3 px-4 py-2.5'>
                   <div className='min-w-0 flex-1'>
                     <div className='flex flex-wrap items-center gap-1.5'>
                       <span className='truncate text-sm font-medium'>{rec.name}</span>

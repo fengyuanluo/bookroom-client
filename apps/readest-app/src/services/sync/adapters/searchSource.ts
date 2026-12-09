@@ -8,12 +8,7 @@ import { defaultComputeId, unwrap } from './helpers';
 export const SEARCH_SOURCE_KIND = 'search_source';
 export const SEARCH_SOURCE_SCHEMA_VERSION = 1;
 
-const VALID_AUTH_MODES = new Set<SearchSourceAuthMode>([
-  'public',
-  'token',
-  'account',
-  'delegated',
-]);
+const VALID_AUTH_MODES = new Set<SearchSourceAuthMode>(['public', 'token', 'account', 'delegated']);
 
 const parseAuthMode = (raw: unknown): SearchSourceAuthMode | undefined =>
   typeof raw === 'string' && VALID_AUTH_MODES.has(raw as SearchSourceAuthMode)

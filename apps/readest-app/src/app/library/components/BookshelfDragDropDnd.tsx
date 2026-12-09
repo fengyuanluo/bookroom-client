@@ -126,6 +126,7 @@ const SortableBookshelfDragItem = ({ item, shelf, disabled, children }: DragItem
           listeners?.['onTouchStart']?.(event);
       }}
       data-bookshelf-drag-id={id}
+      data-bookshelf-dnd-ready={!disabled || undefined}
       data-drop-intent={target ?? undefined}
       data-drag-source={isDragging || undefined}
       style={{

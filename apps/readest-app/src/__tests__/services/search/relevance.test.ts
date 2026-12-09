@@ -1,7 +1,11 @@
 // @vitest-environment node
 import { describe, expect, test } from 'vitest';
 import type { Book } from '@/types/book';
-import type { AggregatedSearchWork, SearchCandidate, SearchServerBook } from '@/services/search/types';
+import type {
+  AggregatedSearchWork,
+  SearchCandidate,
+  SearchServerBook,
+} from '@/services/search/types';
 import {
   hasDerivativeMarker,
   isPrecisionMatch,

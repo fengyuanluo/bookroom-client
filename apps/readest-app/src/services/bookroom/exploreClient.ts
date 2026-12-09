@@ -101,7 +101,7 @@ async function dispatchExploreRequest(
   if (target.kind === 'primary') {
     const response = await sendAuthedRequest(path, options);
     if (!response) return null;
-    return { response, fromProxy: false, upstreamStatus: response.status };
+    return { response, fromProxy: false, upstreamStatus: null };
   }
   return sendExternalAuthedRequest(target.source, path, options);
 }

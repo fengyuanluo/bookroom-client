@@ -171,13 +171,13 @@ describe('LangPanel — Custom Translators', () => {
     cleanup();
   });
 
-  it('opens the translators sub-page', () => {
+  it('opens the translators sub-page', async () => {
     render(<LangPanel bookKey='book-1' onRegisterReset={vi.fn()} />);
 
     expect(getCustomTranslatorsRow().textContent).not.toContain('Premium');
     fireEvent.click(getCustomTranslatorsRow());
     expect(state.push).not.toHaveBeenCalled();
-    expect(screen.getByText('Add Translator')).toBeTruthy();
+    expect(await screen.findByText('Add Translator')).toBeTruthy();
   });
 });
 

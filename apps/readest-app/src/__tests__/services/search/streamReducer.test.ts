@@ -27,7 +27,9 @@ const makeProvider = (id: string, name: string, isPrimary = false): SearchSource
   },
 });
 
-const makeItem = (over: Partial<SearchServerBook> & { hash: string; title: string }): SearchServerBook => ({
+const makeItem = (
+  over: Partial<SearchServerBook> & { hash: string; title: string },
+): SearchServerBook => ({
   format: 'EPUB',
   size: 1024,
   authors: ['刘慈欣'],
@@ -48,8 +50,20 @@ describe('pure searchStreamReducer & real-time auto-rerank', () => {
       query: '三体',
       precision: true,
       providerStatuses: [
-        { sourceId: 'ext-1', sourceName: 'Fast Source', isPrimary: false, status: 'streaming', count: 0 },
-        { sourceId: 'ext-2', sourceName: 'Slow Source', isPrimary: false, status: 'streaming', count: 0 },
+        {
+          sourceId: 'ext-1',
+          sourceName: 'Fast Source',
+          isPrimary: false,
+          status: 'streaming',
+          count: 0,
+        },
+        {
+          sourceId: 'ext-2',
+          sourceName: 'Slow Source',
+          isPrimary: false,
+          status: 'streaming',
+          count: 0,
+        },
       ],
     });
 

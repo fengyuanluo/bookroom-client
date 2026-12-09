@@ -273,7 +273,9 @@ describe('SubSourcePickerModal regressions (CLI-P1-18, CLI-P1-21, CLI-P2-15)', (
 
     // Toggle Group on Fiction toggles src_2 off
     fireEvent.click(screen.getByRole('button', { name: 'Toggle Group' }));
-    expect((screen.getByLabelText('Fallback Comma Source') as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByLabelText('Fallback Comma Source') as HTMLInputElement).checked).toBe(
+      false,
+    );
   });
 
   it('surfaces explicit auth prompt with Edit Credentials action on 401/403 instead of notSupported (CLI-SEARCH-002, CLI-SS-005)', async () => {

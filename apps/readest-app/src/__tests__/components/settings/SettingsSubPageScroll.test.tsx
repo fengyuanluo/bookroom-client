@@ -15,6 +15,23 @@ const panels = vi.hoisted(() => ({
   font: (): React.ReactNode => null,
   layout: (): React.ReactNode => null,
 }));
+const dynamicReady = vi.hoisted(() => ({ pending: [] as Promise<unknown>[] }));
+
+vi.mock('next/dynamic', async () => {
+  const ReactMod = await import('react');
+  return {
+    default: (loader: () => Promise<{ default: React.ComponentType<Record<string, unknown>> }>) => {
+      let Loaded: React.ComponentType<Record<string, unknown>> | null = null;
+      dynamicReady.pending.push(
+        loader().then((mod) => {
+          Loaded = mod.default;
+        }),
+      );
+      return (props: Record<string, unknown>) =>
+        Loaded ? ReactMod.createElement(Loaded, props) : null;
+    },
+  };
+});
 
 vi.mock('@/context/EnvContext', () => ({
   useEnv: () => ({ envConfig: {}, appService: { isAndroidApp: false, isMobile: false } }),
@@ -22,7 +39,10 @@ vi.mock('@/context/EnvContext', () => ({
 vi.mock('@/hooks/useTranslation', () => ({ useTranslation: () => (s: string) => s }));
 vi.mock('@/hooks/useResponsiveSize', () => ({ useResponsiveSize: (size: number) => size }));
 vi.mock('@/utils/rtl', () => ({ getDirFromUILanguage: () => 'ltr' }));
-vi.mock('@/services/environment', () => ({ getCommandPaletteShortcut: () => '' }));
+vi.mock('@/services/environment', () => ({
+  getCommandPaletteShortcut: () => '',
+  isTauriAppPlatform: () => false,
+}));
 vi.mock('@/store/settingsStore', () => ({
   useSettingsStore: () => ({
     setFontPanelView: vi.fn(),
@@ -32,6 +52,9 @@ vi.mock('@/store/settingsStore', () => ({
   }),
 }));
 vi.mock('@/components/command-palette', () => ({ useCommandPalette: () => ({ open: vi.fn() }) }));
+vi.mock('@/components/command-palette/CommandPaletteProvider', () => ({
+  useCommandPalette: () => ({ open: vi.fn() }),
+}));
 vi.mock('@/components/Dropdown', () => ({ default: () => null }));
 vi.mock('@/components/settings/DialogMenu', () => ({ default: () => null }));
 vi.mock('@/components/Dialog', () => ({
@@ -63,6 +86,7 @@ const { useSettingsSubPageBack } = await import('@/components/settings/settingsS
 const { default: SettingsDialog, resetSettingsScrollPosition } = await import(
   '@/components/settings/SettingsDialog'
 );
+await Promise.all(dynamicReady.pending);
 
 const CLIENT_HEIGHT = 500;
 

@@ -29,14 +29,7 @@ export interface ScoreWorkRelevanceDetail {
   fromServer: boolean;
 }
 
-const UNCONDITIONAL_CJK_DERIVATIVES = [
-  '同人',
-  '剧透',
-  '番外合集',
-  '资料集',
-  '设定集',
-  '读书笔记',
-];
+const UNCONDITIONAL_CJK_DERIVATIVES = ['同人', '剧透', '番外合集', '资料集', '设定集', '读书笔记'];
 
 const CONTEXTUAL_CJK_DERIVATIVES = ['解读', '解析', '攻略', '导读', '书评'];
 
@@ -190,7 +183,11 @@ const extractServerRankSignal = (
         hasTier = true;
         bestTier = clampedTier;
         bestScoreAtBestTier = rawScore ?? -Infinity;
-      } else if (clampedTier === bestTier && rawScore !== undefined && rawScore > bestScoreAtBestTier) {
+      } else if (
+        clampedTier === bestTier &&
+        rawScore !== undefined &&
+        rawScore > bestScoreAtBestTier
+      ) {
         bestScoreAtBestTier = rawScore;
       }
     }
@@ -222,7 +219,10 @@ const extractServerRankSignal = (
  * Lightweight local fallback scorer used ONLY for offline local books or non-BookRoom OPDS
  * items that lack server-provided `matchTier` / `score`.
  */
-const scoreLocalFallback = (query: string, work: AggregatedSearchWork): ScoreWorkRelevanceDetail => {
+const scoreLocalFallback = (
+  query: string,
+  work: AggregatedSearchWork,
+): ScoreWorkRelevanceDetail => {
   const isDerivative = hasDerivativeMarker(work.displayBook.title);
   const normQuery = normalizeWorkTitle(query) || normalizeSearchText(query);
   const compactQuery = toCompact(normQuery);
@@ -544,7 +544,9 @@ export function rankWorksByRelevance(
     };
   });
 
-  const filtered = precision ? entries.filter((entry) => entry.bucket !== MatchBucket.None) : entries;
+  const filtered = precision
+    ? entries.filter((entry) => entry.bucket !== MatchBucket.None)
+    : entries;
   if (filtered.length <= 1) {
     return filtered.map((entry) => entry.work);
   }
