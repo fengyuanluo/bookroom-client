@@ -29,6 +29,18 @@ export interface AcquiredDiscoverCover {
 const coverQueue = createCoverQueue(6);
 const activeObjectUrls = new Map<string, ActiveObjectUrl>();
 const inFlight = new Map<string, Promise<Blob>>();
+const pendingCacheOps = new Set<Promise<void>>();
+
+function scheduleCacheOp(task: Promise<void>): void {
+  const tracked = task
+    .catch(() => {
+      // Background CacheStorage maintenance never blocks cover rendering.
+    })
+    .finally(() => {
+      pendingCacheOps.delete(tracked);
+    });
+  pendingCacheOps.add(tracked);
+}
 
 function resolveApiOrigin(explicit?: string): string {
   if (explicit !== undefined) return explicit.replace(/\/+$/, '');
@@ -60,6 +72,29 @@ async function openCoverCache(): Promise<Cache | null> {
   }
 }
 
+async function refreshCacheEntry(
+  cache: Cache,
+  cacheKey: string,
+  blob: Blob,
+  contentType: string,
+): Promise<void> {
+  try {
+    await cache.delete(cacheKey);
+    await cache.put(
+      cacheKey,
+      new Response(blob, {
+        status: 200,
+        headers: {
+          'Content-Type': contentType || blob.type || 'image/jpeg',
+          'Cross-Origin-Resource-Policy': 'same-origin',
+        },
+      }),
+    );
+  } catch {
+    // Ignore refresh failures; returning the cached blob is still safe.
+  }
+}
+
 async function readFromCache(cacheKey: string): Promise<Blob | null> {
   const cache = await openCoverCache();
   if (!cache) return null;
@@ -68,22 +103,8 @@ async function readFromCache(cacheKey: string): Promise<Blob | null> {
     if (!res || !res.ok) return null;
     const contentType = res.headers.get('content-type') || 'image/jpeg';
     const blob = await res.blob();
-    // Refresh LRU order by deleting and reinserting on hit so least-recently-used keys stay at index 0.
-    try {
-      await cache.delete(cacheKey);
-      await cache.put(
-        cacheKey,
-        new Response(blob, {
-          status: 200,
-          headers: {
-            'Content-Type': contentType || blob.type || 'image/jpeg',
-            'Cross-Origin-Resource-Policy': 'same-origin',
-          },
-        }),
-      );
-    } catch {
-      // Ignore refresh failures; returning the cached blob is still safe.
-    }
+    // Refresh LRU recency in the background so cache hits return without stalling the cover queue.
+    scheduleCacheOp(refreshCacheEntry(cache, cacheKey, blob, contentType));
     return blob;
   } catch {
     return null;
@@ -168,7 +189,7 @@ export async function acquireDiscoverCover(
           }
           const contentType = res.headers.get('content-type') || 'image/jpeg';
           const blob = await res.blob();
-          await writeToCache(cacheKey, blob, contentType);
+          scheduleCacheOp(writeToCache(cacheKey, blob, contentType));
           return blob;
         },
         priority,
@@ -212,12 +233,19 @@ export function setDiscoverCoverCacheLimitForTests(limit: number): void {
   maxCacheEntries = limit > 0 ? limit : DEFAULT_MAX_CACHE_ENTRIES;
 }
 
+export async function flushDiscoverCoverCacheWritesForTests(): Promise<void> {
+  while (pendingCacheOps.size > 0) {
+    await Promise.all(Array.from(pendingCacheOps));
+  }
+}
+
 export function resetDiscoverCoverLoaderForTests(): void {
   for (const entry of activeObjectUrls.values()) {
     URL.revokeObjectURL(entry.objectUrl);
   }
   activeObjectUrls.clear();
   inFlight.clear();
+  pendingCacheOps.clear();
   coverQueue.clearPending();
   maxCacheEntries = DEFAULT_MAX_CACHE_ENTRIES;
 }
