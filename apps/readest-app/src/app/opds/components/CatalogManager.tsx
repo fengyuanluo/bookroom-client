@@ -908,8 +908,8 @@ export function CatalogManager({ inSubPage = false }: CatalogManagerProps = {}) 
                     <input
                       type={showPassword ? 'text' : 'password'}
                       value={newCatalog.password}
-                      onChange={({ target: { value } }) => {
-                        setNewCatalog({ ...newCatalog, password: value });
+                      onChange={(e) => {
+                        setNewCatalog({ ...newCatalog, password: e.target.value });
                         setProxyConsentError('');
                       }}
                       placeholder={_('Password')}

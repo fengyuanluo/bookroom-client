@@ -239,7 +239,8 @@ export async function flushDiscoverCoverCacheWritesForTests(): Promise<void> {
   }
 }
 
-export function resetDiscoverCoverLoaderForTests(): void {
+export async function resetDiscoverCoverLoaderForTests(): Promise<void> {
+  await flushDiscoverCoverCacheWritesForTests();
   for (const entry of activeObjectUrls.values()) {
     URL.revokeObjectURL(entry.objectUrl);
   }
