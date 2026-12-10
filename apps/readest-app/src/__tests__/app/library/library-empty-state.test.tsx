@@ -45,7 +45,7 @@ describe('LibraryEmptyState', () => {
   it('shows sign-in and import actions when signed out on desktop', () => {
     const onImport = vi.fn();
     render(<LibraryEmptyState onImport={onImport} />);
-    expect(screen.getByRole('heading', { name: 'Sign in to BookRoom' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Start your library' })).toBeTruthy();
     expect(screen.getByText(/drop a book onto this window/i)).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Sign in to BookRoom' }));

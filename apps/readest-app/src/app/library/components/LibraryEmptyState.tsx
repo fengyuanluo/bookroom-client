@@ -31,7 +31,7 @@ const LibraryEmptyState: React.FC<LibraryEmptyStateProps> = ({
     router.push('/discover');
   };
 
-  const heading = user ? _('Your BookRoom shelves are empty') : _('Sign in to BookRoom');
+  const heading = user ? _('Your BookRoom shelves are empty') : _('Start your library');
   const description = user
     ? isMobile
       ? _('Explore BookRoom library and sources to add books, or import one from your device.')

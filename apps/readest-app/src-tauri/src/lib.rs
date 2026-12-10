@@ -30,13 +30,13 @@ use tauri_plugin_haptics as _;
 #[cfg(not(target_os = "ios"))]
 use tauri_plugin_sign_in_with_apple as _;
 // Registration removed; kept in Cargo.toml until `cargo` regenerates Cargo.lock / Cargo.cef.lock.
-use tauri_plugin_oauth as _;
 #[cfg(target_os = "macos")]
 use objc2 as _;
 #[cfg(target_os = "macos")]
 use objc2_authentication_services as _;
 #[cfg(target_os = "macos")]
 use objc2_foundation as _;
+use tauri_plugin_oauth as _;
 
 #[cfg(desktop)]
 use tauri::{Listener, Url};
