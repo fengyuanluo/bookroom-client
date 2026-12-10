@@ -9,6 +9,7 @@ import {
 } from '@/utils/access.server';
 import {
   acquireDiscoverCover,
+  flushDiscoverCoverCacheWritesForTests,
   getActiveDiscoverCoverCount,
   releaseDiscoverCover,
   resetDiscoverCoverLoaderForTests,
@@ -250,6 +251,7 @@ describe('Phase 0 BookRoom-Client Security, Proxy Overlay & Cover Loader', () =>
         getToken: async () => 'jwt',
         fetchImpl,
       });
+      await flushDiscoverCoverCacheWritesForTests();
       releaseDiscoverCover(a1.key);
 
       const b1 = await acquireDiscoverCover({
@@ -259,10 +261,11 @@ describe('Phase 0 BookRoom-Client Security, Proxy Overlay & Cover Loader', () =>
         getToken: async () => 'jwt',
         fetchImpl,
       });
+      await flushDiscoverCoverCacheWritesForTests();
       releaseDiscoverCover(b1.key);
       expect(fetchImpl).toHaveBeenCalledTimes(2);
 
-      // Access A again -> cache hit refreshes A to MRU tail (cache order: B, A).
+      // Access A again -> cache hit refreshes A to MRU tail in background (cache order: B, A).
       const a2 = await acquireDiscoverCover({
         sourceId: 'uaa',
         url: 'https://cdn.example.com/a.png',
@@ -270,6 +273,7 @@ describe('Phase 0 BookRoom-Client Security, Proxy Overlay & Cover Loader', () =>
         getToken: async () => 'jwt',
         fetchImpl,
       });
+      await flushDiscoverCoverCacheWritesForTests();
       releaseDiscoverCover(a2.key);
       expect(fetchImpl).toHaveBeenCalledTimes(2);
 
@@ -281,6 +285,7 @@ describe('Phase 0 BookRoom-Client Security, Proxy Overlay & Cover Loader', () =>
         getToken: async () => 'jwt',
         fetchImpl,
       });
+      await flushDiscoverCoverCacheWritesForTests();
       releaseDiscoverCover(c1.key);
       expect(fetchImpl).toHaveBeenCalledTimes(3);
 
