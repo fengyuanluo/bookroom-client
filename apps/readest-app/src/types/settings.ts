@@ -3,13 +3,7 @@ import type { BookshelfState } from './bookshelf';
 import { CustomTheme } from '@/styles/themes';
 import { CustomFont } from '@/styles/fonts';
 import { CustomTexture } from '@/styles/textures';
-import {
-  BookRemote,
-  HighlightColor,
-  HighlightStyle,
-  UserHighlightColor,
-  ViewSettings,
-} from './book';
+import { HighlightColor, HighlightStyle, UserHighlightColor, ViewSettings } from './book';
 import { OPDSCatalog } from './opds';
 import { WebSource } from './webSource';
 import type { CustomTranslator, TranslationPrompt } from './translation';
@@ -638,8 +632,6 @@ export interface SystemSettings {
   popularCatalogSearchEnabled?: boolean;
   /** Optional subset of built-in popular OPDS catalog IDs; undefined or empty = all 5 enabled. */
   selectedPopularCatalogIds?: string[];
-  /** The remote whose books the library shows (ADR 0010). Defaults to BookRoom. */
-  currentRemote?: BookRemote;
   /** How OPDS feeds lay out their entries: covers, or rows with whole titles (#8127). */
   opdsViewMode: LibraryViewModeType;
   /** User-configured translation backends; synced as `custom_translator`. */

@@ -3,7 +3,8 @@ import { createCoverQueue, type CoverFetchPriority } from './coverQueue';
 import { getServerUrl, getValidAccessToken } from './session';
 
 const CACHE_NAME = 'bookroom-discover-covers-v1';
-const MAX_CACHE_ENTRIES = 2000;
+const DEFAULT_MAX_CACHE_ENTRIES = 2000;
+let maxCacheEntries = DEFAULT_MAX_CACHE_ENTRIES;
 
 interface ActiveObjectUrl {
   objectUrl: string;
@@ -65,8 +66,25 @@ async function readFromCache(cacheKey: string): Promise<Blob | null> {
   try {
     const res = await cache.match(cacheKey);
     if (!res || !res.ok) return null;
-    // Touch LRU order by reinserting on hit only if cache is near cap; simple fast read here.
-    return await res.blob();
+    const contentType = res.headers.get('content-type') || 'image/jpeg';
+    const blob = await res.blob();
+    // Refresh LRU order by deleting and reinserting on hit so least-recently-used keys stay at index 0.
+    try {
+      await cache.delete(cacheKey);
+      await cache.put(
+        cacheKey,
+        new Response(blob, {
+          status: 200,
+          headers: {
+            'Content-Type': contentType || blob.type || 'image/jpeg',
+            'Cross-Origin-Resource-Policy': 'same-origin',
+          },
+        }),
+      );
+    } catch {
+      // Ignore refresh failures; returning the cached blob is still safe.
+    }
+    return blob;
   } catch {
     return null;
   }
@@ -76,6 +94,8 @@ async function writeToCache(cacheKey: string, blob: Blob, contentType: string): 
   const cache = await openCoverCache();
   if (!cache) return;
   try {
+    // Delete any existing copy first so reinserted key lands at the MRU tail.
+    await cache.delete(cacheKey);
     await cache.put(
       cacheKey,
       new Response(blob, {
@@ -87,8 +107,8 @@ async function writeToCache(cacheKey: string, blob: Blob, contentType: string): 
       }),
     );
     const keys = await cache.keys();
-    if (keys.length > MAX_CACHE_ENTRIES) {
-      const overflow = keys.length - MAX_CACHE_ENTRIES;
+    if (keys.length > maxCacheEntries) {
+      const overflow = keys.length - maxCacheEntries;
       for (let i = 0; i < overflow; i++) {
         const key = keys[i];
         if (key) await cache.delete(key);
@@ -148,7 +168,7 @@ export async function acquireDiscoverCover(
           }
           const contentType = res.headers.get('content-type') || 'image/jpeg';
           const blob = await res.blob();
-          void writeToCache(cacheKey, blob, contentType);
+          await writeToCache(cacheKey, blob, contentType);
           return blob;
         },
         priority,
@@ -188,6 +208,10 @@ export function getActiveDiscoverCoverCount(): number {
   return activeObjectUrls.size;
 }
 
+export function setDiscoverCoverCacheLimitForTests(limit: number): void {
+  maxCacheEntries = limit > 0 ? limit : DEFAULT_MAX_CACHE_ENTRIES;
+}
+
 export function resetDiscoverCoverLoaderForTests(): void {
   for (const entry of activeObjectUrls.values()) {
     URL.revokeObjectURL(entry.objectUrl);
@@ -195,6 +219,7 @@ export function resetDiscoverCoverLoaderForTests(): void {
   activeObjectUrls.clear();
   inFlight.clear();
   coverQueue.clearPending();
+  maxCacheEntries = DEFAULT_MAX_CACHE_ENTRIES;
 }
 
 /**

@@ -12,6 +12,7 @@ import {
   getActiveDiscoverCoverCount,
   releaseDiscoverCover,
   resetDiscoverCoverLoaderForTests,
+  setDiscoverCoverCacheLimitForTests,
 } from '@/services/bookroom/discoverCoverLoader';
 
 describe('Phase 0 BookRoom-Client Security, Proxy Overlay & Cover Loader', () => {
@@ -205,5 +206,94 @@ describe('Phase 0 BookRoom-Client Security, Proxy Overlay & Cover Loader', () =>
     releaseDiscoverCover(b.key);
     expect(revoked).toEqual(['blob:mock-1']);
     expect(getActiveDiscoverCoverCount()).toBe(0);
+  });
+
+  it('evicts least-recently-used cover entries rather than FIFO on CacheStorage hit', async () => {
+    const store = new Map<string, Response>();
+    const keyOf = (req: RequestInfo | URL): string => {
+      return req instanceof Request ? req.url : String(req);
+    };
+    const fakeCache = {
+      match: async (req: RequestInfo | URL) => {
+        const res = store.get(keyOf(req));
+        return res ? res.clone() : undefined;
+      },
+      put: async (req: RequestInfo | URL, res: Response) => {
+        store.set(keyOf(req), res.clone());
+      },
+      delete: async (req: RequestInfo | URL) => store.delete(keyOf(req)),
+      keys: async () => Array.from(store.keys()).map((k) => new Request(k)),
+    };
+    const origCaches = globalThis.caches;
+    Object.defineProperty(globalThis, 'caches', {
+      configurable: true,
+      value: { open: async () => fakeCache },
+    });
+    try {
+      setDiscoverCoverCacheLimitForTests(2);
+      vi.spyOn(URL, 'createObjectURL').mockImplementation(() => 'blob:lru-mock');
+      vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+
+      const fetchImpl = vi.fn(
+        async () =>
+          new Response(new Uint8Array([0x89, 0x50, 0x4e, 0x47]), {
+            status: 200,
+            headers: { 'Content-Type': 'image/png' },
+          }),
+      ) as unknown as typeof fetch;
+
+      // Insert A then B (cache order: A, B).
+      const a1 = await acquireDiscoverCover({
+        sourceId: 'uaa',
+        url: 'https://cdn.example.com/a.png',
+        serverUrl: 'https://br.599520.xyz',
+        getToken: async () => 'jwt',
+        fetchImpl,
+      });
+      releaseDiscoverCover(a1.key);
+
+      const b1 = await acquireDiscoverCover({
+        sourceId: 'uaa',
+        url: 'https://cdn.example.com/b.png',
+        serverUrl: 'https://br.599520.xyz',
+        getToken: async () => 'jwt',
+        fetchImpl,
+      });
+      releaseDiscoverCover(b1.key);
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+
+      // Access A again -> cache hit refreshes A to MRU tail (cache order: B, A).
+      const a2 = await acquireDiscoverCover({
+        sourceId: 'uaa',
+        url: 'https://cdn.example.com/a.png',
+        serverUrl: 'https://br.599520.xyz',
+        getToken: async () => 'jwt',
+        fetchImpl,
+      });
+      releaseDiscoverCover(a2.key);
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+
+      // Insert C with cap=2 -> MUST evict LRU entry B and retain A + C!
+      const c1 = await acquireDiscoverCover({
+        sourceId: 'uaa',
+        url: 'https://cdn.example.com/c.png',
+        serverUrl: 'https://br.599520.xyz',
+        getToken: async () => 'jwt',
+        fetchImpl,
+      });
+      releaseDiscoverCover(c1.key);
+      expect(fetchImpl).toHaveBeenCalledTimes(3);
+
+      const remainingKeys = Array.from(store.keys());
+      expect(remainingKeys).toHaveLength(2);
+      expect(remainingKeys.some((k) => k.includes('a.png'))).toBe(true);
+      expect(remainingKeys.some((k) => k.includes('c.png'))).toBe(true);
+      expect(remainingKeys.some((k) => k.includes('b.png'))).toBe(false);
+    } finally {
+      Object.defineProperty(globalThis, 'caches', {
+        configurable: true,
+        value: origCaches,
+      });
+    }
   });
 });
