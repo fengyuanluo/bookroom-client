@@ -82,9 +82,12 @@ describe('Phase 0 BookRoom-Client Security, Proxy Overlay & Cover Loader', () =>
     globalThis.fetch = fetchMock as unknown as typeof fetch;
 
     // Without Cookie (even if an OPDS Basic Authorization header is sent) -> 401
-    const unauthReq = new NextRequest('https://br.599520.xyz/api/opds/proxy?url=https://catalog.test', {
-      headers: { Authorization: 'Basic b3BkczpwYXNz' },
-    });
+    const unauthReq = new NextRequest(
+      'https://br.599520.xyz/api/opds/proxy?url=https://catalog.test',
+      {
+        headers: { Authorization: 'Basic b3BkczpwYXNz' },
+      },
+    );
     const unauthRes = await middleware(unauthReq);
     expect(unauthRes.status).toBe(401);
 

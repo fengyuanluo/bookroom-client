@@ -390,17 +390,18 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
           <div className='flex h-full shrink-0 items-center gap-x-2 sm:gap-x-3'>
             <Link
               href='/discover'
-              aria-label={_('发现')}
-              title={_('发现')}
+              aria-label={_('Discover')}
+              title={_('Discover')}
               className={clsx(
                 'exclude-title-bar-mousedown eink-bordered border-base-300 bg-base-200/70 hover:bg-base-300/80',
                 'text-base-content/80 hover:text-base-content inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border px-2.5 text-xs font-medium',
                 'transition-colors duration-200 active:scale-[0.98]',
                 'focus-visible:ring-base-content/25 focus-visible:outline-hidden focus-visible:ring-2',
+                searchQuery && 'max-sm:hidden',
               )}
             >
               <RiCompass3Line aria-hidden='true' className='h-3.5 w-3.5 shrink-0' />
-              <span className='hidden sm:inline'>{_('发现')}</span>
+              <span className='hidden sm:inline'>{_('Discover')}</span>
             </Link>
             <Dropdown
               label={_('View Menu')}

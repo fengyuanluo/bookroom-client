@@ -17,6 +17,7 @@ import {
   RiSettings3Line,
   RiSparklingLine,
 } from 'react-icons/ri';
+import { useTranslation } from '@/hooks/useTranslation';
 import {
   checkWorkUpdate,
   fetchDiscoverBooks,
@@ -24,6 +25,7 @@ import {
   importDiscoverBook,
   rescrapeWork,
   streamDiscoverSearch,
+  type DiscoverImportProgress,
   type DiscoverMergedWork,
   type DiscoverOriginHit,
   type DiscoverSourceError,
@@ -55,6 +57,7 @@ const DiscoverBookItem: React.FC<{
   book: DiscoverMergedWork;
   onSelect: (book: DiscoverMergedWork) => void;
 }> = ({ book, onSelect }) => {
+  const _ = useTranslation();
   const primaryOrigin = book.origins[0];
   const coverSrc = useDiscoverCover(primaryOrigin?.sourceId ?? 'library', book.coverUrl, 'normal');
 
@@ -85,7 +88,7 @@ const DiscoverBookItem: React.FC<{
           </span>
         )}
         <span className='badge badge-sm bg-base-100/90 text-base-content/80 absolute right-1.5 bottom-1.5 max-w-[90%] truncate border-0 backdrop-blur-xs'>
-          {book.inLibrary ? '已在书库' : (primaryOrigin?.sourceName ?? '外部源')}
+          {book.inLibrary ? _('In Library') : (primaryOrigin?.sourceName ?? _('External Source'))}
           {book.origins.length > 1 ? ` +${book.origins.length - 1}` : ''}
         </span>
       </div>
@@ -103,6 +106,7 @@ const DiscoverBookItem: React.FC<{
 };
 
 export default function DiscoverPage() {
+  const _ = useTranslation();
   const [sources, setSources] = useState<DiscoverSourceSummary[]>([]);
   const [sourceFilter, setSourceFilter] = useState('');
   const [activeSourceId, setActiveSourceId] = useState<string>('library');
@@ -132,6 +136,7 @@ export default function DiscoverPage() {
   const [selectedOriginIdx, setSelectedOriginIdx] = useState(0);
   const [selectedFormat, setSelectedFormat] = useState<string>('');
   const [importing, setImporting] = useState(false);
+  const [importProgress, setImportProgress] = useState<DiscoverImportProgress | null>(null);
   const [updatingSerial, setUpdatingSerial] = useState(false);
   const [confirmRescrape, setConfirmRescrape] = useState(false);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
@@ -147,9 +152,7 @@ export default function DiscoverPage() {
     if (!q) return sources;
     return sources.filter(
       (s) =>
-        s.builtin ||
-        s.name.toLowerCase().includes(q) ||
-        (s.group ?? '').toLowerCase().includes(q),
+        s.builtin || s.name.toLowerCase().includes(q) || (s.group ?? '').toLowerCase().includes(q),
     );
   }, [sources, sourceFilter]);
 
@@ -178,11 +181,11 @@ export default function DiscoverPage() {
         setActiveExploreUrl(firstUrlKind?.url ?? '');
       }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '加载发现目录失败');
+      setErrorMsg(err instanceof Error ? err.message : _('Failed to load discover catalog'));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [_]);
 
   useEffect(() => {
     void loadCatalog();
@@ -207,14 +210,14 @@ export default function DiscoverPage() {
         setHasMore(Boolean(res.hasMore ?? items.length >= 20));
         setBooks((prev) => (append ? [...prev, ...items] : items));
       } catch (err) {
-        setErrorMsg(err instanceof Error ? err.message : '加载书单失败');
+        setErrorMsg(err instanceof Error ? err.message : _('Failed to load book list'));
         if (!append) setBooks([]);
       } finally {
         setLoading(false);
         setLoadingMore(false);
       }
     },
-    [],
+    [_],
   );
 
   useEffect(() => {
@@ -275,7 +278,7 @@ export default function DiscoverPage() {
       );
     } catch (err) {
       if ((err as Error).name !== 'AbortError') {
-        setErrorMsg(err instanceof Error ? err.message : '搜索失败');
+        setErrorMsg(err instanceof Error ? err.message : _('Search failed'));
       }
     } finally {
       setSearching(false);
@@ -297,19 +300,26 @@ export default function DiscoverPage() {
     setSelectedOriginIdx(0);
     setSelectedFormat((book.format ?? '').toLowerCase());
     setConfirmRescrape(false);
+    setImportProgress(null);
     setActionNotice(null);
   };
 
   const handleImport = async (format: 'epub' | 'txt') => {
     if (!selectedBook || !chosenExternalOrigin?.bookUrl) return;
     setImporting(true);
+    setImportProgress({ stage: 'book_info', current: 0, total: 0, message: _('Starting import…') });
     setActionNotice(null);
     try {
-      const res = await importDiscoverBook({
-        sourceId: chosenExternalOrigin.sourceId,
-        bookUrl: chosenExternalOrigin.bookUrl,
-        format,
-      });
+      const res = await importDiscoverBook(
+        {
+          sourceId: chosenExternalOrigin.sourceId,
+          bookUrl: chosenExternalOrigin.bookUrl,
+          format,
+        },
+        {
+          onProgress: (prog) => setImportProgress(prog),
+        },
+      );
       setSelectedFormat((res.format ?? format).toLowerCase());
       setSelectedBook((prev) =>
         prev
@@ -325,13 +335,23 @@ export default function DiscoverPage() {
       );
       setActionNotice(
         res.isSerial
-          ? `已打包 EPUB3 入库（${res.chapterCount} 章），支持后续增量追更`
-          : `已按 ${(res.format || format).toUpperCase()} 静态快照入库（哈希 ${res.hash.slice(0, 8)}）`,
+          ? _('Imported as EPUB3 serial ({{count}} chapters) with incremental updates enabled', {
+              count: res.chapterCount,
+            })
+          : _('Imported as {{format}} static snapshot ({{hash}})', {
+              format: (res.format || format).toUpperCase(),
+              hash: res.hash.slice(0, 8),
+            }),
       );
     } catch (err) {
-      setActionNotice(err instanceof Error ? `入库失败：${err.message}` : '入库失败');
+      setActionNotice(
+        err instanceof Error
+          ? _('Import failed: {{message}}', { message: err.message })
+          : _('Import failed'),
+      );
     } finally {
       setImporting(false);
+      setImportProgress(null);
     }
   };
 
@@ -342,17 +362,22 @@ export default function DiscoverPage() {
     try {
       const res = await checkWorkUpdate(selectedBook.workId);
       if (res.updated) {
-        setSelectedBook((prev) =>
-          prev ? { ...prev, bookHash: res.hash ?? prev.bookHash } : prev,
-        );
+        setSelectedBook((prev) => (prev ? { ...prev, bookHash: res.hash ?? prev.bookHash } : prev));
         setActionNotice(
-          `追更完成：新增 ${res.addedCount} 章（共 ${res.chapterCount} 章），旧章字节不变、批注与进度已平滑保留`,
+          _(
+            'Serial updated: +{{added}} chapters ({{total}} total). Existing chapters, highlights, and reading progress preserved.',
+            { added: res.addedCount, total: res.chapterCount },
+          ),
         );
       } else {
-        setActionNotice('已是最新章节，暂无新增内容');
+        setActionNotice(_('Already up to date; no new chapters found.'));
       }
     } catch (err) {
-      setActionNotice(err instanceof Error ? `检查更新失败：${err.message}` : '检查更新失败');
+      setActionNotice(
+        err instanceof Error
+          ? _('Update check failed: {{message}}', { message: err.message })
+          : _('Update check failed'),
+      );
     } finally {
       setUpdatingSerial(false);
     }
@@ -365,54 +390,65 @@ export default function DiscoverPage() {
     setActionNotice(null);
     try {
       const res = await rescrapeWork(selectedBook.workId);
-      setSelectedBook((prev) =>
-        prev ? { ...prev, bookHash: res.hash ?? prev.bookHash } : prev,
+      setSelectedBook((prev) => (prev ? { ...prev, bookHash: res.hash ?? prev.bookHash } : prev));
+      setActionNotice(
+        _('Full re-scrape complete ({{count}} chapters). New EPUB3 generated.', {
+          count: res.chapterCount,
+        }),
       );
-      setActionNotice(`全量重抓重排完成（共 ${res.chapterCount} 章），已生成新版 EPUB3`);
     } catch (err) {
-      setActionNotice(err instanceof Error ? `全量重抓失败：${err.message}` : '全量重抓失败');
+      setActionNotice(
+        err instanceof Error
+          ? _('Full re-scrape failed: {{message}}', { message: err.message })
+          : _('Full re-scrape failed'),
+      );
     } finally {
       setUpdatingSerial(false);
     }
   };
 
-  // TXT is strictly a one-shot static snapshot; only EPUB3 serials show "检查更新" and "全量重抓".
+  // TXT is strictly a one-shot static snapshot; only EPUB3 serials show "Check Updates" and "Full Re-scrape".
   const effectiveFormat = (selectedFormat || selectedBook?.format || '').toLowerCase();
   const canCheckSerialUpdate =
-    Boolean(selectedBook?.workId) &&
-    Boolean(selectedBook?.isSerial) &&
-    effectiveFormat === 'epub';
+    Boolean(selectedBook?.workId) && Boolean(selectedBook?.isSerial) && effectiveFormat === 'epub';
 
   return (
     <div className='bg-base-100 text-base-content flex min-h-screen flex-col'>
       <header className='border-base-200 bg-base-100/95 sticky top-0 z-20 border-b backdrop-blur-xs'>
         <div className='mx-auto flex max-w-6xl flex-wrap items-center gap-2 px-4 py-3'>
-          <Link href='/library' className='btn btn-ghost btn-sm btn-circle' aria-label='返回书架'>
+          <Link
+            href='/library'
+            className='btn btn-ghost btn-sm btn-circle'
+            aria-label={_('Back to Library')}
+          >
             <RiArrowLeftLine className='h-5 w-5' />
           </Link>
           <div className='flex items-center gap-1.5 text-base font-semibold'>
             <RiCompass3Line className='h-5 w-5' />
-            <span>发现</span>
+            <span>{_('Discover')}</span>
           </div>
-          <form onSubmit={handleSearchSubmit} className='ml-1 flex min-w-[220px] flex-1 items-center gap-1.5'>
+          <form
+            onSubmit={handleSearchSubmit}
+            className='ml-1 flex min-w-[220px] flex-1 items-center gap-1.5'
+          >
             <label className='input input-sm input-bordered flex flex-1 items-center gap-2'>
               <RiSearchLine className='text-base-content/50 h-4 w-4 shrink-0' />
               <input
                 type='search'
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder='全源搜索书名、作者…'
+                placeholder={_('Search across all sources…')}
                 className='w-full bg-transparent outline-hidden'
               />
             </label>
             <select
-              aria-label='搜索范围'
+              aria-label={_('Search scope')}
               value={searchScope}
               onChange={(e) => setSearchScope(e.target.value)}
               className='select select-sm select-bordered hidden max-w-32 md:inline-flex'
             >
-              <option value='all'>全部来源</option>
-              <option value='library'>仅书库</option>
+              <option value='all'>{_('All Sources')}</option>
+              <option value='library'>{_('Library Only')}</option>
               {sources
                 .filter((s) => !s.builtin)
                 .map((s) => (
@@ -424,21 +460,21 @@ export default function DiscoverPage() {
             <button
               type='button'
               onClick={() => setPrecision((p) => !p)}
-              title='精准搜索（仅匹配书名/作者精确包含）'
+              title={_('Exact match on title or author')}
               className={clsx(
                 'btn btn-sm hidden sm:inline-flex',
                 precision ? 'btn-secondary' : 'btn-ghost',
               )}
             >
               <RiSparklingLine className='h-3.5 w-3.5' />
-              <span>精准</span>
+              <span>{_('Exact')}</span>
             </button>
             <button type='submit' className='btn btn-primary btn-sm' disabled={searching}>
               {searching
                 ? searchProgress
                   ? `${searchProgress.searched}/${searchProgress.total}`
-                  : '搜索中…'
-                : '搜索'}
+                  : _('Searching…')
+                : _('Search')}
             </button>
             {searching && (
               <button
@@ -449,7 +485,7 @@ export default function DiscoverPage() {
                   setSearching(false);
                 }}
               >
-                停止
+                {_('Stop')}
               </button>
             )}
             {isSearchMode && !searching && (
@@ -464,13 +500,13 @@ export default function DiscoverPage() {
                   setSearchProgress(null);
                 }}
               >
-                返回发现
+                {_('Back to Discover')}
               </button>
             )}
           </form>
           <Link href='/sources' className='btn btn-ghost btn-sm gap-1'>
             <RiSettings3Line className='h-4 w-4' />
-            <span className='hidden sm:inline'>书源管理</span>
+            <span className='hidden sm:inline'>{_('Manage Sources')}</span>
           </Link>
         </div>
 
@@ -481,7 +517,7 @@ export default function DiscoverPage() {
                 type='search'
                 value={sourceFilter}
                 onChange={(e) => setSourceFilter(e.target.value)}
-                placeholder='筛选书源…'
+                placeholder={_('Filter sources…')}
                 className='input input-xs input-bordered w-28 shrink-0'
               />
             )}
@@ -497,9 +533,7 @@ export default function DiscoverPage() {
                   )}
                 >
                   {src.builtin ? `★ ${src.name}` : src.name}
-                  {src.sourceType === 3 && (
-                    <span className='opacity-65'>[文件]</span>
-                  )}
+                  {src.sourceType === 3 && <span className='opacity-65'>[{_('File')}]</span>}
                 </button>
               ))}
             </div>
@@ -553,12 +587,10 @@ export default function DiscoverPage() {
                   </React.Fragment>
                 );
               }
-              const selectOpts =
-                kind.chars && kind.chars.length > 0 ? kind.chars : (kind.options ?? []);
+              const selectOpts = kind.chars ?? [];
               if (kindType === 'select' && selectOpts.length > 0) {
                 const key = `${activeSource.id}:${kind.title}`;
-                const val =
-                  selectStates[key] ?? kind.default ?? kind.value ?? selectOpts[0] ?? '';
+                const val = selectStates[key] ?? kind.default ?? selectOpts[0] ?? '';
                 return (
                   <React.Fragment key={`${kind.title}-${idx}`}>
                     {wrapBreak}
@@ -622,7 +654,9 @@ export default function DiscoverPage() {
                   <span className='badge badge-warning badge-xs mx-1.5'>{err.code}</span>
                   <span className='text-base-content/75'>{err.detail}</span>
                   {err.remediation && (
-                    <span className='text-base-content/60 ml-2'>建议：{err.remediation}</span>
+                    <span className='text-base-content/60 ml-2'>
+                      {_('Hint: {{remediation}}', { remediation: err.remediation })}
+                    </span>
                   )}
                 </div>
               </div>
@@ -639,11 +673,11 @@ export default function DiscoverPage() {
         {loading && books.length === 0 ? (
           <div className='text-base-content/60 flex items-center justify-center py-20 text-sm'>
             <span className='loading loading-spinner loading-sm mr-2' />
-            加载中…
+            {_('Loading…')}
           </div>
         ) : books.length === 0 ? (
           <div className='text-base-content/55 py-20 text-center text-sm'>
-            {isSearchMode ? '暂无匹配结果' : '当前分类暂无书籍'}
+            {isSearchMode ? _('No matching results') : _('No books in this category')}
           </div>
         ) : (
           <>
@@ -663,10 +697,10 @@ export default function DiscoverPage() {
                   {loadingMore ? (
                     <>
                       <span className='loading loading-spinner loading-xs' />
-                      加载更多中…
+                      {_('Loading more…')}
                     </>
                   ) : (
-                    '加载下一页'
+                    _('Load next page')
                   )}
                 </button>
               </div>
@@ -694,7 +728,9 @@ export default function DiscoverPage() {
                     </span>
                   )}
                   {selectedBook.isSerial && effectiveFormat === 'epub' && (
-                    <span className='badge badge-sm badge-primary badge-outline'>连载追更</span>
+                    <span className='badge badge-sm badge-primary badge-outline'>
+                      {_('Serial Tracking')}
+                    </span>
                   )}
                 </div>
                 {selectedBook.author && (
@@ -705,22 +741,20 @@ export default function DiscoverPage() {
                 type='button'
                 className='btn btn-ghost btn-sm btn-circle'
                 onClick={() => setSelectedBook(null)}
-                aria-label='关闭'
+                aria-label={_('Close')}
               >
                 <RiCloseLine className='h-5 w-5' />
               </button>
             </div>
 
             <div className='mt-3 flex flex-wrap gap-1.5 text-xs'>
-              {selectedBook.kind && (
-                <span className='badge badge-ghost'>{selectedBook.kind}</span>
-              )}
+              {selectedBook.kind && <span className='badge badge-ghost'>{selectedBook.kind}</span>}
               {selectedBook.wordCount && (
                 <span className='badge badge-ghost'>{selectedBook.wordCount}</span>
               )}
               {selectedBook.lastChapter && (
                 <span className='badge badge-outline max-w-full truncate'>
-                  最新：{selectedBook.lastChapter}
+                  {_('Latest: {{chapter}}', { chapter: selectedBook.lastChapter })}
                 </span>
               )}
             </div>
@@ -734,7 +768,9 @@ export default function DiscoverPage() {
             {externalOrigins.length > 1 && (
               <div className='mt-3'>
                 <div className='text-base-content/60 mb-1.5 text-xs font-medium'>
-                  选择外部导入来源（共 {externalOrigins.length} 个）：
+                  {_('Choose external source ({{count}} available):', {
+                    count: externalOrigins.length,
+                  })}
                 </div>
                 <div className='flex flex-wrap gap-1.5'>
                   {externalOrigins.map((origin, idx) => (
@@ -754,6 +790,26 @@ export default function DiscoverPage() {
               </div>
             )}
 
+            {importing && importProgress && (
+              <div className='bg-base-200/70 mt-3 space-y-1.5 rounded-lg px-3 py-2 text-xs'>
+                <div className='flex items-center justify-between gap-2'>
+                  <span className='truncate font-medium'>
+                    {importProgress.message || _('Importing…')}
+                  </span>
+                  {importProgress.total > 0 && (
+                    <span className='font-mono opacity-75'>
+                      {importProgress.current}/{importProgress.total}
+                    </span>
+                  )}
+                </div>
+                <progress
+                  className='progress progress-primary h-1.5 w-full'
+                  value={importProgress.total > 0 ? importProgress.current : undefined}
+                  max={importProgress.total > 0 ? importProgress.total : undefined}
+                />
+              </div>
+            )}
+
             {actionNotice && (
               <div className='bg-base-200 mt-3 rounded-lg px-3 py-2 text-xs'>{actionNotice}</div>
             )}
@@ -765,7 +821,7 @@ export default function DiscoverPage() {
                   className='btn btn-primary btn-sm gap-1'
                 >
                   <RiBookOpenLine className='h-4 w-4' />
-                  立即阅读
+                  {_('Read Now')}
                 </Link>
               )}
 
@@ -778,7 +834,7 @@ export default function DiscoverPage() {
                     onClick={() => void handleCheckUpdate()}
                   >
                     <RiRefreshLine className={clsx('h-4 w-4', updatingSerial && 'animate-spin')} />
-                    检查追更
+                    {_('Check Updates')}
                   </button>
                   {!confirmRescrape ? (
                     <button
@@ -788,13 +844,14 @@ export default function DiscoverPage() {
                       onClick={() => setConfirmRescrape(true)}
                     >
                       <RiAlertLine className='h-4 w-4' />
-                      全量重抓重排
+                      {_('Full Re-scrape')}
                     </button>
                   ) : (
                     <div className='border-warning/40 bg-warning/10 mt-1 flex w-full flex-col gap-2 rounded-lg border p-2.5 text-xs'>
                       <p className='text-base-content/85'>
-                        全量重抓将应用最新净化规则重新生成所有章节，既有划线/批注的 CFI
-                        锚点可能发生偏移。确定继续？
+                        {_(
+                          'Full re-scrape rebuilds all chapters with current replace rules. Existing highlight/note CFI anchors may shift. Continue?',
+                        )}
                       </p>
                       <div className='flex gap-2'>
                         <button
@@ -803,14 +860,14 @@ export default function DiscoverPage() {
                           disabled={updatingSerial}
                           onClick={() => void handleRescrape()}
                         >
-                          确认重抓
+                          {_('Confirm Re-scrape')}
                         </button>
                         <button
                           type='button'
                           className='btn btn-ghost btn-xs'
                           onClick={() => setConfirmRescrape(false)}
                         >
-                          取消
+                          {_('Cancel')}
                         </button>
                       </div>
                     </div>
@@ -818,8 +875,9 @@ export default function DiscoverPage() {
                 </>
               )}
 
-              {chosenExternalOrigin && !selectedBook.inLibrary && (
-                isChosenFileSource ? (
+              {chosenExternalOrigin &&
+                !selectedBook.inLibrary &&
+                (isChosenFileSource ? (
                   <button
                     type='button'
                     className='btn btn-primary btn-sm gap-1'
@@ -827,7 +885,9 @@ export default function DiscoverPage() {
                     onClick={() => void handleImport('epub')}
                   >
                     <RiFileZipLine className='h-4 w-4' />
-                    {importing ? '下载解包入库中…' : '下载并入库（自动解压 ZIP/RAR/7z）'}
+                    {importing
+                      ? _('Downloading & extracting…')
+                      : _('Download & Import (auto-extract ZIP/RAR/7z)')}
                   </button>
                 ) : (
                   <>
@@ -838,21 +898,22 @@ export default function DiscoverPage() {
                       onClick={() => void handleImport('epub')}
                     >
                       <RiDownloadLine className='h-4 w-4' />
-                      {importing ? '抓取打包中…' : 'EPUB3 连载入库'}
+                      {importing ? _('Fetching & packaging…') : _('Import as EPUB3 Serial')}
                     </button>
                     <button
                       type='button'
                       className='btn btn-outline btn-sm gap-1'
                       disabled={importing}
-                      title='TXT 仅作一次性静态快照入库，不参与连载追更'
+                      title={_(
+                        'TXT is stored as a one-shot static snapshot without serial updates',
+                      )}
                       onClick={() => void handleImport('txt')}
                     >
                       <RiDownloadLine className='h-4 w-4' />
-                      TXT 快照入库
+                      {_('Import as TXT Snapshot')}
                     </button>
                   </>
-                )
-              )}
+                ))}
             </div>
           </div>
         </div>
