@@ -24,7 +24,7 @@ export class LibraryPage extends BasePage {
     this.bookshelf = page.locator('[aria-label="Bookshelf"]');
     this.searchInput = page.locator('.search-input');
     this.clearSearchButton = page.locator('[aria-label="Clear Search"]');
-    this.bookroomEmptyState = page.getByRole('heading', { name: 'Sign in to BookRoom' });
+    this.bookroomEmptyState = page.getByRole('button', { name: 'Sign in to BookRoom' });
     this.switchToLocalButton = this.bookshelf.getByRole('button', {
       name: 'Switch to This Device',
       exact: true,
