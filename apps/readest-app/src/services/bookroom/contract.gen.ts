@@ -952,6 +952,334 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/discover/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List built-in BookRoom library and enabled Legado sources with ExploreKind definitions */
+        get: operations["getDiscoverCatalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/discover/books": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Browse books for a discover source and explore category URL */
+        get: operations["listDiscoverBooks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/discover/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Multi-source concurrent discovery search streamed over Server-Sent Events (SSE) */
+        get: operations["discoverSearchSSE"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/discover/cover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Same-origin SSRF-guarded cover proxy executing optional coverDecodeJs in legado-worker */
+        get: operations["getDiscoverCover"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/discover/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Fetch and ingest a discover book into BookRoom (EPUB3 serial, one-shot TXT snapshot, or type=3 file download); supports SSE chapter progress when Accept: text/event-stream or ?stream=1 */
+        post: operations["importDiscoverBook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/works/{workId}/check-update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check an EPUB3 serial work for newly published chapters and append them without shifting existing chapter CFI offsets */
+        post: operations["checkSerialWorkUpdate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/works/{workId}/rescrape": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Full re-fetch and re-purification rebuild of an EPUB3 serial work (migrating books, book_configs, and book_notes) */
+        post: operations["rescrapeSerialWork"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/legado/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List all stored Legado book sources (admin only) */
+        get: operations["listLegadoSources"];
+        put?: never;
+        /** Import one or an array of Legado 3.x / MD3 / Sigma text book sources (admin only; manual imports are never marked trusted) */
+        post: operations["importLegadoSources"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/legado/sources/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export all stored Legado book sources as a standard JSON array (admin only) */
+        get: operations["exportLegadoSources"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/legado/sources/{sourceId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a Legado book source (admin only) */
+        delete: operations["deleteLegadoSource"];
+        options?: never;
+        head?: never;
+        /** Update Legado source flags/order/group/name (admin only) */
+        patch: operations["patchLegadoSource"];
+        trace?: never;
+    };
+    "/api/v1/legado/sources/{sourceId}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run a live search smoke check against a Legado source (admin only) */
+        post: operations["testLegadoSource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/legado/sources/{sourceId}/login-ui": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Fetch dynamic loginUi schema and persisted infoMap for a source (admin only) */
+        get: operations["getLegadoLoginUI"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/legado/sources/{sourceId}/login-action": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Execute a source loginUi JS action in legado-worker and persist cookies/variables (admin only) */
+        post: operations["runLegadoLoginAction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/legado/rule-subs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List configured Legado RuleSub subscriptions (admin only) */
+        get: operations["listLegadoRuleSubs"];
+        put?: never;
+        /** Create or update a Legado RuleSub subscription (admin only) */
+        post: operations["upsertLegadoRuleSub"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/legado/rule-subs/{subId}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Fetch and import sources/rules from a RuleSub URL (admin only) */
+        post: operations["refreshLegadoRuleSub"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/legado/rule-subs/{subId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a RuleSub subscription (admin only) */
+        delete: operations["deleteLegadoRuleSub"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/legado/replace-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List all Legado chapter purification replace rules (admin only) */
+        get: operations["listLegadoReplaceRules"];
+        put?: never;
+        /** Import one or an array of Legado ReplaceRules (admin only) */
+        post: operations["importLegadoReplaceRules"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/legado/replace-rules/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export all Legado ReplaceRules as JSON array (admin only) */
+        get: operations["exportLegadoReplaceRules"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/legado/replace-rules/{ruleId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a Legado ReplaceRule (admin only) */
+        delete: operations["deleteLegadoReplaceRule"];
+        options?: never;
+        head?: never;
+        /** Update a Legado ReplaceRule (admin only) */
+        patch: operations["patchLegadoReplaceRule"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2076,6 +2404,247 @@ export interface components {
             device_id?: string;
             /** Format: int64 */
             timestamp?: number;
+        };
+        LegadoFlexChildStyle: {
+            layout_flexGrow?: number;
+            layout_flexShrink?: number;
+            layout_alignSelf?: string;
+            layout_flexBasisPercent?: number;
+            layout_wrapBefore?: boolean;
+        };
+        LegadoExploreKind: {
+            title: string;
+            url?: string;
+            /** @enum {string} */
+            type?: "url" | "text" | "button" | "toggle" | "select";
+            action?: string;
+            chars?: string[];
+            default?: string;
+            viewName?: string;
+            style?: components["schemas"]["LegadoFlexChildStyle"];
+        };
+        DiscoverSource: {
+            id: string;
+            name: string;
+            group: string;
+            sourceType: number;
+            builtin?: boolean;
+            enabledExplore: boolean;
+            kinds?: components["schemas"]["LegadoExploreKind"][];
+            exploreScreen?: string;
+            hasLoginUi?: boolean;
+        };
+        DiscoverCatalogResponse: {
+            sources: components["schemas"]["DiscoverSource"][];
+        };
+        DiscoverOriginHit: {
+            sourceId: string;
+            sourceName: string;
+            bookUrl?: string;
+            kind?: string;
+            lastChapter?: string;
+            coverUrl?: string;
+            inLibrary?: boolean;
+            bookHash?: string;
+            workId?: string;
+        };
+        DiscoverWork: {
+            key: string;
+            name: string;
+            author?: string;
+            kind?: string;
+            intro?: string;
+            coverUrl?: string;
+            wordCount?: string;
+            lastChapter?: string;
+            inLibrary: boolean;
+            bookHash?: string;
+            workId?: string;
+            format?: string;
+            isSerial?: boolean;
+            tier: number;
+            origins: components["schemas"]["DiscoverOriginHit"][];
+        };
+        DiscoverBooksResponse: {
+            sourceId: string;
+            page: number;
+            total?: number;
+            hasMore: boolean;
+            items: components["schemas"]["DiscoverWork"][];
+        };
+        DiscoverImportRequest: {
+            sourceId: string;
+            bookUrl: string;
+            /**
+             * @default epub
+             * @enum {string}
+             */
+            format: "epub" | "txt";
+            shelf?: string;
+        };
+        DiscoverImportResponse: {
+            workId: string;
+            hash: string;
+            oldHash?: string;
+            metaHash?: string;
+            format: string;
+            chapterCount: number;
+            addedCount?: number;
+            isSerial: boolean;
+        };
+        SerialCheckUpdateResponse: {
+            workId: string;
+            updated: boolean;
+            hash?: string;
+            oldHash?: string;
+            metaHash?: string;
+            chapterCount: number;
+            addedCount: number;
+            isSerial?: boolean;
+        };
+        LegadoBookSource: {
+            sourceId?: string;
+            bookSourceUrl?: string;
+            bookSourceName?: string;
+            bookSourceGroup?: string;
+            bookSourceType?: number;
+            bookUrlPattern?: string;
+            customOrder?: number;
+            enabled?: boolean;
+            enabledExplore?: boolean;
+            jsLib?: string;
+            enabledCookieJar?: boolean;
+            concurrentRate?: string;
+            header?: string;
+            loginUrl?: string;
+            loginUi?: string;
+            loginCheckJs?: string;
+            coverDecodeJs?: string;
+            bookSourceComment?: string;
+            variableComment?: string;
+            /** Format: int64 */
+            lastUpdateTime?: number;
+            /** Format: int64 */
+            respondTime?: number;
+            weight?: number;
+            exploreUrl?: string;
+            exploreScreen?: string;
+            searchUrl?: string;
+            mainJs?: string;
+            isTrusted?: boolean;
+            subId?: string;
+        } & {
+            [key: string]: unknown;
+        };
+        LegadoSourceListResponse: {
+            items: components["schemas"]["LegadoBookSource"][];
+        };
+        LegadoSourceImportResponse: {
+            items: components["schemas"]["LegadoBookSource"][];
+            imported: number;
+        };
+        LegadoSourcePatch: {
+            enabled?: boolean;
+            enabledExplore?: boolean;
+            customOrder?: number;
+            bookSourceGroup?: string;
+            bookSourceName?: string;
+        };
+        LegadoSourceTestRequest: {
+            query?: string;
+        };
+        LegadoSearchBook: {
+            name: string;
+            author?: string;
+            kind?: string;
+            intro?: string;
+            coverUrl?: string;
+            wordCount?: string;
+            lastChapter?: string;
+            bookUrl: string;
+            sourceId: string;
+            sourceName: string;
+            sourceType: number;
+        };
+        LegadoSourceTestResponse: {
+            ok: boolean;
+            sourceId: string;
+            /** Format: int64 */
+            latencyMs: number;
+            hitsCount: number;
+            sample?: components["schemas"]["LegadoSearchBook"][];
+        };
+        LegadoRowUI: {
+            type: string;
+            name: string;
+            action?: string;
+            chars?: string[];
+            default?: string;
+            viewName?: string;
+            style?: components["schemas"]["LegadoFlexChildStyle"];
+        };
+        LegadoLoginUIResult: {
+            rows: components["schemas"]["LegadoRowUI"][];
+            infoMap: {
+                [key: string]: string;
+            };
+        };
+        LegadoLoginActionRequest: {
+            infoMap?: {
+                [key: string]: string;
+            };
+            action?: string;
+        };
+        LegadoLoginActionResponse: {
+            ok: boolean;
+            message?: string;
+        };
+        LegadoRuleSub: {
+            id?: string;
+            name?: string;
+            url: string;
+            type?: number;
+            customOrder?: number;
+            autoUpdate?: boolean;
+            /** Format: int64 */
+            update?: number;
+            updateInterval?: number;
+            silentUpdate?: boolean;
+            js?: string;
+            showRule?: string;
+            sourceUrl?: string;
+            isTrusted?: boolean;
+        };
+        LegadoRuleSubListResponse: {
+            items: components["schemas"]["LegadoRuleSub"][];
+        };
+        LegadoRuleSubRefreshResponse: {
+            subId: string;
+            imported: number;
+        };
+        LegadoReplaceRule: {
+            id?: string;
+            name?: string;
+            group?: string;
+            pattern?: string;
+            replacement?: string;
+            scope?: string;
+            scopeTitle?: boolean;
+            scopeContent?: boolean;
+            excludeScope?: string;
+            isEnabled?: boolean;
+            isRegex?: boolean;
+            timeoutMillisecond?: number;
+            order?: number;
+        } & {
+            [key: string]: unknown;
+        };
+        LegadoReplaceRuleListResponse: {
+            items: components["schemas"]["LegadoReplaceRule"][];
+        };
+        LegadoReplaceRuleImportResponse: {
+            items: components["schemas"]["LegadoReplaceRule"][];
+            imported: number;
         };
     };
     responses: {
@@ -3740,6 +4309,626 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
         };
     };
+    getDiscoverCatalog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Discovery catalog. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscoverCatalogResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    listDiscoverBooks: {
+        parameters: {
+            query?: {
+                /** @description Source ID (defaults to library). */
+                source?: string;
+                /** @description Alias for source. */
+                sourceId?: string;
+                /** @description Explore category URL or library explore kind ID. */
+                url?: string;
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of discover books. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscoverBooksResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    discoverSearchSSE: {
+        parameters: {
+            query: {
+                q: string;
+                precision?: boolean;
+                /** @description Optional sourceId or source group filter. */
+                scope?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description SSE stream emitting `results`, `progress`, `source_error`, and `done` events. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    getDiscoverCover: {
+        parameters: {
+            query: {
+                source?: string;
+                sourceId?: string;
+                url: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cover image bytes with Cross-Origin-Resource-Policy: same-origin. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": string;
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    importDiscoverBook: {
+        parameters: {
+            query?: {
+                /** @description Stream SSE progress events (progress, done, error) during import. */
+                stream?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DiscoverImportRequest"];
+            };
+        };
+        responses: {
+            /** @description SSE import progress stream when requested via Accept: text/event-stream or stream=true. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            /** @description Ingested work result. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscoverImportResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["BadRequest"];
+        };
+    };
+    checkSerialWorkUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Serial update result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SerialCheckUpdateResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    rescrapeSerialWork: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rebuilt serial work result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscoverImportResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listLegadoSources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Legado book sources. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegadoSourceListResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    importLegadoSources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LegadoBookSource"] | components["schemas"]["LegadoBookSource"][];
+            };
+        };
+        responses: {
+            /** @description Imported sources. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegadoSourceImportResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    exportLegadoSources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Legado BookSource JSON array. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegadoBookSource"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    deleteLegadoSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sourceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    patchLegadoSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sourceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LegadoSourcePatch"];
+            };
+        };
+        responses: {
+            /** @description Updated source. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegadoBookSource"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    testLegadoSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sourceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["LegadoSourceTestRequest"];
+            };
+        };
+        responses: {
+            /** @description Smoke test result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegadoSourceTestResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getLegadoLoginUI: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sourceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description LoginUI form definition. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegadoLoginUIResult"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    runLegadoLoginAction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sourceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LegadoLoginActionRequest"];
+            };
+        };
+        responses: {
+            /** @description Action executed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegadoLoginActionResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listLegadoRuleSubs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description RuleSub list. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegadoRuleSubListResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    upsertLegadoRuleSub: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LegadoRuleSub"];
+            };
+        };
+        responses: {
+            /** @description Saved RuleSub. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegadoRuleSub"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    refreshLegadoRuleSub: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                subId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Refresh summary. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegadoRuleSubRefreshResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteLegadoRuleSub: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                subId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listLegadoReplaceRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ReplaceRule list. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegadoReplaceRuleListResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    importLegadoReplaceRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LegadoReplaceRule"] | components["schemas"]["LegadoReplaceRule"][];
+            };
+        };
+        responses: {
+            /** @description Imported ReplaceRules. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegadoReplaceRuleImportResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    exportLegadoReplaceRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ReplaceRule JSON array. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegadoReplaceRule"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    deleteLegadoReplaceRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ruleId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    patchLegadoReplaceRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ruleId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LegadoReplaceRule"];
+            };
+        };
+        responses: {
+            /** @description Updated ReplaceRule. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegadoReplaceRule"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
 }
 
 export type ApiPaths = paths;
@@ -3755,6 +4944,13 @@ export type BookPage = components['schemas']['BookPage'];
 export type BookSourceLabel = components['schemas']['BookSourceLabel'];
 export type BookSourcesResponse = components['schemas']['BookSourcesResponse'];
 export type BookState = components['schemas']['BookState'];
+export type DiscoverBooksResponse = components['schemas']['DiscoverBooksResponse'];
+export type DiscoverCatalogResponse = components['schemas']['DiscoverCatalogResponse'];
+export type DiscoverImportRequest = components['schemas']['DiscoverImportRequest'];
+export type DiscoverImportResponse = components['schemas']['DiscoverImportResponse'];
+export type DiscoverOriginHit = components['schemas']['DiscoverOriginHit'];
+export type DiscoverSource = components['schemas']['DiscoverSource'];
+export type DiscoverWork = components['schemas']['DiscoverWork'];
 export type ExploreActionRequest = components['schemas']['ExploreActionRequest'];
 export type ExploreActionResponse = components['schemas']['ExploreActionResponse'];
 export type ExploreCatalogResponse = components['schemas']['ExploreCatalogResponse'];
@@ -3767,12 +4963,32 @@ export type ExploreMode = components['schemas']['ExploreMode'];
 export type ExploreSource = components['schemas']['ExploreSource'];
 export type FieldError = components['schemas']['FieldError'];
 export type FlexChildStyle = components['schemas']['FlexChildStyle'];
+export type LegadoBookSource = components['schemas']['LegadoBookSource'];
+export type LegadoExploreKind = components['schemas']['LegadoExploreKind'];
+export type LegadoFlexChildStyle = components['schemas']['LegadoFlexChildStyle'];
+export type LegadoLoginActionRequest = components['schemas']['LegadoLoginActionRequest'];
+export type LegadoLoginActionResponse = components['schemas']['LegadoLoginActionResponse'];
+export type LegadoLoginUIResult = components['schemas']['LegadoLoginUIResult'];
+export type LegadoReplaceRule = components['schemas']['LegadoReplaceRule'];
+export type LegadoReplaceRuleImportResponse = components['schemas']['LegadoReplaceRuleImportResponse'];
+export type LegadoReplaceRuleListResponse = components['schemas']['LegadoReplaceRuleListResponse'];
+export type LegadoRowUI = components['schemas']['LegadoRowUI'];
+export type LegadoRuleSub = components['schemas']['LegadoRuleSub'];
+export type LegadoRuleSubListResponse = components['schemas']['LegadoRuleSubListResponse'];
+export type LegadoRuleSubRefreshResponse = components['schemas']['LegadoRuleSubRefreshResponse'];
+export type LegadoSearchBook = components['schemas']['LegadoSearchBook'];
+export type LegadoSourceImportResponse = components['schemas']['LegadoSourceImportResponse'];
+export type LegadoSourceListResponse = components['schemas']['LegadoSourceListResponse'];
+export type LegadoSourcePatch = components['schemas']['LegadoSourcePatch'];
+export type LegadoSourceTestRequest = components['schemas']['LegadoSourceTestRequest'];
+export type LegadoSourceTestResponse = components['schemas']['LegadoSourceTestResponse'];
 export type LoginRequest = components['schemas']['LoginRequest'];
 export type MetadataField = components['schemas']['MetadataField'];
 export type Problem = components['schemas']['Problem'];
 export type ProblemCode = components['schemas']['ProblemCode'];
 export type ReadingStatus = components['schemas']['ReadingStatus'];
 export type RefreshRequest = components['schemas']['RefreshRequest'];
+export type SerialCheckUpdateResponse = components['schemas']['SerialCheckUpdateResponse'];
 export type TokenPair = components['schemas']['TokenPair'];
 export type User = components['schemas']['User'];
 export type WorkId = components['schemas']['WorkId'];

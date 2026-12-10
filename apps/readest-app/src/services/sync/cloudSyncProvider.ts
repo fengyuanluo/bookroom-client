@@ -88,9 +88,8 @@ export const isReadestCloudEnabled = (settings: SystemSettings | null | undefine
   settings?.readestCloud?.enabled ?? true;
 
 /** Whether BookRoom cloud storage is active on this device. */
-export const isReadestCloudStorageActive = (
-  settings: SystemSettings | null | undefined,
-): boolean => isReadestCloudEnabled(settings);
+export const isReadestCloudStorageActive = (settings: SystemSettings | null | undefined): boolean =>
+  isReadestCloudEnabled(settings);
 
 /** Every provider syncing the library on this device, Readest Cloud first. */
 export const getCloudSyncProviders = (

@@ -31,7 +31,7 @@ const LibraryEmptyState: React.FC<LibraryEmptyStateProps> = ({
     router.push('/discover');
   };
 
-  const heading = user ? _('Your BookRoom shelves are empty') : _('Start your library');
+  const heading = user ? _('Your BookRoom shelves are empty') : _('Sign in to BookRoom');
   const description = user
     ? isMobile
       ? _('Explore BookRoom library and sources to add books, or import one from your device.')
@@ -60,7 +60,7 @@ const LibraryEmptyState: React.FC<LibraryEmptyStateProps> = ({
                 className='btn btn-primary w-full rounded-lg transition-colors duration-200 active:scale-[0.99]'
                 onClick={openDiscover}
               >
-                {_('发现书库')}
+                {_('Discover Library')}
               </button>
               <button
                 type='button'

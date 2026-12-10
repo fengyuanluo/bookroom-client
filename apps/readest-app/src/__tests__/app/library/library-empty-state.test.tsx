@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
@@ -46,7 +45,7 @@ describe('LibraryEmptyState', () => {
   it('shows sign-in and import actions when signed out on desktop', () => {
     const onImport = vi.fn();
     render(<LibraryEmptyState onImport={onImport} />);
-    expect(screen.getByRole('heading', { name: 'Start your library' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Sign in to BookRoom' })).toBeTruthy();
     expect(screen.getByText(/drop a book onto this window/i)).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Sign in to BookRoom' }));
@@ -66,7 +65,7 @@ describe('LibraryEmptyState', () => {
     render(<LibraryEmptyState onImport={onImport} onBrowseServerLibrary={onBrowse} />);
 
     expect(screen.getByRole('heading', { name: 'Your BookRoom shelves are empty' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '发现书库' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Discover Library' }));
     expect(onBrowse).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole('button', { name: 'Import Books' }));

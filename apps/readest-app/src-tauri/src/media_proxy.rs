@@ -98,7 +98,6 @@ type Files = Arc<RwLock<HashMap<String, FileWindow>>>;
 
 struct Proxy {
     base: String,
-    origins: Origins,
     files: Files,
 }
 
@@ -107,12 +106,8 @@ async fn proxy() -> Result<&'static Proxy, String> {
         .get_or_try_init(|| async {
             let origins: Origins = Arc::new(RwLock::new(HashMap::new()));
             let files: Files = Arc::new(RwLock::new(HashMap::new()));
-            let base = start(Clients::new()?, origins.clone(), files.clone()).await?;
-            Ok::<_, String>(Proxy {
-                base,
-                origins,
-                files,
-            })
+            let base = start(Clients::new()?, origins, files.clone()).await?;
+            Ok::<_, String>(Proxy { base, files })
         })
         .await
 }

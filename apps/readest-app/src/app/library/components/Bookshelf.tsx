@@ -393,12 +393,12 @@ const Bookshelf: React.FC<BookshelfProps> = ({
               globalSort.by,
               uiLanguage,
               globalSort.thenBy,
-                  globalSort.ascending,
-                  globalSort.thenAscending,
-                  pageDurations,
-                  globalSortOrder,
-                ),
-              ),
+              globalSort.ascending,
+              globalSort.thenAscending,
+              pageDurations,
+              globalSortOrder,
+            ),
+          ),
         },
       ];
     }

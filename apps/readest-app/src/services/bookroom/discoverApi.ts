@@ -1,79 +1,54 @@
+import type {
+  DiscoverBooksResponse,
+  DiscoverCatalogResponse,
+  DiscoverImportRequest,
+  DiscoverImportResponse,
+  DiscoverOriginHit,
+  DiscoverSource,
+  DiscoverWork,
+  LegadoBookSource,
+  LegadoExploreKind,
+  LegadoFlexChildStyle,
+  LegadoLoginActionRequest,
+  LegadoLoginActionResponse,
+  LegadoLoginUIResult,
+  LegadoReplaceRule,
+  LegadoReplaceRuleImportResponse,
+  LegadoReplaceRuleListResponse,
+  LegadoRowUI,
+  LegadoRuleSub,
+  LegadoRuleSubListResponse,
+  LegadoRuleSubRefreshResponse,
+  LegadoSourceImportResponse,
+  LegadoSourceListResponse,
+  LegadoSourcePatch,
+  LegadoSourceTestResponse,
+  SerialCheckUpdateResponse,
+} from './contract.gen';
 import { getServerUrl, getValidAccessToken } from './session';
 
-export interface FlexChildStyle {
-  layout_flexGrow?: number;
-  layout_flexShrink?: number;
-  layout_alignSelf?: string | number;
-  layout_flexBasisPercent?: number;
-  layout_wrapBefore?: boolean;
-}
-
-export interface ExploreKind {
-  title: string;
-  url?: string;
-  type?: 'url' | 'text' | 'button' | 'toggle' | 'select' | string;
-  action?: string;
-  chars?: string[];
-  default?: string;
-  viewName?: string;
-  value?: string;
-  options?: string[];
-  style?: FlexChildStyle;
-}
-
-export interface LoginRowUI {
-  type: 'text' | 'password' | 'button' | 'toggle' | 'select' | string;
-  name: string;
-  action?: string;
-  chars?: string[];
-  default?: string;
-  viewName?: string;
-  style?: FlexChildStyle;
-}
-
-export interface LoginUIResponse {
-  rows: LoginRowUI[];
-  infoMap: Record<string, string>;
-}
-
-export interface DiscoverSourceSummary {
-  id: string;
-  name: string;
-  group?: string;
-  sourceType: number;
-  builtin?: boolean;
-  enabledExplore: boolean;
-  kinds?: ExploreKind[];
-  exploreScreen?: string;
-  hasLoginUi?: boolean;
-}
-
-export interface DiscoverOriginHit {
-  sourceId: string;
-  sourceName: string;
-  bookUrl?: string;
-  kind?: string;
-  lastChapter?: string;
-  coverUrl?: string;
-}
-
-export interface DiscoverMergedWork {
-  key: string;
-  name: string;
-  author?: string;
-  kind?: string;
-  intro?: string;
-  coverUrl?: string;
-  wordCount?: string;
-  lastChapter?: string;
-  inLibrary: boolean;
-  bookHash?: string;
-  workId?: string;
-  format?: string;
-  isSerial?: boolean;
-  tier: number;
-  origins: DiscoverOriginHit[];
-}
+// Re-export OpenAPI-generated types (single source of truth from BookRoom/api/openapi.yaml).
+export type FlexChildStyle = LegadoFlexChildStyle;
+export type ExploreKind = LegadoExploreKind;
+export type LoginRowUI = LegadoRowUI;
+export type LoginUIResponse = LegadoLoginUIResult;
+export type DiscoverSourceSummary = DiscoverSource;
+export type DiscoverMergedWork = DiscoverWork;
+export type DiscoverImportResult = DiscoverImportResponse;
+export type CheckUpdateResult = SerialCheckUpdateResponse;
+export type LegadoSourceRecord = LegadoBookSource;
+export type LegadoSourceTestResult = LegadoSourceTestResponse;
+export type {
+  DiscoverBooksResponse,
+  DiscoverCatalogResponse,
+  DiscoverImportRequest,
+  DiscoverOriginHit,
+  LegadoLoginActionRequest,
+  LegadoLoginActionResponse,
+  LegadoReplaceRule,
+  LegadoRuleSub,
+  LegadoSourcePatch,
+};
 
 export interface DiscoverSourceError {
   sourceId: string;
@@ -83,78 +58,11 @@ export interface DiscoverSourceError {
   remediation?: string;
 }
 
-export interface DiscoverImportResult {
-  workId: string;
-  hash: string;
-  oldHash?: string;
-  metaHash?: string;
-  format: string;
-  chapterCount: number;
-  addedCount?: number;
-  isSerial: boolean;
-}
-
-export interface CheckUpdateResult {
-  workId: string;
-  updated: boolean;
-  hash?: string;
-  oldHash?: string;
-  metaHash?: string;
-  chapterCount: number;
-  addedCount: number;
-  isSerial?: boolean;
-}
-
-export interface LegadoRuleSub {
-  id: string;
-  name: string;
-  url: string;
-  type: number;
-  js?: string;
-  updateInterval?: number;
-  silentUpdate?: boolean;
-  autoUpdate?: boolean;
-  isTrusted?: boolean;
-  lastUpdatedAt?: string;
-}
-
-export interface LegadoSourceRecord {
-  sourceId: string;
-  bookSourceUrl: string;
-  bookSourceName: string;
-  bookSourceGroup?: string;
-  bookSourceType: number;
-  enabled: boolean;
-  enabledExplore?: boolean;
-  customOrder?: number;
-  weight?: number;
-  respondTime?: number;
-  loginUi?: string;
-  isTrusted?: boolean;
-  subId?: string;
-}
-
-export interface LegadoSourceTestResult {
-  ok: boolean;
-  sourceId: string;
-  latencyMs: number;
-  hitsCount: number;
-  sample?: Array<{ name?: string; author?: string; lastChapter?: string }>;
-}
-
-export interface LegadoReplaceRule {
-  id?: string;
-  name: string;
-  group?: string;
-  pattern: string;
-  replacement: string;
-  isRegex: boolean;
-  scope?: string;
-  scopeTitle?: boolean;
-  scopeContent?: boolean;
-  excludeScope?: string;
-  isEnabled: boolean;
-  order?: number;
+export interface DiscoverImportProgress {
+  stage: 'book_info' | 'toc' | 'chapters' | 'download' | 'packaging' | string;
+  current: number;
+  total: number;
+  message: string;
 }
 
 function apiBase(): string {
@@ -187,9 +95,50 @@ async function authFetch(path: string, init: RequestInit = {}): Promise<Response
   return res;
 }
 
-export async function fetchDiscoverCatalog(): Promise<{ sources: DiscoverSourceSummary[] }> {
+async function readSSEStream(
+  body: ReadableStream<Uint8Array>,
+  onFrame: (event: string, data: string) => void,
+): Promise<void> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let currentEvent = 'message';
+
+  const flushLine = (line: string) => {
+    if (line === '') {
+      currentEvent = 'message';
+      return;
+    }
+    if (line.startsWith('event:')) {
+      currentEvent = line.slice(6).trim();
+      return;
+    }
+    if (line.startsWith('data:')) {
+      const raw = line.slice(5).trim();
+      if (raw) {
+        onFrame(currentEvent, raw);
+      }
+    }
+  };
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let idx = buffer.indexOf('\n');
+    while (idx >= 0) {
+      const line = buffer.slice(0, idx).replace(/\r$/, '');
+      buffer = buffer.slice(idx + 1);
+      flushLine(line);
+      idx = buffer.indexOf('\n');
+    }
+  }
+  if (buffer.trim()) flushLine(buffer.trim());
+}
+
+export async function fetchDiscoverCatalog(): Promise<DiscoverCatalogResponse> {
   const res = await authFetch('/api/v1/discover/catalog');
-  return (await res.json()) as { sources: DiscoverSourceSummary[] };
+  return (await res.json()) as DiscoverCatalogResponse;
 }
 
 export async function fetchDiscoverBooks(params: {
@@ -197,18 +146,13 @@ export async function fetchDiscoverBooks(params: {
   url?: string;
   page?: number;
   q?: string;
-}): Promise<{ sourceId: string; page: number; hasMore?: boolean; items: DiscoverMergedWork[] }> {
+}): Promise<DiscoverBooksResponse> {
   const qs = new URLSearchParams({ source: params.source });
   if (params.url) qs.set('url', params.url);
   if (params.page) qs.set('page', String(params.page));
   if (params.q) qs.set('q', params.q);
   const res = await authFetch(`/api/v1/discover/books?${qs.toString()}`);
-  return (await res.json()) as {
-    sourceId: string;
-    page: number;
-    hasMore?: boolean;
-    items: DiscoverMergedWork[];
-  };
+  return (await res.json()) as DiscoverBooksResponse;
 }
 
 export type DiscoverSearchStreamEvent =
@@ -231,77 +175,86 @@ export async function streamDiscoverSearch(
     signal: options.signal,
   });
   if (!res.body) return;
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-  let currentEvent = 'message';
-
-  const flushLine = (line: string) => {
-    if (line === '') {
-      currentEvent = 'message';
-      return;
-    }
-    if (line.startsWith('event:')) {
-      currentEvent = line.slice(6).trim();
-      return;
-    }
-    if (line.startsWith('data:')) {
-      const raw = line.slice(5).trim();
-      if (!raw) return;
-      try {
-        const parsed = JSON.parse(raw) as Record<string, unknown>;
-        if (currentEvent === 'results') {
-          onEvent({
-            type: 'results',
-            sourceId: String(parsed['sourceId'] ?? ''),
-            items: (parsed['items'] as DiscoverMergedWork[]) ?? [],
-          });
-        } else if (currentEvent === 'progress') {
-          onEvent({
-            type: 'progress',
-            searched: Number(parsed['searched'] ?? 0),
-            total: Number(parsed['total'] ?? 0),
-          });
-        } else if (currentEvent === 'source_error') {
-          onEvent({
-            type: 'source_error',
-            error: parsed as unknown as DiscoverSourceError,
-          });
-        } else if (currentEvent === 'done') {
-          onEvent({ type: 'done', total: Number(parsed['total'] ?? 0) });
-        }
-      } catch {
-        // Ignore SSE heartbeat frames
+  await readSSEStream(res.body, (event, raw) => {
+    try {
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      if (event === 'results') {
+        onEvent({
+          type: 'results',
+          sourceId: String(parsed['sourceId'] ?? ''),
+          items: (parsed['items'] as DiscoverMergedWork[]) ?? [],
+        });
+      } else if (event === 'progress') {
+        onEvent({
+          type: 'progress',
+          searched: Number(parsed['searched'] ?? 0),
+          total: Number(parsed['total'] ?? 0),
+        });
+      } else if (event === 'source_error') {
+        onEvent({
+          type: 'source_error',
+          error: parsed as unknown as DiscoverSourceError,
+        });
+      } else if (event === 'done') {
+        onEvent({ type: 'done', total: Number(parsed['total'] ?? 0) });
       }
+    } catch {
+      // Ignore SSE heartbeat frames
     }
-  };
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    let idx = buffer.indexOf('\n');
-    while (idx >= 0) {
-      const line = buffer.slice(0, idx).replace(/\r$/, '');
-      buffer = buffer.slice(idx + 1);
-      flushLine(line);
-      idx = buffer.indexOf('\n');
-    }
-  }
-  if (buffer.trim()) flushLine(buffer.trim());
+  });
 }
 
-export async function importDiscoverBook(req: {
-  sourceId: string;
-  bookUrl: string;
-  format?: 'epub' | 'txt';
-  shelf?: string;
-}): Promise<DiscoverImportResult> {
-  const res = await authFetch('/api/v1/discover/import', {
+export async function importDiscoverBook(
+  req: DiscoverImportRequest,
+  options?: {
+    onProgress?: (progress: DiscoverImportProgress) => void;
+    signal?: AbortSignal;
+  },
+): Promise<DiscoverImportResult> {
+  const wantStream = Boolean(options?.onProgress);
+  const path = wantStream ? '/api/v1/discover/import?stream=true' : '/api/v1/discover/import';
+  const res = await authFetch(path, {
     method: 'POST',
+    headers: wantStream ? { Accept: 'text/event-stream' } : undefined,
     body: JSON.stringify(req),
+    signal: options?.signal,
   });
-  return (await res.json()) as DiscoverImportResult;
+
+  const contentType = res.headers.get('content-type') ?? '';
+  if (!wantStream || !contentType.includes('text/event-stream') || !res.body) {
+    return (await res.json()) as DiscoverImportResult;
+  }
+
+  let finalResult: DiscoverImportResult | null = null;
+  let streamError: Error | null = null;
+
+  await readSSEStream(res.body, (event, raw) => {
+    try {
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      if (event === 'progress') {
+        options?.onProgress?.({
+          stage: String(parsed['stage'] ?? ''),
+          current: Number(parsed['current'] ?? 0),
+          total: Number(parsed['total'] ?? 0),
+          message: String(parsed['message'] ?? ''),
+        });
+      } else if (event === 'done') {
+        finalResult = parsed as unknown as DiscoverImportResult;
+      } else if (event === 'error') {
+        streamError = new Error(String(parsed['detail'] || parsed['code'] || 'Import failed'));
+      }
+    } catch {
+      // Ignore malformed heartbeat frames
+    }
+  });
+
+  if (streamError) {
+    throw streamError;
+  }
+  if (!finalResult) {
+    throw new Error('Import stream ended without a completion result');
+  }
+  return finalResult;
 }
 
 export async function checkWorkUpdate(workId: string): Promise<CheckUpdateResult> {
@@ -320,7 +273,7 @@ export async function rescrapeWork(workId: string): Promise<DiscoverImportResult
 
 export async function listLegadoSources(): Promise<LegadoSourceRecord[]> {
   const res = await authFetch('/api/v1/legado/sources');
-  const data = (await res.json()) as { items?: LegadoSourceRecord[] };
+  const data = (await res.json()) as LegadoSourceListResponse;
   return data.items ?? [];
 }
 
@@ -329,24 +282,19 @@ export async function exportLegadoSources(): Promise<string> {
   return await res.text();
 }
 
-export async function importLegadoSources(sources: unknown[]): Promise<{ imported: number }> {
+export async function importLegadoSources(
+  sources: LegadoBookSource[],
+): Promise<LegadoSourceImportResponse> {
   const res = await authFetch('/api/v1/legado/sources', {
     method: 'POST',
     body: JSON.stringify(sources),
   });
-  return (await res.json()) as { imported: number };
+  return (await res.json()) as LegadoSourceImportResponse;
 }
 
 export async function patchLegadoSource(
   sourceId: string,
-  patch: {
-    enabled?: boolean;
-    enabledExplore?: boolean;
-    bookSourceGroup?: string;
-    customOrder?: number;
-    weight?: number;
-    isTrusted?: boolean;
-  },
+  patch: LegadoSourcePatch,
 ): Promise<LegadoSourceRecord> {
   const res = await authFetch(`/api/v1/legado/sources/${encodeURIComponent(sourceId)}`, {
     method: 'PATCH',
@@ -381,34 +329,24 @@ export async function runLegadoLoginAction(
   sourceId: string,
   infoMap: Record<string, string>,
   action = '',
-): Promise<{ ok: boolean; message?: string }> {
+): Promise<LegadoLoginActionResponse> {
   const res = await authFetch(
     `/api/v1/legado/sources/${encodeURIComponent(sourceId)}/login-action`,
     {
       method: 'POST',
-      body: JSON.stringify({ infoMap, action }),
+      body: JSON.stringify({ infoMap, action } satisfies LegadoLoginActionRequest),
     },
   );
-  return (await res.json()) as { ok: boolean; message?: string };
+  return (await res.json()) as LegadoLoginActionResponse;
 }
 
 export async function listRuleSubs(): Promise<LegadoRuleSub[]> {
   const res = await authFetch('/api/v1/legado/rule-subs');
-  const data = (await res.json()) as { items?: LegadoRuleSub[] };
+  const data = (await res.json()) as LegadoRuleSubListResponse;
   return data.items ?? [];
 }
 
-export async function upsertRuleSub(sub: {
-  id?: string;
-  name: string;
-  url: string;
-  type?: number;
-  js?: string;
-  updateInterval?: number;
-  silentUpdate?: boolean;
-  autoUpdate?: boolean;
-  isTrusted?: boolean;
-}): Promise<LegadoRuleSub> {
+export async function upsertRuleSub(sub: LegadoRuleSub): Promise<LegadoRuleSub> {
   const res = await authFetch('/api/v1/legado/rule-subs', {
     method: 'POST',
     body: JSON.stringify(sub),
@@ -416,14 +354,11 @@ export async function upsertRuleSub(sub: {
   return (await res.json()) as LegadoRuleSub;
 }
 
-export async function refreshRuleSub(
-  subId: string,
-): Promise<{ subId: string; imported: number }> {
-  const res = await authFetch(
-    `/api/v1/legado/rule-subs/${encodeURIComponent(subId)}/refresh`,
-    { method: 'POST' },
-  );
-  return (await res.json()) as { subId: string; imported: number };
+export async function refreshRuleSub(subId: string): Promise<LegadoRuleSubRefreshResponse> {
+  const res = await authFetch(`/api/v1/legado/rule-subs/${encodeURIComponent(subId)}/refresh`, {
+    method: 'POST',
+  });
+  return (await res.json()) as LegadoRuleSubRefreshResponse;
 }
 
 export async function deleteRuleSub(subId: string): Promise<void> {
@@ -434,7 +369,7 @@ export async function deleteRuleSub(subId: string): Promise<void> {
 
 export async function listReplaceRules(): Promise<LegadoReplaceRule[]> {
   const res = await authFetch('/api/v1/legado/replace-rules');
-  const data = (await res.json()) as { items?: LegadoReplaceRule[] };
+  const data = (await res.json()) as LegadoReplaceRuleListResponse;
   return data.items ?? [];
 }
 
@@ -445,12 +380,12 @@ export async function exportReplaceRules(): Promise<string> {
 
 export async function importReplaceRules(
   rules: LegadoReplaceRule[],
-): Promise<{ imported: number }> {
+): Promise<LegadoReplaceRuleImportResponse> {
   const res = await authFetch('/api/v1/legado/replace-rules', {
     method: 'POST',
     body: JSON.stringify(rules),
   });
-  return (await res.json()) as { imported: number };
+  return (await res.json()) as LegadoReplaceRuleImportResponse;
 }
 
 export async function patchReplaceRule(

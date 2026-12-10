@@ -15,6 +15,7 @@ import {
   RiRefreshLine,
   RiRssLine,
 } from 'react-icons/ri';
+import { useTranslation } from '@/hooks/useTranslation';
 import {
   deleteLegadoSource,
   deleteReplaceRule,
@@ -53,13 +54,8 @@ function downloadTextFile(filename: string, content: string) {
   URL.revokeObjectURL(url);
 }
 
-const RULE_SUB_TYPE_LABEL: Record<number, string> = {
-  0: '书源',
-  1: '订阅源',
-  3: '替换规则',
-};
-
 export default function SourcesPage() {
+  const _ = useTranslation();
   const [tab, setTab] = useState<Tab>('sources');
   const [sources, setSources] = useState<LegadoSourceRecord[]>([]);
   const [subs, setSubs] = useState<LegadoRuleSub[]>([]);
@@ -87,6 +83,16 @@ export default function SourcesPage() {
     message: string | null;
   } | null>(null);
 
+  const ruleSubTypeLabel = useCallback(
+    (t?: number): string => {
+      if (t === 0) return _('Book Source');
+      if (t === 1) return _('Subscription');
+      if (t === 3) return _('Replace Rules');
+      return `type=${t ?? 0}`;
+    },
+    [_],
+  );
+
   const reload = useCallback(async () => {
     setLoading(true);
     try {
@@ -99,11 +105,11 @@ export default function SourcesPage() {
       setSubs(subList);
       setRules(ruleList);
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : '加载书源失败');
+      setNotice(err instanceof Error ? err.message : _('Failed to load sources'));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [_]);
 
   useEffect(() => {
     void reload();
@@ -114,9 +120,9 @@ export default function SourcesPage() {
     if (!q) return sources;
     return sources.filter(
       (s) =>
-        s.bookSourceName.toLowerCase().includes(q) ||
+        (s.bookSourceName ?? '').toLowerCase().includes(q) ||
         (s.bookSourceGroup ?? '').toLowerCase().includes(q) ||
-        s.bookSourceUrl.toLowerCase().includes(q),
+        (s.bookSourceUrl ?? '').toLowerCase().includes(q),
     );
   }, [sources, sourceQuery]);
 
@@ -126,7 +132,7 @@ export default function SourcesPage() {
     setNotice(null);
     try {
       const created = await upsertRuleSub({
-        name: subName.trim() || 'BookRoom-Search 订阅',
+        name: subName.trim() || _('BookRoom-Search Subscription'),
         url: subUrl.trim(),
         type: subType,
         updateInterval: subInterval,
@@ -135,25 +141,44 @@ export default function SourcesPage() {
         js: subJs.trim() || undefined,
         isTrusted: subTrusted,
       });
-      const syncRes = await refreshRuleSub(created.id);
+      const syncRes = await refreshRuleSub(created.id ?? '');
       setSubName('');
       setSubUrl('');
       setSubJs('');
-      setNotice(`订阅「${created.name}」已拉取 ${syncRes.imported} 条记录`);
+      setNotice(
+        _('Subscription "{{name}}" synced {{count}} items', {
+          name: created.name ?? created.url,
+          count: syncRes.imported,
+        }),
+      );
       await reload();
     } catch (err) {
-      setNotice(err instanceof Error ? `订阅失败：${err.message}` : '订阅失败');
+      setNotice(
+        err instanceof Error
+          ? _('Subscription failed: {{message}}', { message: err.message })
+          : _('Subscription failed'),
+      );
     }
   };
 
   const handleRefreshSub = async (sub: LegadoRuleSub) => {
+    if (!sub.id) return;
     setNotice(null);
     try {
       const res = await refreshRuleSub(sub.id);
-      setNotice(`已同步「${sub.name}」：${res.imported} 条记录`);
+      setNotice(
+        _('Synced "{{name}}": {{count}} items', {
+          name: sub.name ?? sub.url,
+          count: res.imported,
+        }),
+      );
       await reload();
     } catch (err) {
-      setNotice(err instanceof Error ? `同步失败：${err.message}` : '同步失败');
+      setNotice(
+        err instanceof Error
+          ? _('Sync failed: {{message}}', { message: err.message })
+          : _('Sync failed'),
+      );
     }
   };
 
@@ -161,19 +186,23 @@ export default function SourcesPage() {
     if (!jsonInput.trim()) return;
     setNotice(null);
     try {
-      const parsed = JSON.parse(jsonInput);
+      const parsed: unknown = JSON.parse(jsonInput);
       const list = Array.isArray(parsed) ? parsed : [parsed];
       if (tab === 'sources') {
-        const res = await importLegadoSources(list);
-        setNotice(`已导入 ${res.imported} 条文本书源`);
+        const res = await importLegadoSources(list as LegadoSourceRecord[]);
+        setNotice(_('Imported {{count}} text book sources', { count: res.imported }));
       } else if (tab === 'replace') {
         const res = await importReplaceRules(list as LegadoReplaceRule[]);
-        setNotice(`已导入 ${res.imported} 条净化替换规则`);
+        setNotice(_('Imported {{count}} replace rules', { count: res.imported }));
       }
       setJsonInput('');
       await reload();
     } catch (err) {
-      setNotice(err instanceof Error ? `导入失败：${err.message}` : 'JSON 格式无效');
+      setNotice(
+        err instanceof Error
+          ? _('Import failed: {{message}}', { message: err.message })
+          : _('Invalid JSON format'),
+      );
     }
   };
 
@@ -188,11 +217,16 @@ export default function SourcesPage() {
         downloadTextFile('bookroom-replace-rules.json', text);
       }
     } catch (err) {
-      setNotice(err instanceof Error ? `导出失败：${err.message}` : '导出失败');
+      setNotice(
+        err instanceof Error
+          ? _('Export failed: {{message}}', { message: err.message })
+          : _('Export failed'),
+      );
     }
   };
 
   const handleToggleSource = async (src: LegadoSourceRecord) => {
+    if (!src.sourceId) return;
     setNotice(null);
     try {
       await patchLegadoSource(src.sourceId, { enabled: !src.enabled });
@@ -202,17 +236,26 @@ export default function SourcesPage() {
         ),
       );
     } catch (err) {
-      setNotice(err instanceof Error ? `更新失败：${err.message}` : '更新失败');
+      setNotice(
+        err instanceof Error
+          ? _('Update failed: {{message}}', { message: err.message })
+          : _('Update failed'),
+      );
     }
   };
 
   const handleTestSource = async (src: LegadoSourceRecord) => {
+    if (!src.sourceId) return;
     setTestingId(src.sourceId);
     setNotice(null);
     try {
       const res = await testLegadoSource(src.sourceId, '三体');
       setNotice(
-        `测试「${src.bookSourceName}」成功：命中 ${res.hitsCount} 条（耗时 ${res.latencyMs}ms）`,
+        _('Tested "{{name}}": {{hits}} hits ({{ms}}ms)', {
+          name: src.bookSourceName ?? src.sourceId,
+          hits: res.hitsCount,
+          ms: res.latencyMs,
+        }),
       );
       setSources((prev) =>
         prev.map((item) =>
@@ -222,8 +265,11 @@ export default function SourcesPage() {
     } catch (err) {
       setNotice(
         err instanceof Error
-          ? `测试「${src.bookSourceName}」失败：${err.message}`
-          : '测试失败',
+          ? _('Test "{{name}}" failed: {{message}}', {
+              name: src.bookSourceName ?? src.sourceId,
+              message: err.message,
+            })
+          : _('Test failed'),
       );
     } finally {
       setTestingId(null);
@@ -231,6 +277,7 @@ export default function SourcesPage() {
   };
 
   const handleOpenLoginUI = async (src: LegadoSourceRecord) => {
+    if (!src.sourceId) return;
     setNotice(null);
     try {
       const res = await getLegadoLoginUI(src.sourceId);
@@ -242,22 +289,36 @@ export default function SourcesPage() {
         message: null,
       });
     } catch (err) {
-      setNotice(err instanceof Error ? `读取登录界面失败：${err.message}` : '读取登录界面失败');
+      setNotice(
+        err instanceof Error
+          ? _('Failed to load login UI: {{message}}', { message: err.message })
+          : _('Failed to load login UI'),
+      );
     }
   };
 
   const handleRunLoginAction = async (action = '') => {
-    if (!loginModal) return;
+    if (!loginModal?.source.sourceId) return;
     setLoginModal((prev) => (prev ? { ...prev, busy: true, message: null } : null));
     try {
-      const res = await runLegadoLoginAction(loginModal.source.sourceId, loginModal.infoMap, action);
+      const res = await runLegadoLoginAction(
+        loginModal.source.sourceId,
+        loginModal.infoMap,
+        action,
+      );
       setLoginModal((prev) =>
-        prev ? { ...prev, busy: false, message: res.message || '已保存并执行登录动作' } : null,
+        prev
+          ? { ...prev, busy: false, message: res.message || _('Saved and executed login action') }
+          : null,
       );
     } catch (err) {
       setLoginModal((prev) =>
         prev
-          ? { ...prev, busy: false, message: err instanceof Error ? err.message : '执行失败' }
+          ? {
+              ...prev,
+              busy: false,
+              message: err instanceof Error ? err.message : _('Execution failed'),
+            }
           : null,
       );
     }
@@ -270,7 +331,11 @@ export default function SourcesPage() {
       const updated = await patchReplaceRule(rule.id, { ...rule, isEnabled: !rule.isEnabled });
       setRules((prev) => prev.map((r) => (r.id === rule.id ? updated : r)));
     } catch (err) {
-      setNotice(err instanceof Error ? `切换失败：${err.message}` : '切换失败');
+      setNotice(
+        err instanceof Error
+          ? _('Toggle failed: {{message}}', { message: err.message })
+          : _('Toggle failed'),
+      );
     }
   };
 
@@ -278,21 +343,25 @@ export default function SourcesPage() {
     <div className='bg-base-100 text-base-content flex min-h-screen flex-col'>
       <header className='border-base-200 bg-base-100 sticky top-0 z-20 border-b'>
         <div className='mx-auto flex max-w-4xl items-center gap-2 px-4 py-3'>
-          <Link href='/library' className='btn btn-ghost btn-sm btn-circle' aria-label='返回书架'>
+          <Link
+            href='/library'
+            className='btn btn-ghost btn-sm btn-circle'
+            aria-label={_('Back to Library')}
+          >
             <RiArrowLeftLine className='h-5 w-5' />
           </Link>
-          <h1 className='text-base font-semibold'>书源管理</h1>
+          <h1 className='text-base font-semibold'>{_('Manage Sources')}</h1>
           <Link href='/discover' className='btn btn-ghost btn-sm ml-auto gap-1'>
             <RiCompass3Line className='h-4 w-4' />
-            <span>发现</span>
+            <span>{_('Discover')}</span>
           </Link>
         </div>
         <div className='mx-auto flex max-w-4xl items-center gap-2 px-4 pb-2'>
           {(
             [
-              ['sources', `书源 (${sources.length})`],
-              ['subs', `订阅 (${subs.length})`],
-              ['replace', `净化替换 (${rules.length})`],
+              ['sources', `${_('Book Sources')} (${sources.length})`],
+              ['subs', `${_('Subscriptions')} (${subs.length})`],
+              ['replace', `${_('Replace Rules')} (${rules.length})`],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -318,14 +387,14 @@ export default function SourcesPage() {
             >
               <div className='flex items-center gap-1.5 text-sm font-medium'>
                 <RiRssLine className='h-4 w-4' />
-                <span>添加 Legado RuleSub / BookRoom-Search 订阅</span>
+                <span>{_('Add Legado RuleSub / BookRoom-Search Subscription')}</span>
               </div>
               <div className='grid gap-2 sm:grid-cols-2'>
                 <input
                   type='text'
                   value={subName}
                   onChange={(e) => setSubName(e.target.value)}
-                  placeholder='订阅名称（如 BookRoom-Search）'
+                  placeholder={_('Subscription name (e.g. BookRoom-Search)')}
                   className='input input-sm input-bordered'
                 />
                 <input
@@ -339,19 +408,19 @@ export default function SourcesPage() {
               </div>
               <div className='grid gap-2 sm:grid-cols-3'>
                 <label className='flex items-center gap-1.5 text-xs'>
-                  <span className='shrink-0'>类型</span>
+                  <span className='shrink-0'>{_('Type')}</span>
                   <select
                     value={subType}
                     onChange={(e) => setSubType(Number(e.target.value))}
                     className='select select-xs select-bordered flex-1'
                   >
-                    <option value={0}>书源 (type=0)</option>
-                    <option value={1}>订阅源 (type=1)</option>
-                    <option value={3}>替换规则 (type=3)</option>
+                    <option value={0}>{_('Book Source (type=0)')}</option>
+                    <option value={1}>{_('Subscription (type=1)')}</option>
+                    <option value={3}>{_('Replace Rules (type=3)')}</option>
                   </select>
                 </label>
                 <label className='flex items-center gap-1.5 text-xs'>
-                  <span className='shrink-0'>周期(h)</span>
+                  <span className='shrink-0'>{_('Interval (h)')}</span>
                   <input
                     type='number'
                     min={0}
@@ -368,14 +437,14 @@ export default function SourcesPage() {
                     checked={subSilent}
                     onChange={(e) => setSubSilent(e.target.checked)}
                   />
-                  <span>静默后台更新</span>
+                  <span>{_('Silent background update')}</span>
                 </label>
               </div>
               <input
                 type='text'
                 value={subJs}
                 onChange={(e) => setSubJs(e.target.value)}
-                placeholder='可选前置 JS 预处理规则（留空则直接拉取 URL）'
+                placeholder={_('Optional pre-fetch JS rule (leave empty to fetch URL directly)')}
                 className='input input-xs input-bordered w-full font-mono'
               />
               <div className='flex flex-wrap items-center justify-between gap-2'>
@@ -386,31 +455,42 @@ export default function SourcesPage() {
                     checked={subTrusted}
                     onChange={(e) => setSubTrusted(e.target.checked)}
                   />
-                  <span>标记为受信订阅（允许内网白名单 Host 与上游错误透传）</span>
+                  <span>
+                    {_(
+                      'Mark as trusted subscription (enables whitelisted internal hosts & upstream errors)',
+                    )}
+                  </span>
                 </label>
                 <button type='submit' className='btn btn-primary btn-sm gap-1'>
                   <RiAddLine className='h-4 w-4' />
-                  <span>添加并同步</span>
+                  <span>{_('Add & Sync')}</span>
                 </button>
               </div>
             </form>
 
             <div className='divide-base-200 border-base-200 divide-y rounded-xl border'>
               {subs.length === 0 && !loading && (
-                <div className='text-base-content/50 p-6 text-center text-sm'>暂无订阅</div>
+                <div className='text-base-content/50 p-6 text-center text-sm'>
+                  {_('No subscriptions yet')}
+                </div>
               )}
               {subs.map((sub) => (
-                <div key={sub.id} className='flex items-center justify-between gap-3 p-3.5'>
+                <div
+                  key={sub.id ?? sub.url}
+                  className='flex items-center justify-between gap-3 p-3.5'
+                >
                   <div className='min-w-0 flex-1'>
                     <div className='flex flex-wrap items-center gap-1.5 text-sm font-medium'>
-                      <span className='truncate'>{sub.name}</span>
+                      <span className='truncate'>{sub.name || sub.url}</span>
                       <span className='badge badge-xs badge-ghost'>
-                        {RULE_SUB_TYPE_LABEL[sub.type] ?? `type=${sub.type}`}
+                        {ruleSubTypeLabel(sub.type)}
                       </span>
-                      {sub.isTrusted && <span className='badge badge-xs badge-primary'>受信</span>}
+                      {sub.isTrusted && (
+                        <span className='badge badge-xs badge-primary'>{_('Trusted')}</span>
+                      )}
                       {sub.updateInterval ? (
                         <span className='text-base-content/55 text-[11px]'>
-                          每 {sub.updateInterval}h
+                          {_('Every {{hours}}h', { hours: sub.updateInterval })}
                         </span>
                       ) : null}
                     </div>
@@ -423,19 +503,21 @@ export default function SourcesPage() {
                       onClick={() => void handleRefreshSub(sub)}
                     >
                       <RiRefreshLine className='h-3.5 w-3.5' />
-                      同步
+                      {_('Sync')}
                     </button>
-                    <button
-                      type='button'
-                      className='btn btn-ghost btn-xs text-error'
-                      onClick={async () => {
-                        await deleteRuleSub(sub.id);
-                        await reload();
-                      }}
-                      aria-label='删除订阅'
-                    >
-                      <RiDeleteBinLine className='h-3.5 w-3.5' />
-                    </button>
+                    {sub.id && (
+                      <button
+                        type='button'
+                        className='btn btn-ghost btn-xs text-error'
+                        onClick={async () => {
+                          await deleteRuleSub(sub.id!);
+                          await reload();
+                        }}
+                        aria-label={_('Delete subscription')}
+                      >
+                        <RiDeleteBinLine className='h-3.5 w-3.5' />
+                      </button>
+                    )}
                   </div>
                 </div>
               ))}
@@ -449,8 +531,10 @@ export default function SourcesPage() {
               <div className='flex items-center justify-between gap-2'>
                 <div className='text-sm font-medium'>
                   {tab === 'sources'
-                    ? '导入 / 导出 Legado 书源 JSON（支持章节源 type=0 与文件源 type=3）'
-                    : '导入 / 导出 Legado 净化替换规则 JSON'}
+                    ? _(
+                        'Import / Export Legado BookSource JSON (supports chapter type=0 & file type=3)',
+                      )
+                    : _('Import / Export Legado ReplaceRule JSON')}
                 </div>
                 <button
                   type='button'
@@ -458,14 +542,14 @@ export default function SourcesPage() {
                   onClick={() => void handleExport()}
                 >
                   <RiDownload2Line className='h-3.5 w-3.5' />
-                  导出 JSON
+                  {_('Export JSON')}
                 </button>
               </div>
               <textarea
                 rows={3}
                 value={jsonInput}
                 onChange={(e) => setJsonInput(e.target.value)}
-                placeholder='粘贴标准 Legado JSON 数组或单个对象…'
+                placeholder={_('Paste standard Legado JSON array or object…')}
                 className='textarea textarea-bordered w-full font-mono text-xs'
               />
               <div className='flex justify-end'>
@@ -474,7 +558,7 @@ export default function SourcesPage() {
                   className='btn btn-primary btn-sm'
                   onClick={() => void handleImportJson()}
                 >
-                  导入 JSON
+                  {_('Import JSON')}
                 </button>
               </div>
             </div>
@@ -485,12 +569,14 @@ export default function SourcesPage() {
                   type='search'
                   value={sourceQuery}
                   onChange={(e) => setSourceQuery(e.target.value)}
-                  placeholder='搜索书源名称、分组或 URL…'
+                  placeholder={_('Search source name, group, or URL…')}
                   className='input input-sm input-bordered w-full'
                 />
                 <div className='divide-base-200 border-base-200 divide-y rounded-xl border'>
                   {filteredSources.length === 0 && !loading && (
-                    <div className='text-base-content/50 p-6 text-center text-sm'>暂无书源</div>
+                    <div className='text-base-content/50 p-6 text-center text-sm'>
+                      {_('No book sources yet')}
+                    </div>
                   )}
                   {filteredSources.map((src) => (
                     <div
@@ -501,9 +587,9 @@ export default function SourcesPage() {
                         <input
                           type='checkbox'
                           className='toggle toggle-xs toggle-primary'
-                          checked={src.enabled}
+                          checked={Boolean(src.enabled)}
                           onChange={() => void handleToggleSource(src)}
-                          aria-label={`启用 ${src.bookSourceName}`}
+                          aria-label={_('Enable {{name}}', { name: src.bookSourceName ?? '' })}
                         />
                       </label>
                       <div className='min-w-0 flex-1'>
@@ -512,10 +598,10 @@ export default function SourcesPage() {
                             {src.bookSourceName}
                           </span>
                           <span className='badge badge-xs badge-ghost'>
-                            {src.bookSourceType === 3 ? '文件源' : '章节源'}
+                            {src.bookSourceType === 3 ? _('File Source') : _('Chapter Source')}
                           </span>
                           {src.isTrusted && (
-                            <span className='badge badge-xs badge-primary'>受信</span>
+                            <span className='badge badge-xs badge-primary'>{_('Trusted')}</span>
                           )}
                           {typeof src.respondTime === 'number' && src.respondTime > 0 && (
                             <span className='text-base-content/50 font-mono text-[11px]'>
@@ -534,11 +620,11 @@ export default function SourcesPage() {
                           className='btn btn-ghost btn-xs gap-1'
                           disabled={testingId === src.sourceId}
                           onClick={() => void handleTestSource(src)}
-                          title='搜索冒烟测试'
+                          title={_('Run search smoke test')}
                         >
                           <RiFlaskLine className='h-3.5 w-3.5' />
                           <span className='hidden sm:inline'>
-                            {testingId === src.sourceId ? '测速中' : '测试'}
+                            {testingId === src.sourceId ? _('Testing…') : _('Test')}
                           </span>
                         </button>
                         {src.loginUi && (
@@ -546,23 +632,25 @@ export default function SourcesPage() {
                             type='button'
                             className='btn btn-ghost btn-xs gap-1'
                             onClick={() => void handleOpenLoginUI(src)}
-                            title='书源登录与变量配置'
+                            title={_('Source login & variables')}
                           >
                             <RiKey2Line className='h-3.5 w-3.5' />
-                            <span className='hidden sm:inline'>登录</span>
+                            <span className='hidden sm:inline'>{_('Login')}</span>
                           </button>
                         )}
-                        <button
-                          type='button'
-                          className='btn btn-ghost btn-xs text-error'
-                          onClick={async () => {
-                            await deleteLegadoSource(src.sourceId);
-                            await reload();
-                          }}
-                          aria-label='删除书源'
-                        >
-                          <RiDeleteBinLine className='h-3.5 w-3.5' />
-                        </button>
+                        {src.sourceId && (
+                          <button
+                            type='button'
+                            className='btn btn-ghost btn-xs text-error'
+                            onClick={async () => {
+                              await deleteLegadoSource(src.sourceId!);
+                              await reload();
+                            }}
+                            aria-label={_('Delete source')}
+                          >
+                            <RiDeleteBinLine className='h-3.5 w-3.5' />
+                          </button>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -571,17 +659,22 @@ export default function SourcesPage() {
             ) : (
               <div className='divide-base-200 border-base-200 divide-y rounded-xl border'>
                 {rules.length === 0 && !loading && (
-                  <div className='text-base-content/50 p-6 text-center text-sm'>暂无替换规则</div>
+                  <div className='text-base-content/50 p-6 text-center text-sm'>
+                    {_('No replace rules yet')}
+                  </div>
                 )}
                 {rules.map((r) => (
-                  <div key={r.id ?? r.name} className='flex items-center justify-between gap-3 p-3.5'>
+                  <div
+                    key={r.id ?? r.name}
+                    className='flex items-center justify-between gap-3 p-3.5'
+                  >
                     {r.id && (
                       <input
                         type='checkbox'
                         className='toggle toggle-xs toggle-primary'
-                        checked={r.isEnabled}
+                        checked={Boolean(r.isEnabled)}
                         onChange={() => void handleToggleReplaceRule(r)}
-                        aria-label={`启用 ${r.name}`}
+                        aria-label={_('Enable {{name}}', { name: r.name ?? '' })}
                       />
                     )}
                     <div className='min-w-0 flex-1'>
@@ -592,7 +685,7 @@ export default function SourcesPage() {
                         )}
                       </div>
                       <div className='text-base-content/60 truncate font-mono text-xs'>
-                        {r.pattern} → {r.replacement || '(删除)'}
+                        {r.pattern} → {r.replacement || `(${_('delete')})`}
                       </div>
                     </div>
                     {r.id !== undefined && (
@@ -603,7 +696,7 @@ export default function SourcesPage() {
                           await deleteReplaceRule(r.id!);
                           await reload();
                         }}
-                        aria-label='删除规则'
+                        aria-label={_('Delete rule')}
                       >
                         <RiDeleteBinLine className='h-3.5 w-3.5' />
                       </button>
@@ -627,13 +720,13 @@ export default function SourcesPage() {
           >
             <div className='mb-3 flex items-center justify-between'>
               <h2 className='text-base font-semibold'>
-                登录配置 · {loginModal.source.bookSourceName}
+                {_('Login Settings · {{name}}', { name: loginModal.source.bookSourceName ?? '' })}
               </h2>
               <button
                 type='button'
                 className='btn btn-ghost btn-sm btn-circle'
                 onClick={() => setLoginModal(null)}
-                aria-label='关闭'
+                aria-label={_('Close')}
               >
                 <RiCloseLine className='h-5 w-5' />
               </button>
@@ -743,7 +836,7 @@ export default function SourcesPage() {
                 className='btn btn-ghost btn-sm'
                 onClick={() => setLoginModal(null)}
               >
-                关闭
+                {_('Close')}
               </button>
               <button
                 type='button'
@@ -751,7 +844,7 @@ export default function SourcesPage() {
                 disabled={loginModal.busy}
                 onClick={() => void handleRunLoginAction('')}
               >
-                {loginModal.busy ? '提交中…' : '保存并登录'}
+                {loginModal.busy ? _('Submitting…') : _('Save & Login')}
               </button>
             </div>
           </div>

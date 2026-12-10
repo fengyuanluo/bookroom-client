@@ -427,13 +427,7 @@ export function clearServerBookCoverCache(): void {
   serverBookSizes.clear();
 }
 
-export type {
-  BookFile,
-  Problem,
-  ProblemCode,
-  WorkId,
-  WorkType,
-};
+export type { BookFile, Problem, ProblemCode, WorkId, WorkType };
 
 export type ServerBookState = Omit<ContractBookState, 'readingStatus'> & {
   readingStatus?: ContractBookState['readingStatus'] | (string & {});
