@@ -21,14 +21,15 @@ describe('Phase 0 BookRoom-Client Security, Proxy Overlay & Cover Loader', () =>
   const originalServerUrl = process.env['BOOKROOM_SERVER_URL'];
   const originalFetch = globalThis.fetch;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     clearTokenVerificationCache();
-    resetDiscoverCoverLoaderForTests();
+    await resetDiscoverCoverLoaderForTests();
     delete process.env['NEXT_PUBLIC_ENABLE_UPSTREAM_THIRD_PARTY_LIBRARIES'];
     process.env['BOOKROOM_SERVER_URL'] = 'http://bookroom.internal:8080';
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await resetDiscoverCoverLoaderForTests();
     globalThis.fetch = originalFetch;
     if (originalFlag === undefined) {
       delete process.env['NEXT_PUBLIC_ENABLE_UPSTREAM_THIRD_PARTY_LIBRARIES'];
@@ -294,6 +295,59 @@ describe('Phase 0 BookRoom-Client Security, Proxy Overlay & Cover Loader', () =>
       expect(remainingKeys.some((k) => k.includes('a.png'))).toBe(true);
       expect(remainingKeys.some((k) => k.includes('c.png'))).toBe(true);
       expect(remainingKeys.some((k) => k.includes('b.png'))).toBe(false);
+    } finally {
+      Object.defineProperty(globalThis, 'caches', {
+        configurable: true,
+        value: origCaches,
+      });
+    }
+  });
+
+  it('resetDiscoverCoverLoaderForTests awaits in-flight background cache writes before clearing', async () => {
+    let putFinished = false;
+    let releasePut: (() => void) | null = null;
+    const fakeCache = {
+      match: async () => undefined,
+      put: async () => {
+        await new Promise<void>((resolve) => {
+          releasePut = resolve;
+        });
+        putFinished = true;
+      },
+      delete: async () => false,
+      keys: async () => [],
+    };
+    const origCaches = (globalThis as { caches?: unknown }).caches;
+    Object.defineProperty(globalThis, 'caches', {
+      configurable: true,
+      value: { open: async () => fakeCache },
+    });
+    try {
+      const fetchImpl = vi.fn(async () => new Response(new Uint8Array([1, 2, 3]), { status: 200 }));
+      const acquired = await acquireDiscoverCover({
+        sourceId: 'uaa',
+        url: 'https://cdn.example.com/slow-put.png',
+        serverUrl: 'https://br.599520.xyz',
+        getToken: async () => 'jwt',
+        fetchImpl,
+      });
+      releaseDiscoverCover(acquired.key);
+
+      // Start reset while background cache put is still pending; reset MUST wait for put.
+      let resetDone = false;
+      const resetPromise = resetDiscoverCoverLoaderForTests().then(() => {
+        resetDone = true;
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(putFinished).toBe(false);
+      expect(resetDone).toBe(false);
+
+      expect(releasePut).not.toBeNull();
+      releasePut!();
+      await resetPromise;
+      expect(putFinished).toBe(true);
+      expect(resetDone).toBe(true);
     } finally {
       Object.defineProperty(globalThis, 'caches', {
         configurable: true,
