@@ -2,7 +2,7 @@ import clsx from 'clsx';
 import React, { useEffect, useState } from 'react';
 import { PiUserCircle, PiUserCircleCheck, PiGear, PiChartBar, PiCardsThree } from 'react-icons/pi';
 import { PiSun, PiMoon } from 'react-icons/pi';
-import { LuLibrary } from 'react-icons/lu';
+import { LuCompass, LuLibrary, LuSlidersHorizontal } from 'react-icons/lu';
 import { TbSunMoon } from 'react-icons/tb';
 import { MdCloudSync, MdSync, MdSyncProblem, MdOutlineSensors } from 'react-icons/md';
 
@@ -339,16 +339,33 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({
         <MenuItem label={_('Sign In')} Icon={PiUserCircle} onClick={handleUserLogin}></MenuItem>
       )}
 
-      {onOpenCatalogManager && (
-        <MenuItem
-          label={appService?.isOnlineCatalogsAccessible ? _('Online Library') : _('OPDS Catalogs')}
-          Icon={LuLibrary}
-          onClick={() => {
-            onOpenCatalogManager();
-            setIsDropdownOpen?.(false);
-          }}
-        />
-      )}
+      <MenuItem
+        label={_('发现')}
+        Icon={LuCompass}
+        onClick={() => {
+          router.push('/discover');
+          setIsDropdownOpen?.(false);
+        }}
+      />
+      <MenuItem
+        label={_('书源管理')}
+        Icon={LuSlidersHorizontal}
+        onClick={() => {
+          router.push('/sources');
+          setIsDropdownOpen?.(false);
+        }}
+      />
+      {process.env['NEXT_PUBLIC_ENABLE_UPSTREAM_THIRD_PARTY_LIBRARIES'] === 'true' &&
+        onOpenCatalogManager && (
+          <MenuItem
+            label={_('OPDS Catalogs')}
+            Icon={LuLibrary}
+            onClick={() => {
+              onOpenCatalogManager();
+              setIsDropdownOpen?.(false);
+            }}
+          />
+        )}
 
       <MenuItem
         label={_('Cloud File Transfers')}

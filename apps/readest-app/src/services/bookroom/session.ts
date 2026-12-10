@@ -226,6 +226,7 @@ const authRequest = async (server: string, path: string, body: unknown): Promise
   const response = await fetch(`${server}/api/v1/auth/${path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
     body: JSON.stringify(body),
   });
   if (!response.ok) {

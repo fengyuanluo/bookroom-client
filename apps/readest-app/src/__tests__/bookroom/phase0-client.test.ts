@@ -1,0 +1,206 @@
+// @vitest-environment node
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NextRequest } from 'next/server';
+import { middleware } from '@/middleware';
+import {
+  clearTokenVerificationCache,
+  validateUserAndToken,
+  verifyBookRoomToken,
+} from '@/utils/access.server';
+import {
+  acquireDiscoverCover,
+  getActiveDiscoverCoverCount,
+  releaseDiscoverCover,
+  resetDiscoverCoverLoaderForTests,
+} from '@/services/bookroom/discoverCoverLoader';
+
+describe('Phase 0 BookRoom-Client Security, Proxy Overlay & Cover Loader', () => {
+  const originalFlag = process.env['NEXT_PUBLIC_ENABLE_UPSTREAM_THIRD_PARTY_LIBRARIES'];
+  const originalServerUrl = process.env['BOOKROOM_SERVER_URL'];
+  const originalFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    clearTokenVerificationCache();
+    resetDiscoverCoverLoaderForTests();
+    delete process.env['NEXT_PUBLIC_ENABLE_UPSTREAM_THIRD_PARTY_LIBRARIES'];
+    process.env['BOOKROOM_SERVER_URL'] = 'http://bookroom.internal:8080';
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    if (originalFlag === undefined) {
+      delete process.env['NEXT_PUBLIC_ENABLE_UPSTREAM_THIRD_PARTY_LIBRARIES'];
+    } else {
+      process.env['NEXT_PUBLIC_ENABLE_UPSTREAM_THIRD_PARTY_LIBRARIES'] = originalFlag;
+    }
+    if (originalServerUrl === undefined) {
+      delete process.env['BOOKROOM_SERVER_URL'];
+    } else {
+      process.env['BOOKROOM_SERVER_URL'] = originalServerUrl;
+    }
+    vi.restoreAllMocks();
+  });
+
+  it('emits COOP/COEP headers on document routes and credentialless on /s', async () => {
+    const discoverRes = await middleware(new NextRequest('https://br.599520.xyz/discover'));
+    expect(discoverRes.headers.get('Cross-Origin-Opener-Policy')).toBe('same-origin');
+    expect(discoverRes.headers.get('Cross-Origin-Embedder-Policy')).toBe('require-corp');
+
+    const shareRes = await middleware(new NextRequest('https://br.599520.xyz/s/token123'));
+    expect(shareRes.headers.get('Cross-Origin-Opener-Policy')).toBe('same-origin');
+    expect(shareRes.headers.get('Cross-Origin-Embedder-Policy')).toBe('credentialless');
+  });
+
+  it('returns 404 on all 5 third-party library proxies when feature flag is false', async () => {
+    process.env['NEXT_PUBLIC_ENABLE_UPSTREAM_THIRD_PARTY_LIBRARIES'] = 'false';
+    for (const path of [
+      '/api/opds/proxy?url=https://example.org',
+      '/api/hardcover/graphql',
+      '/api/bookorbit',
+      '/api/grimmory',
+      '/api/kosync',
+    ]) {
+      const res = await middleware(new NextRequest(`https://br.599520.xyz${path}`));
+      expect(res.status, `path ${path} should return 404 when flag=false`).toBe(404);
+    }
+  });
+
+  it('requires bookroom_access Cookie when flag=true and leaves OPDS Authorization header untouched', async () => {
+    process.env['NEXT_PUBLIC_ENABLE_UPSTREAM_THIRD_PARTY_LIBRARIES'] = 'true';
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      expect(url).toBe('http://bookroom.internal:8080/api/v1/me');
+      const auth = new Headers(init?.headers).get('Authorization');
+      if (auth === 'Bearer valid-jwt-token') {
+        return new Response(JSON.stringify({ id: 'u1', username: 'alice', isAdmin: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ detail: 'unauthorized' }), { status: 401 });
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    // Without Cookie (even if an OPDS Basic Authorization header is sent) -> 401
+    const unauthReq = new NextRequest('https://br.599520.xyz/api/opds/proxy?url=https://catalog.test', {
+      headers: { Authorization: 'Basic b3BkczpwYXNz' },
+    });
+    const unauthRes = await middleware(unauthReq);
+    expect(unauthRes.status).toBe(401);
+
+    // With valid bookroom_access Cookie AND OPDS Basic Authorization header -> allowed through
+    const authReq = new NextRequest(
+      'https://br.599520.xyz/api/opds/proxy?url=https://catalog.test&auth=Basic%20abc',
+      {
+        headers: {
+          Cookie: 'bookroom_access=valid-jwt-token',
+          Authorization: 'Basic b3BkczpwYXNz',
+        },
+      },
+    );
+    const authRes = await middleware(authReq);
+    expect(authRes.status).toBe(200);
+    expect(authReq.headers.get('Authorization')).toBe('Basic b3BkczpwYXNz');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('caches /api/v1/me token verification for 10 seconds then revalidates', async () => {
+    let nowMs = 1_000_000;
+    let calls = 0;
+    const fetchImpl = vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) {
+        return new Response(JSON.stringify({ id: 'u-cache', username: 'bob' }), { status: 200 });
+      }
+      // Simulate revocation after 10s cache expires
+      return new Response(JSON.stringify({ detail: 'revoked' }), { status: 401 });
+    }) as unknown as typeof fetch;
+
+    const first = await verifyBookRoomToken('tok-123', {
+      serverUrl: 'http://srv.local',
+      fetchImpl,
+      now: () => nowMs,
+    });
+    expect(first?.id).toBe('u-cache');
+    expect(calls).toBe(1);
+
+    // Within 10s window -> cache hit
+    nowMs += 9_500;
+    const second = await validateUserAndToken('Bearer tok-123', {
+      serverUrl: 'http://srv.local',
+      fetchImpl,
+      now: () => nowMs,
+    });
+    expect(second.user?.id).toBe('u-cache');
+    expect(second.token).toBe('tok-123');
+    expect(calls).toBe(1);
+
+    // After 10s window -> cache expired, revoked token rejected
+    nowMs += 1_000;
+    const third = await validateUserAndToken('Bearer tok-123', {
+      serverUrl: 'http://srv.local',
+      fetchImpl,
+      now: () => nowMs,
+    });
+    expect(third.user).toBeNull();
+    expect(third.token).toBeNull();
+    expect(calls).toBe(2);
+  });
+
+  it('fetches external covers via /api/v1/discover/cover with Bearer auth and revokes Blob URLs on release', async () => {
+    const created: string[] = [];
+    const revoked: string[] = [];
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(() => {
+      const id = `blob:mock-${created.length + 1}`;
+      created.push(id);
+      return id;
+    });
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation((url) => {
+      revoked.push(url);
+    });
+
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      expect(url).toContain('/api/v1/discover/cover?');
+      expect(url).toContain('source=uaa');
+      expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer cover-jwt');
+      return new Response(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), {
+        status: 200,
+        headers: {
+          'Content-Type': 'image/jpeg',
+          'Cross-Origin-Resource-Policy': 'same-origin',
+        },
+      });
+    }) as unknown as typeof fetch;
+
+    const a = await acquireDiscoverCover({
+      sourceId: 'uaa',
+      url: 'https://cdn.example.com/c1.jpg',
+      serverUrl: 'https://br.599520.xyz',
+      getToken: async () => 'cover-jwt',
+      fetchImpl,
+    });
+    const b = await acquireDiscoverCover({
+      sourceId: 'uaa',
+      url: 'https://cdn.example.com/c1.jpg',
+      serverUrl: 'https://br.599520.xyz',
+      getToken: async () => 'cover-jwt',
+      fetchImpl,
+    });
+
+    expect(a.objectUrl).toBe('blob:mock-1');
+    expect(b.objectUrl).toBe('blob:mock-1');
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(getActiveDiscoverCoverCount()).toBe(1);
+
+    // Releasing first consumer keeps Blob URL alive (refCount 2 -> 1)
+    releaseDiscoverCover(a.key);
+    expect(revoked).toEqual([]);
+    expect(getActiveDiscoverCoverCount()).toBe(1);
+
+    // Releasing last consumer immediately calls URL.revokeObjectURL
+    releaseDiscoverCover(b.key);
+    expect(revoked).toEqual(['blob:mock-1']);
+    expect(getActiveDiscoverCoverCount()).toBe(0);
+  });
+});

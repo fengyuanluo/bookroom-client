@@ -5,7 +5,6 @@ import {
   RiBookOpenLine,
   RiPlanetLine,
   RiRssLine,
-  RiSearchLine,
   RiBookReadLine,
   RiBook3Line,
   RiBookmark3Line,
@@ -618,6 +617,9 @@ const IntegrationsPanel: React.FC = () => {
     eventDispatcher.dispatch('localsend-prefs-changed', {});
   };
 
+  const enableUpstreamThirdPartyLibraries =
+    process.env['NEXT_PUBLIC_ENABLE_UPSTREAM_THIRD_PARTY_LIBRARIES'] === 'true';
+
   return (
     <div className='my-4 w-full space-y-6'>
       <div className='w-full px-4'>
@@ -671,36 +673,42 @@ const IntegrationsPanel: React.FC = () => {
         <SectionTitle className='mb-2'>{_('Reading Sync')}</SectionTitle>
         <div className='card eink-bordered border-base-200 bg-base-100 overflow-hidden border'>
           <div className='divide-base-200 divide-y'>
-            <IntegrationRow
-              icon={RiBookOpenLine}
-              title={_('KOReader')}
-              status={koSyncStatus}
-              onClick={() => setSubPage('kosync')}
-            />
-            <IntegrationRow
-              icon={RiPlanetLine}
-              title={_('BookOrbit')}
-              status={bookOrbitStatus}
-              onClick={() => setSubPage('bookorbit')}
-            />
-            <IntegrationRow
-              icon={RiBookShelfLine}
-              title={_('Grimmory')}
-              status={grimmoryStatus}
-              onClick={() => setSubPage('grimmory')}
-            />
+            {enableUpstreamThirdPartyLibraries && (
+              <>
+                <IntegrationRow
+                  icon={RiBookOpenLine}
+                  title={_('KOReader')}
+                  status={koSyncStatus}
+                  onClick={() => setSubPage('kosync')}
+                />
+                <IntegrationRow
+                  icon={RiPlanetLine}
+                  title={_('BookOrbit')}
+                  status={bookOrbitStatus}
+                  onClick={() => setSubPage('bookorbit')}
+                />
+                <IntegrationRow
+                  icon={RiBookShelfLine}
+                  title={_('Grimmory')}
+                  status={grimmoryStatus}
+                  onClick={() => setSubPage('grimmory')}
+                />
+              </>
+            )}
             <IntegrationRow
               icon={RiBookReadLine}
               title={_('Readwise')}
               status={readwiseStatus}
               onClick={() => setSubPage('readwise')}
             />
-            <IntegrationRow
-              icon={RiBook3Line}
-              title={_('Hardcover')}
-              status={hardcoverStatus}
-              onClick={() => setSubPage('hardcover')}
-            />
+            {enableUpstreamThirdPartyLibraries && (
+              <IntegrationRow
+                icon={RiBook3Line}
+                title={_('Hardcover')}
+                status={hardcoverStatus}
+                onClick={() => setSubPage('hardcover')}
+              />
+            )}
             {/* Pagebound's API sends no CORS headers, so only native HTTP reaches it. */}
             {isTauriAppPlatform() && (
               <IntegrationRow
@@ -848,31 +856,21 @@ const IntegrationsPanel: React.FC = () => {
         )}
       </div>
 
-      <div className='w-full' data-setting-id='settings.integrations.catalogs'>
-        <SectionTitle className='mb-2'>{_('Content Sources')}</SectionTitle>
-        <div className='card eink-bordered border-base-200 bg-base-100 overflow-hidden border'>
-          <div className='divide-base-200 divide-y'>
-            <IntegrationRow
-              icon={RiRssLine}
-              title={
-                appService?.isOnlineCatalogsAccessible ? _('Online Library') : _('OPDS Catalogs')
-              }
-              status={opdsStatus}
-              onClick={() => setSubPage('opds')}
-            />
-            <IntegrationRow
-              icon={RiSearchLine}
-              title={_('Search Sources')}
-              status={
-                searchSourceCount > 0
-                  ? _('{{count}} source(s)', { count: searchSourceCount })
-                  : _('Not configured')
-              }
-              onClick={() => setSubPage('search-sources')}
-            />
+      {enableUpstreamThirdPartyLibraries && (
+        <div className='w-full' data-setting-id='settings.integrations.catalogs'>
+          <SectionTitle className='mb-2'>{_('Content Sources')}</SectionTitle>
+          <div className='card eink-bordered border-base-200 bg-base-100 overflow-hidden border'>
+            <div className='divide-base-200 divide-y'>
+              <IntegrationRow
+                icon={RiRssLine}
+                title={_('OPDS Catalogs')}
+                status={opdsStatus}
+                onClick={() => setSubPage('opds')}
+              />
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {appService?.isDesktopApp && (
         <div className='w-full' data-setting-id='settings.integrations.discord'>

@@ -9,54 +9,50 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const isDev = process.env['NODE_ENV'] === 'development';
 const appPlatform = process.env['NEXT_PUBLIC_APP_PLATFORM'];
 
+const exportOutput = appPlatform !== 'web' && !isDev;
+// Opt-in standalone output for the self-hosted Web Docker container
+// (Dockerfile). Tauri/Android builds continue to emit static `out/` export
+// while web builds emit the Next.js server with API routes + middleware.
+const standaloneOutput = !exportOutput && process.env['BUILD_STANDALONE'] === 'true';
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  // Every production build is a static export: Tauri embeds it, and BookRoom
-  // serves the web build itself (WEB_DIR), so there is no Next server at all.
-  output: isDev ? undefined : 'export',
-  pageExtensions: ['jsx', 'tsx'],
-  // Note: This feature is required to use the Next.js Image component in SSG mode.
-  // See https://nextjs.org/docs/messages/export-image-api for different workarounds.
+  output: exportOutput ? 'export' : standaloneOutput ? 'standalone' : undefined,
+  outputFileTracingRoot: standaloneOutput ? path.join(__dirname, '../../') : undefined,
+  pageExtensions: exportOutput ? ['jsx', 'tsx'] : ['js', 'jsx', 'ts', 'tsx'],
   images: {
     unoptimized: true,
   },
   devIndicators: false,
   experimental: {
-    // Dev caching is on by default since Next 16.1. We deliberately turn OFF
-    // Turbopack's build cache, which Next 16.4 enables by default: a build
-    // interrupted mid-compile leaves a partial cache that the next build
-    // mishandles, fanning out workers until it exhausts RAM, and a warm cache
-    // can abort with a turbo-tasks panic (`get_disjoint_mut` was called with
-    // equal keys) when the import graph changes.
     turbopackFileSystemCacheForDev: true,
     turbopackFileSystemCacheForBuild: false,
     webpackMemoryOptimizations: true,
+    proxyClientMaxBodySize: standaloneOutput ? 1024 * 1024 * 1024 : 32 * 1024 * 1024,
   },
-  // Configure assetPrefix or else the server won't properly resolve your assets.
   assetPrefix: '',
   reactStrictMode: true,
-  webpack: (config) => {
+  serverExternalPackages: ['isows'],
+  webpack: (config, { isServer }) => {
     config.resolve.alias = {
       ...config.resolve.alias,
       nunjucks: 'nunjucks/browser/nunjucks.js',
-      // `js-mdict` is consumed as TS source via tsconfig paths from
-      // `packages/js-mdict/src/`; its sources `import 'fflate'` directly.
-      // Without an alias, webpack walks up from that source location and
-      // can't find fflate (only installed in this app's node_modules).
       fflate: path.resolve(__dirname, 'node_modules/fflate'),
       ...(appPlatform !== 'web' ? { '@readest/turso-database-wasm/webpack': false } : {}),
+      ...(isServer && appPlatform === 'web'
+        ? {
+            '@readest/turso-database-wasm/webpack': false,
+            'jieba-wasm': false,
+            'music-metadata': false,
+          }
+        : {}),
     };
     return config;
   },
   turbopack: {
     resolveAlias: {
       nunjucks: 'nunjucks/browser/nunjucks.js',
-      // Turbopack rejects absolute paths in resolveAlias ("server relative
-      // imports not implemented") — use a project-relative path.
       fflate: './node_modules/fflate',
-      // Only the web build stores its database in turso's WASM build; Tauri
-      // embeds every file in `out/`, so emitting the unused WASM there would
-      // ship it inside the app.
       ...(appPlatform !== 'web'
         ? { '@readest/turso-database-wasm/webpack': './src/utils/stub.ts' }
         : {}),
@@ -82,16 +78,49 @@ const nextConfig = {
           'marked',
         ]),
   ],
-  // Dev server only (static export ignores rewrites and warns if defined):
-  // annotation deep links use the pretty path, which the /o page also parses
-  // from `location` in production.
-  ...(isDev
+  ...(!exportOutput
     ? {
         async rewrites() {
           return [
             {
+              source: '/reader/:ids',
+              destination: '/reader?ids=:ids',
+            },
+            {
               source: '/o/book/:hash/annotation/:id',
               destination: '/o?book=:hash&note=:id',
+            },
+            {
+              source: '/s/:token',
+              destination: '/s?token=:token',
+            },
+          ];
+        },
+        async headers() {
+          return [
+            {
+              source: '/.well-known/apple-app-site-association',
+              headers: [
+                {
+                  key: 'Content-Type',
+                  value: 'application/json',
+                },
+              ],
+            },
+            {
+              source: '/_next/static/:path*',
+              headers: [
+                {
+                  key: 'Cross-Origin-Embedder-Policy',
+                  value: 'require-corp',
+                },
+                {
+                  key: 'Cache-Control',
+                  value: isDev
+                    ? 'public, max-age=0, must-revalidate'
+                    : 'public, max-age=31536000, immutable',
+                },
+              ],
             },
           ];
         },
@@ -102,8 +131,6 @@ const nextConfig = {
 const pwaDisabled = isDev || appPlatform !== 'web';
 
 if (!pwaDisabled && process.env['TURBOPACK']) {
-  // Next 16 builds with Turbopack by default while `@serwist/next` only hooks
-  // webpack; silence its `next dev --turbopack` warning during `build-web`.
   process.env['SERWIST_SUPPRESS_TURBOPACK_WARNING'] ??= '1';
 }
 
@@ -112,10 +139,6 @@ const withPWA = pwaDisabled
   : withSerwistInit({
       swSrc: 'src/sw.ts',
       swDest: 'public/sw.js',
-      // The offline fallback in sw.ts is served from the precache only, and
-      // nothing else puts the page there. Append it to the manifest:
-      // additionalPrecacheEntries would replace the public/ files Serwist
-      // precaches by default. A new revision makes every build fetch it again.
       manifestTransforms: [
         async (manifest) => ({
           manifest: [...manifest, { url: '/offline', revision: randomUUID(), size: 0 }],
