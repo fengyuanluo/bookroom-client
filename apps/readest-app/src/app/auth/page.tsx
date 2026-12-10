@@ -14,7 +14,6 @@ import { useEnsureSettingsLoaded } from '@/hooks/useEnsureSettingsLoaded';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useTrafficLightStore } from '@/store/trafficLightStore';
 import { getBaseUrl, isTauriAppPlatform } from '@/services/environment';
-import { getCurrentRemote } from '@/services/remote';
 import { BookRoomAuthError, login, normalizeServerUrl } from '@/services/bookroom/session';
 import { getHorizontalInsetStyle } from '@/utils/insets';
 import WindowButtons from '@/components/WindowButtons';
@@ -118,17 +117,6 @@ export default function AuthPage() {
     setLoading(true);
     try {
       adoptSession(await login(server, username, password));
-      try {
-        const service = await envConfig.getAppService();
-        const current = settingsLoaded ? settings : await service.loadSettings();
-        if (getCurrentRemote(current) !== 'bookroom') {
-          const next = { ...current, currentRemote: 'bookroom' as const };
-          setSettings(next);
-          await saveSettings(envConfig, next);
-        }
-      } catch (cause) {
-        console.error('Failed to switch active remote to BookRoom:', cause);
-      }
       router.replace(new URLSearchParams(window.location.search).get('redirect') || '/library');
     } catch (cause) {
       if (cause instanceof BookRoomAuthError && cause.status === 401) {

@@ -113,18 +113,6 @@ describe('TransferQueuePanel Download All', () => {
     expect(screen.queryByLabelText('Download All')).toBeNull();
   });
 
-  it('is hidden when the book belongs to a backend that is switched off', () => {
-    withSettings({
-      readestCloud: { enabled: false },
-      s3: { enabled: true },
-    } as Partial<SystemSettings>);
-    useLibraryStore.setState({
-      getVisibleLibrary: () => [{ ...cloudOnlyBook, remote: 'webdav' }],
-    });
-    render(<TransferQueuePanel />);
-    expect(screen.queryByLabelText('Download All')).toBeNull();
-  });
-
   // A library-wide download would otherwise toast "Book downloaded" once per
   // book for the whole run (#6418); the panel itself shows the progress.
   it('queues the downloads in the background', () => {

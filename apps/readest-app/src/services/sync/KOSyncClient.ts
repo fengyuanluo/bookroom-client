@@ -7,8 +7,7 @@ import { isLanAddress } from '@/utils/network';
 import { getUserLang, makeSafeFilename } from '@/utils/misc';
 import { normalizeCustomHeaders } from '@/utils/customHeaders';
 import { allowsSelfSignedCert, tlsFetch } from '@/utils/tls';
-import { isTauriAppPlatform } from '../environment';
-import { postToBookRoomProxy } from '../bookroom/proxy';
+import { getAPIBaseUrl, isTauriAppPlatform } from '../environment';
 
 // A name map picks `preferredLang` when given, else its first entry: the name
 // as written in the book (foliate lists alternate scripts after it).
@@ -140,6 +139,7 @@ export class KOSyncClient {
         );
       }
 
+      const proxyUrl = `${getAPIBaseUrl()}/kosync`;
       const proxyBody: KoSyncProxyPayload = {
         serverUrl: this.config.serverUrl,
         endpoint,
@@ -148,7 +148,13 @@ export class KOSyncClient {
         body: body ? JSON.parse(body as string) : undefined,
       };
 
-      return await postToBookRoomProxy('/kosync', proxyBody);
+      return await fetch(proxyUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(proxyBody),
+      });
     };
 
     let response = await attempt();

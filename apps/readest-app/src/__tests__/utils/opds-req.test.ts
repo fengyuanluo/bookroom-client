@@ -7,7 +7,10 @@ vi.mock('@/services/environment', () => ({
   isWebAppPlatform: vi.fn(() => true),
   isTauriAppPlatform: vi.fn(() => false),
   getAPIBaseUrl: () => '/api',
-  getBaseUrl: () => 'https://bookroom.example',
+  getNodeAPIBaseUrl: () => '/node-api',
+  getBaseUrl: () => 'https://web.readest.com',
+  getNodeBaseUrl: () => 'https://node.readest.com',
+  isWebDevMode: () => true,
 }));
 
 // Mock tauriFetch to avoid import errors
@@ -146,32 +149,20 @@ describe('opdsReq', () => {
       expect(getProxiedURL(localPath)).toBe(localPath);
     });
 
-    it('routes every HTTP upstream through the BookRoom proxy', () => {
+    it('should use node proxy for standardebooks domain', () => {
       const url = 'https://standardebooks.org/opds/all';
       const proxied = getProxiedURL(url);
-      expect(proxied).toContain('/api/opds/proxy');
-      expect(proxied).toContain('url=' + encodeURIComponent(url));
+      expect(proxied).toContain('/node-api/opds/proxy');
     });
 
-    it('omits access_token query parameter when includeAccessTokenQuery=false while keeping it for img URLs (CLI-P1-12)', async () => {
-      localStorage.setItem(
-        'bookroom:session',
-        JSON.stringify({
-          accessToken: 'jwt-secret-tok',
-          refreshToken: 'ref-tok',
-          expiresAt: Date.now() + 3600_000,
-          user: { id: 'u1', username: 'u', isAdmin: false, createdAt: '' },
-        }),
+    it('uses the node proxy only for a standardebooks.org host, not a URL that mentions it', () => {
+      // Fireside Folio's cover proxy names the Standard Ebooks cover in its query.
+      const url =
+        'https://firesidefolio.com/img/ext?w=400&u=https%3A%2F%2Fstandardebooks.org%2Febooks%2Fa%2Fb%2Fdownloads%2Fcover.jpg';
+      expect(getProxiedURL(url, true)).toMatch(/^\/api\/opds\/proxy\?/);
+      expect(getProxiedURL('https://www.standardebooks.org/feeds/opds')).toMatch(
+        /^\/node-api\/opds\/proxy\?/,
       );
-      try {
-        const feedUrl = 'https://opds.example.com/feed';
-        expect(getProxiedURL(feedUrl, true)).toContain('access_token=jwt-secret-tok');
-        const noQueryUrl = getProxiedURL(feedUrl, false, {}, false);
-        expect(noQueryUrl).toContain('/api/opds/proxy');
-        expect(noQueryUrl).not.toContain('access_token');
-      } finally {
-        localStorage.removeItem('bookroom:session');
-      }
     });
   });
 
@@ -260,13 +251,12 @@ describe('opdsReq', () => {
 
       expect(fetchMock).toHaveBeenCalledTimes(1);
       const proxyUrl = fetchMock.mock.calls[0]![0] as string;
-      expect(new URL(proxyUrl, 'https://bookroom.example').searchParams.get('auth')).toBeNull();
+      expect(new URL(proxyUrl, 'https://web.readest.com').searchParams.get('auth')).toBeNull();
       const headers = (fetchMock.mock.calls[0]![1] as RequestInit).headers as Record<
         string,
         string
       >;
-      expect(headers['X-Upstream-Authorization']).toBe(`Basic ${btoa('alice:s3cret')}`);
-      expect(headers['Authorization']).toBeUndefined();
+      expect(headers['Authorization']).toBe(`Basic ${btoa('alice:s3cret')}`);
     });
 
     it('recovers when a Digest-only server rejects the preemptive Basic header with 400', async () => {
@@ -319,11 +309,11 @@ describe('opdsReq', () => {
       expect(fetchMock).toHaveBeenCalledTimes(3);
       const headersOf = (call: number) =>
         (fetchMock.mock.calls[call]![1] as RequestInit).headers as Record<string, string>;
-      expect(headersOf(1)['X-Upstream-Authorization']).toBeUndefined();
-      expect(headersOf(2)['X-Upstream-Authorization']).toMatch(/^Digest /);
+      expect(headersOf(1)['Authorization']).toBeUndefined();
+      expect(headersOf(2)['Authorization']).toMatch(/^Digest /);
       for (const [url] of fetchMock.mock.calls) {
         expect(
-          new URL(url as string, 'https://bookroom.example').searchParams.get('auth'),
+          new URL(url as string, 'https://web.readest.com').searchParams.get('auth'),
         ).toBeNull();
       }
       expect(res.status).toBe(200);
@@ -356,66 +346,6 @@ describe('opdsReq', () => {
       const headers = init.headers as Record<string, string>;
       expect(headers['Authorization']).toMatch(/^Digest /);
       expect(res.status).toBe(200);
-    });
-    it('sends Authorization Bearer instead of query access_token and refreshes once on proxy 401 (CLI-P1-12)', async () => {
-      localStorage.setItem(
-        'bookroom:session',
-        JSON.stringify({
-          accessToken: 'stale-jwt',
-          refreshToken: 'ref-tok',
-          expiresAt: Date.now() + 3600_000,
-          user: { id: 'u1', username: 'u', isAdmin: false, createdAt: '' },
-        }),
-      );
-      localStorage.setItem('bookroom:server', 'https://bookroom.example');
-      try {
-        fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
-          if (url === 'https://bookroom.example/api/v1/auth/refresh') {
-            return new Response(
-              JSON.stringify({
-                accessToken: 'fresh-jwt',
-                refreshToken: 'ref-tok-2',
-                expiresAt: new Date(Date.now() + 3600_000).toISOString(),
-                user: { id: 'u1', username: 'u', isAdmin: false, createdAt: '' },
-              }),
-              { status: 200 },
-            );
-          }
-          expect(url).not.toContain('access_token');
-          const authHeader = (init?.headers as Record<string, string>)['Authorization'];
-          if (authHeader === 'Bearer stale-jwt') {
-            return makeResponse({ status: 401 });
-          }
-          expect(authHeader).toBe('Bearer fresh-jwt');
-          return makeResponse({ status: 200, body: '<feed/>' });
-        });
-
-        const res = await fetchWithAuth('https://opds.example.com/feed', 'alice', 's3cret', true);
-        expect(res.status).toBe(200);
-        // 1 initial proxy call (401) + 1 /api/v1/auth/refresh + 1 retried proxy call (200)
-        expect(fetchMock).toHaveBeenCalledTimes(3);
-        const proxyHeaders = (fetchMock.mock.calls[2]![1] as RequestInit).headers as Record<
-          string,
-          string
-        >;
-        expect(proxyHeaders['Authorization']).toBe('Bearer fresh-jwt');
-        expect(proxyHeaders['X-Upstream-Authorization']).toBe(`Basic ${btoa('alice:s3cret')}`);
-
-        // probeAuth also sends Bearer and omits access_token from URL
-        const { probeAuth } = await import('@/app/opds/utils/opdsReq');
-        fetchMock.mockClear();
-        fetchMock.mockResolvedValueOnce(makeResponse({ status: 200 }));
-        await probeAuth('https://opds.example.com/feed', 'alice', 's3cret', true);
-        expect(fetchMock).toHaveBeenCalledTimes(1);
-        const [probeUrl, probeInit] = fetchMock.mock.calls[0]! as [string, RequestInit];
-        expect(probeUrl).not.toContain('access_token');
-        expect((probeInit.headers as Record<string, string>)['Authorization']).toBe(
-          'Bearer fresh-jwt',
-        );
-      } finally {
-        localStorage.removeItem('bookroom:session');
-        localStorage.removeItem('bookroom:server');
-      }
     });
   });
 

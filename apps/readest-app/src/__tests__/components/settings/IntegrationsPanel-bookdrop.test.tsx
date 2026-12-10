@@ -68,17 +68,12 @@ describe('IntegrationsPanel Nearby BookDrop section', () => {
     const sections = Array.from(document.querySelectorAll('[data-setting-id]')).map((el) =>
       el.getAttribute('data-setting-id'),
     );
-    // The library-source selector leads the panel (ADR 0010); BookDrop is the
-    // first integration below it.
-    expect(sections[0]).toBe('settings.integrations.librarySource');
-    expect(sections[1]).toBe('settings.integrations.localsend');
+    expect(sections[0]).toBe('settings.integrations.localsend');
     expect(within(bookDropSection()).getByText('Local Network')).toBeTruthy();
     expect(within(bookDropSection()).getByText('Nearby BookDrop')).toBeTruthy();
-    // No longer buried in Content Sources.
-    const catalogs = document.querySelector(
-      '[data-setting-id="settings.integrations.catalogs"]',
-    ) as HTMLElement;
-    expect(within(catalogs).queryByText('Nearby BookDrop')).toBeNull();
+    // Third-party catalogs section is hidden by default when upstream third-party libraries are disabled.
+    const catalogs = document.querySelector('[data-setting-id="settings.integrations.catalogs"]');
+    expect(catalogs).toBeNull();
   });
 
   it('shows the announced device name while on', () => {
@@ -139,16 +134,8 @@ describe('IntegrationsPanel Data Flow icon', () => {
     ).toBeTruthy();
   });
 
-  it('shows Online Library when isOnlineCatalogsAccessible is true and OPDS Catalogs when false', () => {
-    envState.isOnlineCatalogsAccessible = true;
-    const { rerender } = render(<IntegrationsPanel />);
-    const catalogs = document.querySelector(
-      '[data-setting-id="settings.integrations.catalogs"]',
-    ) as HTMLElement;
-    expect(within(catalogs).getByText('Online Library')).toBeTruthy();
-
-    envState.isOnlineCatalogsAccessible = false;
-    rerender(<IntegrationsPanel />);
-    expect(within(catalogs).getByText('OPDS Catalogs')).toBeTruthy();
+  it('hides third-party OPDS catalogs section by default when feature flag is off', () => {
+    render(<IntegrationsPanel />);
+    expect(document.querySelector('[data-setting-id="settings.integrations.catalogs"]')).toBeNull();
   });
 });

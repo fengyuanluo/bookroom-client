@@ -7,7 +7,6 @@ import {
   getProxiedURL,
   probeAuth,
   withOriginSuppressed,
-  upstreamAuthHeader,
 } from '@/app/opds/utils/opdsReq';
 import { normalizeCustomHeaders } from '@/utils/customHeaders';
 import { allowsSelfSignedCertAt, tlsFetch } from '@/utils/tls';
@@ -63,7 +62,7 @@ export const createPseStreamPageLoader = (data: PseStreamData) => {
     const headers: Record<string, string> = withOriginSuppressed({
       'User-Agent': READEST_OPDS_USER_AGENT,
       ...(!useProxy ? customHeaders : {}),
-      ...(authHeader ? { [upstreamAuthHeader(useProxy)]: authHeader } : {}),
+      ...(authHeader ? { Authorization: authHeader } : {}),
     });
     const fetch = isTauriAppPlatform() ? tauriFetch : window.fetch;
     // Not stored, like the proxy's streamed pages: fetched directly from a

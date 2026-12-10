@@ -41,61 +41,13 @@ type TlsAwareFetch = (url: string, init: RequestInit & ClientOptions) => Promise
 
 const MAX_REDIRECTS = 10;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
-const SAFE_REDIRECT_HEADERS = new Set([
-  'accept',
-  'accept-language',
-  'range',
-  'user-agent',
-  'if-modified-since',
-  'if-none-match',
-  'content-type',
-]);
-
-const tryParseHttpUrl = (raw: string): URL | null => {
-  try {
-    const parsed = new URL(raw);
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed : null;
-  } catch {
-    return null;
-  }
-};
-
-const isSafeRedirectHeader = (name: string, value: string): boolean => {
-  const lower = name.toLowerCase();
-  // `withOriginSuppressed` sets `Origin: ''` on Tauri so the plugin drops the
-  // WebView Origin header; keep that suppression while stripping any non-empty Origin.
-  return SAFE_REDIRECT_HEADERS.has(lower) || (lower === 'origin' && value === '');
-};
-
-const hasUnsafeRedirectHeaders = (rawHeaders: HeadersInit | undefined): boolean => {
-  if (!rawHeaders) return false;
-  let unsafe = false;
-  new Headers(rawHeaders).forEach((value, name) => {
-    if (!isSafeRedirectHeader(name, value)) {
-      unsafe = true;
-    }
-  });
-  return unsafe;
-};
-
-const stripUnsafeRedirectHeaders = (
-  rawHeaders: HeadersInit | undefined,
-): Record<string, string> => {
-  const headers: Record<string, string> = {};
-  new Headers(rawHeaders).forEach((value, name) => {
-    if (isSafeRedirectHeader(name, value)) {
-      headers[name.toLowerCase()] = value;
-    }
-  });
-  return headers;
-};
+const CREDENTIAL_HEADERS = ['authorization', 'cookie', 'proxy-authorization'];
 
 /**
  * Fetches `url` under a server's certificate choice. An accepted self-signed
- * certificate covers the request's own origin only, and caller credentials or
- * custom headers are confined to the starting origin. Redirects are followed
- * here hop by hop with `maxRedirections: 0`: crossing to another origin disables
- * invalid-cert acceptance and strips all headers outside the safe allowlist.
+ * certificate covers the request's own origin only, so redirects are followed
+ * here hop by hop: a hop to another origin is verified and sent without
+ * credentials, as the HTTP client does for any cross-host redirect.
  */
 export const tlsFetch = async (
   fetch: TlsAwareFetch,
@@ -103,50 +55,23 @@ export const tlsFetch = async (
   init: RequestInit,
   allowSelfSigned: boolean,
 ): Promise<Response> => {
-  const startUrl = tryParseHttpUrl(url);
-  if (!startUrl) {
-    return fetch(url, init);
-  }
-  if (!allowSelfSigned && !hasUnsafeRedirectHeaders(init.headers)) {
-    return fetch(url, init);
-  }
-
-  let currentHref = url;
-  let request: RequestInit = init;
-  let crossedOrigin = false;
-
+  if (!allowSelfSigned) return fetch(url, init);
+  const start = url;
+  let request = init;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-    const useSelfSigned = allowSelfSigned && !crossedOrigin;
-    const res = await fetch(currentHref, {
-      ...request,
-      ...tlsFetchOptions(useSelfSigned),
-      maxRedirections: 0,
-    });
+    const res = await fetch(url, { ...request, ...tlsFetchOptions(true), maxRedirections: 0 });
     if (!REDIRECT_STATUSES.has(res.status)) return res;
     const location = res.headers.get('Location');
     if (!location) return res;
-
-    let nextUrl: URL;
-    try {
-      nextUrl = new URL(location, currentHref);
-    } catch {
-      return res;
-    }
-    if (nextUrl.protocol !== 'http:' && nextUrl.protocol !== 'https:') {
-      return res;
-    }
-
     await res.body?.cancel();
-    currentHref = nextUrl.href;
+    url = new URL(location, url).href;
     if (res.status !== 307 && res.status !== 308 && request.method !== 'HEAD') {
       request = { ...request, method: 'GET', body: undefined };
     }
-    if (nextUrl.origin !== startUrl.origin && !crossedOrigin) {
-      crossedOrigin = true;
-      request = {
-        ...request,
-        headers: stripUnsafeRedirectHeaders(request.headers),
-      };
+    if (new URL(url).origin !== new URL(start).origin) {
+      const headers = Object.fromEntries(new Headers(request.headers));
+      for (const name of CREDENTIAL_HEADERS) delete headers[name];
+      return fetch(url, { ...request, headers });
     }
   }
   throw new Error('Too many redirects');

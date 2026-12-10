@@ -5,3 +5,6 @@ export const getAccessToken = async (): Promise<string | null> => getValidAccess
 
 /** The signed-in BookRoom user's id; cloud storage keys are prefixed with it. */
 export const getUserID = async (): Promise<string | null> => getSession()?.user.id ?? null;
+
+/** BookRoom deployments are always self-hosted instances. */
+export const isSelfHosted = (): boolean => true;

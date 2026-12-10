@@ -38,6 +38,7 @@ export const isMacPlatform = () =>
 export const getCommandPaletteShortcut = () => (isMacPlatform() ? '⌘⇧P' : 'Ctrl+Shift+P');
 
 export const getAPIBaseUrl = () => `${getBaseUrl()}/api`;
+export const getNodeAPIBaseUrl = getAPIBaseUrl;
 
 export interface EnvConfigType {
   getAppService: () => Promise<AppService>;

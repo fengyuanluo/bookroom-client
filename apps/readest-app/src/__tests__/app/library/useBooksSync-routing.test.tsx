@@ -133,34 +133,6 @@ describe('useBooksSync cover download failures', () => {
       ...overrides,
     }) as Book;
 
-  it('does not hijack a local-remote book when a matching hash arrives from BookRoom sync', async () => {
-    useLibraryStore.setState({
-      library: [
-        makeBook({
-          hash: 'local-only-1',
-          title: 'Local Edition',
-          remote: 'local',
-          updatedAt: 100,
-        }),
-      ],
-    });
-    syncState.syncedBooks = [
-      makeBook({
-        hash: 'local-only-1',
-        title: 'Cloud Edition',
-        remote: 'bookroom',
-        updatedAt: 200,
-      }),
-    ];
-    renderHook(() => useBooksSync());
-
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(useLibraryStore.getState().library[0]?.remote).toBe('local');
-    expect(useLibraryStore.getState().library[0]?.title).toBe('Local Edition');
-  });
-
   it('merges metadata despite a failed cover refresh and retries the cover on the next sync', async () => {
     useLibraryStore.setState({
       library: [
@@ -455,13 +427,12 @@ describe('useBooksSync ADR 0014 shelf-scoped reconciliation', () => {
     await waitFor(() => expect(syncState.syncBooks).toHaveBeenCalledWith([], 'pull', 0));
   });
 
-  it('prunes untouched BookRoom placeholders on full pull while preserving shelved, active, downloaded, and non-BookRoom books', async () => {
+  it('prunes untouched BookRoom placeholders on full pull while preserving shelved, active, downloaded, and unsynced books', async () => {
     const stalePlaceholder = makeBook({ hash: 'stale-1' });
     const shelvedKeep = makeBook({ hash: 'shelved-1', groupName: 'SciFi', groupId: 'abc1234' });
     const downloadedKeep = makeBook({ hash: 'downloaded-1', downloadedAt: 300 });
     const statusKeep = makeBook({ hash: 'status-1', readingStatus: 'reading' });
     const progressKeep = makeBook({ hash: 'progress-1', progress: [5, 100] });
-    const localKeep = makeBook({ hash: 'local-1', remote: 'local' });
     const unsyncedKeep = makeBook({ hash: 'unsynced-1', syncedAt: undefined });
     const serverReturned = makeBook({
       hash: 'server-1',
@@ -476,7 +447,6 @@ describe('useBooksSync ADR 0014 shelf-scoped reconciliation', () => {
         downloadedKeep,
         statusKeep,
         progressKeep,
-        localKeep,
         unsyncedKeep,
       ],
     });
@@ -496,7 +466,6 @@ describe('useBooksSync ADR 0014 shelf-scoped reconciliation', () => {
         'downloaded-1',
         'status-1',
         'progress-1',
-        'local-1',
         'unsynced-1',
         'server-1',
       ]),

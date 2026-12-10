@@ -23,7 +23,6 @@ import {
 } from '@/app/library/utils/libraryUtils';
 import { isTauriAppPlatform } from '@/services/environment';
 import { isLocalSendEnabled } from '@/services/localsend/devicePrefs';
-import { isExternalSearchBook } from '@/services/search/types';
 import { useBookshelfDragActiveId } from './BookshelfDragContext';
 import BookItem from './BookItem';
 import GroupItem from './GroupItem';
@@ -158,8 +157,6 @@ const BookshelfItem: React.FC<BookshelfItemProps> = memo(
     const { settings } = useSettingsStore();
     const { openBook } = useOpenBook({ setLoading, handleBookDownload });
 
-    const isExternal = 'format' in item && isExternalSearchBook(item);
-
     const showBookDetailsModal = useCallback(async (book: Book) => {
       handleShowDetailsBook(book);
       // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -168,7 +165,6 @@ const BookshelfItem: React.FC<BookshelfItemProps> = memo(
     const handleBookClick = useCallback(
       async (book: Book) => {
         if (isSelectMode) {
-          if (isExternalSearchBook(book)) return;
           toggleSelection(book.hash);
           return;
         }
@@ -372,7 +368,6 @@ const BookshelfItem: React.FC<BookshelfItemProps> = memo(
 
     const handleSelectItem = useCallback(
       throttle(() => {
-        if (isExternal) return;
         if (!isSelectMode) {
           handleSetSelectMode(true);
         }
@@ -382,7 +377,7 @@ const BookshelfItem: React.FC<BookshelfItemProps> = memo(
           toggleSelection((item as BooksGroup).id, item as BooksGroup);
         }
       }, 100),
-      [isExternal, isSelectMode, item, handleSetSelectMode, toggleSelection],
+      [isSelectMode, item, handleSetSelectMode, toggleSelection],
     );
 
     // eslint-disable-next-line react-hooks/exhaustive-deps

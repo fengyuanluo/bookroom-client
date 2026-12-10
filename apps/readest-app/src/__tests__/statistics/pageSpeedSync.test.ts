@@ -65,7 +65,7 @@ describe('reading speed in page events', () => {
       { page: 1, startTime: 100, duration: 75, totalPages: 9, speed: [en, fr] },
       { page: 2, startTime: 175, duration: 30, totalPages: 9 },
     ]);
-    await pushStats(a, cloud, () => true);
+    await pushStats(a, cloud);
     expect(cloud.pages.get('m1:1:100')!.ext).toEqual({ speed: [en, fr] });
     expect(cloud.pages.get('m1:2:175')!.ext).toBeNull();
 
@@ -93,7 +93,7 @@ describe('reading speed in page events', () => {
     await a.recordEvents(BOOK, [
       { page: 1, startTime: 100, duration: 60, totalPages: 9, speed: [en] },
     ]);
-    await pushStats(a, cloud, () => true);
+    await pushStats(a, cloud);
 
     const target = { bookMd5: 'm2', title: 'Book', authors: 'A' };
     await mergeBookStats(a, cloud, [BOOK], target);

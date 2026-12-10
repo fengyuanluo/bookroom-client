@@ -17,7 +17,6 @@ import { useLibraryStore } from '@/store/libraryStore';
 import { useSettingsStore } from '@/store/settingsStore';
 import { saveSysSettings } from '@/helpers/settings';
 import { useCustomOPDSStore } from '@/store/customOPDSStore';
-import { opdsRemote } from '@/services/remote';
 import { useTransferQueue } from '@/hooks/useTransferQueue';
 import { useTheme } from '@/hooks/useTheme';
 import { useLibrary } from '@/hooks/useLibrary';
@@ -46,11 +45,10 @@ import {
   needsProxy,
   needsNativeImageFetch,
   probeFilename,
-  upstreamAuthHeader,
 } from './utils/opdsReq';
 import { getPublicationDetailHref, parsePublicationDocument } from './utils/opdsPublication';
 import { getNextPageHref, mergeOPDSFeedPage, parseOPDSFeedText } from './utils/opdsPagination';
-import { isAbortError } from '@/services/bookroom/externalTransport';
+import { isAbortError } from '@/app/library/utils/mergeSyncedBooks';
 import { ImportError } from '@/services/errors';
 import { READEST_OPDS_USER_AGENT } from '@/services/constants';
 import { findBookByOPDSSources, upsertOPDSSourceMapping } from '@/services/opds/sourceMap';
@@ -739,7 +737,7 @@ export default function BrowserPage() {
               allowsSelfSignedCertAt(certOwner, url),
             );
             if (authHeader) {
-              headers[upstreamAuthHeader(useProxy)] = authHeader;
+              headers['Authorization'] = authHeader;
             }
           }
 
@@ -771,11 +769,7 @@ export default function BrowserPage() {
 
           const { library, setLibrary } = useLibraryStore.getState();
           try {
-            // The book belongs to this catalog (ADR 0010): its progress syncs
-            // only through the service the catalog names, never to BookRoom.
-            const book = await appService.importBook(dstFilePath, library, {
-              remote: catalog ? opdsRemote(catalog) : 'local',
-            });
+            const book = await appService.importBook(dstFilePath, library);
             const publicationCoverHref =
               downloadPublication && getOPDSCoverHref(downloadPublication);
             recordFlow({
@@ -936,7 +930,7 @@ export default function BrowserPage() {
             allowsSelfSignedCertAt(certOwnerRef.current, url),
           );
           if (authHeader) {
-            headers[upstreamAuthHeader(useProxy)] = authHeader;
+            headers['Authorization'] = authHeader;
           }
         }
         await downloadFile({
@@ -1063,7 +1057,7 @@ export default function BrowserPage() {
       if (
         !controller.signal.aborted &&
         feedGenerationRef.current === generation &&
-        !isAbortError(err, controller.signal)
+        !isAbortError(err)
       ) {
         setLoadMoreError(
           err instanceof Error && err.message ? err.message : _('Unable to load more books.'),

@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useEnv } from '@/context/EnvContext';
 import { recordExchange } from '@/services/sync/dataFlow/log';
-import { progressSyncOf } from '@/services/remote';
 import type { ChapterResolver, PositionResolver } from '@/services/bookorbit/annotationExchange';
-import type { BookOrbitClient } from '@/services/bookorbit/BookOrbitClient';
-import type { BookOrbitSyncStore } from '@/services/bookorbit/BookOrbitSyncStore';
+import { BookOrbitClient } from '@/services/bookorbit/BookOrbitClient';
+import { BookOrbitSyncStore } from '@/services/bookorbit/BookOrbitSyncStore';
+import { isBookOrbitPassEnabled, runBookOrbitNotesPass } from '@/services/bookorbit/notesPass';
 import { SYNC_NOTES_INTERVAL_SEC } from '@/services/constants';
 import { findTocItemBS } from '@/services/nav';
 import { useBookDataStore, useBookConfig } from '@/store/bookDataStore';
@@ -12,24 +12,11 @@ import { useReaderStore } from '@/store/readerStore';
 import { useSettingsStore } from '@/store/settingsStore';
 import { useTranslation } from '@/hooks/useTranslation';
 import { BookNote, FIXED_LAYOUT_FORMATS } from '@/types/book';
-import type { BookOrbitSettings } from '@/types/settings';
 import { getIndexFromCfi } from '@/utils/cfi';
 import { eventDispatcher } from '@/utils/event';
 import { throttle } from '@/utils/throttle';
+import { getCFIFromXPointer, getCFIFromXPointerRange, getXPointerFromCFI } from '@/utils/xcfi';
 import { useWindowActiveChanged } from './useWindowActiveChanged';
-
-const isBookOrbitPassEnabled = (bookorbit: BookOrbitSettings): boolean =>
-  bookorbit.enabled &&
-  !!bookorbit.serverUrl &&
-  !!bookorbit.username &&
-  !!bookorbit.userkey &&
-  (bookorbit.syncProgress ||
-    bookorbit.syncNotes ||
-    bookorbit.syncStats ||
-    bookorbit.syncBookStates);
-
-const bookorbitClientKey = (b: BookOrbitSettings) =>
-  `${b.serverUrl}\0${b.username}\0${b.userkey}\0${b.password ?? ''}`;
 
 /**
  * Per-book BookOrbit pass, mounted beside useNotesSync: match-check (lists an
@@ -52,8 +39,14 @@ export const useBookOrbitNotesSync = (bookKey: string) => {
   const passRunning = useRef(false);
   const unmatchedHinted = useRef(false);
   const storeRef = useRef<BookOrbitSyncStore | null>(null);
-  const clientRef = useRef<{ key: string; client: BookOrbitClient } | null>(null);
-  const passEnabled = isBookOrbitPassEnabled(settings.bookorbit);
+  if (!storeRef.current && appService) {
+    storeRef.current = new BookOrbitSyncStore(appService);
+  }
+
+  const client = useMemo(() => {
+    const bookorbit = settings.bookorbit;
+    return isBookOrbitPassEnabled(bookorbit) ? new BookOrbitClient(bookorbit) : null;
+  }, [settings]);
 
   const populateXPointers = useCallback(
     async (notes: BookNote[]): Promise<BookNote[]> => {
@@ -61,7 +54,6 @@ export const useBookOrbitNotesSync = (bookKey: string) => {
       const view = getView(bookKey);
       if (!bookData?.bookDoc || !view) return notes;
 
-      const { getXPointerFromCFI } = await import('@/utils/xcfi');
       const enriched: BookNote[] = [];
       for (const note of notes) {
         if (note.cfi && !note.xpointer0) {
@@ -114,7 +106,6 @@ export const useBookOrbitNotesSync = (bookKey: string) => {
       const view = getView(bookKey);
       if (!bookData?.bookDoc) return null;
       try {
-        const { getCFIFromXPointer, getCFIFromXPointerRange } = await import('@/utils/xcfi');
         let cfi: string | undefined;
         if (pos1) {
           cfi = await getCFIFromXPointerRange(pos0, pos1, bookData.bookDoc);
@@ -185,7 +176,8 @@ export const useBookOrbitNotesSync = (bookKey: string) => {
   );
 
   const runPass = useCallback(async () => {
-    if (!appService) return;
+    const store = storeRef.current;
+    if (!client || !store) return;
     const { settings } = useSettingsStore.getState();
     const bookorbit = settings.bookorbit;
     if (!isBookOrbitPassEnabled(bookorbit)) return;
@@ -195,31 +187,16 @@ export const useBookOrbitNotesSync = (bookKey: string) => {
     const config = getConfig(bookKey);
     if (!book || !bookData?.bookDoc || !config?.location) return;
     if (FIXED_LAYOUT_FORMATS.has(book.format)) return;
-    // Only books of a catalog that syncs through BookOrbit (ADR 0010).
-    if (progressSyncOf(settings, book) !== 'bookorbit') return;
     if (passRunning.current) return;
 
     passRunning.current = true;
     const notes = { connector: 'bookorbit', kind: 'notes', bookTitle: book.title } as const;
     const counts = { pushed: 0, pulled: 0 };
     try {
-      const [{ BookOrbitClient }, { BookOrbitSyncStore }, { runBookOrbitNotesPass }] =
-        await Promise.all([
-          import('@/services/bookorbit/BookOrbitClient'),
-          import('@/services/bookorbit/BookOrbitSyncStore'),
-          import('@/services/bookorbit/notesPass'),
-        ]);
-      if (!storeRef.current) {
-        storeRef.current = new BookOrbitSyncStore(appService);
-      }
-      const key = bookorbitClientKey(bookorbit);
-      if (!clientRef.current || clientRef.current.key !== key) {
-        clientRef.current = { key, client: new BookOrbitClient(bookorbit) };
-      }
       await runBookOrbitNotesPass(
         {
-          client: clientRef.current.client,
-          store: storeRef.current,
+          client,
+          store,
           book: {
             hash: book.hash,
             title: book.title,
@@ -260,8 +237,8 @@ export const useBookOrbitNotesSync = (bookKey: string) => {
       passRunning.current = false;
     }
   }, [
-    appService,
     bookKey,
+    client,
     getBookData,
     getConfig,
     mergeNotes,
@@ -283,10 +260,10 @@ export const useBookOrbitNotesSync = (bookKey: string) => {
   );
 
   useEffect(() => {
-    if (!passEnabled || !location) return;
+    if (!client || !location) return;
     throttledPass();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [passEnabled, location, config?.booknotes, throttledPass]);
+  }, [client, location, config?.booknotes, throttledPass]);
 
   useWindowActiveChanged((isActive) => {
     if (!isActive) runPassRef.current();

@@ -5,8 +5,7 @@ import { normalizeCustomHeaders } from '@/utils/customHeaders';
 import { stubTranslation as _ } from '@/utils/misc';
 import { isLanAddress } from '@/utils/network';
 import { allowsSelfSignedCert, tlsFetch } from '@/utils/tls';
-import { isTauriAppPlatform } from '../environment';
-import { postToBookRoomProxy } from '../bookroom/proxy';
+import { getAPIBaseUrl, isTauriAppPlatform } from '../environment';
 import type {
   GrimmoryAnnotation,
   GrimmoryAnnotationCreate,
@@ -110,7 +109,11 @@ export class GrimmoryClient {
       headers,
       body,
     };
-    return await postToBookRoomProxy('/grimmory', payload);
+    return await fetch(`${getAPIBaseUrl()}/grimmory`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
   }
 
   private async login(): Promise<string> {

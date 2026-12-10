@@ -21,7 +21,6 @@ import { getBookshelfField, textList } from '@/services/bookshelves/fields';
 import { code6392to6391, normalizedLangCode } from '@/utils/lang';
 import { md5Fingerprint } from '@/utils/md5';
 import type { TranslationFunc } from '@/hooks/useTranslation';
-import { isExternalSearchBook } from '@/services/search/types';
 import { stubTranslation as _ } from '@/utils/misc';
 import { SIZE_PER_LOC, SIZE_PER_TIME_UNIT } from '@/services/constants';
 
@@ -1371,9 +1370,6 @@ export const getBookContextMenuItemIds = (
   book: Book,
   opts?: { localSend?: boolean },
 ): BookContextMenuItemId[] => {
-  if (isExternalSearchBook(book)) {
-    return ['showDetails', 'searchGoodreads'];
-  }
   const ids: BookContextMenuItemId[] = ['select', 'group'];
   ids.push(book.readingStatus === 'finished' ? 'markUnread' : 'markFinished');
   if (book.readingStatus !== 'abandoned') ids.push('markAbandoned');

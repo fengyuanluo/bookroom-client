@@ -2,8 +2,6 @@ import { Book } from '@/types/book';
 import { AppService, BaseDir } from '@/types/system';
 import { useTransferStore, TransferItem, ReplicaTransferFile } from '@/store/transferStore';
 import { useSettingsStore } from '@/store/settingsStore';
-import { useLibraryStore } from '@/store/libraryStore';
-import { isOnBookRoom } from '@/services/remote';
 import { resolveBookSyncGate, syncsBookToBookRoom } from '@/services/sync/cloudSyncProvider';
 import { recordFlow } from '@/services/sync/dataFlow/log';
 import { isSyncCategoryEnabled } from '@/services/sync/syncCategories';
@@ -230,10 +228,6 @@ class TransferManager {
       console.warn('TransferManager not initialized');
       return null;
     }
-    // BookRoom cloud deletion applies only to BookRoom's own books (ADR 0010).
-    if (!isOnBookRoom(book)) {
-      return null;
-    }
 
     const store = useTransferStore.getState();
 
@@ -321,7 +315,6 @@ class TransferManager {
    */
   clearBookRoomTransfers(): void {
     const store = useTransferStore.getState();
-    const libState = useLibraryStore.getState?.();
     const idsToRemove: string[] = [];
 
     for (const transfer of Object.values(store.transfers)) {
@@ -337,8 +330,7 @@ class TransferManager {
           if (transfer.provider === 'readest') {
             isBookRoomTransfer = true;
           } else if (!transfer.provider) {
-            const book = libState?.getBookByHash?.(transfer.bookHash);
-            isBookRoomTransfer = !book || isOnBookRoom(book);
+            isBookRoomTransfer = true;
           }
         }
       }

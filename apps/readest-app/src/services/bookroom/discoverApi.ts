@@ -3,7 +3,7 @@ import { getServerUrl, getValidAccessToken } from './session';
 export interface FlexChildStyle {
   layout_flexGrow?: number;
   layout_flexShrink?: number;
-  layout_alignSelf?: number;
+  layout_alignSelf?: string | number;
   layout_flexBasisPercent?: number;
   layout_wrapBefore?: boolean;
 }
@@ -11,10 +11,29 @@ export interface FlexChildStyle {
 export interface ExploreKind {
   title: string;
   url?: string;
-  type?: 'url' | 'text' | 'button' | 'toggle' | 'select';
+  type?: 'url' | 'text' | 'button' | 'toggle' | 'select' | string;
+  action?: string;
+  chars?: string[];
+  default?: string;
+  viewName?: string;
   value?: string;
   options?: string[];
   style?: FlexChildStyle;
+}
+
+export interface LoginRowUI {
+  type: 'text' | 'password' | 'button' | 'toggle' | 'select' | string;
+  name: string;
+  action?: string;
+  chars?: string[];
+  default?: string;
+  viewName?: string;
+  style?: FlexChildStyle;
+}
+
+export interface LoginUIResponse {
+  rows: LoginRowUI[];
+  infoMap: Record<string, string>;
 }
 
 export interface DiscoverSourceSummary {
@@ -50,6 +69,7 @@ export interface DiscoverMergedWork {
   inLibrary: boolean;
   bookHash?: string;
   workId?: string;
+  format?: string;
   isSerial?: boolean;
   tier: number;
   origins: DiscoverOriginHit[];
@@ -67,10 +87,10 @@ export interface DiscoverImportResult {
   workId: string;
   hash: string;
   oldHash?: string;
-  metaHash: string;
+  metaHash?: string;
   format: string;
   chapterCount: number;
-  addedCount: number;
+  addedCount?: number;
   isSerial: boolean;
 }
 
@@ -93,7 +113,9 @@ export interface LegadoRuleSub {
   js?: string;
   updateInterval?: number;
   silentUpdate?: boolean;
+  autoUpdate?: boolean;
   isTrusted?: boolean;
+  lastUpdatedAt?: string;
 }
 
 export interface LegadoSourceRecord {
@@ -104,9 +126,20 @@ export interface LegadoSourceRecord {
   bookSourceType: number;
   enabled: boolean;
   enabledExplore?: boolean;
+  customOrder?: number;
   weight?: number;
+  respondTime?: number;
+  loginUi?: string;
   isTrusted?: boolean;
   subId?: string;
+}
+
+export interface LegadoSourceTestResult {
+  ok: boolean;
+  sourceId: string;
+  latencyMs: number;
+  hitsCount: number;
+  sample?: Array<{ name?: string; author?: string; lastChapter?: string }>;
 }
 
 export interface LegadoReplaceRule {
@@ -164,13 +197,18 @@ export async function fetchDiscoverBooks(params: {
   url?: string;
   page?: number;
   q?: string;
-}): Promise<{ sourceId: string; page: number; items: DiscoverMergedWork[] }> {
+}): Promise<{ sourceId: string; page: number; hasMore?: boolean; items: DiscoverMergedWork[] }> {
   const qs = new URLSearchParams({ source: params.source });
   if (params.url) qs.set('url', params.url);
   if (params.page) qs.set('page', String(params.page));
   if (params.q) qs.set('q', params.q);
   const res = await authFetch(`/api/v1/discover/books?${qs.toString()}`);
-  return (await res.json()) as { sourceId: string; page: number; items: DiscoverMergedWork[] };
+  return (await res.json()) as {
+    sourceId: string;
+    page: number;
+    hasMore?: boolean;
+    items: DiscoverMergedWork[];
+  };
 }
 
 export type DiscoverSearchStreamEvent =
@@ -273,10 +311,22 @@ export async function checkWorkUpdate(workId: string): Promise<CheckUpdateResult
   return (await res.json()) as CheckUpdateResult;
 }
 
+export async function rescrapeWork(workId: string): Promise<DiscoverImportResult> {
+  const res = await authFetch(`/api/v1/works/${encodeURIComponent(workId)}/rescrape`, {
+    method: 'POST',
+  });
+  return (await res.json()) as DiscoverImportResult;
+}
+
 export async function listLegadoSources(): Promise<LegadoSourceRecord[]> {
   const res = await authFetch('/api/v1/legado/sources');
   const data = (await res.json()) as { items?: LegadoSourceRecord[] };
   return data.items ?? [];
+}
+
+export async function exportLegadoSources(): Promise<string> {
+  const res = await authFetch('/api/v1/legado/sources/export');
+  return await res.text();
 }
 
 export async function importLegadoSources(sources: unknown[]): Promise<{ imported: number }> {
@@ -287,10 +337,59 @@ export async function importLegadoSources(sources: unknown[]): Promise<{ importe
   return (await res.json()) as { imported: number };
 }
 
+export async function patchLegadoSource(
+  sourceId: string,
+  patch: {
+    enabled?: boolean;
+    enabledExplore?: boolean;
+    bookSourceGroup?: string;
+    customOrder?: number;
+    weight?: number;
+    isTrusted?: boolean;
+  },
+): Promise<LegadoSourceRecord> {
+  const res = await authFetch(`/api/v1/legado/sources/${encodeURIComponent(sourceId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
+  });
+  return (await res.json()) as LegadoSourceRecord;
+}
+
 export async function deleteLegadoSource(sourceId: string): Promise<void> {
   await authFetch(`/api/v1/legado/sources/${encodeURIComponent(sourceId)}`, {
     method: 'DELETE',
   });
+}
+
+export async function testLegadoSource(
+  sourceId: string,
+  query = '三体',
+): Promise<LegadoSourceTestResult> {
+  const res = await authFetch(`/api/v1/legado/sources/${encodeURIComponent(sourceId)}/test`, {
+    method: 'POST',
+    body: JSON.stringify({ query }),
+  });
+  return (await res.json()) as LegadoSourceTestResult;
+}
+
+export async function getLegadoLoginUI(sourceId: string): Promise<LoginUIResponse> {
+  const res = await authFetch(`/api/v1/legado/sources/${encodeURIComponent(sourceId)}/login-ui`);
+  return (await res.json()) as LoginUIResponse;
+}
+
+export async function runLegadoLoginAction(
+  sourceId: string,
+  infoMap: Record<string, string>,
+  action = '',
+): Promise<{ ok: boolean; message?: string }> {
+  const res = await authFetch(
+    `/api/v1/legado/sources/${encodeURIComponent(sourceId)}/login-action`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ infoMap, action }),
+    },
+  );
+  return (await res.json()) as { ok: boolean; message?: string };
 }
 
 export async function listRuleSubs(): Promise<LegadoRuleSub[]> {
@@ -300,23 +399,37 @@ export async function listRuleSubs(): Promise<LegadoRuleSub[]> {
 }
 
 export async function upsertRuleSub(sub: {
+  id?: string;
   name: string;
   url: string;
   type?: number;
+  js?: string;
+  updateInterval?: number;
+  silentUpdate?: boolean;
+  autoUpdate?: boolean;
   isTrusted?: boolean;
 }): Promise<LegadoRuleSub> {
   const res = await authFetch('/api/v1/legado/rule-subs', {
     method: 'POST',
-    body: JSON.stringify({ type: 0, ...sub }),
+    body: JSON.stringify(sub),
   });
   return (await res.json()) as LegadoRuleSub;
 }
 
-export async function refreshRuleSub(subId: string): Promise<{ imported: number }> {
-  const res = await authFetch(`/api/v1/legado/rule-subs/${encodeURIComponent(subId)}/refresh`, {
-    method: 'POST',
+export async function refreshRuleSub(
+  subId: string,
+): Promise<{ subId: string; imported: number }> {
+  const res = await authFetch(
+    `/api/v1/legado/rule-subs/${encodeURIComponent(subId)}/refresh`,
+    { method: 'POST' },
+  );
+  return (await res.json()) as { subId: string; imported: number };
+}
+
+export async function deleteRuleSub(subId: string): Promise<void> {
+  await authFetch(`/api/v1/legado/rule-subs/${encodeURIComponent(subId)}`, {
+    method: 'DELETE',
   });
-  return (await res.json()) as { imported: number };
 }
 
 export async function listReplaceRules(): Promise<LegadoReplaceRule[]> {
@@ -325,12 +438,30 @@ export async function listReplaceRules(): Promise<LegadoReplaceRule[]> {
   return data.items ?? [];
 }
 
-export async function importReplaceRules(rules: LegadoReplaceRule[]): Promise<{ imported: number }> {
+export async function exportReplaceRules(): Promise<string> {
+  const res = await authFetch('/api/v1/legado/replace-rules/export');
+  return await res.text();
+}
+
+export async function importReplaceRules(
+  rules: LegadoReplaceRule[],
+): Promise<{ imported: number }> {
   const res = await authFetch('/api/v1/legado/replace-rules', {
     method: 'POST',
     body: JSON.stringify(rules),
   });
   return (await res.json()) as { imported: number };
+}
+
+export async function patchReplaceRule(
+  ruleId: string,
+  rule: LegadoReplaceRule,
+): Promise<LegadoReplaceRule> {
+  const res = await authFetch(`/api/v1/legado/replace-rules/${encodeURIComponent(ruleId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(rule),
+  });
+  return (await res.json()) as LegadoReplaceRule;
 }
 
 export async function deleteReplaceRule(ruleId: string): Promise<void> {

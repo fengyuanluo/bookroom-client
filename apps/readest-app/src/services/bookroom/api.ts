@@ -15,19 +15,9 @@ import type {
   BookPage as ContractBookPage,
   BookSourceLabel as ContractBookSourceLabel,
   BookState as ContractBookState,
-  CandidateTier,
-  ChallengeKind,
   components,
-  DelegatedSearchTokenResponse,
   Problem,
   ProblemCode,
-  QuotaInfo,
-  RecommendedSearchSource,
-  RecommendedSearchSourceAuthMode,
-  RecommendedSearchSourceList,
-  SearchWarning,
-  SourceKind,
-  SubSourceStatus,
   WorkId,
   WorkType,
 } from '@/services/bookroom/contract.gen';
@@ -439,18 +429,8 @@ export function clearServerBookCoverCache(): void {
 
 export type {
   BookFile,
-  CandidateTier,
-  ChallengeKind,
-  DelegatedSearchTokenResponse,
   Problem,
   ProblemCode,
-  QuotaInfo,
-  RecommendedSearchSource,
-  RecommendedSearchSourceAuthMode,
-  RecommendedSearchSourceList,
-  SearchWarning,
-  SourceKind,
-  SubSourceStatus,
   WorkId,
   WorkType,
 };
@@ -460,8 +440,6 @@ export type ServerBookState = Omit<ContractBookState, 'readingStatus'> & {
 };
 
 export type ServerBookSource = ContractBookSourceLabel;
-
-export type BookAlternateQuota = QuotaInfo;
 
 export type BookAlternate = Omit<
   ContractBookAlternate,
@@ -575,72 +553,6 @@ export async function sendAuthedRequest(
     }
   }
   return response;
-}
-
-/**
- * Fetch recommended external search sources from the primary BookRoom server
- * (`GET /api/v1/search-sources/recommendations`). Returns `[]` cleanly when
- * unauthenticated or when the primary server does not implement this endpoint.
- */
-export async function fetchRecommendedSearchSources(
-  signal?: AbortSignal,
-): Promise<RecommendedSearchSource[]> {
-  const response = await sendAuthedRequest('/api/v1/search-sources/recommendations', {
-    method: 'GET',
-    headers: { Accept: 'application/json' },
-    signal,
-  });
-  if (!response) return [];
-  if (response.status === 404 || response.status === 405 || response.status === 501) {
-    return [];
-  }
-  if (!response.ok) {
-    const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
-    throw new Error(problem?.detail || response.statusText);
-  }
-  const data = (await response
-    .json()
-    .catch(() => null)) as Partial<RecommendedSearchSourceList> | null;
-  return Array.isArray(data?.items) ? data.items : [];
-}
-
-/**
- * Mint a short-lived delegated search token from the primary BookRoom server
- * (`POST /api/v1/search-sources/{sourceId}/token`).
- */
-export async function mintDelegatedSearchToken(
-  sourceId: string,
-  signal?: AbortSignal,
-): Promise<DelegatedSearchTokenResponse> {
-  const trimmed = sourceId.trim();
-  if (!trimmed) {
-    throw new bookroomSession.BookRoomAuthError('Missing recommended source ID', 400);
-  }
-  const response = await sendAuthedRequest(
-    `/api/v1/search-sources/${encodeURIComponent(trimmed)}/token`,
-    {
-      method: 'POST',
-      headers: { Accept: 'application/json' },
-      signal,
-    },
-  );
-  if (!response) {
-    throw new bookroomSession.BookRoomAuthError(
-      'Main BookRoom session required for delegated search token',
-      401,
-    );
-  }
-  if (!response.ok) {
-    const problem = (await response.json().catch(() => null)) as {
-      detail?: string;
-      title?: string;
-    } | null;
-    throw new bookroomSession.BookRoomAuthError(
-      problem?.detail || problem?.title || response.statusText || `HTTP ${response.status}`,
-      response.status,
-    );
-  }
-  return (await response.json()) as DelegatedSearchTokenResponse;
 }
 
 export const SERVER_CATALOG_PAGE_SIZE = 40;

@@ -267,15 +267,9 @@ describe('runFileBookUpload', () => {
     useSettingsStore.getState().setSettings(multiProviderSettings);
   });
 
-  test('pushes the book only to the backend that owns it', async () => {
+  test('pushes the book to all active file backends', async () => {
     expect(await runFileBookUpload(envConfig, makeBook('h1'))).toBe(true);
-    expect(pushBookFile).toHaveBeenCalledTimes(1);
-  });
-
-  test('does not push a book owned by an unconfigured remote', async () => {
-    const book = { ...makeBook('h1'), remote: 's3' } as Book;
-    expect(await runFileBookUpload(envConfig, book)).toBe(false);
-    expect(pushBookFile).not.toHaveBeenCalled();
+    expect(pushBookFile).toHaveBeenCalledTimes(2);
   });
 
   test('fails when the book backend rejects the file', async () => {
@@ -295,16 +289,10 @@ describe('runFileBookDownload', () => {
     useSettingsStore.getState().setSettings(multiProviderSettings);
   });
 
-  test('downloads from the backend that owns the book', async () => {
+  test('downloads from active file backends', async () => {
     downloadBookFile.mockResolvedValueOnce(true);
     expect(await runFileBookDownload(envConfig, makeBook('h1'))).toBe(true);
     expect(downloadBookFile).toHaveBeenCalledTimes(1);
-  });
-
-  test('does not try backends that do not own the book', async () => {
-    const book = { ...makeBook('h1'), remote: 's3' } as Book;
-    expect(await runFileBookDownload(envConfig, book)).toBe(false);
-    expect(downloadBookFile).not.toHaveBeenCalled();
   });
 
   test('stamps downloadedAt and coverDownloadedAt on success', async () => {

@@ -14,7 +14,6 @@ import {
   isReadestCloudEnabled,
   getActiveFileSyncBackends,
 } from '@/services/sync/cloudSyncProvider';
-import { bookRemote, isOnBookRoom } from '@/services/remote';
 import { isSyntheticServerBook } from '@/services/bookroom/api';
 import { runFileLibrarySyncPass } from '@/services/sync/file/runLibrarySync';
 import {
@@ -74,8 +73,7 @@ export const useBooksSync = () => {
     if (!user) return {};
     const library = useLibraryStore.getState().library;
     const newBooks = library
-      // Only BookRoom's own hydrated books go to BookRoom (ADR 0010).
-      .filter((book) => isOnBookRoom(book) && !isSyntheticServerBook(book))
+      .filter((book) => !isSyntheticServerBook(book))
       .filter(
         (book) =>
           !book.syncedAt ||
@@ -415,13 +413,7 @@ export const useBooksSync = () => {
     if (!syncedBooks) return;
     if (syncedBooks.length === 0 && !syncedBooksIsFullPull) return;
 
-    const libraryNow = useLibraryStore.getState().library;
-    const ownerByHash = new Map(libraryNow.map((book) => [book.hash, bookRemote(book)]));
-    const cloudBooks = syncedBooks.filter((book) => {
-      // A book owned by another remote (including `'local'`) stays there (ADR 0010).
-      const owner = ownerByHash.get(book.hash);
-      return !owner || owner === 'bookroom';
-    });
+    const cloudBooks = syncedBooks;
 
     // Process old books first so that when we update the library the order is preserved
     cloudBooks.sort((a, b) => a.updatedAt - b.updatedAt);

@@ -1,23 +1,27 @@
 'use client';
 
-import { Suspense } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { Suspense, useEffect } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import OPDSBrowser from '@/app/opds/OPDSBrowser';
-import BookRoomCatalogBrowser from '@/app/opds/components/BookRoomCatalogBrowser';
 
 function CatalogPageContent() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const protocol = searchParams?.get('protocol');
 
+  useEffect(() => {
+    if (protocol === 'bookroom') {
+      router.replace('/discover');
+    }
+  }, [protocol, router]);
+
   if (protocol === 'bookroom') {
-    return <BookRoomCatalogBrowser />;
+    return <div className='bg-base-100 h-dvh' />;
   }
 
   return <OPDSBrowser />;
 }
 
-// Unified catalog browser at /catalog: BookRoom primary/external search sources
-// when `?protocol=bookroom`, and OPDS feeds otherwise.
 export default function CatalogPage() {
   return (
     <Suspense fallback={<div className='bg-base-100 h-dvh' />}>

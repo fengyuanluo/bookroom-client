@@ -8,9 +8,7 @@ import { recordFlow } from '@/services/sync/dataFlow/log';
 import type { FlowDirection } from '@/services/sync/dataFlow/types';
 import { isSyncCategoryEnabled } from '@/services/sync/syncCategories';
 import { useSettingsStore } from '@/store/settingsStore';
-import { isBookRoomHash } from '@/services/remote';
 import { useBookDataStore } from '@/store/bookDataStore';
-import { useLibraryStore } from '@/store/libraryStore';
 import { transformBookConfigFromDB } from '@/utils/transform';
 import { transformBookNoteFromDB } from '@/utils/transform';
 import { transformBookFromDB } from '@/utils/transform';
@@ -466,11 +464,6 @@ export function useSync(bookKey?: string) {
   const pushChangesRef = useRef(pushChanges);
   pushChangesRef.current = pushChanges;
 
-  const hasResolvedBookRemote = (bookId: string) =>
-    useLibraryStore.getState().libraryLoaded ||
-    !!useLibraryStore.getState().getBookByHash(bookId) ||
-    !!useBookDataStore.getState?.()?.getBookData?.(bookId)?.book;
-
   // Cursor values are read through refs so `syncBooks` / `syncConfigs` /
   // `syncNotes` keep a stable callback identity when a pull advances its
   // watermark (avoiding redundant double pulls on mount in `useBooksSync`).
@@ -498,7 +491,6 @@ export function useSync(bookKey?: string) {
     async (bookConfigs?: BookConfig[], bookId?: string, metaHash?: string, op: SyncOp = 'both') => {
       if (!bookId && !lastSyncedAtInited) return;
       if (!isSyncCategoryEnabled('progress')) return;
-      if (bookId && (!hasResolvedBookRemote(bookId) || !isBookRoomHash(bookId))) return;
       if ((op === 'push' || op === 'both') && bookConfigs?.length) {
         const pushed = await pushChangesRef.current({ configs: bookConfigs });
         if (pushed && bookId && bookKey) {
@@ -523,7 +515,6 @@ export function useSync(bookKey?: string) {
     async (bookNotes?: BookNote[], bookId?: string, metaHash?: string, op: SyncOp = 'both') => {
       if (!lastSyncedAtInited) return;
       if (!isSyncCategoryEnabled('note')) return;
-      if (bookId && (!hasResolvedBookRemote(bookId) || !isBookRoomHash(bookId))) return;
       let pushed: boolean | undefined;
       if ((op === 'push' || op === 'both') && bookNotes?.length) {
         pushed = await pushChangesRef.current({ notes: bookNotes });

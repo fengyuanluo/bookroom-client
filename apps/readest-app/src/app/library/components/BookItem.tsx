@@ -19,9 +19,6 @@ import { useResponsiveSize } from '@/hooks/useResponsiveSize';
 import { LibraryCoverFitType, LibraryViewModeType } from '@/types/settings';
 import { navigateToLogin } from '@/utils/nav';
 import { syncsBookToBookRoom } from '@/services/sync/cloudSyncProvider';
-import { hasServerBookCover } from '@/services/bookroom/api';
-import { getBookAggregatedWork, isExternalSearchBook } from '@/services/search/types';
-import { computeUniqueProviderCount } from '@/services/search/workGrouping';
 import { formatAuthors, formatDescription, formatSeries } from '@/utils/book';
 import { INDETERMINATE_PROGRESS } from '@/utils/transfer';
 import { getBookTags } from '../utils/libraryUtils';
@@ -83,12 +80,11 @@ const BookTransferOverlay: React.FC<{
 
 const BookTransferActionButton: React.FC<{
   book: Book;
-  isExternal: boolean;
   explicitProgress?: number | null;
   iconSize15: number;
   handleBookUpload: (book: Book) => void;
   handleBookDownload: (book: Book, options?: { redownload?: boolean; queued?: boolean }) => void;
-}> = ({ book, isExternal, explicitProgress, iconSize15, handleBookUpload, handleBookDownload }) => {
+}> = ({ book, explicitProgress, iconSize15, handleBookUpload, handleBookDownload }) => {
   const _ = useTranslation();
   const router = useRouter();
   const { user } = useAuth();
@@ -97,7 +93,6 @@ const BookTransferActionButton: React.FC<{
   const transferProgress = explicitProgress !== undefined ? explicitProgress : subscribed;
   if (transferProgress !== null) return null;
   if (
-    isExternal ||
     !(
       (!book.uploadedAt && syncsBookToBookRoom(settings, book)) ||
       (book.uploadedAt && !book.downloadedAt)
@@ -177,35 +172,6 @@ const BookItem: React.FC<BookItemProps> = memo(
     // Synced rows may carry untrimmed or duplicate tags; show each tag once.
     const tags = getBookTags(book);
 
-    const isExternal = isExternalSearchBook(book);
-    const searchWork = getBookAggregatedWork(book);
-    const hasRealCoverImage =
-      !settings.libraryHideCovers &&
-      (Boolean(book.metadata?.coverImageUrl || book.coverImageUrl || hasServerBookCover(book)) ||
-        (!isExternal && Boolean(book.coverHash)));
-    const uniqueProviderCount = searchWork
-      ? (searchWork.uniqueProviderCount ?? computeUniqueProviderCount(searchWork.candidates))
-      : 0;
-    const searchCountBadge = searchWork
-      ? uniqueProviderCount > 1
-        ? _('{{count}} sources', { count: uniqueProviderCount })
-        : uniqueProviderCount === 1 && searchWork.sourceCount > 1
-          ? _('{{count}} formats', {
-              count:
-                searchWork.formats.length > 1 ? searchWork.formats.length : searchWork.sourceCount,
-            })
-          : null
-      : null;
-    const searchBadgeLabel = searchWork
-      ? searchWork.inPrimaryLibrary
-        ? _('In Library')
-        : hasRealCoverImage
-          ? searchCountBadge
-            ? `${book.format} · ${searchCountBadge}`
-            : book.format
-          : searchCountBadge
-      : null;
-
     return (
       <div
         role='none'
@@ -247,15 +213,10 @@ const BookItem: React.FC<BookItemProps> = memo(
               #{seriesIndex}
             </span>
           )}
-          {searchBadgeLabel && (
-            <span className='eink-bordered bg-base-100/90 text-base-content absolute right-1.5 top-1.5 max-w-[calc(100%-12px)] truncate rounded-sm px-1.5 py-0.5 text-[10px] font-medium leading-none shadow-sm'>
-              {searchBadgeLabel}
-            </span>
-          )}
-          {bookSelected && !isExternal && (
+          {bookSelected && (
             <div className='absolute inset-0 bg-black opacity-30 transition-opacity duration-300'></div>
           )}
-          {isSelectMode && !isExternal && (
+          {isSelectMode && (
             <div className='absolute bottom-1 right-1'>
               {bookSelected ? (
                 <MdCheckCircle className='fill-blue-500' />
@@ -369,7 +330,6 @@ const BookItem: React.FC<BookItemProps> = memo(
                 )}
                 <BookTransferActionButton
                   book={book}
-                  isExternal={isExternal}
                   explicitProgress={transferProgress}
                   iconSize15={iconSize15}
                   handleBookUpload={handleBookUpload}

@@ -36,7 +36,6 @@ import { nextThemeMode } from '@/utils/ambientLight';
 import MenuItem from '@/components/MenuItem';
 import Menu from '@/components/Menu';
 import { type AppLockDialogMode, useAppLockStore } from '@/store/appLockStore';
-import { getRemoteDisplay } from '../utils/remoteDisplay';
 
 interface SettingsMenuProps {
   onPullLibrary: (fullRefresh?: boolean, verbose?: boolean) => void;
@@ -54,9 +53,7 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({
   const { envConfig, appService } = useEnv();
   const { user, logout } = useAuth();
   const { themeMode, setThemeMode } = useThemeStore();
-  const { settings, setSettingsDialogOpen, setRequestedPanel, setActiveSettingsItemId } =
-    useSettingsStore();
-  const { label: currentRemoteLabel, Icon: RemoteIcon } = getRemoteDisplay(settings, _);
+  const { settings, setSettingsDialogOpen } = useSettingsStore();
   const [isAlwaysOnTop, setIsAlwaysOnTop] = useState(settings.alwaysOnTop);
   const [isOpenLastBooks, setIsOpenLastBooks] = useState(settings.openLastBooks);
   const [isAutoImportBooksOnOpen, setIsAutoImportBooksOnOpen] = useState(
@@ -228,13 +225,6 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({
     setSettingsDialogOpen(true);
   };
 
-  const handleOpenLibrarySource = () => {
-    setIsDropdownOpen?.(false);
-    setRequestedPanel?.('Integrations');
-    setActiveSettingsItemId?.('settings.integrations.librarySource');
-    setSettingsDialogOpen(true);
-  };
-
   const handleSetSavedBookCoverForLockScreen = async () => {
     if (!(await requestStoragePermission())) return;
 
@@ -381,12 +371,6 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({
               : ''
         }
         onClick={openTransferQueue}
-      />
-      <MenuItem
-        label={_('Current Remote')}
-        description={currentRemoteLabel}
-        Icon={RemoteIcon}
-        onClick={handleOpenLibrarySource}
       />
       {isTauriAppPlatform() && (
         <MenuItem

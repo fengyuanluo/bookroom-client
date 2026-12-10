@@ -19,8 +19,6 @@ import {
   writeVocabularyFile,
 } from '@/services/vocabulary/persistence';
 import { useVocabularyStore } from '@/store/vocabularyStore';
-import { useSettingsStore } from '@/store/settingsStore';
-import { importRemote } from '@/services/remote';
 
 /** Book file extensions for identifying book files in backup directories. */
 const BOOK_EXTS = new Set(Object.values(EXTS));
@@ -175,13 +173,6 @@ export function sanitizeSettingsForBackup(
       clone.opdsCatalogs = clone.opdsCatalogs.map((catalog) => {
         // eslint-disable-next-line @typescript-eslint/no-unused-vars
         const { username: _username, password: _password, ...rest } = catalog;
-        return rest;
-      });
-    }
-    if (Array.isArray(clone.searchSources)) {
-      clone.searchSources = clone.searchSources.map((source) => {
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        const { username: _username, password: _password, ...rest } = source;
         return rest;
       });
     }
@@ -704,17 +695,11 @@ async function restoreLibraryEntries(
     await appService.writeFile(filename, 'Books', json);
   }
 
-  const defaultOrphanRemote = importRemote(useSettingsStore.getState().settings);
   for (const bookEntry of orphanImports) {
     tick(bookEntry.filename);
     try {
       const filePath = await appService.resolveFilePath(bookEntry.filename, 'Books');
-      const orphanHash = bookEntry.filename.split('/')[0] ?? '';
-      const existingOrphan = currentBooksMap.get(orphanHash);
-      const imported = await appService.importBook(filePath, currentBooks, {
-        overwrite: true,
-        remote: existingOrphan?.remote ?? defaultOrphanRemote,
-      });
+      const imported = await appService.importBook(filePath, currentBooks, { overwrite: true });
       if (imported) {
         currentBooksMap.set(imported.hash, imported);
         booksAdded++;

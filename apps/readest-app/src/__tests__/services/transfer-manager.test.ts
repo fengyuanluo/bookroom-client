@@ -851,38 +851,6 @@ describe('TransferManager', () => {
       expect(useTransferStore.getState().transfers[id]?.status).toBe('completed');
     });
 
-    test('a file-backend miss for a backend-owned book never falls back to BookRoom', async () => {
-      const book = makeBook({ uploadedAt: 1000, remote: 's3' });
-      const appService = makeAppService();
-      const updateBook = vi.fn();
-      useSettingsStore.setState({
-        settings: {
-          version: 1,
-          readestCloud: { enabled: true },
-          s3: { enabled: true },
-        } as SystemSettings,
-      });
-      vi.mocked(runFileBookDownload).mockResolvedValue(false);
-      await transferManager.initialize(
-        appService as never,
-        () => [book],
-        updateBook,
-        translationFn,
-      );
-
-      const id = transferManager.queueDownload(book)!;
-      await vi.advanceTimersByTimeAsync(500);
-
-      expect(runFileBookDownload).toHaveBeenCalled();
-      // The book's remote is S3; Readest Cloud does not hold it.
-      expect(appService['downloadBook']).not.toHaveBeenCalled();
-      expect(updateBook).not.toHaveBeenCalled();
-      expect(book.downloadedAt).toBeFalsy();
-      const transfer = useTransferStore.getState().transfers[id]!;
-      expect(transfer.status).not.toBe('completed');
-      expect(transfer.retryCount).toBeGreaterThan(0);
-    });
-
     test('provider-owned file activity persists without occupying queue slots or being retried', async () => {
       const book = makeBook();
       const appService = makeAppService();

@@ -13,8 +13,6 @@ import {
   getCachedServerBookCoverUrl,
   hasServerBookCover,
 } from '@/services/bookroom/api';
-import { fetchExternalBookCoverUrl } from '@/services/bookroom/externalClient';
-import { getBookExternalCoverRef, isExternalSearchBook } from '@/services/search/types';
 import { observeCoverForThumbnail } from '@/services/coverThumbnailService';
 import { useDefaultBookshelfCovers } from '@/hooks/useDefaultBookshelfCovers';
 import { useLibraryStore } from '@/store/libraryStore';
@@ -53,16 +51,14 @@ const BookCover: React.FC<BookCoverProps> = memo<BookCoverProps>(
     const [imageError, setImageError] = useState(false);
     const [failedThumbnailUrl, setFailedThumbnailUrl] = useState<string | null>(null);
     const thumbnail = useLibraryStore((state) => state.coverThumbnails.get(book.hash));
-    const isExternal = isExternalSearchBook(book);
     const matchingThumbnail =
-      !isExternal && thumbnail?.coverHash === (book.coverHash ?? null) ? thumbnail.url : null;
+      thumbnail?.coverHash === (book.coverHash ?? null) ? thumbnail.url : null;
     const usableThumbnail = matchingThumbnail === failedThumbnailUrl ? null : matchingThumbnail;
     const metadataCoverImageUrl = book.metadata?.coverImageUrl || null;
     const shelfHideCovers = useContext(HideBookCoversContext);
     const defaultShelfCovers = useDefaultBookshelfCovers();
     const hideCovers = shelfHideCovers ?? defaultShelfCovers.hideCovers;
     const sourceId = getBookRuntimeSourceId(book);
-    const externalCoverRef = getBookExternalCoverRef(book);
     const needsServerCover =
       !hideCovers &&
       !metadataCoverImageUrl &&
@@ -96,17 +92,11 @@ const BookCover: React.FC<BookCoverProps> = memo<BookCoverProps>(
       }
       const controller = new AbortController();
       let cancelled = false;
-      const promise = externalCoverRef
-        ? fetchExternalBookCoverUrl(externalCoverRef.source, externalCoverRef.bookId, {
-            cacheKeyId: book.hash,
-            coverPath: externalCoverRef.coverPath,
-            signal: controller.signal,
-          })
-        : fetchServerBookCoverUrl(book.hash, sourceId, controller.signal, {
-            coverHash: book.coverHash ?? null,
-            width: DEFAULT_THUMBNAIL_COVER_WIDTH,
-            priority: isPreview ? 'low' : 'high',
-          });
+      const promise = fetchServerBookCoverUrl(book.hash, sourceId, controller.signal, {
+        coverHash: book.coverHash ?? null,
+        width: DEFAULT_THUMBNAIL_COVER_WIDTH,
+        priority: isPreview ? 'low' : 'high',
+      });
       void promise.then((url) => {
         if (!cancelled && !controller.signal.aborted) setServerCoverUrl(url);
       });
@@ -114,7 +104,7 @@ const BookCover: React.FC<BookCoverProps> = memo<BookCoverProps>(
         cancelled = true;
         controller.abort();
       };
-    }, [needsServerCover, book.hash, book.coverHash, sourceId, externalCoverRef, isPreview]);
+    }, [needsServerCover, book.hash, book.coverHash, sourceId, isPreview]);
     const coverImageUrl =
       metadataCoverImageUrl || usableThumbnail || book.coverImageUrl || serverCoverUrl || null;
     const displayCoverUrl = hideCovers ? null : coverImageUrl;
@@ -341,10 +331,7 @@ const BookCover: React.FC<BookCoverProps> = memo<BookCoverProps>(
   (prevProps, nextProps) => {
     return (
       prevProps.book.hash === nextProps.book.hash &&
-      prevProps.book.remote === nextProps.book.remote &&
       getBookRuntimeSourceId(prevProps.book) === getBookRuntimeSourceId(nextProps.book) &&
-      getBookExternalCoverRef(prevProps.book)?.coverPath ===
-        getBookExternalCoverRef(nextProps.book)?.coverPath &&
       hasServerBookCover(prevProps.book) === hasServerBookCover(nextProps.book) &&
       prevProps.book.coverHash === nextProps.book.coverHash &&
       prevProps.book.deletedAt === nextProps.book.deletedAt &&

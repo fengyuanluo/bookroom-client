@@ -144,16 +144,7 @@ afterEach(() => {
 });
 
 describe('provider gating of book uploads', () => {
-  test('queueUpload returns null for a book owned by another remote', async () => {
-    webdavSelected();
-    await initManager();
-
-    const id = transferManager.queueUpload(makeBook({ remote: 'webdav' }));
-    expect(id).toBeNull();
-    expect(Object.keys(useTransferStore.getState().transfers)).toHaveLength(0);
-  });
-
-  test('queueUpload works for a BookRoom book while a backend is also enabled', async () => {
+  test('queueUpload works for a book while a file backend is also enabled', async () => {
     webdavSelected();
     await initManager();
 
@@ -161,15 +152,15 @@ describe('provider gating of book uploads', () => {
     expect(id).toBeTruthy();
   });
 
-  test('queueBatchUploads drops books from other remotes', async () => {
+  test('queueBatchUploads enqueues books when BookRoom sync is enabled', async () => {
     webdavSelected();
     await initManager();
 
     const ids = transferManager.queueBatchUploads([
-      makeBook({ remote: 'webdav' }),
+      makeBook({ hash: 'hash1' }),
       makeBook({ hash: 'hash2' }),
     ]);
-    expect(ids).toHaveLength(1);
+    expect(ids).toHaveLength(2);
   });
 
   test('downloads and replica transfers are never gated', async () => {
@@ -278,8 +269,8 @@ describe('settings-loaded barrier', () => {
 });
 
 describe('policy cancellation on restore/reconcile', () => {
-  test('pre-switch pending book uploads are policy-cancelled on restore; downloads and replicas survive', async () => {
-    webdavSelected();
+  test('disabled-cloud pending book uploads are policy-cancelled on restore; downloads and replicas survive', async () => {
+    settingsLoaded({ readestCloud: { enabled: false }, webdav: { enabled: true } as never });
     const persisted = {
       transfers: {
         up1: makeTransferItem({ id: 'up1' }),
@@ -307,22 +298,6 @@ describe('policy cancellation on restore/reconcile', () => {
     expect(transfers['up1']?.cancelReason).toBe('policy');
     expect(transfers['down1']?.status).toBe('pending');
     expect(transfers['rep1']?.status).toBe('pending');
-  });
-
-  test('a book reassigned to another remote policy-cancels its pending upload', async () => {
-    const library = [makeBook()];
-    await initManager(makeAppService(), library);
-    useTransferStore.getState().pauseQueue();
-    const id = transferManager.queueUpload(library[0]!)!;
-
-    // The book now belongs to WebDAV, so BookRoom must not store its file.
-    library[0]!.remote = 'webdav';
-    settingsLoaded();
-    await flushAsync();
-
-    const transfer = useTransferStore.getState().transfers[id];
-    expect(transfer?.status).toBe('cancelled');
-    expect(transfer?.cancelReason).toBe('policy');
   });
 
   test('policy-cancelled rows from a previous session are pruned on restore', async () => {
@@ -568,14 +543,7 @@ describe('quota failure handling', () => {
   });
 });
 
-describe('multi-remote gating, batch enqueue, and account cleanup (FN-P1-2, FN-P1-3, PERF-P1-2)', () => {
-  test('queueDelete refuses non-BookRoom books', async () => {
-    await initManager();
-    const localBook = makeBook({ hash: 'local-del', remote: 'local' });
-    expect(transferManager.queueDelete(localBook)).toBeNull();
-    expect(Object.keys(useTransferStore.getState().transfers)).toHaveLength(0);
-  });
-
+describe('batch enqueue and account cleanup (FN-P1-2, FN-P1-3, PERF-P1-2)', () => {
   test('queueBatchUploads adds all books and persists once instead of O(N) writes', async () => {
     const books = Array.from({ length: 25 }, (_, i) =>
       makeBook({ hash: `batch-${i}`, title: `Book ${i}` }),

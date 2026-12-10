@@ -424,7 +424,6 @@ describe('Background lazy sync (SWR, slow 5x800ms batches, non-blocking UI, canc
       makeBook('keep-1', { title: 'Old Title', updatedAt: 1000 }),
       makeBook('local-del', { updatedAt: 2000, deletedAt: 5000 }),
       makeBook('srv-del', { updatedAt: 3000, deletedAt: null }),
-      makeBook('local-only', { remote: 'local', title: 'Local Copy', updatedAt: 1000 }),
     ];
 
     const incoming: Book[] = [
@@ -435,8 +434,6 @@ describe('Background lazy sync (SWR, slow 5x800ms batches, non-blocking UI, canc
       makeBook('local-del', { title: 'Stale Cloud', updatedAt: 3000, deletedAt: null }),
       // Newer server tombstone cleanly deletes srv-del
       makeBook('srv-del', { updatedAt: 6000, deletedAt: 6000 }),
-      // Must NOT hijack remote='local'
-      makeBook('local-only', { title: 'Cloud Hijack', updatedAt: 9000 }),
       // New cloud book
       makeBook('brand-new', { title: 'Brand New', updatedAt: 4000 }),
     ];
@@ -448,15 +445,13 @@ describe('Background lazy sync (SWR, slow 5x800ms batches, non-blocking UI, canc
       'keep-1',
       'local-del',
       'srv-del',
-      'local-only',
       'brand-new',
     ]);
-    expect(pass2.merged).toHaveLength(5);
-    expect(new Set(pass2.merged.map((b) => b.hash)).size).toBe(5);
+    expect(pass2.merged).toHaveLength(4);
+    expect(new Set(pass2.merged.map((b) => b.hash)).size).toBe(4);
     expect(pass1.merged.find((b) => b.hash === 'keep-1')?.title).toBe('Newest');
     expect(pass1.merged.find((b) => b.hash === 'local-del')?.deletedAt).toBe(5000);
     expect(pass1.merged.find((b) => b.hash === 'srv-del')?.deletedAt).toBe(6000);
-    expect(pass1.merged.find((b) => b.hash === 'local-only')?.title).toBe('Local Copy');
   });
 
   it('fetchWithTimeout propagates external AbortSignal immediately', async () => {

@@ -100,7 +100,6 @@ const EXPORTED_ALIASES = [
 function main() {
   const opts = parseArgs(process.argv.slice(2));
   const srvSpec = resolveSpec(opts.srv, 'BOOKROOM_SRV_OPENAPI', [
-    path.join(repoRoot, '../w0-srv/api/openapi.yaml'),
     path.join(repoRoot, '../BookRoom/api/openapi.yaml'),
   ]);
 

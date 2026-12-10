@@ -153,6 +153,8 @@ export const DEFAULT_PAGEBOUND_SETTINGS = {
 } as PageboundSettings;
 
 export const NOTION_API_BASE_URL = 'https://api.notion.com/v1';
+export const READEST_WEB_BASE_URL =
+  process.env['NEXT_PUBLIC_APP_ORIGIN'] || 'https://br.599520.xyz';
 export const NOTION_API_VERSION = '2026-03-11';
 
 export const DEFAULT_NOTION_SETTINGS = {

@@ -1,17 +1,18 @@
 import clsx from 'clsx';
+import Link from 'next/link';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { FaChevronDown, FaSearch } from 'react-icons/fa';
 import { MdClose, MdHistory, MdManageSearch } from 'react-icons/md';
 import { PiDotsThreeCircle } from 'react-icons/pi';
 import { MdOutlineMenu } from 'react-icons/md';
 import { IoMdCloseCircle } from 'react-icons/io';
+import { RiCompass3Line } from 'react-icons/ri';
 
 import { useEnv } from '@/context/EnvContext';
 import { useThemeStore } from '@/store/themeStore';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { LibrarySearchConfig, LibrarySearchTarget } from '@/types/book';
 import { useLibraryStore } from '@/store/libraryStore';
-import { useSettingsStore } from '@/store/settingsStore';
 import { useTrafficLight } from '@/hooks/useTrafficLight';
 import { useResponsiveSize } from '@/hooks/useResponsiveSize';
 import useShortcuts from '@/hooks/useShortcuts';
@@ -19,7 +20,6 @@ import WindowButtons from '@/components/WindowButtons';
 import Dropdown from '@/components/Dropdown';
 import BoxedList from '@/components/settings/primitives/BoxedList';
 import SettingLabel from '@/components/settings/primitives/SettingLabel';
-import { getRemoteDisplay } from '../utils/remoteDisplay';
 import {
   addLibrarySearchHistory,
   clearLibrarySearchHistory,
@@ -67,16 +67,6 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
   const { appService } = useEnv();
   const { systemUIVisible, statusBarHeight } = useThemeStore();
   const { currentBookshelf } = useLibraryStore();
-  const settings = useSettingsStore((state) => state.settings);
-
-  const { label: currentRemoteLabel, Icon: RemoteIcon } = getRemoteDisplay(settings, _);
-
-  const handleOpenLibrarySource = () => {
-    const store = useSettingsStore.getState();
-    store.setRequestedPanel('Integrations');
-    store.setActiveSettingsItemId('settings.integrations.librarySource');
-    store.setSettingsDialogOpen(true);
-  };
 
   const headerRef = useRef<HTMLDivElement>(null);
   const { isTrafficLightVisible } = useTrafficLight(headerRef);
@@ -398,21 +388,20 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
           </div>
         ) : (
           <div className='flex h-full shrink-0 items-center gap-x-2 sm:gap-x-3'>
-            <button
-              type='button'
-              onClick={handleOpenLibrarySource}
-              aria-label={_('Current Remote: {{remote}}', { remote: currentRemoteLabel })}
-              title={_('Current Remote: {{remote}}', { remote: currentRemoteLabel })}
+            <Link
+              href='/discover'
+              aria-label={_('发现')}
+              title={_('发现')}
               className={clsx(
                 'exclude-title-bar-mousedown eink-bordered border-base-300 bg-base-200/70 hover:bg-base-300/80',
-                'text-base-content/80 hover:text-base-content hidden h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border text-xs font-medium sm:inline-flex sm:px-2.5',
+                'text-base-content/80 hover:text-base-content inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border px-2.5 text-xs font-medium',
                 'transition-colors duration-200 active:scale-[0.98]',
                 'focus-visible:ring-base-content/25 focus-visible:outline-hidden focus-visible:ring-2',
               )}
             >
-              <RemoteIcon aria-hidden='true' className='h-3.5 w-3.5 shrink-0' />
-              <span className='max-w-28 truncate md:max-w-36'>{currentRemoteLabel}</span>
-            </button>
+              <RiCompass3Line aria-hidden='true' className='h-3.5 w-3.5 shrink-0' />
+              <span className='hidden sm:inline'>{_('发现')}</span>
+            </Link>
             <Dropdown
               label={_('View Menu')}
               className='exclude-title-bar-mousedown dropdown-bottom dropdown-end'

@@ -4,10 +4,8 @@ import { useSettingsStore } from '@/store/settingsStore';
 import { useReaderStore } from '@/store/readerStore';
 import { useBookProgress } from '@/store/readerProgressStore';
 import { useBookDataStore } from '@/store/bookDataStore';
-import { useLibraryStore } from '@/store/libraryStore';
 import { useTranslation } from '@/hooks/useTranslation';
 import { recordFlow } from '@/services/sync/dataFlow/log';
-import { isBookRoomHash, isOnBookRoom, progressSyncOf } from '@/services/remote';
 import { KOSyncClient, KoSyncProgress } from '@/services/sync/KOSyncClient';
 import { Book, BookProgress, FIXED_LAYOUT_FORMATS } from '@/types/book';
 import type { KOSyncSettings, SystemSettings } from '@/types/settings';
@@ -103,29 +101,8 @@ export const useKOSync = (bookKey: string, provider: KosyncProgressProvider = ko
   const getView = useReaderStore((s) => s.getView);
   const getBookData = useBookDataStore((s) => s.getBookData);
   const book = useBookDataStore((s) => s.getBookData(bookKey)?.book);
-  const libraryRemote = useLibraryStore((s) =>
-    book?.hash ? s.getBookByHash?.(book.hash)?.remote : undefined,
-  );
   const getConfig = useBookDataStore((s) => s.getConfig);
   const setConfig = useBookDataStore((s) => s.setConfig);
-
-  // A book syncs progress only through the service its OPDS catalog names
-  // (ADR 0010); every other book leaves this provider idle.
-  // CLI-SYNC-001: If either the reader snapshot or authoritative libraryStore
-  // marks the book as `remote === 'bookroom'`, KOSync MUST stay idle so BookRoom
-  // `/api/sync` and client-side OPDS+KOSync never claim the same book.
-  const selectConfig = (s: SystemSettings): KosyncEngineConfig | null => {
-    const current = getBookData(bookKey)?.book;
-    if (!current) return null;
-    if (isOnBookRoom(current) || isBookRoomHash(current.hash)) {
-      return null;
-    }
-    const libraryBook = useLibraryStore.getState().getBookByHash?.(current.hash);
-    if (libraryBook && !libraryBook.deletedAt && isOnBookRoom(libraryBook)) {
-      return null;
-    }
-    return progressSyncOf(s, current) === provider.name ? provider.selectConfig(s) : null;
-  };
 
   const [kosyncClient, setKOSyncClient] = useState<ProgressSyncClient | null>(null);
   const [syncState, setSyncState] = useState<SyncState>('idle');
@@ -157,7 +134,7 @@ export const useKOSync = (bookKey: string, provider: KosyncProgressProvider = ko
   // pull-on-open effect below. Reads from readerProgressStore.
   const progress = useBookProgress(bookKey);
 
-  const checksumMethod = selectConfig(settings)?.checksumMethod;
+  const checksumMethod = provider.selectConfig(settings)?.checksumMethod;
   const checksumGeneration = useRef(0);
   const pendingPut = useRef<Promise<unknown>>(Promise.resolve());
   const pendingResumePush = useRef<Promise<unknown>>(Promise.resolve());
@@ -171,7 +148,7 @@ export const useKOSync = (bookKey: string, provider: KosyncProgressProvider = ko
   const previousDocumentDigest = useRef(documentDigest);
 
   useEffect(() => {
-    const config = selectConfig(settings);
+    const config = provider.selectConfig(settings);
     if (!config || (provider.createClient && !appService)) {
       setKOSyncClient(null);
       return;
@@ -181,7 +158,7 @@ export const useKOSync = (bookKey: string, provider: KosyncProgressProvider = ko
       : new KOSyncClient({ ...config });
     setKOSyncClient(client);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settings, provider, checksumMethod, !!appService, book?.remote, libraryRemote]);
+  }, [settings, provider, checksumMethod, !!appService]);
 
   useEffect(() => {
     if (previousDocumentDigest.current === documentDigest) return;
@@ -340,7 +317,7 @@ export const useKOSync = (bookKey: string, provider: KosyncProgressProvider = ko
     // position; only treat a sizeable jump (≥1%) as a conflict so we don't
     // prompt on the sub-page drift between a push and the next pull.
     const isSameDevice =
-      !!remote.device_id && remote.device_id === selectConfig(settings)?.deviceId;
+      !!remote.device_id && remote.device_id === provider.selectConfig(settings)?.deviceId;
     const conflictProgressDiffThreshold = isSameDevice ? 0.01 : 0.0001;
     // The remote progress as a percentage to compare against the local one;
     // refined to a locally-resolved fraction for reflowable books below.
@@ -476,7 +453,7 @@ export const useKOSync = (bookKey: string, provider: KosyncProgressProvider = ko
       debounce(async () => {
         if (!bookKey || !appService || !kosyncClient || !hasPulledOnce.current) return;
         const { settings } = useSettingsStore.getState();
-        const config = selectConfig(settings);
+        const config = provider.selectConfig(settings);
         if (
           !config ||
           config.checksumMethod !== checksumMethod ||
@@ -535,7 +512,7 @@ export const useKOSync = (bookKey: string, provider: KosyncProgressProvider = ko
       const bookDoc = bookData?.bookDoc;
       if (!book || !bookDoc) return;
 
-      const config = selectConfig(settings);
+      const config = provider.selectConfig(settings);
       if (!config?.enabled) return;
       const { strategy } = config;
       const generation = checksumGeneration.current;
@@ -692,7 +669,7 @@ export const useKOSync = (bookKey: string, provider: KosyncProgressProvider = ko
       // Skip auto-pushes while previewing a deep-link target. Manual pushes
       // via the 'push-kosync' event are still respected (explicit user intent).
       if (useReaderStore.getState().getViewState(bookKey)?.previewMode) return;
-      const config = selectConfig(settings);
+      const config = provider.selectConfig(settings);
       // Auto Sync off (#6029): the server only hears from us when the user
       // asks, via 'push-kosync'. Pulls below stay automatic.
       if (config?.enabled && config.strategy !== 'receive' && config.autoSync !== false) {
@@ -712,7 +689,7 @@ export const useKOSync = (bookKey: string, provider: KosyncProgressProvider = ko
     } else {
       // Nothing is ever pending in manual mode, so this pair would be the one
       // automatic push that still got through — schedule then flush.
-      if (selectConfig(useSettingsStore.getState().settings)?.autoSync === false) return;
+      if (provider.selectConfig(useSettingsStore.getState().settings)?.autoSync === false) return;
       pushProgress();
       pushProgress.flush();
     }

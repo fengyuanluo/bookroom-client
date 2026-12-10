@@ -1,7 +1,6 @@
 import type { Book } from '@/types/book';
 import type { SystemSettings } from '@/types/settings';
 import type { FileSyncBackendKind } from '@/services/sync/file/providerRegistry';
-import { bookRemote, isOnBookRoom } from '@/services/remote';
 
 /**
  * The cloud sync provider kind for library data (book files, book rows,
@@ -88,6 +87,11 @@ export const getActiveFileSyncBackends = (
 export const isReadestCloudEnabled = (settings: SystemSettings | null | undefined): boolean =>
   settings?.readestCloud?.enabled ?? true;
 
+/** Whether BookRoom cloud storage is active on this device. */
+export const isReadestCloudStorageActive = (
+  settings: SystemSettings | null | undefined,
+): boolean => isReadestCloudEnabled(settings);
+
 /** Every provider syncing the library on this device, Readest Cloud first. */
 export const getCloudSyncProviders = (
   settings: SystemSettings | null | undefined,
@@ -120,24 +124,21 @@ export const resolveCloudSyncGate = (
  */
 export const resolveBookSyncGate = (
   settings: SystemSettings | null | undefined,
-  book: Pick<Book, 'remote'>,
-): CloudSyncGate => ({
-  readest: isReadestCloudEnabled(settings) && isOnBookRoom(book),
-  backends: getActiveFileSyncBackends(settings).filter((kind) => kind === bookRemote(book)),
-});
+  _book?: Pick<Book, 'remote'>,
+): CloudSyncGate => resolveCloudSyncGate(settings);
 
 /** Whether BookRoom storage and rows carry this book. */
 export const syncsBookToBookRoom = (
   settings: SystemSettings | null | undefined,
-  book: Pick<Book, 'remote'>,
-): boolean => resolveBookSyncGate(settings, book).readest;
+  _book?: Pick<Book, 'remote'>,
+): boolean => isReadestCloudEnabled(settings);
 
-/** Whether the remote this book belongs to can hold its file right now. */
+/** Whether any configured sync target can hold this book's file right now. */
 export const hasBookSyncTarget = (
   settings: SystemSettings | null | undefined,
-  book: Pick<Book, 'remote'>,
+  _book?: Pick<Book, 'remote'>,
 ): boolean => {
-  const gate = resolveBookSyncGate(settings, book);
+  const gate = resolveCloudSyncGate(settings);
   return gate.readest || gate.backends.length > 0;
 };
 

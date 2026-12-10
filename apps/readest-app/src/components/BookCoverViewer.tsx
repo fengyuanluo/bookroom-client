@@ -8,8 +8,6 @@ import {
   getCachedServerBookCoverUrl,
   hasServerBookCover,
 } from '@/services/bookroom/api';
-import { fetchExternalBookCoverUrl } from '@/services/bookroom/externalClient';
-import { getBookExternalCoverRef } from '@/services/search/types';
 import { useThemeStore } from '@/store/themeStore';
 import { useDefaultBookshelfCovers } from '@/hooks/useDefaultBookshelfCovers';
 import ImageViewer from '@/app/reader/components/ImageViewer';
@@ -49,17 +47,11 @@ export const useBookCoverViewer = (book: Book) => {
       const sourceId = getBookRuntimeSourceId(book);
       coverUrl = getCachedServerBookCoverUrl(book.hash, sourceId, book.coverHash ?? undefined, 0);
       if (!coverUrl) {
-        const externalRef = getBookExternalCoverRef(book);
-        coverUrl = externalRef
-          ? await fetchExternalBookCoverUrl(externalRef.source, externalRef.bookId, {
-              cacheKeyId: book.hash,
-              coverPath: externalRef.coverPath,
-            })
-          : await fetchServerBookCoverUrl(book.hash, sourceId, undefined, {
-              coverHash: book.coverHash ?? null,
-              width: 0,
-              priority: 'high',
-            });
+        coverUrl = await fetchServerBookCoverUrl(book.hash, sourceId, undefined, {
+          coverHash: book.coverHash ?? null,
+          width: 0,
+          priority: 'high',
+        });
       }
     }
     if (!coverUrl) return;

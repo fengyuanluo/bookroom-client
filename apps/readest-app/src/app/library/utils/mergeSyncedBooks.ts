@@ -1,5 +1,4 @@
 import type { Book } from '@/types/book';
-import { bookRemote, isOnBookRoom } from '@/services/remote';
 import {
   needsCoverRefresh,
   pickFresherCover,
@@ -19,7 +18,6 @@ const SWR_SNAPSHOT_MAX_BOOKS = 400;
  */
 export function isUntouchedBookRoomPlaceholder(book: Book): boolean {
   return (
-    isOnBookRoom(book) &&
     !!book.syncedAt &&
     !book.downloadedAt &&
     !book.filePath &&
@@ -157,11 +155,6 @@ export function mergeSyncedBooksBatch(
   const syncedByHash = new Map<string, Book>();
   for (const raw of incomingBooks) {
     if (!raw?.hash) continue;
-    const existingOwner = existingByHash.has(raw.hash)
-      ? bookRemote(existingByHash.get(raw.hash)!)
-      : null;
-    // A book owned by another remote (including 'local') stays there (ADR 0010).
-    if (existingOwner && existingOwner !== 'bookroom') continue;
 
     const prev = syncedByHash.get(raw.hash);
     if (!prev || effectiveBookClock(raw) >= effectiveBookClock(prev)) {

@@ -20,13 +20,11 @@ import {
   type BookRoomUser,
 } from '@/services/bookroom/session';
 import { clearServerBookCoverCache } from '@/services/bookroom/api';
-import { clearAllSearchSourceSessions } from '@/services/bookroom/externalSession';
 import { cryptoSession } from '@/libs/crypto/session';
 import { replicaSyncClient } from '@/libs/replicaSyncClient';
 import { clearVerificationSample } from '@/services/sync/passphraseGate';
 import { resetReplicaPullSessionState } from '@/hooks/useReplicaPull';
 import { getInitializedAppService } from '@/services/environment';
-import { isOnBookRoom } from '@/services/remote';
 import { transferManager } from '@/services/transferManager';
 import { useLibraryStore } from '@/store/libraryStore';
 import { useSettingsStore } from '@/store/settingsStore';
@@ -39,7 +37,6 @@ import { useSettingsStore } from '@/store/settingsStore';
  */
 export const cleanupBookRoomAccountData = () => {
   clearServerBookCoverCache();
-  clearAllSearchSourceSessions();
   cryptoSession.lock();
   replicaSyncClient.invalidateReplicaKeysCache();
   clearVerificationSample();
@@ -56,19 +53,13 @@ export const cleanupBookRoomAccountData = () => {
       (settings.lastSyncedAtConfigs ?? 0) !== 0 ||
       (settings.lastSyncedAtNotes ?? 0) !== 0 ||
       (settings.lastSyncedAtReplicas && Object.keys(settings.lastSyncedAtReplicas).length > 0);
-    const hasSearchSourceCiphers = settings.searchSources?.some((s) => !!s.lastSeenCipher);
-    if (hasCursors || hasSearchSourceCiphers) {
+    if (hasCursors) {
       const nextSettings = {
         ...settings,
         lastSyncedAtBooks: 0,
         lastSyncedAtConfigs: 0,
         lastSyncedAtNotes: 0,
         lastSyncedAtReplicas: {},
-        ...(hasSearchSourceCiphers && settings.searchSources
-          ? {
-              searchSources: settings.searchSources.map(({ lastSeenCipher: _c, ...rest }) => rest),
-            }
-          : {}),
       };
       settingsStore.setSettings?.(nextSettings);
       if (appService && nextSettings.version) {
@@ -81,8 +72,9 @@ export const cleanupBookRoomAccountData = () => {
 
   const libraryStore = useLibraryStore.getState?.();
   const library = libraryStore?.library;
-  if (library?.some(isOnBookRoom)) {
-    const remaining = library.filter((book) => !isOnBookRoom(book));
+  const isBookRoomSyncedBook = (b: { remote?: string }) => !b.remote || b.remote === 'bookroom';
+  if (library?.some(isBookRoomSyncedBook)) {
+    const remaining = library.filter((book) => !isBookRoomSyncedBook(book));
     libraryStore.setLibrary(remaining);
     if (appService && libraryStore.libraryLoaded) {
       void appService.saveLibraryBooks(remaining).catch((err) => {

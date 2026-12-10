@@ -29,7 +29,6 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { useKeyDownActions } from '@/hooks/useKeyDownActions';
 import { useSettingsStore } from '@/store/settingsStore';
 import { useCustomOPDSStore } from '@/store/customOPDSStore';
-import { useSearchSourceStore } from '@/store/searchSourceStore';
 import { useFileSyncStore } from '@/store/fileSyncStore';
 import { useLocalSendStore } from '@/store/localsendStore';
 import { CatalogManager } from '@/app/opds/components/CatalogManager';
@@ -77,8 +76,6 @@ import type { FileSyncBackendKind } from '@/services/sync/file/providerRegistry'
 import { canBackendRun } from '@/services/sync/file/runLibrarySync';
 import { getConnectorHealth } from '@/services/sync/dataFlow/log';
 import DataFlowPage from './integrations/DataFlowPage';
-import LibrarySourceSection from './integrations/LibrarySourceSection';
-import SearchSourceManager from './integrations/SearchSourceManager';
 import { useFlowConnectors, useFlowState } from './integrations/useFlowConnectors';
 import SubPageHeader from './SubPageHeader';
 import { BoxedList, NavigationRow, SectionTitle, SettingLabel, Tips } from './primitives';
@@ -99,7 +96,6 @@ type SubPage =
   | 'notion'
   | 'obsidian'
   | 'opds'
-  | 'search-sources'
   | 'localsend'
   | 'data-flow'
   | null;
@@ -124,10 +120,6 @@ const IntegrationsPanel: React.FC = () => {
   const { settings, requestedSubPage, setRequestedSubPage } = useSettingsStore();
   const opdsCatalogs = useCustomOPDSStore((s) => s.catalogs);
   const opdsCount = opdsCatalogs.filter((c) => !c.deletedAt).length;
-  const searchSources = useSearchSourceStore((s) => s.sources);
-  const searchSourceCount = (
-    searchSources.length > 0 ? searchSources : (settings.searchSources ?? [])
-  ).filter((s) => !s.deletedAt).length;
   // The device name Nearby BookDrop announces once its service is running,
   // so the integrations row can show it in place of a bare "On".
   const localSendAlias = useLocalSendStore((s) => s.status?.alias);
@@ -173,7 +165,6 @@ const IntegrationsPanel: React.FC = () => {
   // handles backfilling contentId for legacy entries.
   useEffect(() => {
     void useCustomOPDSStore.getState().loadCustomOPDSCatalogs(envConfig);
-    void useSearchSourceStore.getState().loadSearchSources(envConfig);
   }, [envConfig]);
 
   useKeyDownActions({
@@ -209,7 +200,6 @@ const IntegrationsPanel: React.FC = () => {
       requestedSubPage === 'pagebound' ||
       requestedSubPage === 'notion' ||
       requestedSubPage === 'opds' ||
-      requestedSubPage === 'search-sources' ||
       requestedSubPage === 'localsend'
     ) {
       setSubPage(requestedSubPage);
@@ -224,7 +214,6 @@ const IntegrationsPanel: React.FC = () => {
   // SubPageHeader's "Integrations" label lands at the exact same Y position
   // as the list-view's h2 — clicking a row reads as a navigation morph
   // rather than a layout shift.
-  if (subPage === 'search-sources') return <SearchSourceManager onBack={() => setSubPage(null)} />;
   if (subPage === 'kosync')
     return (
       <div className='my-4 w-full'>
@@ -595,14 +584,8 @@ const IntegrationsPanel: React.FC = () => {
     await persistCloudProviderEnabled(envConfig, kind, next);
   };
 
-  const totalOnlineCount =
-    opdsCount + (appService?.isOnlineCatalogsAccessible ? searchSourceCount : 0);
   const opdsStatus =
-    totalOnlineCount > 0
-      ? _('{{count}} catalog', { count: totalOnlineCount })
-      : appService?.isOnlineCatalogsAccessible
-        ? _('BookRoom & OPDS')
-        : _('No catalogs');
+    opdsCount > 0 ? _('{{count}} catalog', { count: opdsCount }) : _('No catalogs');
   // Enabled rows show the announced device name (falling back to the stored
   // custom alias, then a bare "On" until the service reports its alias).
   const localSendName = localSendAlias || getLocalSendAlias();
@@ -644,10 +627,6 @@ const IntegrationsPanel: React.FC = () => {
           {_('Connect BookRoom to external services for sync, highlights, and catalogs.')}
         </p>
       </div>
-
-      {/* Which remote the library shows leads the panel: every source below
-          feeds it (ADR 0010). */}
-      <LibrarySourceSection />
 
       {/* Nearby BookDrop is the one integration that is on by default, and it
           listens on the local network, so it leads the panel (#6360). */}

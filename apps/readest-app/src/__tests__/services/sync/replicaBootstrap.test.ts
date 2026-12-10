@@ -47,10 +47,10 @@ describe('bootstrapReplicaAdapters', () => {
   test('is idempotent: calling twice is a no-op (does not throw)', () => {
     bootstrapReplicaAdapters();
     bootstrapReplicaAdapters();
-    expect(listReplicaAdapters()).toHaveLength(10);
+    expect(listReplicaAdapters()).toHaveLength(9);
   });
 
-  test('registers the current allowlist (dictionary, font, texture, opds_catalog, search_source, custom_translator, translation_prompt, custom_tts, settings)', () => {
+  test('registers the current allowlist (bookshelf, dictionary, font, texture, opds_catalog, custom_translator, translation_prompt, custom_tts, settings)', () => {
     bootstrapReplicaAdapters();
     const kinds = listReplicaAdapters().map((a) => a.kind);
     expect(kinds).toEqual([
@@ -59,7 +59,6 @@ describe('bootstrapReplicaAdapters', () => {
       'font',
       'texture',
       'opds_catalog',
-      'search_source',
       'custom_translator',
       'translation_prompt',
       'custom_tts',

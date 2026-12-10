@@ -11,7 +11,6 @@ import {
   ViewSettings,
 } from './book';
 import { OPDSCatalog } from './opds';
-import { SearchSource } from './searchSource';
 import { WebSource } from './webSource';
 import type { CustomTranslator, TranslationPrompt } from './translation';
 import type { CustomTTSService } from './customTTS';
@@ -635,8 +634,6 @@ export interface SystemSettings {
   /** The card profiles Sync with Anki uses (#7849); Readest's own cards without one. */
   ankiProfiles?: AnkiProfileSettings;
   opdsCatalogs: OPDSCatalog[];
-  /** Configured external BookRoom search sources; synced as `search_source`. */
-  searchSources?: SearchSource[];
   /** Include built-in popular online OPDS catalogs in unified library search (default ON). */
   popularCatalogSearchEnabled?: boolean;
   /** Optional subset of built-in popular OPDS catalog IDs; undefined or empty = all 5 enabled. */

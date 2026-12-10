@@ -32,9 +32,7 @@ import { saveBookMetadataEdit } from '@/services/bookMetadataEdit';
 import { eventDispatcher } from '@/utils/event';
 import { transferManager } from '@/services/transferManager';
 import { purgeCloudBookData } from '@/services/purgeCloudBookData';
-import { catalogOfRemote, getCurrentRemote, isOnBookRoom } from '@/services/remote';
 import { hasBookSyncTarget } from '@/services/sync/cloudSyncProvider';
-import { PRIMARY_SOURCE_ID } from '@/services/bookroom/api';
 import { getSession } from '@/services/bookroom/session';
 import { getFilename, getFolderImportGroupName, joinScannedPath } from '@/utils/path';
 import {
@@ -55,8 +53,6 @@ import { useThemeStore } from '@/store/themeStore';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useLibraryStore } from '@/store/libraryStore';
 import { useSettingsStore } from '@/store/settingsStore';
-import { useSearchSourceStore } from '@/store/searchSourceStore';
-import { isExternalSearchBook } from '@/services/search/types';
 import { useResponsiveSize } from '@/hooks/useResponsiveSize';
 import { useLibraryRefresh } from './hooks/useLibraryRefresh';
 import { useTheme } from '@/hooks/useTheme';
@@ -64,8 +60,6 @@ import { useUICSS } from '@/hooks/useUICSS';
 import { useBooksSync } from './hooks/useBooksSync';
 import { useLibraryFileSync } from './hooks/useLibraryFileSync';
 import { useBookTransferActions } from './hooks/useBookTransferActions';
-import { useCatalogBookActions } from './hooks/useCatalogBookActions';
-import { useOpenBook } from './hooks/useOpenBook';
 import { useAutoImportFolders } from './hooks/useAutoImportFolders';
 import { useBookDataStore } from '@/store/bookDataStore';
 import { useTransferStore } from '@/store/transferStore';
@@ -108,7 +102,6 @@ import { VocabularyDialog } from '@/components/vocabulary/VocabularyDialog';
 import { KeyboardShortcutsHelp } from '@/components/KeyboardShortcutsHelp';
 import LocalSendManager from '@/components/localsend/LocalSendManager';
 import { BookDetailModal } from '@/components/metadata';
-import GroupingModal from './components/GroupingModal';
 import { UpdaterWindow } from '@/components/UpdaterWindow';
 import { CatalogDialog } from './components/OPDSDialog';
 import { MigrateDataWindow } from './components/MigrateDataWindow';
@@ -246,7 +239,6 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
   const settings = useSettingsStore((s) => s.settings);
   const setSettings = useSettingsStore((s) => s.setSettings);
   const saveSettings = useSettingsStore((s) => s.saveSettings);
-  const storeSearchSources = useSearchSourceStore((s) => s.sources);
   const isSettingsDialogOpen = useSettingsStore((s) => s.isSettingsDialogOpen);
   const setSettingsDialogOpen = useSettingsStore((s) => s.setSettingsDialogOpen);
   // Field selector, not `const { isTransferQueueOpen } = useTransferStore()`:
@@ -265,7 +257,6 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
       'font',
       'texture',
       'opds_catalog',
-      'search_source',
       'custom_translator',
       'translation_prompt',
       'custom_tts',
@@ -273,9 +264,6 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
       'bookshelf',
     ],
   });
-  useEffect(() => {
-    void useSearchSourceStore.getState().loadSearchSources(envConfig);
-  }, [envConfig, settings.searchSources]);
   // Hydrate the custom-font store from persisted settings so the Font
   // panel sees imported fonts even when opened straight from the
   // library — the replica pull above is auth-gated and the reader's
@@ -682,15 +670,8 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     setShowCatalogManager(true);
   };
 
-  // An OPDS catalog's shelf fills from browsing the catalog, not from imports
-  // (ADR 0010), so its "add books" button opens the catalog.
   const handleAddBooks = (anchor: HTMLElement) => {
-    const catalog = catalogOfRemote(settings, getCurrentRemote(settings));
-    if (!catalog) {
-      setImportMenuAnchor(anchor);
-      return;
-    }
-    router.push(`/catalog?${new URLSearchParams({ url: catalog.url, id: catalog.id }).toString()}`);
+    setImportMenuAnchor(anchor);
   };
 
   const handleDismissOPDSDialog = () => {
@@ -1210,30 +1191,13 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     appService,
     upsertBook,
   );
-  const { openBook: handleOpenServerCatalogBook } = useOpenBook({
-    setLoading,
-    handleBookDownload,
-  });
-  const {
-    showDetailsBook,
-    setShowDetailsBook,
-    shelfBook,
-    setShelfBook,
-    shelfModalLibraryBooks,
-    handleShowDetailsBook,
-    handleCloseDetailsBook,
-    handleOpenExternalOrPrimaryBook,
-    handleAddToShelf,
-    handleCancelShelfBook,
-    handleConfirmShelfBook,
-  } = useCatalogBookActions({
-    appService,
-    envConfig,
-    user,
-    libraryBooks,
-    upsertBook,
-    openPrimaryBook: handleOpenServerCatalogBook,
-  });
+  const [showDetailsBook, setShowDetailsBook] = useState<Book | null>(null);
+  const handleShowDetailsBook = useCallback((book: Book) => {
+    setShowDetailsBook(book);
+  }, []);
+  const handleCloseDetailsBook = useCallback(() => {
+    setShowDetailsBook(null);
+  }, []);
 
   const handleBookDelete = useCallback(
     (deleteAction: DeleteAction) => {
@@ -1252,11 +1216,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
         };
 
         try {
-          // Purge also erases the book's synced progress and notes, or the next
-          // open pulls them straight back (#6532). It runs first: if the network
-          // step fails, nothing irreversible has happened locally yet. Only a
-          // BookRoom book has any there (ADR 0010).
-          if (deleteAction === 'purge' && user && isOnBookRoom(book)) {
+          if (deleteAction === 'purge' && user) {
             await purgeCloudBookData(book.hash);
           }
 
@@ -1932,10 +1892,6 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     return <div className={clsx('full-height bg-base-200', isWebPwa && 'fixed inset-0')} />;
   }
 
-  const firstEnabledExternalSource = (
-    storeSearchSources.length > 0 ? storeSearchSources : (settings.searchSources ?? [])
-  ).find((s) => !s.deletedAt && s.enabled);
-  const browseCatalogSourceId = user ? PRIMARY_SOURCE_ID : firstEnabledExternalSource?.id;
   const showBookshelf = libraryLoaded || libraryBooks.length > 0;
   const isBackgroundSyncing = backgroundSync.status === 'syncing';
   const showSyncProgress = isSyncing || isBackgroundSyncing || isPullingLibrary;
@@ -2079,17 +2035,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
               handlePushLibrary={pushLibrary}
               onSearchContents={() => handleSearchTargetChange('text')}
               onSearchProgress={setLibrarySearchProgress}
-              onBrowseServerLibrary={
-                browseCatalogSourceId
-                  ? () =>
-                      router.push(
-                        `/catalog?${new URLSearchParams({
-                          protocol: 'bookroom',
-                          source: browseCatalogSourceId,
-                        }).toString()}`,
-                      )
-                  : undefined
-              }
+              onBrowseServerLibrary={user ? () => router.push('/discover') : undefined}
               searchQuery={librarySearchQuery}
               searchImmediateNonce={searchApplyNonce}
               contentSearch={
@@ -2118,45 +2064,20 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
         <ModalPortal showOverlay={false}>
           <BookDetailModal
             isOpen={!!showDetailsBook}
-            suspended={!!shelfBook}
             book={showDetailsBook}
             onClose={handleCloseDetailsBook}
-            // A book uploads only to the remote it belongs to (ADR 0010).
             handleBookUpload={
-              !isExternalSearchBook(showDetailsBook) && hasBookSyncTarget(settings, showDetailsBook)
-                ? handleBookUpload
-                : undefined
+              hasBookSyncTarget(settings, showDetailsBook) ? handleBookUpload : undefined
             }
             handleBookDownload={handleBookDownload}
             handleBookDelete={handleBookDelete('both')}
-            // Only a BookRoom admin can take a book out of the shared library.
             handleBookDeleteCloudBackup={
-              !isExternalSearchBook(showDetailsBook) &&
-              isOnBookRoom(showDetailsBook) &&
-              getSession()?.user.isAdmin
-                ? handleBookDelete('cloud')
-                : undefined
+              getSession()?.user.isAdmin ? handleBookDelete('cloud') : undefined
             }
             handleBookDeleteLocalCopy={handleBookDelete('local')}
             handleBookPurge={handleBookDelete('purge')}
             handleBookMetadataUpdate={handleUpdateMetadata}
-            onAddToShelf={handleAddToShelf}
-            onOpenBook={(book, candidate) => {
-              void handleOpenExternalOrPrimaryBook(book, candidate);
-            }}
             onMetadataValueClick={handleMetadataValueClick}
-          />
-        </ModalPortal>
-      )}
-      {shelfBook && (
-        <ModalPortal>
-          <GroupingModal
-            libraryBooks={shelfModalLibraryBooks}
-            selectedBooks={[shelfBook.hash]}
-            parentGroupName={''}
-            onConfirmGrouping={handleConfirmShelfBook}
-            onCancel={handleCancelShelfBook}
-            onConfirm={() => setShelfBook(null)}
           />
         </ModalPortal>
       )}

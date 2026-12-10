@@ -153,11 +153,9 @@ it('includes Online Library entry invoking the same CatalogDialog handler as the
   expect(screen.queryByRole('menuitem', { name: 'Home' })).toBeNull();
   expect(screen.queryByRole('menuitem', { name: 'Library' })).toBeNull();
 
-  // Mocked appService has no isOnlineCatalogsAccessible flag -> label falls back to 'OPDS Catalogs', matching ImportMenu.
-  const catalogBtn = screen.getByRole('menuitem', { name: 'OPDS Catalogs' });
-  fireEvent.click(catalogBtn);
-
-  expect(onOpenCatalogManager).toHaveBeenCalledTimes(1);
+  // Discover and Sources entries navigate cleanly; OPDS Catalogs stays gated off by default.
+  const discoverBtn = screen.getByRole('menuitem', { name: '发现' });
+  fireEvent.click(discoverBtn);
+  expect(mocks.router.push).toHaveBeenCalledWith('/discover');
   expect(mocks.setIsDropdownOpen).toHaveBeenCalledWith(false);
-  expect(mocks.router.push).not.toHaveBeenCalled();
 });

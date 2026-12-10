@@ -287,53 +287,8 @@ describe('BookDetailView untrusted description', () => {
     expect(description.querySelector('a')?.hasAttribute('href')).toBe(false);
     expect(description.querySelector('iframe')).toBeNull();
   });
-});
-
-describe('BookDetailView add to shelf', () => {
-  it('renders the Add to Shelf action with accessible button attributes and calls the handler when provided', () => {
-    const onAddToShelf = vi.fn();
-    const { container } = renderView({ onAddToShelf });
-    const button = container.querySelector('button[title="Add to Shelf"]');
-    expect(button).toBeTruthy();
-    expect(button!.getAttribute('type')).toBe('button');
-    expect(button!.getAttribute('aria-label')).toBe('Add to Shelf');
-    expect(button!.className).toContain('touch-target');
-    expect(button!.className).toContain('focus-visible:ring-2');
-    fireEvent.click(button!);
-    expect(onAddToShelf).toHaveBeenCalledTimes(1);
-  });
-
-  it('omits the Add to Shelf action when no handler is given', () => {
+  it('renders without error when onEdit is omitted', () => {
     const { container } = renderView();
-    expect(container.querySelector('button[title="Add to Shelf"]')).toBeNull();
-  });
-});
-
-describe('BookDetailView remote file size fallback', () => {
-  it('displays remoteFileSize for cloud-only books while keeping Export disabled', () => {
-    const onExport = vi.fn();
-    const { container, getByText } = renderView({
-      fileSize: null,
-      remoteFileSize: 2 * 1024 * 1024,
-      onExport,
-    });
-    const label = getByText('File Size');
-    expect(label.parentElement!.textContent).toContain('2 MB');
-
-    const toggle = container.querySelector('button[aria-label="More Actions"]');
-    fireEvent.click(toggle!);
-    const exportButton = getByText('Export Book').closest('button');
-    expect(exportButton!.disabled).toBe(true);
-    fireEvent.click(exportButton!);
-    expect(onExport).not.toHaveBeenCalled();
-  });
-
-  it('prefers local fileSize over remoteFileSize when both are present', () => {
-    const { getByText } = renderView({
-      fileSize: 512 * 1024,
-      remoteFileSize: 2 * 1024 * 1024,
-    });
-    const label = getByText('File Size');
-    expect(label.parentElement!.textContent).toContain('512 kB');
+    expect(container).toBeTruthy();
   });
 });

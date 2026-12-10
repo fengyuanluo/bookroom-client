@@ -20,9 +20,6 @@ import {
 import { MdChevronLeft, MdChevronRight } from 'react-icons/md';
 import type { Book, BooksGroup } from '@/types/book';
 import type { BookshelfDefinition } from '@/types/bookshelf';
-import { getBookAggregatedWork } from '@/services/search/types';
-import { setPinnedWorkKeys } from '@/services/search/pinnedWorks';
-import { useSearchWorksStore } from '@/services/search/searchWorksStore';
 import { bookshelfName } from '@/services/bookshelves/definitions';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useLibraryPagination } from '../hooks/useLibraryPagination';
@@ -44,8 +41,6 @@ interface StreamProps {
     shelf: BookshelfDefinition,
   ) => ReactNode;
   footerHeight?: number;
-  footerContent?: ReactNode;
-  onEndReached?: () => void;
   onScrollerRef?: (element: HTMLElement | Window | null) => void;
   importAction?: ReactNode;
   importTile?: ReactNode;
@@ -114,8 +109,7 @@ export const buildBookshelfRows = (
       });
     return rows;
   });
-const itemKey = (item: Book | BooksGroup) =>
-  'hash' in item ? (getBookAggregatedWork(item)?.workKey ?? item.hash) : item.id;
+const itemKey = (item: Book | BooksGroup) => ('hash' in item ? item.hash : item.id);
 /** Hands a shelf's cover options to every BookCover rendered inside it. */
 const ShelfCovers = ({
   definition,
@@ -271,7 +265,6 @@ export const BookshelfCarousel = ({
 interface StreamContext {
   height: number;
   action?: ReactNode;
-  footerContent?: ReactNode;
   scale: number;
 }
 const StreamItem = ({
@@ -291,7 +284,6 @@ const StreamItem = ({
 );
 const StreamFooter = ({ context }: { context?: StreamContext }) => (
   <div style={{ paddingBottom: context?.height || 34 }}>
-    {context?.footerContent}
     {/* Rides the pull-to-refresh rubber band with the shelf rows. */}
     {context?.action && <div className='transform-wrapper'>{context.action}</div>}
   </div>
@@ -305,12 +297,9 @@ interface VirtuosoShelfProps {
   rows: StreamRow[];
   rowKeys: string;
   scale: number;
-  searchActive: boolean;
   pageNavigation: boolean;
   height: number;
   footerHeight: number;
-  footerContent?: ReactNode;
-  onEndReached?: () => void;
   importAction?: ReactNode;
   handleScrollerRef: (element: HTMLElement | Window | null) => void;
   setStart: (atTop: boolean) => void;
@@ -322,12 +311,9 @@ const VirtuosoShelf = ({
   rows,
   rowKeys,
   scale,
-  searchActive,
   pageNavigation,
   height,
   footerHeight,
-  footerContent,
-  onEndReached,
   importAction,
   handleScrollerRef,
   setStart,
@@ -363,174 +349,14 @@ const VirtuosoShelf = ({
   // library load. Hold it back until these rows are on screen (or there are
   // none to wait for); a sort or search swaps the rows without a remount.
   const [renderedRows, setRenderedRows] = useState<StreamRow[] | null>(null);
-  const [atBottom, setAtBottom] = useState(false);
-  const scrollerElRef = useRef<HTMLElement | null>(null);
-  const [scrollerNode, setScrollerNode] = useState<HTMLElement | null>(null);
-  const hoveredWorkKeyRef = useRef<string | null>(null);
-  const visibleRangeRef = useRef<{ startIndex: number; endIndex: number }>({
-    startIndex: 0,
-    endIndex: 0,
-  });
-  const anchorRef = useRef<{ workKey: string; rowIndex: number; offsetInViewport: number } | null>(
-    null,
-  );
-  const latestRowsRef = useRef(rows);
-  latestRowsRef.current = rows;
-  const searchActiveRef = useRef(searchActive);
-  searchActiveRef.current = searchActive;
-
-  const syncPinsAndAnchor = useCallback(() => {
-    if (!searchActiveRef.current) {
-      anchorRef.current = null;
-      setPinnedWorkKeys([]);
-      return;
-    }
-    const scroller = scrollerElRef.current;
-    const scrollTop = scroller?.scrollTop ?? 0;
-    const hovered = hoveredWorkKeyRef.current;
-    if (scrollTop <= 0 && !hovered) {
-      anchorRef.current = null;
-      setPinnedWorkKeys([]);
-      return;
-    }
-    const allRows = latestRowsRef.current;
-    const startIdx = Math.max(0, visibleRangeRef.current.startIndex);
-    const endIdx = Math.min(allRows.length - 1, visibleRangeRef.current.endIndex);
-    const pins: string[] = [];
-    if (hovered) pins.push(hovered);
-
-    let anchorWorkKey = hovered;
-    let anchorRowIndex = -1;
-    if (hovered) {
-      anchorRowIndex = allRows.findIndex((r) => r.items?.some((it) => itemKey(it) === hovered));
-    }
-
-    for (let i = startIdx; i <= endIdx; i++) {
-      const r = allRows[i];
-      if (!r?.items?.length) continue;
-      for (const it of r.items) {
-        const key = itemKey(it);
-        pins.push(key);
-        if (!anchorWorkKey) {
-          anchorWorkKey = key;
-          anchorRowIndex = i;
-        }
-      }
-    }
-    setPinnedWorkKeys(pins);
-
-    if (anchorWorkKey && anchorRowIndex !== -1 && scroller) {
-      const escaped =
-        typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
-          ? CSS.escape(anchorWorkKey)
-          : anchorWorkKey.replace(/"/g, '\\"');
-      const el = scroller.querySelector<HTMLElement>(`[data-work-key="${escaped}"]`);
-      const offsetInViewport = el
-        ? el.getBoundingClientRect().top - scroller.getBoundingClientRect().top
-        : 0;
-      anchorRef.current = { workKey: anchorWorkKey, rowIndex: anchorRowIndex, offsetInViewport };
-    }
-  }, []);
-
-  const onVirtuosoScrollerRef = useCallback(
-    (element: HTMLElement | Window | null) => {
-      const el = element instanceof HTMLElement ? element : null;
-      scrollerElRef.current = el;
-      setScrollerNode(el);
-      handleScrollerRef(element);
-    },
-    [handleScrollerRef],
-  );
-
-  useEffect(() => {
-    if (!scrollerNode || !searchActive) return;
-    const onScroll = () => syncPinsAndAnchor();
-    scrollerNode.addEventListener('scroll', onScroll, { passive: true });
-    return () => {
-      scrollerNode.removeEventListener('scroll', onScroll);
-    };
-  }, [scrollerNode, searchActive, syncPinsAndAnchor]);
-
-  useEffect(() => {
-    if (!searchActive) {
-      anchorRef.current = null;
-      hoveredWorkKeyRef.current = null;
-      setPinnedWorkKeys([]);
-    }
-    return () => {
-      setPinnedWorkKeys([]);
-    };
-  }, [searchActive]);
-
-  useLayoutEffect(() => {
-    const anchor = anchorRef.current;
-    if (!searchActive || !anchor) return;
-    const scroller = scrollerElRef.current;
-    if ((scroller?.scrollTop ?? 0) <= 0 && !hoveredWorkKeyRef.current) return;
-    const nextRowIndex = rows.findIndex((r) =>
-      r.items?.some((it) => itemKey(it) === anchor.workKey),
-    );
-    if (nextRowIndex !== -1 && nextRowIndex !== anchor.rowIndex && virtuoso.current) {
-      virtuoso.current.scrollToIndex({
-        index: nextRowIndex,
-        align: 'start',
-        offset: -anchor.offsetInViewport,
-      });
-      anchorRef.current = { ...anchor, rowIndex: nextRowIndex };
-    }
-  }, [rows, searchActive]);
-  const handleAtBottom = useCallback(
-    (bottom: boolean) => {
-      setAtBottom(bottom);
-      setEnd(bottom);
-    },
-    [setEnd],
-  );
-  useEffect(() => {
-    if (!onEndReached || renderedRows !== rows || rows.length === 0) return;
-    const scroller = scrollerElRef.current;
-    const fitsViewport =
-      scroller !== null &&
-      scroller.clientHeight > 0 &&
-      scroller.scrollHeight <= scroller.clientHeight + 120;
-    if (atBottom || fitsViewport) {
-      onEndReached();
-    }
-  }, [atBottom, renderedRows, rows, height, onEndReached]);
   const showAction = renderedRows === rows || rows.length === 0;
   const context = useMemo(
-    () => ({
-      height: footerHeight,
-      action: showAction ? importAction : undefined,
-      footerContent,
-      scale,
-    }),
-    [footerHeight, importAction, showAction, footerContent, scale],
+    () => ({ height: footerHeight, action: showAction ? importAction : undefined, scale }),
+    [footerHeight, importAction, showAction, scale],
   );
   return (
     // Hide native scrollbars before the deferred overlay initializes.
-    <div
-      className='min-h-0 flex-1'
-      data-overlayscrollbars-initialize=''
-      onPointerOver={(e) => {
-        if (!searchActive) return;
-        const target = e.target as HTMLElement | null;
-        const wk = target?.closest?.('[data-work-key]')?.getAttribute('data-work-key') ?? null;
-        if (wk && hoveredWorkKeyRef.current !== wk) {
-          hoveredWorkKeyRef.current = wk;
-          syncPinsAndAnchor();
-        }
-      }}
-      onPointerOut={(e) => {
-        if (!searchActive) return;
-        const related = e.relatedTarget as HTMLElement | null;
-        const nextWk = related?.closest?.('[data-work-key]')?.getAttribute('data-work-key') ?? null;
-        if (nextWk !== hoveredWorkKeyRef.current) {
-          hoveredWorkKeyRef.current = nextWk;
-          syncPinsAndAnchor();
-        }
-      }}
-    >
+    <div className='min-h-0 flex-1' data-overlayscrollbars-initialize=''>
       <Virtuoso
         ref={virtuoso}
         restoreStateFrom={restore.state}
@@ -541,17 +367,12 @@ const VirtuosoShelf = ({
         defaultItemHeight={200}
         context={context}
         components={COMPONENTS}
-        scrollerRef={onVirtuosoScrollerRef}
-        rangeChanged={(range) => {
-          visibleRangeRef.current = range;
-          syncPinsAndAnchor();
-        }}
+        scrollerRef={handleScrollerRef}
         itemsRendered={(items) => {
           if (items.length > 0) setRenderedRows(rows);
         }}
-        endReached={onEndReached ? () => onEndReached() : undefined}
         atTopStateChange={setStart}
-        atBottomStateChange={handleAtBottom}
+        atBottomStateChange={setEnd}
         atTopThreshold={1}
         atBottomThreshold={1}
         computeItemKey={(_, row) => row.key}
@@ -566,8 +387,6 @@ export default function BookshelfStream({
   fixedColumns,
   renderItem,
   footerHeight = 34,
-  footerContent,
-  onEndReached,
   onScrollerRef,
   importAction,
   importTile,
@@ -594,9 +413,6 @@ export default function BookshelfStream({
   const [start, setStart] = useState(true);
   const [end, setEnd] = useState(true);
   const turnPage = useLibraryPagination(scroller, pageNavigation);
-  const searchActive = useSearchWorksStore((s) => s.searchActive);
-  const precisionSearch = useSearchWorksStore((s) => s.precisionSearch);
-  const togglePrecisionSearch = useSearchWorksStore((s) => s.togglePrecisionSearch);
   useEffect(() => {
     const element = root.current;
     if (!element) return;
@@ -669,14 +485,11 @@ export default function BookshelfStream({
             gridTemplateColumns: `repeat(${definition.layout === 'grid' ? columns : 1}, minmax(0, 1fr))`,
           }}
         >
-          {row.items!.map((item) => {
-            const key = itemKey(item);
-            return (
-              <div key={`${definition.id}:${key}`} data-work-key={key} className='min-w-0'>
-                {renderItem(item, definition.layout === 'list' ? 'list' : 'grid', definition)}
-              </div>
-            );
-          })}
+          {row.items!.map((item) => (
+            <div key={`${definition.id}:${itemKey(item)}`} className='min-w-0'>
+              {renderItem(item, definition.layout === 'list' ? 'list' : 'grid', definition)}
+            </div>
+          ))}
           {row.hasImport && <div className='min-w-0'>{importTile}</div>}
         </div>
       </ShelfCovers>
@@ -689,40 +502,15 @@ export default function BookshelfStream({
         className='flex h-full min-h-0 w-full flex-col'
         data-testid='bookshelf-stream'
       >
-        {searchActive && scale === 1 && (
-          <div
-            data-testid='bookshelf-search-controls'
-            className='flex shrink-0 flex-wrap items-center justify-between gap-2 px-4 pb-1.5 sm:px-6'
-          >
-            <button
-              type='button'
-              aria-pressed={precisionSearch}
-              data-testid='search-precision-toggle'
-              title={_('Filter out unrelated matches and boost exact titles')}
-              onClick={togglePrecisionSearch}
-              className={clsx(
-                'inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
-                precisionSearch
-                  ? 'border-primary not-eink:bg-primary not-eink:text-primary-content eink-contrast'
-                  : 'eink-bordered border-base-300 bg-base-100 text-base-content/80 hover:bg-base-200',
-              )}
-            >
-              <span>{_('Precision')}</span>
-            </button>
-          </div>
-        )}
         <VirtuosoShelf
           key={navigationKey ?? scrollKey ?? '__default__'}
           scrollKey={scrollKey}
           rows={rows}
           rowKeys={rowKeys}
           scale={scale}
-          searchActive={searchActive}
           pageNavigation={pageNavigation}
           height={height}
           footerHeight={footerHeight}
-          footerContent={footerContent}
-          onEndReached={onEndReached}
           importAction={importAction}
           handleScrollerRef={handleScrollerRef}
           setStart={setStart}

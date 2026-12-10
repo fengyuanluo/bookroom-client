@@ -154,13 +154,6 @@ describe('AuthPage form validation and navigation', () => {
     await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/library'));
     expect(mocks.push).not.toHaveBeenCalled();
     expect(mocks.adoptSession).toHaveBeenCalledWith({ accessToken: 'tok', user: { id: 'u1' } });
-    expect(mocks.setSettings).toHaveBeenCalledWith(
-      expect.objectContaining({ currentRemote: 'bookroom' }),
-    );
-    expect(mocks.saveSettings).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({ currentRemote: 'bookroom' }),
-    );
   });
 
   it('uses router.replace when leaving via Go Back with a redirect query param', async () => {

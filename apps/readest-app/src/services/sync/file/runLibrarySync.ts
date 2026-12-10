@@ -21,7 +21,6 @@ import {
   resolveBookSyncGate,
   settingsKeyForBackend,
 } from '@/services/sync/cloudSyncProvider';
-import { bookRemote } from '@/services/remote';
 import {
   createFileSyncProvider,
   type FileSyncBackendKind,
@@ -108,16 +107,11 @@ export const recordLibraryPassFailure = (connector: FileSyncBackendKind, error: 
  */
 export const splitLibraryForBackend = (
   library: Book[],
-  kind: FileSyncBackendKind,
-): { own: Book[]; foreignHashes: Set<string> } => {
-  const own: Book[] = [];
-  const foreignHashes = new Set<string>();
-  for (const book of library) {
-    if (bookRemote(book) === kind) own.push(book);
-    else if (!book.deletedAt) foreignHashes.add(book.hash);
-  }
-  return { own, foreignHashes };
-};
+  _kind: FileSyncBackendKind,
+): { own: Book[]; foreignHashes: Set<string> } => ({
+  own: library,
+  foreignHashes: new Set<string>(),
+});
 
 /** One backend's library sync. Throws; the caller isolates the failure. */
 const syncOneBackend = async (
