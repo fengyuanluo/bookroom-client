@@ -210,15 +210,18 @@ describe('Phase 0 BookRoom-Client Security, Proxy Overlay & Cover Loader', () =>
 
   it('evicts least-recently-used cover entries rather than FIFO on CacheStorage hit', async () => {
     const store = new Map<string, Response>();
+    const keyOf = (req: RequestInfo | URL): string => {
+      return req instanceof Request ? req.url : String(req);
+    };
     const fakeCache = {
       match: async (req: RequestInfo | URL) => {
-        const res = store.get(String(req));
+        const res = store.get(keyOf(req));
         return res ? res.clone() : undefined;
       },
       put: async (req: RequestInfo | URL, res: Response) => {
-        store.set(String(req), res.clone());
+        store.set(keyOf(req), res.clone());
       },
-      delete: async (req: RequestInfo | URL) => store.delete(String(req)),
+      delete: async (req: RequestInfo | URL) => store.delete(keyOf(req)),
       keys: async () => Array.from(store.keys()).map((k) => new Request(k)),
     };
     const origCaches = globalThis.caches;
