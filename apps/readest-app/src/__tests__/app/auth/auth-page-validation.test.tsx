@@ -10,8 +10,8 @@ const mocks = vi.hoisted(() => ({
   login: vi.fn(),
   saveSettings: vi.fn(async () => {}),
   setSettings: vi.fn(),
-  loadSettings: vi.fn(async () => ({ keepLogin: true, currentRemote: 'bookroom' as string })),
-  settings: { keepLogin: true, currentRemote: 'bookroom' as string | undefined },
+  loadSettings: vi.fn(async () => ({ keepLogin: true })),
+  settings: { keepLogin: true },
 }));
 
 vi.mock('next/navigation', () => ({
@@ -65,7 +65,7 @@ import AuthPage from '@/app/auth/page';
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.settings = { keepLogin: true, currentRemote: 'bookroom' };
+  mocks.settings = { keepLogin: true };
   window.history.replaceState({}, '', '/auth');
 });
 
@@ -134,8 +134,8 @@ describe('AuthPage form validation and navigation', () => {
     await waitFor(() => expect(mocks.back).toHaveBeenCalledTimes(1));
   });
 
-  it('switches currentRemote from local to bookroom on login and uses router.replace', async () => {
-    mocks.settings = { keepLogin: false, currentRemote: 'local' };
+  it('completes sign in and navigates via router.replace', async () => {
+    mocks.settings = { keepLogin: false };
     mocks.login.mockResolvedValueOnce({ accessToken: 'tok', user: { id: 'u1' } });
     window.history.replaceState({}, '', '/auth?redirect=%2Flibrary');
 
