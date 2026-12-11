@@ -15,7 +15,12 @@ import {
   resetDiscoverCoverLoaderForTests,
   setDiscoverCoverCacheLimitForTests,
 } from '@/services/bookroom/discoverCoverLoader';
-import { fetchDiscoverSourceKinds, upsertRuleSub } from '@/services/bookroom/discoverApi';
+import {
+  fetchDiscoverSourceKinds,
+  mergeDiscoverSearchWorks,
+  streamDiscoverSearch,
+  upsertRuleSub,
+} from '@/services/bookroom/discoverApi';
 import * as bookroomSession from '@/services/bookroom/session';
 
 describe('Phase 0 BookRoom-Client Security, Proxy Overlay & Cover Loader', () => {
@@ -408,5 +413,99 @@ describe('Phase 0 BookRoom-Client Security, Proxy Overlay & Cover Loader', () =>
     });
     expect(sub.defaultEnabled).toBe(false);
     expect(JSON.parse(calls[1]?.body ?? '{}').defaultEnabled).toBe(false);
+  });
+
+  it('merges and deduplicates incremental delta SSE results across library and external sources', async () => {
+    vi.spyOn(bookroomSession, 'getServerUrl').mockReturnValue('https://br.599520.xyz');
+    vi.spyOn(bookroomSession, 'getValidAccessToken').mockResolvedValue('reader-jwt');
+
+    const encoder = new TextEncoder();
+    const sseText = [
+      'event: results',
+      `data: ${JSON.stringify({
+        sourceId: 'library',
+        delta: true,
+        items: [
+          {
+            key: '三体|刘慈欣',
+            name: '三体',
+            author: '刘慈欣',
+            tier: 4,
+            inLibrary: true,
+            bookHash: 'hash-1',
+            origins: [{ sourceId: 'library', sourceName: 'BookRoom 书库', inLibrary: true }],
+          },
+        ],
+      })}`,
+      '',
+      'event: results',
+      `data: ${JSON.stringify({
+        sourceId: 'src_a',
+        delta: true,
+        items: [
+          {
+            key: '三体|刘慈欣',
+            name: '三体',
+            author: '刘慈欣',
+            tier: 4,
+            origins: [{ sourceId: 'src_a', sourceName: 'Source A', bookUrl: 'https://a/1' }],
+          },
+          {
+            key: '球状闪电|刘慈欣',
+            name: '球状闪电',
+            author: '刘慈欣',
+            tier: 2,
+            origins: [{ sourceId: 'src_a', sourceName: 'Source A', bookUrl: 'https://a/2' }],
+          },
+        ],
+      })}`,
+      '',
+      'event: results',
+      `data: ${JSON.stringify({
+        sourceId: 'src_b',
+        delta: true,
+        items: [
+          {
+            key: '三体ii|刘慈欣',
+            name: '三体II',
+            author: '刘慈欣',
+            tier: 3,
+            origins: [{ sourceId: 'src_b', sourceName: 'Source B', bookUrl: 'https://b/3' }],
+          },
+        ],
+      })}`,
+      '',
+      'event: done',
+      'data: {"total":2,"searched":2,"availableTotal":5,"truncated":true}',
+      '',
+    ].join('\n');
+
+    globalThis.fetch = vi.fn(
+      async () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(encoder.encode(sseText));
+              controller.close();
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'text/event-stream; charset=utf-8' } },
+        ),
+    ) as unknown as typeof fetch;
+
+    let works: ReturnType<typeof mergeDiscoverSearchWorks> = [];
+    let truncated = false;
+    await streamDiscoverSearch('三体', {}, (evt) => {
+      if (evt.type === 'results') {
+        works = evt.delta ? mergeDiscoverSearchWorks(works, evt.items) : evt.items;
+      } else if (evt.type === 'done') {
+        truncated = Boolean(evt.truncated);
+      }
+    });
+
+    expect(truncated).toBe(true);
+    expect(works.map((w) => w.key)).toEqual(['三体|刘慈欣', '三体ii|刘慈欣', '球状闪电|刘慈欣']);
+    expect(works[0]?.inLibrary).toBe(true);
+    expect(works[0]?.origins).toHaveLength(2);
   });
 });

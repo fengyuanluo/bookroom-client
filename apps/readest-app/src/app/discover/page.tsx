@@ -24,6 +24,7 @@ import {
   fetchDiscoverCatalog,
   fetchDiscoverSourceKinds,
   importDiscoverBook,
+  mergeDiscoverSearchWorks,
   rescrapeWork,
   streamDiscoverSearch,
   type DiscoverImportProgress,
@@ -312,7 +313,7 @@ export default function DiscoverPage() {
         },
         (evt) => {
           if (evt.type === 'results') {
-            setBooks(evt.items);
+            setBooks((prev) => (evt.delta ? mergeDiscoverSearchWorks(prev, evt.items) : evt.items));
           } else if (evt.type === 'progress') {
             setSearchProgress({ searched: evt.searched, total: evt.total });
           } else if (evt.type === 'source_error') {

@@ -2647,6 +2647,12 @@ export interface components {
             isTrusted?: boolean;
             /** @description When false, newly discovered sources imported from this subscription start disabled while preserving existing local enabled states. */
             defaultEnabled?: boolean;
+            readonly etag?: string;
+            readonly bodySha256?: string;
+            readonly lastError?: string;
+            readonly failCount?: number;
+            /** Format: int64 */
+            readonly nextRetryAt?: number;
         };
         LegadoRuleSubListResponse: {
             items: components["schemas"]["LegadoRuleSub"][];
@@ -2654,6 +2660,8 @@ export interface components {
         LegadoRuleSubRefreshResponse: {
             subId: string;
             imported: number;
+            skipped?: number;
+            notModified?: boolean;
             failed?: number;
             errors?: components["schemas"]["LegadoBatchImportError"][];
         };
@@ -4370,6 +4378,7 @@ export interface operations {
     getDiscoverSourceKinds: {
         parameters: {
             query?: {
+                /** @description Bypass cached kinds and re-evaluate in worker (admin only). */
                 refresh?: boolean;
             };
             header?: never;
@@ -4390,6 +4399,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             422: components["responses"]["BadRequest"];
         };
@@ -4439,7 +4449,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description SSE stream emitting `results`, `progress`, `source_error`, and `done` events. */
+            /** @description SSE stream emitting incremental per-source results (delta=true when carrying only that source's hits), progress, source_error, and done events. */
             200: {
                 headers: {
                     [name: string]: unknown;
