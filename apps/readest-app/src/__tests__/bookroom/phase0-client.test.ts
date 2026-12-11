@@ -580,7 +580,7 @@ describe('Phase 0 BookRoom-Client Security, Proxy Overlay & Cover Loader', () =>
     expect(calls[0]?.url).toContain('subId=sub_1');
 
     const full = await getLegadoSource('src_1');
-    expect(full.ruleSearch).toBeTruthy();
+    expect(full['ruleSearch']).toBeTruthy();
 
     const refRes = await refreshRuleSub('sub_1', { pruneRemoved: true });
     expect(refRes.pruned).toBe(2);
