@@ -211,4 +211,99 @@ describe('SourcesPage Round 3 safety & pagination fixes', () => {
     expect(screen.getByText('Source 999')).toBeTruthy();
     expect(screen.queryByText('Source 2')).toBeNull();
   });
+
+  it('prevents duplicate keys and skipped rows after disabling an enabled source before loading more', async () => {
+    const serverRows = [
+      {
+        sourceId: 'src_e0',
+        bookSourceUrl: 'https://e0.example.com',
+        bookSourceName: 'Enabled High Order E0',
+        bookSourceType: 0,
+        customOrder: 100,
+        enabled: true,
+        enabledExplore: true,
+        respondTime: 50,
+      },
+      {
+        sourceId: 'src_e1',
+        bookSourceUrl: 'https://e1.example.com',
+        bookSourceName: 'Enabled First E1',
+        bookSourceType: 0,
+        customOrder: 1,
+        enabled: true,
+        enabledExplore: true,
+        respondTime: 50,
+      },
+      ...Array.from({ length: 80 }, (_, idx) => ({
+        sourceId: `src_d${idx}`,
+        bookSourceUrl: `https://d-${idx}.example.com`,
+        bookSourceName: `Disabled Row D${String(idx).padStart(2, '0')}`,
+        bookSourceType: 0,
+        customOrder: idx,
+        enabled: false,
+        enabledExplore: true,
+        respondTime: 50,
+      })),
+    ];
+
+    const sortedRows = () =>
+      [...serverRows].sort((a, b) => {
+        if (a.enabled !== b.enabled) return a.enabled ? -1 : 1;
+        if (a.customOrder !== b.customOrder) return a.customOrder - b.customOrder;
+        return a.bookSourceName.localeCompare(b.bookSourceName);
+      });
+
+    mocks.listLegadoSourcesSummary.mockImplementation(
+      async (opts?: { limit?: number; offset?: number }) => {
+        const list = sortedRows();
+        const limit = opts?.limit ?? 80;
+        const offset = opts?.offset ?? 0;
+        return {
+          items: list.slice(offset, offset + limit),
+          total: list.length,
+          limit,
+          offset,
+        };
+      },
+    );
+
+    mocks.patchLegadoSource.mockImplementation(
+      async (sourceId: string, patch: { enabled?: boolean }) => {
+        const row = serverRows.find((r) => r.sourceId === sourceId);
+        if (!row) throw new Error('not found');
+        if (typeof patch.enabled === 'boolean') row.enabled = patch.enabled;
+        return row;
+      },
+    );
+
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      render(<SourcesPage />);
+
+      // Page 1 shows E0 and E1 plus D0..D77 (80 rows); D78 is still on page 2.
+      expect(await screen.findByText('Enabled High Order E0')).toBeTruthy();
+      expect(screen.queryByText('Disabled Row D78')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Load more (2 remaining)' })).toBeTruthy();
+
+      // Disabling E0 drops it past index 80 on the server, shifting D78 into index 79.
+      fireEvent.click(screen.getByLabelText('Enable Enabled High Order E0'));
+      await waitFor(() => {
+        expect(mocks.patchLegadoSource).toHaveBeenCalledWith('src_e0', { enabled: false });
+      });
+
+      // Clicking Load more reconciles shifted server ordering without dropping D78 or duplicating E0.
+      fireEvent.click(screen.getByRole('button', { name: 'Load more (2 remaining)' }));
+
+      expect(await screen.findByText('Disabled Row D78')).toBeTruthy();
+      expect(screen.getByText('Disabled Row D79')).toBeTruthy();
+      expect(screen.getAllByText('Enabled High Order E0')).toHaveLength(1);
+      for (let i = 0; i < 80; i++) {
+        expect(screen.getAllByText(`Disabled Row D${String(i).padStart(2, '0')}`)).toHaveLength(1);
+      }
+      expect(screen.queryByRole('button', { name: /Load more/ })).toBeNull();
+      expect(errSpy).not.toHaveBeenCalled();
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
 });

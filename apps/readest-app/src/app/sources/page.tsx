@@ -58,6 +58,17 @@ function downloadTextFile(filename: string, content: string) {
   URL.revokeObjectURL(url);
 }
 
+function dedupeSourcesById(items: LegadoSourceSummary[]): LegadoSourceSummary[] {
+  const seen = new Set<string>();
+  const out: LegadoSourceSummary[] = [];
+  for (const item of items) {
+    if (seen.has(item.sourceId)) continue;
+    seen.add(item.sourceId);
+    out.push(item);
+  }
+  return out;
+}
+
 export default function SourcesPage() {
   const _ = useTranslation();
   const [tab, setTab] = useState<Tab>('sources');
@@ -87,6 +98,8 @@ export default function SourcesPage() {
   const [jsonInput, setJsonInput] = useState('');
 
   const sourcesReqRef = useRef(0);
+  const sourcesOffsetRef = useRef(0);
+  const sourcesOrderDirtyRef = useRef(false);
   const filterMountedRef = useRef(false);
   const tRef = useRef(_);
   tRef.current = _;
@@ -141,16 +154,46 @@ export default function SourcesPage() {
       const reqId = ++sourcesReqRef.current;
       setLoadingMoreSources(append);
       try {
+        if (append && sourcesOrderDirtyRef.current) {
+          // Enabling/disabling or changing customOrder shifts server sort boundaries;
+          // re-sync from offset 0 across the already-loaded window + 1 new page so no row is skipped or duplicated.
+          const prevOffset = Math.max(nextOffset, sourcesOffsetRef.current);
+          const collected: LegadoSourceSummary[] = [];
+          let cursor = 0;
+          let latestTotal: number | null = null;
+          while (cursor <= prevOffset && (latestTotal === null || cursor < latestTotal)) {
+            const res = await listLegadoSourcesSummary({
+              limit: SOURCES_PAGE_SIZE,
+              offset: cursor,
+              q: qVal.trim() || undefined,
+              enabledOnly: enabledOnlyVal,
+              subId: subIdVal || undefined,
+            });
+            if (reqId !== sourcesReqRef.current) return;
+            latestTotal = res.total;
+            if (res.items.length === 0) break;
+            collected.push(...res.items);
+            cursor += res.items.length;
+          }
+          sourcesOrderDirtyRef.current = false;
+          sourcesOffsetRef.current = cursor;
+          setSourcesTotal(latestTotal ?? collected.length);
+          setSources(dedupeSourcesById(collected));
+          return;
+        }
+        const effectiveOffset = append ? sourcesOffsetRef.current : nextOffset;
         const res = await listLegadoSourcesSummary({
           limit: SOURCES_PAGE_SIZE,
-          offset: nextOffset,
+          offset: effectiveOffset,
           q: qVal.trim() || undefined,
           enabledOnly: enabledOnlyVal,
           subId: subIdVal || undefined,
         });
         if (reqId !== sourcesReqRef.current) return;
+        sourcesOrderDirtyRef.current = false;
+        sourcesOffsetRef.current = effectiveOffset + res.items.length;
         setSourcesTotal(res.total);
-        setSources((prev) => (append ? [...prev, ...res.items] : res.items));
+        setSources((prev) => dedupeSourcesById(append ? [...prev, ...res.items] : res.items));
       } catch (err) {
         if (reqId === sourcesReqRef.current) {
           setNotice(err instanceof Error ? err.message : tRef.current('Failed to load sources'));
@@ -401,7 +444,9 @@ export default function SourcesPage() {
       if (enabledOnlyFilter && !nextEnabled) {
         setSources((prev) => prev.filter((item) => item.sourceId !== src.sourceId));
         setSourcesTotal((t) => Math.max(0, t - 1));
+        sourcesOffsetRef.current = Math.max(0, sourcesOffsetRef.current - 1);
       } else {
+        sourcesOrderDirtyRef.current = true;
         setSources((prev) =>
           prev.map((item) =>
             item.sourceId === src.sourceId ? { ...item, enabled: nextEnabled } : item,
@@ -460,6 +505,12 @@ export default function SourcesPage() {
         customOrder: editModal.customOrder,
         enabledExplore: editModal.enabledExplore,
       });
+      if (
+        editModal.customOrder !== editModal.source.customOrder ||
+        editModal.name.trim() !== editModal.source.bookSourceName
+      ) {
+        sourcesOrderDirtyRef.current = true;
+      }
       setSources((prev) =>
         prev.map((item) =>
           item.sourceId === editModal.source.sourceId
@@ -969,6 +1020,7 @@ export default function SourcesPage() {
                                 prev.filter((item) => item.sourceId !== src.sourceId),
                               );
                               setSourcesTotal((t) => Math.max(0, t - 1));
+                              sourcesOffsetRef.current = Math.max(0, sourcesOffsetRef.current - 1);
                             }}
                             aria-label={_('Delete source')}
                           >
@@ -987,7 +1039,7 @@ export default function SourcesPage() {
                       className='btn btn-outline btn-xs'
                       onClick={() =>
                         void loadSourcesPage(
-                          sources.length,
+                          sourcesOffsetRef.current,
                           true,
                           sourceQuery,
                           enabledOnlyFilter,

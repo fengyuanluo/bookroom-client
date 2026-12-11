@@ -323,12 +323,14 @@ export default function DiscoverPage() {
           if (evt.type === 'results') {
             setBooks((prev) => (evt.delta ? mergeDiscoverSearchWorks(prev, evt.items) : evt.items));
           } else if (evt.type === 'progress') {
-            setSearchProgress({
-              searched: evt.searched,
-              total: evt.total,
-              availableTotal: evt.availableTotal,
-            });
-            if (evt.capped) setSearchCapped(true);
+            setSearchProgress((prev) => ({
+              searched: evt.searched ?? prev?.searched ?? 0,
+              total: evt.total ?? prev?.total ?? 0,
+              availableTotal: evt.availableTotal ?? prev?.availableTotal,
+            }));
+            if (evt.capped || (evt.availableTotal != null && evt.availableTotal > evt.total)) {
+              setSearchCapped(true);
+            }
           } else if (evt.type === 'source_error') {
             setSourceErrors((prev) => [...prev, evt.error]);
           } else if (evt.type === 'done') {
