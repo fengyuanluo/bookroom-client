@@ -23,6 +23,8 @@ import type {
   LegadoSourceImportResponse,
   LegadoSourceListResponse,
   LegadoSourcePatch,
+  LegadoSourceSummary,
+  LegadoSourceSummaryListResponse,
   LegadoSourceTestResponse,
   SerialCheckUpdateResponse,
 } from './contract.gen';
@@ -50,6 +52,8 @@ export type {
   LegadoReplaceRule,
   LegadoRuleSub,
   LegadoSourcePatch,
+  LegadoSourceSummary,
+  LegadoSourceSummaryListResponse,
 };
 
 export interface DiscoverSourceError {
@@ -366,6 +370,29 @@ export async function listLegadoSources(): Promise<LegadoSourceRecord[]> {
   return data.items ?? [];
 }
 
+export async function listLegadoSourcesSummary(options?: {
+  limit?: number;
+  offset?: number;
+  q?: string;
+  enabledOnly?: boolean;
+  subId?: string;
+}): Promise<LegadoSourceSummaryListResponse> {
+  const qs = new URLSearchParams();
+  if (options?.limit != null) qs.set('limit', String(options.limit));
+  if (options?.offset != null) qs.set('offset', String(options.offset));
+  if (options?.q) qs.set('q', options.q);
+  if (options?.enabledOnly) qs.set('enabledOnly', 'true');
+  if (options?.subId) qs.set('subId', options.subId);
+  const query = qs.toString();
+  const res = await authFetch(`/api/v1/legado/sources/summary${query ? `?${query}` : ''}`);
+  return (await res.json()) as LegadoSourceSummaryListResponse;
+}
+
+export async function getLegadoSource(sourceId: string): Promise<LegadoSourceRecord> {
+  const res = await authFetch(`/api/v1/legado/sources/${encodeURIComponent(sourceId)}`);
+  return (await res.json()) as LegadoSourceRecord;
+}
+
 export async function exportLegadoSources(): Promise<string> {
   const res = await authFetch('/api/v1/legado/sources/export');
   return await res.text();
@@ -443,15 +470,26 @@ export async function upsertRuleSub(sub: LegadoRuleSub): Promise<LegadoRuleSub> 
   return (await res.json()) as LegadoRuleSub;
 }
 
-export async function refreshRuleSub(subId: string): Promise<LegadoRuleSubRefreshResponse> {
-  const res = await authFetch(`/api/v1/legado/rule-subs/${encodeURIComponent(subId)}/refresh`, {
-    method: 'POST',
-  });
+export async function refreshRuleSub(
+  subId: string,
+  options?: { pruneRemoved?: boolean },
+): Promise<LegadoRuleSubRefreshResponse> {
+  const qs = options?.pruneRemoved ? '?pruneRemoved=true' : '';
+  const res = await authFetch(
+    `/api/v1/legado/rule-subs/${encodeURIComponent(subId)}/refresh${qs}`,
+    {
+      method: 'POST',
+    },
+  );
   return (await res.json()) as LegadoRuleSubRefreshResponse;
 }
 
-export async function deleteRuleSub(subId: string): Promise<void> {
-  await authFetch(`/api/v1/legado/rule-subs/${encodeURIComponent(subId)}`, {
+export async function deleteRuleSub(
+  subId: string,
+  options?: { cleanupSources?: boolean },
+): Promise<void> {
+  const qs = options?.cleanupSources ? '?cleanupSources=true' : '';
+  await authFetch(`/api/v1/legado/rule-subs/${encodeURIComponent(subId)}${qs}`, {
     method: 'DELETE',
   });
 }

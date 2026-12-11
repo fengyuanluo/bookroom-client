@@ -2,7 +2,7 @@
 
 import clsx from 'clsx';
 import Link from 'next/link';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   RiAddLine,
   RiArrowLeftLine,
@@ -14,6 +14,7 @@ import {
   RiKey2Line,
   RiRefreshLine,
   RiRssLine,
+  RiSettings3Line,
 } from 'react-icons/ri';
 import { useTranslation } from '@/hooks/useTranslation';
 import {
@@ -23,9 +24,10 @@ import {
   exportLegadoSources,
   exportReplaceRules,
   getLegadoLoginUI,
+  getLegadoSource,
   importLegadoSources,
   importReplaceRules,
-  listLegadoSources,
+  listLegadoSourcesSummary,
   listReplaceRules,
   listRuleSubs,
   patchLegadoSource,
@@ -37,10 +39,12 @@ import {
   type LegadoReplaceRule,
   type LegadoRuleSub,
   type LegadoSourceRecord,
+  type LegadoSourceSummary,
   type LoginRowUI,
 } from '@/services/bookroom/discoverApi';
 
 type Tab = 'sources' | 'subs' | 'replace';
+const SOURCES_PAGE_SIZE = 80;
 
 function downloadTextFile(filename: string, content: string) {
   const blob = new Blob([content], { type: 'application/json;charset=utf-8' });
@@ -57,11 +61,14 @@ function downloadTextFile(filename: string, content: string) {
 export default function SourcesPage() {
   const _ = useTranslation();
   const [tab, setTab] = useState<Tab>('sources');
-  const [sources, setSources] = useState<LegadoSourceRecord[]>([]);
+  const [sources, setSources] = useState<LegadoSourceSummary[]>([]);
+  const [sourcesTotal, setSourcesTotal] = useState(0);
   const [subs, setSubs] = useState<LegadoRuleSub[]>([]);
   const [rules, setRules] = useState<LegadoReplaceRule[]>([]);
   const [sourceQuery, setSourceQuery] = useState('');
+  const [sourceSubFilter, setSourceSubFilter] = useState('');
   const [loading, setLoading] = useState(false);
+  const [loadingMoreSources, setLoadingMoreSources] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [testingId, setTestingId] = useState<string | null>(null);
 
@@ -73,17 +80,34 @@ export default function SourcesPage() {
   const [subJs, setSubJs] = useState('');
   const [subTrusted, setSubTrusted] = useState(true);
   const [subDefaultEnabled, setSubDefaultEnabled] = useState(false);
+  const [cleanupOnDelete, setCleanupOnDelete] = useState(true);
+  const [pruneOnSync, setPruneOnSync] = useState(false);
+  const [updatingSubId, setUpdatingSubId] = useState<string | null>(null);
   const [enabledOnlyFilter, setEnabledOnlyFilter] = useState(false);
-  const [visibleLimit, setVisibleLimit] = useState(80);
   const [jsonInput, setJsonInput] = useState('');
+
+  const sourcesReqRef = useRef(0);
+  const filterMountedRef = useRef(false);
 
   // LoginUI modal state
   const [loginModal, setLoginModal] = useState<{
-    source: LegadoSourceRecord;
+    source: LegadoSourceSummary;
     rows: LoginRowUI[];
     infoMap: Record<string, string>;
     busy: boolean;
     message: string | null;
+  } | null>(null);
+
+  // Single-source inspect/edit modal (fetches full JSON by ID on demand)
+  const [editModal, setEditModal] = useState<{
+    source: LegadoSourceSummary;
+    name: string;
+    group: string;
+    customOrder: number;
+    enabledExplore: boolean;
+    rawJson: string | null;
+    loadingDetail: boolean;
+    saving: boolean;
   } | null>(null);
 
   const ruleSubTypeLabel = useCallback(
@@ -96,45 +120,77 @@ export default function SourcesPage() {
     [_],
   );
 
-  const reload = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [srcList, subList, ruleList] = await Promise.all([
-        listLegadoSources(),
-        listRuleSubs(),
-        listReplaceRules(),
-      ]);
-      setSources(srcList);
-      setSubs(subList);
-      setRules(ruleList);
-    } catch (err) {
-      setNotice(err instanceof Error ? err.message : _('Failed to load sources'));
-    } finally {
-      setLoading(false);
-    }
-  }, [_]);
+  const loadSourcesPage = useCallback(
+    async (
+      nextOffset: number,
+      append: boolean,
+      qVal: string,
+      enabledOnlyVal: boolean,
+      subIdVal: string,
+    ) => {
+      const reqId = ++sourcesReqRef.current;
+      if (append) {
+        setLoadingMoreSources(true);
+      }
+      try {
+        const res = await listLegadoSourcesSummary({
+          limit: SOURCES_PAGE_SIZE,
+          offset: nextOffset,
+          q: qVal.trim() || undefined,
+          enabledOnly: enabledOnlyVal,
+          subId: subIdVal || undefined,
+        });
+        if (reqId !== sourcesReqRef.current) return;
+        setSourcesTotal(res.total);
+        setSources((prev) => (append ? [...prev, ...res.items] : res.items));
+      } catch (err) {
+        if (reqId === sourcesReqRef.current) {
+          setNotice(err instanceof Error ? err.message : _('Failed to load sources'));
+        }
+      } finally {
+        if (append && reqId === sourcesReqRef.current) {
+          setLoadingMoreSources(false);
+        }
+      }
+    },
+    [_],
+  );
 
   useEffect(() => {
-    void reload();
-  }, [reload]);
+    let active = true;
+    setLoading(true);
+    void Promise.all([
+      loadSourcesPage(0, false, '', false, ''),
+      listRuleSubs().then((list) => {
+        if (active) setSubs(list);
+      }),
+      listReplaceRules().then((list) => {
+        if (active) setRules(list);
+      }),
+    ])
+      .catch((err) => {
+        if (active) {
+          setNotice(err instanceof Error ? err.message : _('Failed to load sources'));
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [loadSourcesPage, _]);
 
-  const filteredSources = useMemo(() => {
-    const q = sourceQuery.trim().toLowerCase();
-    return sources.filter((s) => {
-      if (enabledOnlyFilter && !s.enabled) return false;
-      if (!q) return true;
-      return (
-        (s.bookSourceName ?? '').toLowerCase().includes(q) ||
-        (s.bookSourceGroup ?? '').toLowerCase().includes(q) ||
-        (s.bookSourceUrl ?? '').toLowerCase().includes(q)
-      );
-    });
-  }, [sources, sourceQuery, enabledOnlyFilter]);
-
-  const visibleSources = useMemo(
-    () => filteredSources.slice(0, visibleLimit),
-    [filteredSources, visibleLimit],
-  );
+  useEffect(() => {
+    if (!filterMountedRef.current) {
+      filterMountedRef.current = true;
+      return;
+    }
+    const timer = setTimeout(() => {
+      void loadSourcesPage(0, false, sourceQuery, enabledOnlyFilter, sourceSubFilter);
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [sourceQuery, enabledOnlyFilter, sourceSubFilter, loadSourcesPage]);
 
   const handleAddSub = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -152,17 +208,25 @@ export default function SourcesPage() {
         isTrusted: subTrusted,
         defaultEnabled: subDefaultEnabled,
       });
-      const syncRes = await refreshRuleSub(created.id ?? '');
+      const syncRes = await refreshRuleSub(created.id ?? '', { pruneRemoved: pruneOnSync });
       setSubName('');
       setSubUrl('');
       setSubJs('');
       setNotice(
-        _('Subscription "{{name}}" synced {{count}} items', {
-          name: created.name ?? created.url,
-          count: syncRes.imported,
-        }),
+        syncRes.notModified
+          ? _('Subscription "{{name}}" up to date (304 Not Modified)', {
+              name: created.name ?? created.url,
+            })
+          : _('Subscription "{{name}}" synced {{count}} items', {
+              name: created.name ?? created.url,
+              count: syncRes.imported + (syncRes.updated ?? 0),
+            }),
       );
-      await reload();
+      const [subList] = await Promise.all([
+        listRuleSubs(),
+        loadSourcesPage(0, false, sourceQuery, enabledOnlyFilter, sourceSubFilter),
+      ]);
+      setSubs(subList);
     } catch (err) {
       setNotice(
         err instanceof Error
@@ -176,20 +240,50 @@ export default function SourcesPage() {
     if (!sub.id) return;
     setNotice(null);
     try {
-      const res = await refreshRuleSub(sub.id);
+      const res = await refreshRuleSub(sub.id, { pruneRemoved: pruneOnSync });
       setNotice(
-        _('Synced "{{name}}": {{count}} items', {
-          name: sub.name ?? sub.url,
-          count: res.imported,
-        }),
+        res.notModified
+          ? _('Subscription "{{name}}" up to date (304 Not Modified)', {
+              name: sub.name ?? sub.url,
+            })
+          : _('Synced "{{name}}": {{count}} items', {
+              name: sub.name ?? sub.url,
+              count: res.imported + (res.updated ?? 0),
+            }),
       );
-      await reload();
+      const [subList, ruleList] = await Promise.all([
+        listRuleSubs(),
+        sub.type === 3 ? listReplaceRules() : Promise.resolve(null),
+        loadSourcesPage(0, false, sourceQuery, enabledOnlyFilter, sourceSubFilter),
+      ]);
+      setSubs(subList);
+      if (ruleList) setRules(ruleList);
     } catch (err) {
       setNotice(
         err instanceof Error
           ? _('Sync failed: {{message}}', { message: err.message })
           : _('Sync failed'),
       );
+    }
+  };
+
+  const handleToggleSubDefaultEnabled = async (sub: LegadoRuleSub) => {
+    if (!sub.id || updatingSubId === sub.id) return;
+    setUpdatingSubId(sub.id);
+    setNotice(null);
+    try {
+      const nextDefault = !(sub.defaultEnabled ?? true);
+      const saved = await upsertRuleSub({ ...sub, defaultEnabled: nextDefault });
+      setSubs((prev) => prev.map((item) => (item.id === sub.id ? saved : item)));
+      setNotice(_('Default enabled updated for "{{name}}"', { name: saved.name ?? saved.url }));
+    } catch (err) {
+      setNotice(
+        err instanceof Error
+          ? _('Update failed: {{message}}', { message: err.message })
+          : _('Update failed'),
+      );
+    } finally {
+      setUpdatingSubId(null);
     }
   };
 
@@ -202,12 +296,14 @@ export default function SourcesPage() {
       if (tab === 'sources') {
         const res = await importLegadoSources(list as LegadoSourceRecord[]);
         setNotice(_('Imported {{count}} text book sources', { count: res.imported }));
+        setJsonInput('');
+        await loadSourcesPage(0, false, sourceQuery, enabledOnlyFilter, sourceSubFilter);
       } else if (tab === 'replace') {
         const res = await importReplaceRules(list as LegadoReplaceRule[]);
         setNotice(_('Imported {{count}} replace rules', { count: res.imported }));
+        setJsonInput('');
+        setRules(await listReplaceRules());
       }
-      setJsonInput('');
-      await reload();
     } catch (err) {
       setNotice(
         err instanceof Error
@@ -236,16 +332,22 @@ export default function SourcesPage() {
     }
   };
 
-  const handleToggleSource = async (src: LegadoSourceRecord) => {
+  const handleToggleSource = async (src: LegadoSourceSummary) => {
     if (!src.sourceId) return;
     setNotice(null);
     try {
-      await patchLegadoSource(src.sourceId, { enabled: !src.enabled });
-      setSources((prev) =>
-        prev.map((item) =>
-          item.sourceId === src.sourceId ? { ...item, enabled: !item.enabled } : item,
-        ),
-      );
+      const nextEnabled = !src.enabled;
+      await patchLegadoSource(src.sourceId, { enabled: nextEnabled });
+      if (enabledOnlyFilter && !nextEnabled) {
+        setSources((prev) => prev.filter((item) => item.sourceId !== src.sourceId));
+        setSourcesTotal((t) => Math.max(0, t - 1));
+      } else {
+        setSources((prev) =>
+          prev.map((item) =>
+            item.sourceId === src.sourceId ? { ...item, enabled: nextEnabled } : item,
+          ),
+        );
+      }
     } catch (err) {
       setNotice(
         err instanceof Error
@@ -255,7 +357,74 @@ export default function SourcesPage() {
     }
   };
 
-  const handleTestSource = async (src: LegadoSourceRecord) => {
+  const handleOpenEditSource = async (src: LegadoSourceSummary) => {
+    setNotice(null);
+    setEditModal({
+      source: src,
+      name: src.bookSourceName,
+      group: src.bookSourceGroup ?? '',
+      customOrder: src.customOrder,
+      enabledExplore: src.enabledExplore,
+      rawJson: null,
+      loadingDetail: true,
+      saving: false,
+    });
+    try {
+      const full = await getLegadoSource(src.sourceId);
+      setEditModal((prev) =>
+        prev && prev.source.sourceId === src.sourceId
+          ? {
+              ...prev,
+              name: full.bookSourceName ?? prev.name,
+              group: full.bookSourceGroup ?? '',
+              customOrder: full.customOrder ?? prev.customOrder,
+              enabledExplore: Boolean(full.enabledExplore),
+              rawJson: JSON.stringify(full, null, 2),
+              loadingDetail: false,
+            }
+          : prev,
+      );
+    } catch (err) {
+      setEditModal((prev) => (prev ? { ...prev, loadingDetail: false } : null));
+      setNotice(err instanceof Error ? err.message : _('Failed to load sources'));
+    }
+  };
+
+  const handleSaveEditSource = async () => {
+    if (!editModal) return;
+    setEditModal((prev) => (prev ? { ...prev, saving: true } : null));
+    try {
+      const saved = await patchLegadoSource(editModal.source.sourceId, {
+        bookSourceName: editModal.name.trim() || editModal.source.bookSourceName,
+        bookSourceGroup: editModal.group.trim(),
+        customOrder: editModal.customOrder,
+        enabledExplore: editModal.enabledExplore,
+      });
+      setSources((prev) =>
+        prev.map((item) =>
+          item.sourceId === editModal.source.sourceId
+            ? {
+                ...item,
+                bookSourceName: saved.bookSourceName ?? editModal.name,
+                bookSourceGroup: saved.bookSourceGroup ?? editModal.group,
+                customOrder: saved.customOrder ?? editModal.customOrder,
+                enabledExplore: Boolean(saved.enabledExplore),
+              }
+            : item,
+        ),
+      );
+      setEditModal(null);
+    } catch (err) {
+      setEditModal((prev) => (prev ? { ...prev, saving: false } : null));
+      setNotice(
+        err instanceof Error
+          ? _('Update failed: {{message}}', { message: err.message })
+          : _('Update failed'),
+      );
+    }
+  };
+
+  const handleTestSource = async (src: LegadoSourceSummary) => {
     if (!src.sourceId) return;
     setTestingId(src.sourceId);
     setNotice(null);
@@ -287,7 +456,7 @@ export default function SourcesPage() {
     }
   };
 
-  const handleOpenLoginUI = async (src: LegadoSourceRecord) => {
+  const handleOpenLoginUI = async (src: LegadoSourceSummary) => {
     if (!src.sourceId) return;
     setNotice(null);
     try {
@@ -370,7 +539,7 @@ export default function SourcesPage() {
         <div className='mx-auto flex max-w-4xl items-center gap-2 px-4 pb-2'>
           {(
             [
-              ['sources', `${_('Book Sources')} (${sources.length})`],
+              ['sources', `${_('Book Sources')} (${sourcesTotal})`],
               ['subs', `${_('Subscriptions')} (${subs.length})`],
               ['replace', `${_('Replace Rules')} (${rules.length})`],
             ] as const
@@ -490,6 +659,27 @@ export default function SourcesPage() {
               </div>
             </form>
 
+            <div className='bg-base-200/30 border-base-200 flex flex-wrap gap-4 rounded-xl border px-4 py-2.5 text-xs'>
+              <label className='flex cursor-pointer items-center gap-2'>
+                <input
+                  type='checkbox'
+                  className='checkbox checkbox-xs'
+                  checked={cleanupOnDelete}
+                  onChange={(e) => setCleanupOnDelete(e.target.checked)}
+                />
+                <span>{_('Also delete disabled orphan sources when deleting a subscription')}</span>
+              </label>
+              <label className='flex cursor-pointer items-center gap-2'>
+                <input
+                  type='checkbox'
+                  className='checkbox checkbox-xs'
+                  checked={pruneOnSync}
+                  onChange={(e) => setPruneOnSync(e.target.checked)}
+                />
+                <span>{_('Prune removed disabled sources when syncing')}</span>
+              </label>
+            </div>
+
             <div className='divide-base-200 border-base-200 divide-y rounded-xl border'>
               {subs.length === 0 && !loading && (
                 <div className='text-base-content/50 p-6 text-center text-sm'>
@@ -510,10 +700,21 @@ export default function SourcesPage() {
                       {sub.isTrusted && (
                         <span className='badge badge-xs badge-primary'>{_('Trusted')}</span>
                       )}
-                      {sub.defaultEnabled === false && (
-                        <span className='badge badge-xs badge-ghost'>
-                          {_('New sources disabled')}
-                        </span>
+                      {sub.type !== 1 && sub.type !== 3 && sub.id && (
+                        <button
+                          type='button'
+                          disabled={updatingSubId === sub.id}
+                          onClick={() => void handleToggleSubDefaultEnabled(sub)}
+                          title={_('Toggle default enabled state for newly imported sources')}
+                          className={clsx(
+                            'badge badge-xs cursor-pointer transition-opacity hover:opacity-80',
+                            sub.defaultEnabled === false ? 'badge-ghost' : 'badge-secondary',
+                          )}
+                        >
+                          {sub.defaultEnabled === false
+                            ? _('New sources disabled')
+                            : _('New sources enabled')}
+                        </button>
                       )}
                       {sub.updateInterval ? (
                         <span className='text-base-content/55 text-[11px]'>
@@ -537,8 +738,18 @@ export default function SourcesPage() {
                         type='button'
                         className='btn btn-ghost btn-xs text-error'
                         onClick={async () => {
-                          await deleteRuleSub(sub.id!);
-                          await reload();
+                          await deleteRuleSub(sub.id!, { cleanupSources: cleanupOnDelete });
+                          setSubs((prev) => prev.filter((item) => item.id !== sub.id));
+                          await loadSourcesPage(
+                            0,
+                            false,
+                            sourceQuery,
+                            enabledOnlyFilter,
+                            sourceSubFilter === sub.id ? '' : sourceSubFilter,
+                          );
+                          if (sourceSubFilter === sub.id) {
+                            setSourceSubFilter('');
+                          }
                         }}
                         aria-label={_('Delete subscription')}
                       >
@@ -596,33 +807,43 @@ export default function SourcesPage() {
                   <input
                     type='search'
                     value={sourceQuery}
-                    onChange={(e) => {
-                      setSourceQuery(e.target.value);
-                      setVisibleLimit(80);
-                    }}
+                    onChange={(e) => setSourceQuery(e.target.value)}
                     placeholder={_('Search source name, group, or URL…')}
                     className='input input-sm input-bordered min-w-[200px] flex-1'
                   />
+                  <select
+                    value={sourceSubFilter}
+                    onChange={(e) => setSourceSubFilter(e.target.value)}
+                    aria-label={_('Subscriptions')}
+                    className='select select-sm select-bordered max-w-48'
+                  >
+                    <option value=''>{_('All subscriptions')}</option>
+                    <option value='__manual__'>{_('Manual / standalone')}</option>
+                    {subs
+                      .filter((s) => Boolean(s.id))
+                      .map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name || s.url}
+                        </option>
+                      ))}
+                  </select>
                   <label className='flex cursor-pointer items-center gap-1.5 text-xs'>
                     <input
                       type='checkbox'
                       className='checkbox checkbox-xs'
                       checked={enabledOnlyFilter}
-                      onChange={(e) => {
-                        setEnabledOnlyFilter(e.target.checked);
-                        setVisibleLimit(80);
-                      }}
+                      onChange={(e) => setEnabledOnlyFilter(e.target.checked)}
                     />
                     <span>{_('Enabled only')}</span>
                   </label>
                 </div>
                 <div className='divide-base-200 border-base-200 divide-y rounded-xl border'>
-                  {filteredSources.length === 0 && !loading && (
+                  {sources.length === 0 && !loading && (
                     <div className='text-base-content/50 p-6 text-center text-sm'>
                       {_('No book sources yet')}
                     </div>
                   )}
-                  {visibleSources.map((src) => (
+                  {sources.map((src) => (
                     <div
                       key={src.sourceId || src.bookSourceUrl}
                       className='flex items-center justify-between gap-3 p-3.5'
@@ -671,7 +892,16 @@ export default function SourcesPage() {
                             {testingId === src.sourceId ? _('Testing…') : _('Test')}
                           </span>
                         </button>
-                        {src.loginUi && (
+                        <button
+                          type='button'
+                          className='btn btn-ghost btn-xs'
+                          onClick={() => void handleOpenEditSource(src)}
+                          title={_('Inspect / edit source')}
+                          aria-label={_('Inspect / edit source')}
+                        >
+                          <RiSettings3Line className='h-3.5 w-3.5' />
+                        </button>
+                        {src.hasLoginUi && (
                           <button
                             type='button'
                             className='btn btn-ghost btn-xs gap-1'
@@ -687,8 +917,11 @@ export default function SourcesPage() {
                             type='button'
                             className='btn btn-ghost btn-xs text-error'
                             onClick={async () => {
-                              await deleteLegadoSource(src.sourceId!);
-                              await reload();
+                              await deleteLegadoSource(src.sourceId);
+                              setSources((prev) =>
+                                prev.filter((item) => item.sourceId !== src.sourceId),
+                              );
+                              setSourcesTotal((t) => Math.max(0, t - 1));
                             }}
                             aria-label={_('Delete source')}
                           >
@@ -699,15 +932,24 @@ export default function SourcesPage() {
                     </div>
                   ))}
                 </div>
-                {filteredSources.length > visibleSources.length && (
+                {sources.length < sourcesTotal && (
                   <div className='flex justify-center pt-1'>
                     <button
                       type='button'
+                      disabled={loadingMoreSources}
                       className='btn btn-outline btn-xs'
-                      onClick={() => setVisibleLimit((n) => n + 80)}
+                      onClick={() =>
+                        void loadSourcesPage(
+                          sources.length,
+                          true,
+                          sourceQuery,
+                          enabledOnlyFilter,
+                          sourceSubFilter,
+                        )
+                      }
                     >
                       {_('Load more ({{remaining}} remaining)', {
-                        remaining: filteredSources.length - visibleSources.length,
+                        remaining: sourcesTotal - sources.length,
                       })}
                     </button>
                   </div>
@@ -751,7 +993,7 @@ export default function SourcesPage() {
                         className='btn btn-ghost btn-xs text-error'
                         onClick={async () => {
                           await deleteReplaceRule(r.id!);
-                          await reload();
+                          setRules((prev) => prev.filter((item) => item.id !== r.id));
                         }}
                         aria-label={_('Delete rule')}
                       >
@@ -765,6 +1007,119 @@ export default function SourcesPage() {
           </section>
         )}
       </main>
+
+      {editModal && (
+        <div
+          className='fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4'
+          onClick={() => setEditModal(null)}
+        >
+          <div
+            className='bg-base-100 border-base-200 max-h-[88vh] w-full max-w-lg overflow-y-auto rounded-2xl border p-5 shadow-xl'
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className='mb-3 flex items-center justify-between'>
+              <h2 className='text-base font-semibold'>
+                {_('Source Details · {{name}}', { name: editModal.source.bookSourceName })}
+              </h2>
+              <button
+                type='button'
+                className='btn btn-ghost btn-sm btn-circle'
+                onClick={() => setEditModal(null)}
+                aria-label={_('Close')}
+              >
+                <RiCloseLine className='h-5 w-5' />
+              </button>
+            </div>
+            <div className='space-y-3 text-xs'>
+              <label className='block space-y-1'>
+                <span>{_('Source Name')}</span>
+                <input
+                  type='text'
+                  value={editModal.name}
+                  onChange={(e) =>
+                    setEditModal((prev) => (prev ? { ...prev, name: e.target.value } : null))
+                  }
+                  className='input input-sm input-bordered w-full'
+                />
+              </label>
+              <div className='grid grid-cols-2 gap-2'>
+                <label className='block space-y-1'>
+                  <span>{_('Group')}</span>
+                  <input
+                    type='text'
+                    value={editModal.group}
+                    onChange={(e) =>
+                      setEditModal((prev) => (prev ? { ...prev, group: e.target.value } : null))
+                    }
+                    className='input input-sm input-bordered w-full'
+                  />
+                </label>
+                <label className='block space-y-1'>
+                  <span>{_('Order')}</span>
+                  <input
+                    type='number'
+                    value={editModal.customOrder}
+                    onChange={(e) =>
+                      setEditModal((prev) =>
+                        prev
+                          ? { ...prev, customOrder: Number.parseInt(e.target.value, 10) || 0 }
+                          : null,
+                      )
+                    }
+                    className='input input-sm input-bordered w-full'
+                  />
+                </label>
+              </div>
+              <label className='flex cursor-pointer items-center gap-2'>
+                <input
+                  type='checkbox'
+                  className='checkbox checkbox-xs'
+                  checked={editModal.enabledExplore}
+                  onChange={(e) =>
+                    setEditModal((prev) =>
+                      prev ? { ...prev, enabledExplore: e.target.checked } : null,
+                    )
+                  }
+                />
+                <span>{_('Enable explore discovery')}</span>
+              </label>
+              <div className='space-y-1'>
+                <div className='text-base-content/60'>{_('Raw BookSource JSON (read-only)')}</div>
+                {editModal.loadingDetail ? (
+                  <div className='bg-base-200/40 rounded-lg p-3 text-center'>
+                    <span className='loading loading-spinner loading-xs mr-1.5' />
+                    {_('Loading…')}
+                  </div>
+                ) : (
+                  <textarea
+                    readOnly
+                    rows={8}
+                    value={editModal.rawJson ?? ''}
+                    className='textarea textarea-bordered w-full font-mono text-[11px]'
+                  />
+                )}
+              </div>
+            </div>
+            <div className='mt-4 flex justify-end gap-2'>
+              <button
+                type='button'
+                className='btn btn-ghost btn-sm'
+                onClick={() => setEditModal(null)}
+              >
+                {_('Close')}
+              </button>
+              <button
+                type='button'
+                disabled={editModal.saving}
+                className='btn btn-primary btn-sm'
+                onClick={() => void handleSaveEditSource()}
+              >
+                {editModal.saving ? _('Saving…') : _('Save changes')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {loginModal && (
         <div

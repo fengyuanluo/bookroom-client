@@ -130,9 +130,13 @@ export default function DiscoverPage() {
   const [searchScope, setSearchScope] = useState<string>('all');
   const [isSearchMode, setIsSearchMode] = useState(false);
   const [searching, setSearching] = useState(false);
-  const [searchProgress, setSearchProgress] = useState<{ searched: number; total: number } | null>(
-    null,
-  );
+  const [searchProgress, setSearchProgress] = useState<{
+    searched: number;
+    total: number;
+    availableTotal?: number;
+  } | null>(null);
+  const [searchTruncated, setSearchTruncated] = useState(false);
+  const [searchCapped, setSearchCapped] = useState(false);
   const [sourceErrors, setSourceErrors] = useState<DiscoverSourceError[]>([]);
   const searchAbortRef = useRef<AbortController | null>(null);
 
@@ -290,6 +294,8 @@ export default function DiscoverPage() {
       setIsSearchMode(false);
       setSourceErrors([]);
       setSearchProgress(null);
+      setSearchTruncated(false);
+      setSearchCapped(false);
       return;
     }
     searchAbortRef.current?.abort();
@@ -301,6 +307,8 @@ export default function DiscoverPage() {
     setErrorMsg(null);
     setSourceErrors([]);
     setSearchProgress(null);
+    setSearchTruncated(false);
+    setSearchCapped(false);
     setBooks([]);
 
     try {
@@ -315,10 +323,24 @@ export default function DiscoverPage() {
           if (evt.type === 'results') {
             setBooks((prev) => (evt.delta ? mergeDiscoverSearchWorks(prev, evt.items) : evt.items));
           } else if (evt.type === 'progress') {
-            setSearchProgress({ searched: evt.searched, total: evt.total });
+            setSearchProgress({
+              searched: evt.searched,
+              total: evt.total,
+              availableTotal: evt.availableTotal,
+            });
+            if (evt.capped) setSearchCapped(true);
           } else if (evt.type === 'source_error') {
             setSourceErrors((prev) => [...prev, evt.error]);
           } else if (evt.type === 'done') {
+            setSearchProgress((prev) => ({
+              searched: evt.searched ?? prev?.searched ?? evt.total,
+              total: evt.total,
+              availableTotal: evt.availableTotal ?? prev?.availableTotal,
+            }));
+            if (evt.truncated) setSearchTruncated(true);
+            if (evt.availableTotal != null && evt.availableTotal > (evt.searched ?? evt.total)) {
+              setSearchCapped(true);
+            }
             setSearching(false);
           }
         },
@@ -545,6 +567,8 @@ export default function DiscoverPage() {
                   setSearchQuery('');
                   setSourceErrors([]);
                   setSearchProgress(null);
+                  setSearchTruncated(false);
+                  setSearchCapped(false);
                 }}
               >
                 {_('Back to Discover')}
@@ -686,6 +710,24 @@ export default function DiscoverPage() {
               );
             })}
           </section>
+        )}
+
+        {isSearchMode && (searchTruncated || searchCapped) && (
+          <div className='bg-info/10 border-info/30 mb-4 flex items-center gap-2 rounded-lg border px-3 py-2 text-xs'>
+            <RiErrorWarningLine className='text-info h-4 w-4 shrink-0' />
+            <span>
+              {searchProgress?.availableTotal != null &&
+              searchProgress.availableTotal > searchProgress.total
+                ? _(
+                    'Searched {{searched}} of {{availableTotal}} enabled sources (source limit or search deadline reached)',
+                    {
+                      searched: searchProgress.searched,
+                      availableTotal: searchProgress.availableTotal,
+                    },
+                  )
+                : _('Search stopped at deadline; showing partial results returned so far')}
+            </span>
+          </div>
         )}
 
         {sourceErrors.length > 0 && (

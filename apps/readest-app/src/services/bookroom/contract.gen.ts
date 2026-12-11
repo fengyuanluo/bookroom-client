@@ -1106,6 +1106,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/legado/sources/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Paginated and filtered lightweight list of Legado book sources without raw rules or cookies (admin only) */
+        get: operations["listLegadoSourcesSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/legado/sources/export": {
         parameters: {
             query?: never;
@@ -1130,7 +1147,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Fetch one complete Legado book source JSON by sourceId for inspection/editing (admin only) */
+        get: operations["getLegadoSource"];
         put?: never;
         post?: never;
         /** Delete a Legado book source (admin only) */
@@ -2563,6 +2581,27 @@ export interface components {
         LegadoSourceListResponse: {
             items: components["schemas"]["LegadoBookSource"][];
         };
+        LegadoSourceSummary: {
+            sourceId: string;
+            bookSourceUrl: string;
+            bookSourceName: string;
+            bookSourceGroup?: string;
+            bookSourceType: number;
+            customOrder: number;
+            enabled: boolean;
+            enabledExplore: boolean;
+            isTrusted?: boolean;
+            subId?: string;
+            /** Format: int64 */
+            respondTime: number;
+            hasLoginUi?: boolean;
+        };
+        LegadoSourceSummaryListResponse: {
+            items: components["schemas"]["LegadoSourceSummary"][];
+            total: number;
+            limit: number;
+            offset: number;
+        };
         LegadoBatchImportError: {
             index: number;
             name?: string;
@@ -2660,6 +2699,11 @@ export interface components {
         LegadoRuleSubRefreshResponse: {
             subId: string;
             imported: number;
+            updated?: number;
+            unchanged?: number;
+            duplicates?: number;
+            conflicts?: number;
+            pruned?: number;
             skipped?: number;
             notModified?: boolean;
             failed?: number;
@@ -4627,6 +4671,36 @@ export interface operations {
             403: components["responses"]["Forbidden"];
         };
     };
+    listLegadoSourcesSummary: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+                /** @description Case-insensitive substring match against source name, URL, group, or ID. */
+                q?: string;
+                enabledOnly?: boolean;
+                /** @description Filter by owning RuleSub ID (or '__manual__' for unsubscribed sources). */
+                subId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Paginated lightweight Legado source summaries. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegadoSourceSummaryListResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
     exportLegadoSources: {
         parameters: {
             query?: never;
@@ -4647,6 +4721,31 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    getLegadoSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sourceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Complete Legado BookSource JSON. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegadoBookSource"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     deleteLegadoSource: {
@@ -4836,7 +4935,10 @@ export interface operations {
     };
     refreshLegadoRuleSub: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Delete exclusive unenabled sources removed from the feed. */
+                pruneRemoved?: boolean;
+            };
             header?: never;
             path: {
                 subId: string;
@@ -4861,7 +4963,10 @@ export interface operations {
     };
     deleteLegadoRuleSub: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Delete exclusive unenabled sources owned by this subscription and detach manually enabled ones. */
+                cleanupSources?: boolean;
+            };
             header?: never;
             path: {
                 subId: string;
@@ -5055,6 +5160,8 @@ export type LegadoSearchBook = components['schemas']['LegadoSearchBook'];
 export type LegadoSourceImportResponse = components['schemas']['LegadoSourceImportResponse'];
 export type LegadoSourceListResponse = components['schemas']['LegadoSourceListResponse'];
 export type LegadoSourcePatch = components['schemas']['LegadoSourcePatch'];
+export type LegadoSourceSummary = components['schemas']['LegadoSourceSummary'];
+export type LegadoSourceSummaryListResponse = components['schemas']['LegadoSourceSummaryListResponse'];
 export type LegadoSourceTestRequest = components['schemas']['LegadoSourceTestRequest'];
 export type LegadoSourceTestResponse = components['schemas']['LegadoSourceTestResponse'];
 export type LoginRequest = components['schemas']['LoginRequest'];
