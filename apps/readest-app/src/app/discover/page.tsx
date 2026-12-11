@@ -17,6 +17,7 @@ import {
   RiSettings3Line,
   RiSparklingLine,
 } from 'react-icons/ri';
+import DiscoverBookItem from '@/components/DiscoverBookItem';
 import { useTranslation } from '@/hooks/useTranslation';
 import {
   checkWorkUpdate,
@@ -34,10 +35,9 @@ import {
   type DiscoverSourceSummary,
   type ExploreKind,
 } from '@/services/bookroom/discoverApi';
-import { useDiscoverCover } from '@/services/bookroom/discoverCoverLoader';
 
 function flexStyleFromKind(kind: ExploreKind): React.CSSProperties {
-  const s = kind.style;
+  const s = kind.style as (ExploreKind['style'] & { layout_justifySelf?: string }) | undefined;
   if (!s) return {};
   const style: React.CSSProperties = {};
   if (typeof s.layout_flexGrow === 'number' && s.layout_flexGrow > 0) {
@@ -52,60 +52,26 @@ function flexStyleFromKind(kind: ExploreKind): React.CSSProperties {
   if (typeof s.layout_alignSelf === 'string' && s.layout_alignSelf) {
     style.alignSelf = s.layout_alignSelf;
   }
+  if (typeof s.layout_justifySelf === 'string' && s.layout_justifySelf) {
+    const raw = s.layout_justifySelf.trim().toLowerCase();
+    if (raw === 'center') {
+      style.justifySelf = 'center';
+      style.justifyContent = 'center';
+      style.textAlign = 'center';
+    } else if (raw === 'end' || raw === 'flex-end' || raw === 'right') {
+      style.justifySelf = 'end';
+      style.justifyContent = 'flex-end';
+      style.textAlign = 'right';
+    } else if (raw === 'start' || raw === 'flex-start' || raw === 'left') {
+      style.justifySelf = 'start';
+      style.justifyContent = 'flex-start';
+      style.textAlign = 'left';
+    } else {
+      style.justifySelf = s.layout_justifySelf;
+    }
+  }
   return style;
 }
-
-const DiscoverBookItem: React.FC<{
-  book: DiscoverMergedWork;
-  onSelect: (book: DiscoverMergedWork) => void;
-}> = ({ book, onSelect }) => {
-  const _ = useTranslation();
-  const primaryOrigin = book.origins[0];
-  const coverSrc = useDiscoverCover(primaryOrigin?.sourceId ?? 'library', book.coverUrl, 'normal');
-
-  return (
-    <button
-      type='button'
-      onClick={() => onSelect(book)}
-      className={clsx(
-        'card bg-base-100 border-base-200 hover:border-primary/50 group flex flex-col overflow-hidden border text-left transition-colors',
-      )}
-    >
-      <div className='bg-base-200 relative aspect-[3/4] w-full overflow-hidden'>
-        {coverSrc ? (
-          <img
-            src={coverSrc}
-            alt={book.name}
-            className='h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]'
-          />
-        ) : (
-          <div className='text-base-content/40 flex h-full w-full flex-col items-center justify-center p-3 text-center'>
-            <RiBookOpenLine className='mb-1 h-7 w-7' />
-            <span className='line-clamp-2 text-xs'>{book.name}</span>
-          </div>
-        )}
-        {book.format && (
-          <span className='badge badge-xs bg-base-100/90 text-base-content/75 absolute top-1.5 left-1.5 border-0 font-mono uppercase backdrop-blur-xs'>
-            {book.format}
-          </span>
-        )}
-        <span className='badge badge-sm bg-base-100/90 text-base-content/80 absolute right-1.5 bottom-1.5 max-w-[90%] truncate border-0 backdrop-blur-xs'>
-          {book.inLibrary ? _('In Library') : (primaryOrigin?.sourceName ?? _('External Source'))}
-          {book.origins.length > 1 ? ` +${book.origins.length - 1}` : ''}
-        </span>
-      </div>
-      <div className='flex flex-1 flex-col gap-0.5 p-2.5'>
-        <div className='line-clamp-2 text-sm leading-snug font-medium'>{book.name}</div>
-        {book.author && <div className='text-base-content/65 truncate text-xs'>{book.author}</div>}
-        {book.lastChapter && (
-          <div className='text-base-content/50 mt-auto truncate pt-1 text-[11px]'>
-            {book.lastChapter}
-          </div>
-        )}
-      </div>
-    </button>
-  );
-};
 
 export default function DiscoverPage() {
   const _ = useTranslation();
@@ -148,6 +114,41 @@ export default function DiscoverPage() {
   const [updatingSerial, setUpdatingSerial] = useState(false);
   const [confirmRescrape, setConfirmRescrape] = useState(false);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const detailDialogRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!selectedBook) return;
+    const prevFocused = document.activeElement as HTMLElement | null;
+    detailDialogRef.current?.focus();
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !importing) {
+        e.preventDefault();
+        setSelectedBook(null);
+        return;
+      }
+      if (e.key !== 'Tab' || !detailDialogRef.current) return;
+      const focusable = detailDialogRef.current.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      );
+      if (focusable.length === 0) return;
+      const first = focusable[0]!;
+      const last = focusable[focusable.length - 1]!;
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      prevFocused?.focus?.();
+    };
+  }, [selectedBook, importing]);
 
   const sourceById = useMemo(() => {
     const map = new Map<string, DiscoverSourceSummary>();
@@ -530,6 +531,7 @@ export default function DiscoverPage() {
             </select>
             <button
               type='button'
+              aria-pressed={precision}
               onClick={() => setPrecision((p) => !p)}
               title={_('Exact match on title or author')}
               className={clsx(
@@ -566,6 +568,7 @@ export default function DiscoverPage() {
                 onClick={() => {
                   searchAbortRef.current?.abort();
                   setIsSearchMode(false);
+                  setPage(1);
                   setSearchQuery('');
                   setSourceErrors([]);
                   setSearchProgress(null);
@@ -599,6 +602,7 @@ export default function DiscoverPage() {
                 <button
                   key={src.id}
                   type='button'
+                  aria-pressed={src.id === activeSourceId}
                   onClick={() => handleSelectSource(src)}
                   className={clsx(
                     'btn btn-xs shrink-0 rounded-full',
@@ -645,6 +649,7 @@ export default function DiscoverPage() {
                     {wrapBreak}
                     <button
                       type='button'
+                      aria-pressed={on}
                       style={itemStyle}
                       onClick={() => {
                         setToggleStates((prev) => ({ ...prev, [key]: !on }));
@@ -694,6 +699,7 @@ export default function DiscoverPage() {
                   {wrapBreak}
                   <button
                     type='button'
+                    aria-pressed={isSelected}
                     style={itemStyle}
                     onClick={() => {
                       if (kind.url) {
@@ -756,8 +762,21 @@ export default function DiscoverPage() {
         )}
 
         {errorMsg && (
-          <div className='bg-error/10 border-error/30 text-error mb-4 rounded-lg border px-3 py-2 text-sm'>
-            {errorMsg}
+          <div
+            role='alert'
+            className='bg-error/10 border-error/30 text-error mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm'
+          >
+            <span>{errorMsg}</span>
+            {!isSearchMode && activeSourceId && (
+              <button
+                type='button'
+                onClick={() => void loadBooks(activeSourceId, activeExploreUrl, page, page > 1)}
+                className='btn btn-ghost btn-xs gap-1'
+              >
+                <RiRefreshLine className='h-3.5 w-3.5' />
+                {_('Retry')}
+              </button>
+            )}
           </div>
         )}
 
@@ -767,9 +786,11 @@ export default function DiscoverPage() {
             {_('Loading…')}
           </div>
         ) : books.length === 0 ? (
-          <div className='text-base-content/55 py-20 text-center text-sm'>
-            {isSearchMode ? _('No matching results') : _('No books in this category')}
-          </div>
+          !errorMsg && (
+            <div className='text-base-content/55 py-20 text-center text-sm'>
+              {isSearchMode ? _('No matching results') : _('No books in this category')}
+            </div>
+          )
         ) : (
           <>
             <div className='grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5'>
@@ -803,16 +824,23 @@ export default function DiscoverPage() {
       {selectedBook && (
         <div
           className='fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4'
-          onClick={() => setSelectedBook(null)}
+          onClick={() => !importing && setSelectedBook(null)}
         >
           <div
-            className='bg-base-100 border-base-200 max-h-[88vh] w-full max-w-lg overflow-y-auto rounded-2xl border p-5 shadow-xl'
+            ref={detailDialogRef}
+            role='dialog'
+            aria-modal='true'
+            aria-labelledby='discover-book-dialog-title'
+            tabIndex={-1}
+            className='bg-base-100 border-base-200 max-h-[88vh] w-full max-w-lg overflow-y-auto rounded-2xl border p-5 shadow-xl focus:outline-hidden'
             onClick={(e) => e.stopPropagation()}
           >
             <div className='flex items-start justify-between gap-3'>
               <div className='min-w-0'>
                 <div className='flex flex-wrap items-center gap-1.5'>
-                  <h2 className='text-lg font-semibold'>{selectedBook.name}</h2>
+                  <h2 id='discover-book-dialog-title' className='text-lg font-semibold'>
+                    {selectedBook.name}
+                  </h2>
                   {effectiveFormat && (
                     <span className='badge badge-sm badge-ghost font-mono uppercase'>
                       {effectiveFormat}
@@ -868,6 +896,7 @@ export default function DiscoverPage() {
                     <button
                       key={`${origin.sourceId}-${idx}`}
                       type='button'
+                      aria-pressed={idx === selectedOriginIdx}
                       onClick={() => setSelectedOriginIdx(idx)}
                       className={clsx(
                         'btn btn-xs',

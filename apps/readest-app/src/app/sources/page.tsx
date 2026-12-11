@@ -82,6 +82,19 @@ export default function SourcesPage() {
   const [loadingMoreSources, setLoadingMoreSources] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [testingId, setTestingId] = useState<string | null>(null);
+  const [testQuery, setTestQuery] = useState('三体');
+  const [selectedSourceIds, setSelectedSourceIds] = useState<Set<string>>(() => new Set());
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [batchCheckProgress, setBatchCheckProgress] = useState<{
+    done: number;
+    total: number;
+    passed: number;
+    failed: number;
+  } | null>(null);
+  const [testResults, setTestResults] = useState<
+    Record<string, { ok: boolean; hits?: number; ms?: number; error?: string }>
+  >({});
+  const batchCheckCancelRef = useRef(false);
 
   const [subName, setSubName] = useState('');
   const [subUrl, setSubUrl] = useState('');
@@ -130,6 +143,18 @@ export default function SourcesPage() {
     sub: LegadoRuleSub;
     cleanupSources: boolean;
     deleteCount: number | null;
+    busy: boolean;
+  } | null>(null);
+
+  // Single book source deletion confirmation modal
+  const [deleteSourceModal, setDeleteSourceModal] = useState<{
+    source: LegadoSourceSummary;
+    busy: boolean;
+  } | null>(null);
+
+  // Replace rule deletion confirmation modal
+  const [deleteRuleModal, setDeleteRuleModal] = useState<{
+    rule: LegadoReplaceRule;
     busy: boolean;
   } | null>(null);
 
@@ -537,10 +562,15 @@ export default function SourcesPage() {
 
   const handleTestSource = async (src: LegadoSourceSummary) => {
     if (!src.sourceId) return;
+    const keyword = testQuery.trim() || '三体';
     setTestingId(src.sourceId);
     setNotice(null);
     try {
-      const res = await testLegadoSource(src.sourceId, '三体');
+      const res = await testLegadoSource(src.sourceId, keyword);
+      setTestResults((prev) => ({
+        ...prev,
+        [src.sourceId]: { ok: true, hits: res.hitsCount, ms: res.latencyMs },
+      }));
       setNotice(
         _('Tested "{{name}}": {{hits}} hits ({{ms}}ms)', {
           name: src.bookSourceName ?? src.sourceId,
@@ -554,6 +584,11 @@ export default function SourcesPage() {
         ),
       );
     } catch (err) {
+      const message = err instanceof Error ? err.message : _('Test failed');
+      setTestResults((prev) => ({
+        ...prev,
+        [src.sourceId]: { ok: false, error: message },
+      }));
       setNotice(
         err instanceof Error
           ? _('Test "{{name}}" failed: {{message}}', {
@@ -564,6 +599,135 @@ export default function SourcesPage() {
       );
     } finally {
       setTestingId(null);
+    }
+  };
+
+  const toggleSelectSource = (sourceId: string) => {
+    setSelectedSourceIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(sourceId)) next.delete(sourceId);
+      else next.add(sourceId);
+      return next;
+    });
+  };
+
+  const allLoadedSelected =
+    sources.length > 0 && sources.every((s) => s.sourceId && selectedSourceIds.has(s.sourceId));
+
+  const toggleSelectAllLoaded = () => {
+    if (allLoadedSelected) {
+      setSelectedSourceIds(new Set());
+      return;
+    }
+    setSelectedSourceIds(new Set(sources.map((s) => s.sourceId).filter(Boolean)));
+  };
+
+  const handleBatchToggleSources = async (nextEnabled: boolean) => {
+    const targetIds = Array.from(selectedSourceIds);
+    if (targetIds.length === 0 || batchBusy) return;
+    setBatchBusy(true);
+    setNotice(null);
+    let updated = 0;
+    let failed = 0;
+    const succeededIds = new Set<string>();
+    try {
+      for (const id of targetIds) {
+        try {
+          await patchLegadoSource(id, { enabled: nextEnabled });
+          succeededIds.add(id);
+          updated += 1;
+        } catch {
+          failed += 1;
+        }
+      }
+      if (succeededIds.size > 0) {
+        if (enabledOnlyFilter && !nextEnabled) {
+          setSources((prev) => prev.filter((item) => !succeededIds.has(item.sourceId)));
+          setSourcesTotal((t) => Math.max(0, t - succeededIds.size));
+          sourcesOffsetRef.current = Math.max(0, sourcesOffsetRef.current - succeededIds.size);
+        } else {
+          sourcesOrderDirtyRef.current = true;
+          setSources((prev) =>
+            prev.map((item) =>
+              succeededIds.has(item.sourceId) ? { ...item, enabled: nextEnabled } : item,
+            ),
+          );
+        }
+      }
+      setNotice(
+        failed > 0
+          ? _('Batch update finished: {{updated}} updated, {{failed}} failed', {
+              updated,
+              failed,
+            })
+          : nextEnabled
+            ? _('Enabled {{count}} book sources', { count: updated })
+            : _('Disabled {{count}} book sources', { count: updated }),
+      );
+    } finally {
+      setBatchBusy(false);
+    }
+  };
+
+  const handleBatchTestSources = async () => {
+    const targets =
+      selectedSourceIds.size > 0
+        ? sources.filter((s) => s.sourceId && selectedSourceIds.has(s.sourceId))
+        : sources.filter((s) => Boolean(s.sourceId));
+    if (targets.length === 0 || batchBusy) return;
+    const keyword = testQuery.trim() || '三体';
+    batchCheckCancelRef.current = false;
+    setBatchBusy(true);
+    setNotice(null);
+    let done = 0;
+    let passed = 0;
+    let failed = 0;
+    setBatchCheckProgress({ done: 0, total: targets.length, passed: 0, failed: 0 });
+    try {
+      for (const src of targets) {
+        if (batchCheckCancelRef.current) break;
+        setTestingId(src.sourceId);
+        try {
+          const res = await testLegadoSource(src.sourceId, keyword);
+          passed += 1;
+          setTestResults((prev) => ({
+            ...prev,
+            [src.sourceId]: { ok: true, hits: res.hitsCount, ms: res.latencyMs },
+          }));
+          setSources((prev) =>
+            prev.map((item) =>
+              item.sourceId === src.sourceId ? { ...item, respondTime: res.latencyMs } : item,
+            ),
+          );
+        } catch (err) {
+          failed += 1;
+          const message = err instanceof Error ? err.message : _('Test failed');
+          setTestResults((prev) => ({
+            ...prev,
+            [src.sourceId]: { ok: false, error: message },
+          }));
+        }
+        done += 1;
+        setBatchCheckProgress({ done, total: targets.length, passed, failed });
+      }
+      setNotice(
+        batchCheckCancelRef.current
+          ? _('Batch check stopped: {{passed}} passed, {{failed}} failed ({{done}}/{{total}})', {
+              passed,
+              failed,
+              done,
+              total: targets.length,
+            })
+          : _('Batch check finished ("{{query}}"): {{passed}} passed, {{failed}} failed', {
+              query: keyword,
+              passed,
+              failed,
+            }),
+      );
+    } finally {
+      setTestingId(null);
+      setBatchBusy(false);
+      setBatchCheckProgress(null);
     }
   };
 
@@ -611,6 +775,52 @@ export default function SourcesPage() {
               message: err instanceof Error ? err.message : _('Execution failed'),
             }
           : null,
+      );
+    }
+  };
+
+  const handleConfirmDeleteSource = async () => {
+    if (!deleteSourceModal?.source.sourceId || deleteSourceModal.busy) return;
+    const { source } = deleteSourceModal;
+    setDeleteSourceModal((prev) => (prev ? { ...prev, busy: true } : null));
+    setNotice(null);
+    try {
+      await deleteLegadoSource(source.sourceId);
+      setSources((prev) => prev.filter((item) => item.sourceId !== source.sourceId));
+      setSelectedSourceIds((prev) => {
+        if (!prev.has(source.sourceId)) return prev;
+        const next = new Set(prev);
+        next.delete(source.sourceId);
+        return next;
+      });
+      setSourcesTotal((t) => Math.max(0, t - 1));
+      sourcesOffsetRef.current = Math.max(0, sourcesOffsetRef.current - 1);
+      setDeleteSourceModal(null);
+    } catch (err) {
+      setDeleteSourceModal(null);
+      setNotice(
+        err instanceof Error
+          ? _('Delete failed: {{message}}', { message: err.message })
+          : _('Delete failed'),
+      );
+    }
+  };
+
+  const handleConfirmDeleteRule = async () => {
+    if (!deleteRuleModal?.rule.id || deleteRuleModal.busy) return;
+    const { rule } = deleteRuleModal;
+    setDeleteRuleModal((prev) => (prev ? { ...prev, busy: true } : null));
+    setNotice(null);
+    try {
+      await deleteReplaceRule(rule.id!);
+      setRules((prev) => prev.filter((item) => item.id !== rule.id));
+      setDeleteRuleModal(null);
+    } catch (err) {
+      setDeleteRuleModal(null);
+      setNotice(
+        err instanceof Error
+          ? _('Delete failed: {{message}}', { message: err.message })
+          : _('Delete failed'),
       );
     }
   };
@@ -935,101 +1145,191 @@ export default function SourcesPage() {
                     <span>{_('Enabled only')}</span>
                   </label>
                 </div>
+                <div className='bg-base-200/30 border-base-200 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs'>
+                  <div className='flex flex-wrap items-center gap-2'>
+                    <label className='flex cursor-pointer items-center gap-1.5'>
+                      <input
+                        type='checkbox'
+                        className='checkbox checkbox-xs'
+                        checked={allLoadedSelected}
+                        onChange={toggleSelectAllLoaded}
+                        aria-label={_('Select all loaded sources')}
+                      />
+                      <span>
+                        {selectedSourceIds.size > 0
+                          ? _('{{count}} selected', { count: selectedSourceIds.size })
+                          : _('Select All')}
+                      </span>
+                    </label>
+                    {selectedSourceIds.size > 0 && (
+                      <>
+                        <button
+                          type='button'
+                          disabled={batchBusy}
+                          className='btn btn-outline btn-xs'
+                          onClick={() => void handleBatchToggleSources(true)}
+                        >
+                          {_('Enable selected')}
+                        </button>
+                        <button
+                          type='button'
+                          disabled={batchBusy}
+                          className='btn btn-outline btn-xs'
+                          onClick={() => void handleBatchToggleSources(false)}
+                        >
+                          {_('Disable selected')}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                  <div className='flex flex-wrap items-center gap-1.5'>
+                    <input
+                      type='text'
+                      value={testQuery}
+                      onChange={(e) => setTestQuery(e.target.value)}
+                      placeholder={_('Test keyword…')}
+                      aria-label={_('Test keyword')}
+                      className='input input-xs input-bordered w-28'
+                    />
+                    <button
+                      type='button'
+                      disabled={batchBusy || sources.length === 0}
+                      className='btn btn-ghost btn-xs bg-base-100/80 gap-1'
+                      onClick={() => void handleBatchTestSources()}
+                    >
+                      <RiFlaskLine className='h-3.5 w-3.5' />
+                      {batchCheckProgress
+                        ? `${batchCheckProgress.done}/${batchCheckProgress.total}`
+                        : selectedSourceIds.size > 0
+                          ? _('Check selected')
+                          : _('Check loaded')}
+                    </button>
+                    {batchCheckProgress && (
+                      <button
+                        type='button'
+                        className='btn btn-ghost btn-xs text-error'
+                        onClick={() => {
+                          batchCheckCancelRef.current = true;
+                        }}
+                      >
+                        {_('Stop')}
+                      </button>
+                    )}
+                  </div>
+                </div>
                 <div className='divide-base-200 border-base-200 divide-y rounded-xl border'>
                   {sources.length === 0 && !loading && (
                     <div className='text-base-content/50 p-6 text-center text-sm'>
                       {_('No book sources yet')}
                     </div>
                   )}
-                  {sources.map((src) => (
-                    <div
-                      key={src.sourceId || src.bookSourceUrl}
-                      className='flex items-center justify-between gap-3 p-3.5'
-                    >
-                      <label className='flex cursor-pointer items-center'>
-                        <input
-                          type='checkbox'
-                          className='toggle toggle-xs toggle-primary'
-                          checked={Boolean(src.enabled)}
-                          onChange={() => void handleToggleSource(src)}
-                          aria-label={_('Enable {{name}}', { name: src.bookSourceName ?? '' })}
-                        />
-                      </label>
-                      <div className='min-w-0 flex-1'>
-                        <div className='flex flex-wrap items-center gap-1.5 text-sm font-medium'>
-                          <span className={clsx('truncate', !src.enabled && 'opacity-50')}>
-                            {src.bookSourceName}
-                          </span>
-                          <span className='badge badge-xs badge-ghost'>
-                            {src.bookSourceType === 3 ? _('File Source') : _('Chapter Source')}
-                          </span>
-                          {src.isTrusted && (
-                            <span className='badge badge-xs badge-primary'>{_('Trusted')}</span>
-                          )}
-                          {typeof src.respondTime === 'number' && src.respondTime > 0 && (
-                            <span className='text-base-content/50 font-mono text-[11px]'>
-                              {src.respondTime}ms
+                  {sources.map((src) => {
+                    const checkResult = src.sourceId ? testResults[src.sourceId] : undefined;
+                    return (
+                      <div
+                        key={src.sourceId || src.bookSourceUrl}
+                        className='flex items-center justify-between gap-3 p-3.5'
+                      >
+                        {src.sourceId && (
+                          <input
+                            type='checkbox'
+                            className='checkbox checkbox-xs shrink-0'
+                            checked={selectedSourceIds.has(src.sourceId)}
+                            onChange={() => toggleSelectSource(src.sourceId)}
+                            aria-label={_('Select {{name}}', { name: src.bookSourceName ?? '' })}
+                          />
+                        )}
+                        <label className='flex cursor-pointer items-center'>
+                          <input
+                            type='checkbox'
+                            className='toggle toggle-xs toggle-primary'
+                            checked={Boolean(src.enabled)}
+                            onChange={() => void handleToggleSource(src)}
+                            aria-label={_('Enable {{name}}', { name: src.bookSourceName ?? '' })}
+                          />
+                        </label>
+                        <div className='min-w-0 flex-1'>
+                          <div className='flex flex-wrap items-center gap-1.5 text-sm font-medium'>
+                            <span className={clsx('truncate', !src.enabled && 'opacity-50')}>
+                              {src.bookSourceName}
                             </span>
-                          )}
+                            <span className='badge badge-xs badge-ghost'>
+                              {src.bookSourceType === 3 ? _('File Source') : _('Chapter Source')}
+                            </span>
+                            {src.isTrusted && (
+                              <span className='badge badge-xs badge-primary'>{_('Trusted')}</span>
+                            )}
+                            {typeof src.respondTime === 'number' && src.respondTime > 0 && (
+                              <span className='text-base-content/50 font-mono text-[11px]'>
+                                {src.respondTime}ms
+                              </span>
+                            )}
+                            {checkResult &&
+                              (checkResult.ok ? (
+                                <span className='badge badge-xs badge-success badge-outline'>
+                                  {_('{{hits}} hits', { hits: checkResult.hits ?? 0 })}
+                                </span>
+                              ) : (
+                                <span
+                                  className='badge badge-xs badge-error badge-outline max-w-44 truncate'
+                                  title={checkResult.error}
+                                >
+                                  {checkResult.error || _('Failed')}
+                                </span>
+                              ))}
+                          </div>
+                          <div className='text-base-content/60 truncate text-xs'>
+                            {src.bookSourceGroup ? `[${src.bookSourceGroup}] ` : ''}
+                            {src.bookSourceUrl}
+                          </div>
                         </div>
-                        <div className='text-base-content/60 truncate text-xs'>
-                          {src.bookSourceGroup ? `[${src.bookSourceGroup}] ` : ''}
-                          {src.bookSourceUrl}
-                        </div>
-                      </div>
-                      <div className='flex shrink-0 items-center gap-1'>
-                        <button
-                          type='button'
-                          className='btn btn-ghost btn-xs gap-1'
-                          disabled={testingId === src.sourceId}
-                          onClick={() => void handleTestSource(src)}
-                          title={_('Run search smoke test')}
-                        >
-                          <RiFlaskLine className='h-3.5 w-3.5' />
-                          <span className='hidden sm:inline'>
-                            {testingId === src.sourceId ? _('Testing…') : _('Test')}
-                          </span>
-                        </button>
-                        <button
-                          type='button'
-                          className='btn btn-ghost btn-xs'
-                          onClick={() => void handleOpenEditSource(src)}
-                          title={_('Inspect / edit source')}
-                          aria-label={_('Inspect / edit source')}
-                        >
-                          <RiSettings3Line className='h-3.5 w-3.5' />
-                        </button>
-                        {src.hasLoginUi && (
+                        <div className='flex shrink-0 items-center gap-1'>
                           <button
                             type='button'
                             className='btn btn-ghost btn-xs gap-1'
-                            onClick={() => void handleOpenLoginUI(src)}
-                            title={_('Source login & variables')}
+                            disabled={testingId === src.sourceId}
+                            onClick={() => void handleTestSource(src)}
+                            title={_('Run search smoke test')}
                           >
-                            <RiKey2Line className='h-3.5 w-3.5' />
-                            <span className='hidden sm:inline'>{_('Login')}</span>
+                            <RiFlaskLine className='h-3.5 w-3.5' />
+                            <span className='hidden sm:inline'>
+                              {testingId === src.sourceId ? _('Testing…') : _('Test')}
+                            </span>
                           </button>
-                        )}
-                        {src.sourceId && (
                           <button
                             type='button'
-                            className='btn btn-ghost btn-xs text-error'
-                            onClick={async () => {
-                              await deleteLegadoSource(src.sourceId);
-                              setSources((prev) =>
-                                prev.filter((item) => item.sourceId !== src.sourceId),
-                              );
-                              setSourcesTotal((t) => Math.max(0, t - 1));
-                              sourcesOffsetRef.current = Math.max(0, sourcesOffsetRef.current - 1);
-                            }}
-                            aria-label={_('Delete source')}
+                            className='btn btn-ghost btn-xs'
+                            onClick={() => void handleOpenEditSource(src)}
+                            title={_('Inspect / edit source')}
+                            aria-label={_('Inspect / edit source')}
                           >
-                            <RiDeleteBinLine className='h-3.5 w-3.5' />
+                            <RiSettings3Line className='h-3.5 w-3.5' />
                           </button>
-                        )}
+                          {src.hasLoginUi && (
+                            <button
+                              type='button'
+                              className='btn btn-ghost btn-xs gap-1'
+                              onClick={() => void handleOpenLoginUI(src)}
+                              title={_('Source login & variables')}
+                            >
+                              <RiKey2Line className='h-3.5 w-3.5' />
+                              <span className='hidden sm:inline'>{_('Login')}</span>
+                            </button>
+                          )}
+                          {src.sourceId && (
+                            <button
+                              type='button'
+                              className='btn btn-ghost btn-xs text-error'
+                              onClick={() => setDeleteSourceModal({ source: src, busy: false })}
+                              aria-label={_('Delete source')}
+                            >
+                              <RiDeleteBinLine className='h-3.5 w-3.5' />
+                            </button>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
                 {sources.length < sourcesTotal && (
                   <div className='flex justify-center pt-1'>
@@ -1090,10 +1390,7 @@ export default function SourcesPage() {
                       <button
                         type='button'
                         className='btn btn-ghost btn-xs text-error'
-                        onClick={async () => {
-                          await deleteReplaceRule(r.id!);
-                          setRules((prev) => prev.filter((item) => item.id !== r.id));
-                        }}
+                        onClick={() => setDeleteRuleModal({ rule: r, busy: false })}
                         aria-label={_('Delete rule')}
                       >
                         <RiDeleteBinLine className='h-3.5 w-3.5' />
@@ -1113,6 +1410,8 @@ export default function SourcesPage() {
           onClick={() => setEditModal(null)}
         >
           <div
+            role='dialog'
+            aria-modal='true'
             className='bg-base-100 border-base-200 max-h-[88vh] w-full max-w-lg overflow-y-auto rounded-2xl border p-5 shadow-xl'
             onClick={(e) => e.stopPropagation()}
           >
@@ -1220,6 +1519,85 @@ export default function SourcesPage() {
         </div>
       )}
 
+      {deleteSourceModal && (
+        <div
+          className='fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4'
+          onClick={() => !deleteSourceModal.busy && setDeleteSourceModal(null)}
+        >
+          <div
+            role='dialog'
+            aria-modal='true'
+            className='bg-base-100 border-base-200 w-full max-w-md rounded-2xl border p-5 shadow-xl'
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 className='text-base font-semibold'>{_('Delete Book Source?')}</h2>
+            <p className='text-base-content/80 mt-2 text-xs leading-relaxed'>
+              {_('Delete book source "{{name}}"? This action cannot be undone.', {
+                name:
+                  deleteSourceModal.source.bookSourceName || deleteSourceModal.source.bookSourceUrl,
+              })}
+            </p>
+            <div className='mt-4 flex justify-end gap-2'>
+              <button
+                type='button'
+                disabled={deleteSourceModal.busy}
+                className='btn btn-ghost btn-sm'
+                onClick={() => setDeleteSourceModal(null)}
+              >
+                {_('Cancel')}
+              </button>
+              <button
+                type='button'
+                disabled={deleteSourceModal.busy}
+                className='btn btn-error btn-sm'
+                onClick={() => void handleConfirmDeleteSource()}
+              >
+                {deleteSourceModal.busy ? _('Deleting…') : _('Confirm Delete')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {deleteRuleModal && (
+        <div
+          className='fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4'
+          onClick={() => !deleteRuleModal.busy && setDeleteRuleModal(null)}
+        >
+          <div
+            role='dialog'
+            aria-modal='true'
+            className='bg-base-100 border-base-200 w-full max-w-md rounded-2xl border p-5 shadow-xl'
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 className='text-base font-semibold'>{_('Delete Replace Rule?')}</h2>
+            <p className='text-base-content/80 mt-2 text-xs leading-relaxed'>
+              {_('Delete replace rule "{{name}}"? This action cannot be undone.', {
+                name: deleteRuleModal.rule.name || deleteRuleModal.rule.pattern,
+              })}
+            </p>
+            <div className='mt-4 flex justify-end gap-2'>
+              <button
+                type='button'
+                disabled={deleteRuleModal.busy}
+                className='btn btn-ghost btn-sm'
+                onClick={() => setDeleteRuleModal(null)}
+              >
+                {_('Cancel')}
+              </button>
+              <button
+                type='button'
+                disabled={deleteRuleModal.busy}
+                className='btn btn-error btn-sm'
+                onClick={() => void handleConfirmDeleteRule()}
+              >
+                {deleteRuleModal.busy ? _('Deleting…') : _('Confirm Delete')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {deleteSubModal && (
         <div
           className='fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4'
@@ -1280,6 +1658,8 @@ export default function SourcesPage() {
           onClick={() => setLoginModal(null)}
         >
           <div
+            role='dialog'
+            aria-modal='true'
             className='bg-base-100 border-base-200 max-h-[85vh] w-full max-w-md overflow-y-auto rounded-2xl border p-5 shadow-xl'
             onClick={(e) => e.stopPropagation()}
           >

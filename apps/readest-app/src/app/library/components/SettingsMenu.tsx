@@ -330,7 +330,7 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({
       )}
 
       <MenuItem
-        label={_('发现')}
+        label={_('Discover')}
         Icon={LuCompass}
         onClick={() => {
           router.push('/discover');
@@ -338,7 +338,7 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({
         }}
       />
       <MenuItem
-        label={_('书源管理')}
+        label={_('Manage Sources')}
         Icon={LuSlidersHorizontal}
         onClick={() => {
           router.push('/sources');

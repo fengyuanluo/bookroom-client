@@ -24,6 +24,8 @@ interface LibrarySearchResultsProps {
   config: LibrarySearchConfig;
   onSelectResult: (book: Book, cfi: string) => void;
   onProgress?: (value: number | null) => void;
+  onSwitchToAllSearch?: () => void;
+  onGoToDiscover?: () => void;
 }
 
 interface ResultGroup {
@@ -154,6 +156,8 @@ const LibrarySearchResults = ({
   config,
   onSelectResult,
   onProgress,
+  onSwitchToAllSearch,
+  onGoToDiscover,
 }: LibrarySearchResultsProps) => {
   const _ = useTranslation();
   const controllerRef = useRef<AbortController | null>(null);
@@ -306,7 +310,7 @@ const LibrarySearchResults = ({
             expandedBooks: [],
           };
           if (event.matchCount > 0 && historyRevision === getLibrarySearchHistoryRevision(query)) {
-            addLibrarySearchHistory(query);
+            addLibrarySearchHistory(query, 'text');
           }
         }
       }
@@ -509,11 +513,33 @@ const LibrarySearchResults = ({
           totalMatches === 0 &&
           displayedIssues.length === 0 &&
           !displayedQueryIssue && (
-            <div className='flex flex-col items-center gap-1 py-16 text-center' role='status'>
+            <div className='flex flex-col items-center gap-2 py-16 text-center' role='status'>
               <p className='text-base-content/70 text-sm font-medium'>{_('No results found')}</p>
               <p className='text-base-content/50 text-xs'>
                 {_('Try a different term or search mode')}
               </p>
+              {(onSwitchToAllSearch || onGoToDiscover) && (
+                <div className='mt-2 flex flex-wrap items-center justify-center gap-2'>
+                  {onSwitchToAllSearch && (
+                    <button
+                      type='button'
+                      onClick={onSwitchToAllSearch}
+                      className='btn btn-primary btn-sm'
+                    >
+                      {_('Switch to All Search')}
+                    </button>
+                  )}
+                  {onGoToDiscover && (
+                    <button
+                      type='button'
+                      onClick={onGoToDiscover}
+                      className='btn btn-outline btn-sm'
+                    >
+                      {_('Go to Discover')}
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           )}
       </div>

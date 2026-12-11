@@ -24,6 +24,18 @@ describe('library search history', () => {
     expect(loadLibrarySearchHistory()).toEqual(['spice']);
   });
 
+  it('stores all-search history separately from books and text targets', () => {
+    addLibrarySearchHistory('spice', 'text');
+    addLibrarySearchHistory('Dune', 'books');
+    addLibrarySearchHistory('三体', 'all');
+    expect(loadLibrarySearchHistory('all')).toEqual(['三体']);
+    expect(loadLibrarySearchHistory('books')).toEqual(['Dune']);
+    expect(loadLibrarySearchHistory('text')).toEqual(['spice']);
+    removeLibrarySearchHistory('三体', 'all');
+    expect(loadLibrarySearchHistory('all')).toEqual([]);
+    expect(loadLibrarySearchHistory('books')).toEqual(['Dune']);
+  });
+
   it('ignores blank terms', () => {
     addLibrarySearchHistory('  ', 'books');
     expect(loadLibrarySearchHistory('books')).toEqual([]);

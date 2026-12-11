@@ -9,8 +9,11 @@ const removedTextHistoryRevisions = new Map<string, number>();
 // Capture when a scan starts so later deletion wins over its completion write.
 export const getLibrarySearchHistoryRevision = (term: string): number =>
   removedTextHistoryRevisions.get(term.trim()) ?? textHistoryClearRevision;
-const storageKey = (target: LibrarySearchTarget) =>
-  target === 'text' ? STORAGE_KEY : `${STORAGE_KEY}-books`;
+const storageKey = (target: LibrarySearchTarget) => {
+  if (target === 'text') return STORAGE_KEY;
+  if (target === 'all') return `${STORAGE_KEY}-all`;
+  return `${STORAGE_KEY}-books`;
+};
 
 export const loadLibrarySearchHistory = (target: LibrarySearchTarget = 'text'): string[] => {
   try {

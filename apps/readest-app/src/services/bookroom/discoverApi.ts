@@ -76,6 +76,18 @@ function apiBase(): string {
   return stored ? stored.replace(/\/+$/, '') : '';
 }
 
+export class DiscoverApiError extends Error {
+  readonly status: number;
+  readonly code?: string;
+
+  constructor(message: string, status: number, code?: string) {
+    super(message);
+    this.name = 'DiscoverApiError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
 async function authFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const token = await getValidAccessToken();
   const headers = new Headers(init.headers);
@@ -96,7 +108,11 @@ async function authFetch(path: string, init: RequestInit = {}): Promise<Response
       title?: string;
       code?: string;
     } | null;
-    throw new Error(errBody?.detail || errBody?.title || `HTTP ${res.status}`);
+    throw new DiscoverApiError(
+      errBody?.detail || errBody?.title || `HTTP ${res.status}`,
+      res.status,
+      errBody?.code,
+    );
   }
   return res;
 }

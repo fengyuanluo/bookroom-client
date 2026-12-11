@@ -643,7 +643,7 @@ export type LibrarySearchConfig = Omit<BookSearchConfig, 'mode'> & {
   mode: SearchMode | 'fuzzy';
 };
 
-export type LibrarySearchTarget = 'books' | 'text';
+export type LibrarySearchTarget = 'all' | 'books' | 'text';
 
 export interface SearchExcerpt {
   pre: string;
