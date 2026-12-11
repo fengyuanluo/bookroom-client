@@ -79,6 +79,7 @@ const EXPORTED_ALIASES = [
   'DiscoverImportResponse',
   'DiscoverOriginHit',
   'DiscoverSource',
+  'DiscoverSourceKindsResponse',
   'DiscoverWork',
   'ExploreActionRequest',
   'ExploreActionResponse',

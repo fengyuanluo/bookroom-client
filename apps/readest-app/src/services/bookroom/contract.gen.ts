@@ -969,6 +969,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/discover/sources/{sourceId}/kinds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lazily evaluate or return cached Legado ExploreKind categories for a single discover source */
+        get: operations["getDiscoverSourceKinds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/discover/books": {
         parameters: {
             query?: never;
@@ -1474,6 +1491,7 @@ export interface components {
             /** Format: double */
             score?: number;
             uniqueSources?: number;
+            /** @description Unified 4-bucket relevance tier (higher = stronger match): 4 = exact title/author/ISBN match, 3 = non-derivative title prefix or exact tag/kind match, 2 = substring or multi-token match, 1 = metadata/other match, 0 = unranked / no match. */
             matchTier?: number;
         };
         /** @description Alternate version or upstream source candidate for a work. */
@@ -2430,12 +2448,17 @@ export interface components {
             sourceType: number;
             builtin?: boolean;
             enabledExplore: boolean;
+            needsKindsLoad?: boolean;
             kinds?: components["schemas"]["LegadoExploreKind"][];
             exploreScreen?: string;
             hasLoginUi?: boolean;
         };
         DiscoverCatalogResponse: {
             sources: components["schemas"]["DiscoverSource"][];
+        };
+        DiscoverSourceKindsResponse: {
+            sourceId: string;
+            kinds: components["schemas"]["LegadoExploreKind"][];
         };
         DiscoverOriginHit: {
             sourceId: string;
@@ -2462,6 +2485,7 @@ export interface components {
             workId?: string;
             format?: string;
             isSerial?: boolean;
+            /** @description Unified 4-bucket relevance tier (higher = stronger match): 4 = exact title/author/ISBN match, 3 = non-derivative title prefix or exact tag/kind match, 2 = substring or multi-token match, 1 = metadata/other match, 0 = unranked / no match. */
             tier: number;
             origins: components["schemas"]["DiscoverOriginHit"][];
         };
@@ -2539,9 +2563,16 @@ export interface components {
         LegadoSourceListResponse: {
             items: components["schemas"]["LegadoBookSource"][];
         };
+        LegadoBatchImportError: {
+            index: number;
+            name?: string;
+            error: string;
+        };
         LegadoSourceImportResponse: {
             items: components["schemas"]["LegadoBookSource"][];
             imported: number;
+            failed?: number;
+            errors?: components["schemas"]["LegadoBatchImportError"][];
         };
         LegadoSourcePatch: {
             enabled?: boolean;
@@ -2614,6 +2645,8 @@ export interface components {
             showRule?: string;
             sourceUrl?: string;
             isTrusted?: boolean;
+            /** @description When false, newly discovered sources imported from this subscription start disabled while preserving existing local enabled states. */
+            defaultEnabled?: boolean;
         };
         LegadoRuleSubListResponse: {
             items: components["schemas"]["LegadoRuleSub"][];
@@ -2621,6 +2654,8 @@ export interface components {
         LegadoRuleSubRefreshResponse: {
             subId: string;
             imported: number;
+            failed?: number;
+            errors?: components["schemas"]["LegadoBatchImportError"][];
         };
         LegadoReplaceRule: {
             id?: string;
@@ -2645,6 +2680,8 @@ export interface components {
         LegadoReplaceRuleImportResponse: {
             items: components["schemas"]["LegadoReplaceRule"][];
             imported: number;
+            failed?: number;
+            errors?: components["schemas"]["LegadoBatchImportError"][];
         };
     };
     responses: {
@@ -4330,6 +4367,33 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
         };
     };
+    getDiscoverSourceKinds: {
+        parameters: {
+            query?: {
+                refresh?: boolean;
+            };
+            header?: never;
+            path: {
+                sourceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Source ExploreKind definitions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscoverSourceKindsResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["BadRequest"];
+        };
+    };
     listDiscoverBooks: {
         parameters: {
             query?: {
@@ -4950,6 +5014,7 @@ export type DiscoverImportRequest = components['schemas']['DiscoverImportRequest
 export type DiscoverImportResponse = components['schemas']['DiscoverImportResponse'];
 export type DiscoverOriginHit = components['schemas']['DiscoverOriginHit'];
 export type DiscoverSource = components['schemas']['DiscoverSource'];
+export type DiscoverSourceKindsResponse = components['schemas']['DiscoverSourceKindsResponse'];
 export type DiscoverWork = components['schemas']['DiscoverWork'];
 export type ExploreActionRequest = components['schemas']['ExploreActionRequest'];
 export type ExploreActionResponse = components['schemas']['ExploreActionResponse'];

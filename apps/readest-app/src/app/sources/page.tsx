@@ -72,6 +72,9 @@ export default function SourcesPage() {
   const [subSilent, setSubSilent] = useState<boolean>(true);
   const [subJs, setSubJs] = useState('');
   const [subTrusted, setSubTrusted] = useState(true);
+  const [subDefaultEnabled, setSubDefaultEnabled] = useState(false);
+  const [enabledOnlyFilter, setEnabledOnlyFilter] = useState(false);
+  const [visibleLimit, setVisibleLimit] = useState(80);
   const [jsonInput, setJsonInput] = useState('');
 
   // LoginUI modal state
@@ -117,14 +120,21 @@ export default function SourcesPage() {
 
   const filteredSources = useMemo(() => {
     const q = sourceQuery.trim().toLowerCase();
-    if (!q) return sources;
-    return sources.filter(
-      (s) =>
+    return sources.filter((s) => {
+      if (enabledOnlyFilter && !s.enabled) return false;
+      if (!q) return true;
+      return (
         (s.bookSourceName ?? '').toLowerCase().includes(q) ||
         (s.bookSourceGroup ?? '').toLowerCase().includes(q) ||
-        (s.bookSourceUrl ?? '').toLowerCase().includes(q),
-    );
-  }, [sources, sourceQuery]);
+        (s.bookSourceUrl ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [sources, sourceQuery, enabledOnlyFilter]);
+
+  const visibleSources = useMemo(
+    () => filteredSources.slice(0, visibleLimit),
+    [filteredSources, visibleLimit],
+  );
 
   const handleAddSub = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -140,6 +150,7 @@ export default function SourcesPage() {
         autoUpdate: subInterval > 0,
         js: subJs.trim() || undefined,
         isTrusted: subTrusted,
+        defaultEnabled: subDefaultEnabled,
       });
       const syncRes = await refreshRuleSub(created.id ?? '');
       setSubName('');
@@ -448,19 +459,30 @@ export default function SourcesPage() {
                 className='input input-xs input-bordered w-full font-mono'
               />
               <div className='flex flex-wrap items-center justify-between gap-2'>
-                <label className='flex cursor-pointer items-center gap-2 text-xs'>
-                  <input
-                    type='checkbox'
-                    className='checkbox checkbox-xs'
-                    checked={subTrusted}
-                    onChange={(e) => setSubTrusted(e.target.checked)}
-                  />
-                  <span>
-                    {_(
-                      'Mark as trusted subscription (enables whitelisted internal hosts & upstream errors)',
-                    )}
-                  </span>
-                </label>
+                <div className='flex flex-col gap-1.5'>
+                  <label className='flex cursor-pointer items-center gap-2 text-xs'>
+                    <input
+                      type='checkbox'
+                      className='checkbox checkbox-xs'
+                      checked={subTrusted}
+                      onChange={(e) => setSubTrusted(e.target.checked)}
+                    />
+                    <span>
+                      {_(
+                        'Mark as trusted subscription (enables whitelisted internal hosts & upstream errors)',
+                      )}
+                    </span>
+                  </label>
+                  <label className='flex cursor-pointer items-center gap-2 text-xs'>
+                    <input
+                      type='checkbox'
+                      className='checkbox checkbox-xs'
+                      checked={subDefaultEnabled}
+                      onChange={(e) => setSubDefaultEnabled(e.target.checked)}
+                    />
+                    <span>{_('Enable newly imported sources by default')}</span>
+                  </label>
+                </div>
                 <button type='submit' className='btn btn-primary btn-sm gap-1'>
                   <RiAddLine className='h-4 w-4' />
                   <span>{_('Add & Sync')}</span>
@@ -487,6 +509,11 @@ export default function SourcesPage() {
                       </span>
                       {sub.isTrusted && (
                         <span className='badge badge-xs badge-primary'>{_('Trusted')}</span>
+                      )}
+                      {sub.defaultEnabled === false && (
+                        <span className='badge badge-xs badge-ghost'>
+                          {_('New sources disabled')}
+                        </span>
                       )}
                       {sub.updateInterval ? (
                         <span className='text-base-content/55 text-[11px]'>
@@ -565,20 +592,37 @@ export default function SourcesPage() {
 
             {tab === 'sources' ? (
               <div className='space-y-2'>
-                <input
-                  type='search'
-                  value={sourceQuery}
-                  onChange={(e) => setSourceQuery(e.target.value)}
-                  placeholder={_('Search source name, group, or URL…')}
-                  className='input input-sm input-bordered w-full'
-                />
+                <div className='flex flex-wrap items-center gap-2'>
+                  <input
+                    type='search'
+                    value={sourceQuery}
+                    onChange={(e) => {
+                      setSourceQuery(e.target.value);
+                      setVisibleLimit(80);
+                    }}
+                    placeholder={_('Search source name, group, or URL…')}
+                    className='input input-sm input-bordered min-w-[200px] flex-1'
+                  />
+                  <label className='flex cursor-pointer items-center gap-1.5 text-xs'>
+                    <input
+                      type='checkbox'
+                      className='checkbox checkbox-xs'
+                      checked={enabledOnlyFilter}
+                      onChange={(e) => {
+                        setEnabledOnlyFilter(e.target.checked);
+                        setVisibleLimit(80);
+                      }}
+                    />
+                    <span>{_('Enabled only')}</span>
+                  </label>
+                </div>
                 <div className='divide-base-200 border-base-200 divide-y rounded-xl border'>
                   {filteredSources.length === 0 && !loading && (
                     <div className='text-base-content/50 p-6 text-center text-sm'>
                       {_('No book sources yet')}
                     </div>
                   )}
-                  {filteredSources.map((src) => (
+                  {visibleSources.map((src) => (
                     <div
                       key={src.sourceId || src.bookSourceUrl}
                       className='flex items-center justify-between gap-3 p-3.5'
@@ -655,6 +699,19 @@ export default function SourcesPage() {
                     </div>
                   ))}
                 </div>
+                {filteredSources.length > visibleSources.length && (
+                  <div className='flex justify-center pt-1'>
+                    <button
+                      type='button'
+                      className='btn btn-outline btn-xs'
+                      onClick={() => setVisibleLimit((n) => n + 80)}
+                    >
+                      {_('Load more ({{remaining}} remaining)', {
+                        remaining: filteredSources.length - visibleSources.length,
+                      })}
+                    </button>
+                  </div>
+                )}
               </div>
             ) : (
               <div className='divide-base-200 border-base-200 divide-y rounded-xl border'>

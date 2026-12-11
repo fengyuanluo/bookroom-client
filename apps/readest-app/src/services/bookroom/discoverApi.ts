@@ -5,6 +5,7 @@ import type {
   DiscoverImportResponse,
   DiscoverOriginHit,
   DiscoverSource,
+  DiscoverSourceKindsResponse,
   DiscoverWork,
   LegadoBookSource,
   LegadoExploreKind,
@@ -43,6 +44,7 @@ export type {
   DiscoverCatalogResponse,
   DiscoverImportRequest,
   DiscoverOriginHit,
+  DiscoverSourceKindsResponse,
   LegadoLoginActionRequest,
   LegadoLoginActionResponse,
   LegadoReplaceRule,
@@ -139,6 +141,17 @@ async function readSSEStream(
 export async function fetchDiscoverCatalog(): Promise<DiscoverCatalogResponse> {
   const res = await authFetch('/api/v1/discover/catalog');
   return (await res.json()) as DiscoverCatalogResponse;
+}
+
+export async function fetchDiscoverSourceKinds(
+  sourceId: string,
+  refresh = false,
+): Promise<DiscoverSourceKindsResponse> {
+  const qs = refresh ? '?refresh=true' : '';
+  const res = await authFetch(
+    `/api/v1/discover/sources/${encodeURIComponent(sourceId)}/kinds${qs}`,
+  );
+  return (await res.json()) as DiscoverSourceKindsResponse;
 }
 
 export async function fetchDiscoverBooks(params: {

@@ -15,6 +15,8 @@ import {
   resetDiscoverCoverLoaderForTests,
   setDiscoverCoverCacheLimitForTests,
 } from '@/services/bookroom/discoverCoverLoader';
+import { fetchDiscoverSourceKinds, upsertRuleSub } from '@/services/bookroom/discoverApi';
+import * as bookroomSession from '@/services/bookroom/session';
 
 describe('Phase 0 BookRoom-Client Security, Proxy Overlay & Cover Loader', () => {
   const originalFlag = process.env['NEXT_PUBLIC_ENABLE_UPSTREAM_THIRD_PARTY_LIBRARIES'];
@@ -354,5 +356,57 @@ describe('Phase 0 BookRoom-Client Security, Proxy Overlay & Cover Loader', () =>
         value: origCaches,
       });
     }
+  });
+
+  it('calls /api/v1/discover/sources/{id}/kinds and forwards defaultEnabled on RuleSub upsert', async () => {
+    vi.spyOn(bookroomSession, 'getServerUrl').mockReturnValue('https://br.599520.xyz');
+    vi.spyOn(bookroomSession, 'getValidAccessToken').mockResolvedValue('adm-jwt');
+
+    const calls: Array<{ url: string; method: string; body?: string; auth?: string | null }> = [];
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const headers = new Headers(init?.headers);
+      calls.push({
+        url,
+        method: init?.method ?? 'GET',
+        body: typeof init?.body === 'string' ? init.body : undefined,
+        auth: headers.get('Authorization'),
+      });
+      if (url.includes('/kinds')) {
+        return new Response(
+          JSON.stringify({
+            sourceId: 'src_dyn_0',
+            kinds: [{ title: '热榜', url: '/hot', type: 'url' }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          id: 'sub_ext',
+          name: 'YCK',
+          url: 'https://www.yckceo.com/yuedu/shuyuans/json/id/1363.json',
+          defaultEnabled: false,
+        }),
+        { status: 201, headers: { 'Content-Type': 'application/json' } },
+      );
+    }) as unknown as typeof fetch;
+
+    const kindsRes = await fetchDiscoverSourceKinds('src_dyn_0', true);
+    expect(kindsRes.sourceId).toBe('src_dyn_0');
+    expect(kindsRes.kinds).toHaveLength(1);
+    expect(calls[0]?.url).toBe(
+      'https://br.599520.xyz/api/v1/discover/sources/src_dyn_0/kinds?refresh=true',
+    );
+    expect(calls[0]?.auth).toBe('Bearer adm-jwt');
+
+    const sub = await upsertRuleSub({
+      name: 'YCK',
+      url: 'https://www.yckceo.com/yuedu/shuyuans/json/id/1363.json',
+      type: 0,
+      defaultEnabled: false,
+    });
+    expect(sub.defaultEnabled).toBe(false);
+    expect(JSON.parse(calls[1]?.body ?? '{}').defaultEnabled).toBe(false);
   });
 });

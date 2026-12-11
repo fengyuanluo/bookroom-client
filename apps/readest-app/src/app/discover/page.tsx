@@ -22,6 +22,7 @@ import {
   checkWorkUpdate,
   fetchDiscoverBooks,
   fetchDiscoverCatalog,
+  fetchDiscoverSourceKinds,
   importDiscoverBook,
   rescrapeWork,
   streamDiscoverSearch,
@@ -118,8 +119,10 @@ export default function DiscoverPage() {
 
   const [books, setBooks] = useState<DiscoverMergedWork[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadingKinds, setLoadingKinds] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const activeSourceIdRef = useRef<string>('library');
 
   const [searchQuery, setSearchQuery] = useState('');
   const [precision, setPrecision] = useState(false);
@@ -174,6 +177,7 @@ export default function DiscoverPage() {
       setSources(sorted);
       if (sorted.length > 0) {
         const initial = sorted.find((s) => s.id === 'library') ?? sorted[0]!;
+        activeSourceIdRef.current = initial.id;
         setActiveSourceId(initial.id);
         const firstUrlKind = (initial.kinds ?? []).find(
           (k) => (!k.type || k.type === 'url') && k.url,
@@ -221,19 +225,61 @@ export default function DiscoverPage() {
   );
 
   useEffect(() => {
-    if (isSearchMode || !activeSourceId) return;
+    if (isSearchMode || !activeSourceId || loadingKinds) return;
+    if (activeSourceId !== 'library' && !activeExploreUrl) {
+      setBooks([]);
+      setHasMore(false);
+      return;
+    }
     void loadBooks(activeSourceId, activeExploreUrl, page, page > 1);
-  }, [activeSourceId, activeExploreUrl, page, isSearchMode, loadBooks]);
+  }, [activeSourceId, activeExploreUrl, page, isSearchMode, loadingKinds, loadBooks]);
 
   const handleSelectSource = (source: DiscoverSourceSummary) => {
     searchAbortRef.current?.abort();
     setIsSearchMode(false);
     setSourceErrors([]);
     setSearchProgress(null);
+    activeSourceIdRef.current = source.id;
     setActiveSourceId(source.id);
-    const firstUrl = (source.kinds ?? []).find((k) => (!k.type || k.type === 'url') && k.url);
-    setActiveExploreUrl(firstUrl?.url ?? '');
     setPage(1);
+
+    const existingKinds = source.kinds ?? [];
+    if (existingKinds.length > 0 || !source.enabledExplore || !source.needsKindsLoad) {
+      setLoadingKinds(false);
+      const firstUrl = existingKinds.find((k) => (!k.type || k.type === 'url') && k.url);
+      setActiveExploreUrl(firstUrl?.url ?? '');
+      return;
+    }
+
+    setLoadingKinds(true);
+    setActiveExploreUrl('');
+    setBooks([]);
+    setErrorMsg(null);
+    void fetchDiscoverSourceKinds(source.id)
+      .then((res) => {
+        const loaded = res.kinds ?? [];
+        setSources((prev) =>
+          prev.map((item) =>
+            item.id === source.id
+              ? { ...item, kinds: loaded, needsKindsLoad: false, enabledExplore: loaded.length > 0 }
+              : item,
+          ),
+        );
+        if (activeSourceIdRef.current === source.id) {
+          const firstUrl = loaded.find((k) => (!k.type || k.type === 'url') && k.url);
+          setActiveExploreUrl(firstUrl?.url ?? '');
+        }
+      })
+      .catch((err) => {
+        if (activeSourceIdRef.current === source.id) {
+          setErrorMsg(err instanceof Error ? err.message : _('Failed to load book list'));
+        }
+      })
+      .finally(() => {
+        if (activeSourceIdRef.current === source.id) {
+          setLoadingKinds(false);
+        }
+      });
   };
 
   const handleSearchSubmit = async (e: React.FormEvent) => {
@@ -670,7 +716,7 @@ export default function DiscoverPage() {
           </div>
         )}
 
-        {loading && books.length === 0 ? (
+        {(loading || loadingKinds) && books.length === 0 ? (
           <div className='text-base-content/60 flex items-center justify-center py-20 text-sm'>
             <span className='loading loading-spinner loading-sm mr-2' />
             {_('Loading…')}
