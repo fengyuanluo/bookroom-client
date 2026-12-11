@@ -154,8 +154,9 @@ it('includes Online Library entry invoking the same CatalogDialog handler as the
   expect(screen.queryByRole('menuitem', { name: 'Library' })).toBeNull();
 
   // Discover and Sources entries navigate cleanly; OPDS Catalogs stays gated off by default.
-  const discoverBtn = screen.getByRole('menuitem', { name: '发现' });
+  const discoverBtn = screen.getByRole('menuitem', { name: 'Discover' });
   fireEvent.click(discoverBtn);
   expect(mocks.router.push).toHaveBeenCalledWith('/discover');
   expect(mocks.setIsDropdownOpen).toHaveBeenCalledWith(false);
+  expect(screen.getByRole('menuitem', { name: 'Manage Sources' })).toBeTruthy();
 });

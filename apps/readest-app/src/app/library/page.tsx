@@ -288,9 +288,12 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
   const [searchApplyNonce, setSearchApplyNonce] = useState(0);
   const pendingLibrarySearchQueryRef = useRef<string | null>(null);
   const [librarySearchProgress, setLibrarySearchProgress] = useState<number | null>(null);
-  const [librarySearchTarget, setLibrarySearchTarget] = useState<LibrarySearchTarget>(() =>
-    ['contents', 'text'].includes(searchParams?.get('search') ?? '') ? 'text' : 'books',
-  );
+  const [librarySearchTarget, setLibrarySearchTarget] = useState<LibrarySearchTarget>(() => {
+    const search = searchParams?.get('search') ?? '';
+    if (['contents', 'text'].includes(search)) return 'text';
+    if (search === 'books') return 'books';
+    return 'all';
+  });
   const [librarySearchConfig, setLibrarySearchConfig] = useState<LibrarySearchConfig>(() =>
     getLibrarySearchConfig(searchParams),
   );
@@ -861,9 +864,12 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
       pendingLibrarySearchQueryRef.current = null;
     }
     if (pendingLibrarySearchQueryRef.current === null) setLibrarySearchQuery(urlQuery);
-    const target = ['contents', 'text'].includes(searchParams?.get('search') ?? '')
+    const searchParam = searchParams?.get('search') ?? '';
+    const target: LibrarySearchTarget = ['contents', 'text'].includes(searchParam)
       ? 'text'
-      : 'books';
+      : searchParam === 'books'
+        ? 'books'
+        : 'all';
     const config = getLibrarySearchConfig(searchParams);
     librarySearchTargetRef.current = target;
     librarySearchConfigRef.current = config;
@@ -1787,7 +1793,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     const params = new URLSearchParams(window.location.search);
     const query = pendingLibrarySearchQueryRef.current ?? librarySearchQuery;
     if (
-      target === 'books' &&
+      (target === 'all' || target === 'books') &&
       (query !== (params.get('q') ?? '') || params.get('search') === 'text')
     ) {
       addLibrarySearchHistory(query, target);
@@ -1795,6 +1801,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     if (query) params.set('q', query);
     else params.delete('q');
     if (target === 'text') params.set('search', 'text');
+    else if (target === 'books') params.set('search', 'books');
     else params.delete('search');
     if (config.mode !== 'contains') params.set('mode', config.mode);
     else params.delete('mode');
@@ -1817,7 +1824,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     setLibrarySearchTarget(target);
     debouncedSearchUrlUpdate.cancel();
     updateLibrarySearchUrl(target, librarySearchConfigRef.current);
-    if (target === 'text') handleSetSelectMode(false);
+    if (target === 'text' || target === 'all') handleSetSelectMode(false);
   };
 
   // The input itself stays instant; applying the query (URL, shelf filter,
@@ -2034,9 +2041,11 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
               handleLibraryNavigation={handleLibraryNavigation}
               handlePushLibrary={pushLibrary}
               onSearchContents={() => handleSearchTargetChange('text')}
+              onSearchAll={() => handleSearchTargetChange('all')}
               onSearchProgress={setLibrarySearchProgress}
               onBrowseServerLibrary={user ? () => router.push('/discover') : undefined}
               searchQuery={librarySearchQuery}
+              searchTarget={librarySearchTarget}
               searchImmediateNonce={searchApplyNonce}
               contentSearch={
                 librarySearchTarget === 'text'

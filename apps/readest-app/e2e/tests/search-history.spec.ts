@@ -7,13 +7,13 @@ import { LibraryPage } from '../pages/LibraryPage';
 const libraryUrl = process.env['READEST_HISTORY_TEST_URL'] ?? '/library';
 
 for (const action of ['remove', 'clear'] as const) {
-  test(`keeps book history deleted after a pending search: ${action}`, async ({ page }) => {
+  test(`keeps all-search history deleted after a pending search: ${action}`, async ({ page }) => {
     await page.goto(libraryUrl);
     const library = new LibraryPage(page);
     await library.importBook(SAMPLE_EPUB);
     await expect(library.bookCards()).toHaveCount(1);
-    await page.evaluate(() => localStorage.setItem('search-history-library-books', '["Alice"]'));
-    await page.getByRole('textbox', { name: 'Search Books', exact: true }).fill('Alice');
+    await page.evaluate(() => localStorage.setItem('search-history-library-all', '["Alice"]'));
+    await page.getByRole('textbox', { name: 'Search All', exact: true }).fill('Alice');
     await page
       .getByRole('button', {
         name: action === 'remove' ? 'Remove Alice from search history' : 'Clear search history',
@@ -22,7 +22,7 @@ for (const action of ['remove', 'clear'] as const) {
     await expect(page).toHaveURL(/q=Alice/);
     expect(
       await page.evaluate(() =>
-        JSON.parse(localStorage.getItem('search-history-library-books') ?? '[]'),
+        JSON.parse(localStorage.getItem('search-history-library-all') ?? '[]'),
       ),
     ).toEqual([]);
   });
@@ -33,21 +33,22 @@ test('records Enter when the query already matches the URL', async ({ page }) =>
   const library = new LibraryPage(page);
   await library.importBook(SAMPLE_EPUB);
   await expect(library.bookCards()).toHaveCount(1);
-  const input = page.getByRole('textbox', { name: 'Search Books', exact: true });
+  const input = page.getByRole('textbox', { name: 'Search All', exact: true });
   await input.fill('Alice');
   await expect(page).toHaveURL(/q=Alice/);
-  await page.evaluate(() => localStorage.removeItem('search-history-library-books'));
+  await page.evaluate(() => localStorage.removeItem('search-history-library-all'));
   await input.press('Enter');
-  expect(await page.evaluate(() => localStorage.getItem('search-history-library-books'))).toContain(
+  expect(await page.evaluate(() => localStorage.getItem('search-history-library-all'))).toContain(
     'Alice',
   );
 });
 
-test('saves the current query when switching from text to book search', async ({ page }) => {
+test('saves the current query when switching from text to all search', async ({ page }) => {
   await page.goto(`${libraryUrl}?q=Alice&search=text`);
   await page.getByRole('button', { name: 'Full Text Search', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Search All', exact: true })).toBeVisible();
   await expect
-    .poll(() => page.evaluate(() => localStorage.getItem('search-history-library-books')))
+    .poll(() => page.evaluate(() => localStorage.getItem('search-history-library-all')))
     .toContain('Alice');
 });
 
@@ -58,7 +59,7 @@ test('reuses a search immediately after clearing it and persists history deletio
   const library = new LibraryPage(page);
   await library.importBook(SAMPLE_EPUB);
   await expect(library.bookCards()).toHaveCount(1);
-  const input = page.getByRole('textbox', { name: 'Search Books', exact: true });
+  const input = page.getByRole('textbox', { name: 'Search All', exact: true });
   await input.fill('Alice');
   await expect(page).toHaveURL(/q=Alice/);
   await page.getByRole('button', { name: 'Clear Search', exact: true }).click();
@@ -66,7 +67,9 @@ test('reuses a search immediately after clearing it and persists history deletio
   await page.getByRole('button', { name: 'Alice', exact: true }).click();
   await expect(input).toHaveValue('Alice');
   await expect(page).toHaveURL(/q=Alice/);
-  await expect(library.bookCards()).toHaveCount(1);
+  await expect(
+    page.getByRole('region', { name: 'Local Bookshelf', exact: true }).getByRole('button'),
+  ).toHaveCount(1);
 
   await page.getByRole('button', { name: 'Clear Search', exact: true }).click();
   await input.click();
@@ -75,11 +78,9 @@ test('reuses a search immediately after clearing it and persists history deletio
   await page.reload();
   await input.click();
   await expect(page.getByRole('region', { name: 'Search history' })).toBeHidden();
-  expect(await page.evaluate(() => localStorage.getItem('search-history-library-books'))).toBe(
-    '[]',
-  );
+  expect(await page.evaluate(() => localStorage.getItem('search-history-library-all'))).toBe('[]');
 
-  await page.getByRole('button', { name: 'Search Books', exact: true }).click();
+  await page.getByRole('button', { name: 'Search All', exact: true }).click();
   const textInput = page.getByRole('textbox', { name: 'Full Text Search', exact: true });
   await textInput.fill('Alice');
   await expect
@@ -95,4 +96,22 @@ test('reuses a search immediately after clearing it and persists history deletio
   await page.getByRole('button', { name: 'Clear search history' }).click();
   await expect(page.getByRole('region', { name: 'Search history' })).toBeHidden();
   expect(await page.evaluate(() => localStorage.getItem('search-history-library'))).toBeNull();
+});
+
+test('preserves explicit books search mode via URL and stores its history separately', async ({
+  page,
+}) => {
+  await page.goto(`${libraryUrl}?search=books`);
+  const library = new LibraryPage(page);
+  await library.importBook(SAMPLE_EPUB);
+  await expect(library.bookCards()).toHaveCount(1);
+  const input = page.getByRole('textbox', { name: 'Search Books', exact: true });
+  await input.fill('Alice');
+  await expect(page).toHaveURL(/q=Alice/);
+  await expect(page).toHaveURL(/search=books/);
+  await expect(library.bookCards()).toHaveCount(1);
+  expect(await page.evaluate(() => localStorage.getItem('search-history-library-books'))).toContain(
+    'Alice',
+  );
+  expect(await page.evaluate(() => localStorage.getItem('search-history-library-all'))).toBeNull();
 });

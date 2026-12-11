@@ -7,7 +7,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PiPlus } from 'react-icons/pi';
 import { useOverlayScrollbars } from 'overlayscrollbars-react';
 import 'overlayscrollbars/overlayscrollbars.css';
-import { Book, BooksGroup, type LibrarySearchConfig, ReadingStatus } from '@/types/book';
+import {
+  Book,
+  BooksGroup,
+  type LibrarySearchConfig,
+  type LibrarySearchTarget,
+  ReadingStatus,
+} from '@/types/book';
 import { LibraryGroupByType, LibrarySortByType, LibraryViewModeType } from '@/types/settings';
 import { useEnv } from '@/context/EnvContext';
 import { useThemeStore } from '@/store/themeStore';
@@ -88,6 +94,7 @@ import TaggingModal from './TaggingModal';
 import SetStatusAlert from './SetStatusAlert';
 import { useOpenBook } from '../hooks/useOpenBook';
 import LibrarySearchResults from './LibrarySearchResults';
+import UnifiedSearchResults from './UnifiedSearchResults';
 
 export interface ContentSearchRequest {
   query: string;
@@ -117,8 +124,10 @@ interface BookshelfProps {
   booksTransferProgress?: { [key: string]: number };
   contentSearch: ContentSearchRequest | null;
   searchQuery?: string;
+  searchTarget?: LibrarySearchTarget;
   searchImmediateNonce?: number;
   onSearchContents: () => void;
+  onSearchAll?: () => void;
   onSearchProgress?: (value: number | null) => void;
   onBrowseServerLibrary?: () => void;
 }
@@ -144,7 +153,10 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   booksTransferProgress,
   contentSearch,
   searchQuery,
+  searchTarget = 'books',
+  searchImmediateNonce = 0,
   onSearchContents,
+  onSearchAll,
   onSearchProgress,
   onBrowseServerLibrary,
 }) => {
@@ -1302,23 +1314,26 @@ const Bookshelf: React.FC<BookshelfProps> = ({
       aria-label={_('Bookshelf')}
       className='bookshelf flex min-h-0 grow flex-col focus:outline-hidden'
     >
-      {!contentSearch?.query.trim() && queryTerm && contentSearchBooks.length > 0 && (
-        <div className='flex shrink-0 justify-center px-4 pb-2'>
-          <button
-            type='button'
-            onClick={onSearchContents}
-            className={clsx(
-              'eink-bordered border-base-200 bg-base-100 hover:border-base-300 hover:bg-base-300/40',
-              'text-base-content/80 hover:text-base-content not-eink:transition-colors',
-              'flex h-9 items-center gap-2 rounded-lg border px-4 text-sm font-medium duration-150',
-              'focus-visible:ring-base-content/15 focus-visible:outline-hidden focus-visible:ring-2',
-            )}
-          >
-            <MdManageSearch aria-hidden='true' className='h-5 w-5' />
-            {_('Search in book contents')}
-          </button>
-        </div>
-      )}
+      {!contentSearch?.query.trim() &&
+        searchTarget !== 'all' &&
+        queryTerm &&
+        contentSearchBooks.length > 0 && (
+          <div className='flex shrink-0 justify-center px-4 pb-2'>
+            <button
+              type='button'
+              onClick={onSearchContents}
+              className={clsx(
+                'eink-bordered border-base-200 bg-base-100 hover:border-base-300 hover:bg-base-300/40',
+                'text-base-content/80 hover:text-base-content not-eink:transition-colors',
+                'flex h-9 items-center gap-2 rounded-lg border px-4 text-sm font-medium duration-150',
+                'focus-visible:ring-base-content/15 focus-visible:outline-hidden focus-visible:ring-2',
+              )}
+            >
+              <MdManageSearch aria-hidden='true' className='h-5 w-5' />
+              {_('Search in book contents')}
+            </button>
+          </div>
+        )}
       {!visibleBooks.length && !queryTerm ? (
         <div className='flex min-h-0 flex-1 items-center-safe justify-center overflow-y-auto p-6'>
           <LibraryEmptyState
@@ -1334,7 +1349,47 @@ const Bookshelf: React.FC<BookshelfProps> = ({
           config={contentSearch.config}
           onSelectResult={openSearchResult}
           onProgress={onSearchProgress}
+          onSwitchToAllSearch={onSearchAll}
+          onGoToDiscover={() => router.push('/discover')}
         />
+      ) : searchTarget === 'all' && queryTerm ? (
+        <UnifiedSearchResults
+          books={visibleBooks}
+          query={queryTerm}
+          immediateNonce={searchImmediateNonce}
+          onOpenLocalBook={(book) => void openBook(book)}
+          onSearchContents={onSearchContents}
+          onProgress={onSearchProgress}
+        />
+      ) : searchTarget === 'books' && queryTerm && filteredBooks.length === 0 ? (
+        <div
+          role='status'
+          className='flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-6 text-center'
+        >
+          <p className='text-base-content/75 text-sm font-medium'>{_('No results found')}</p>
+          <p className='text-base-content/55 text-xs'>
+            {_('Try searching inside book contents or browse Discover.')}
+          </p>
+          <div className='mt-2 flex flex-wrap items-center justify-center gap-2'>
+            {contentSearchBooks.length > 0 && (
+              <button
+                type='button'
+                onClick={onSearchContents}
+                className='btn btn-primary btn-sm gap-1'
+              >
+                <MdManageSearch aria-hidden='true' className='h-4 w-4' />
+                {_('Search in book contents')}
+              </button>
+            )}
+            <button
+              type='button'
+              onClick={() => router.push('/discover')}
+              className='btn btn-outline btn-sm'
+            >
+              {_('Go to Discover')}
+            </button>
+          </div>
+        </div>
       ) : (
         // The OverlayScrollbars root and the search results are siblings on
         // purpose: OS decorates this subtree with its own DOM, and letting
