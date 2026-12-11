@@ -3405,5 +3405,12 @@
   "Saving…": "保存中…",
   "Searched {{searched}} of {{availableTotal}} enabled sources (source limit or search deadline reached)": "已搜索 {{searched}} / {{availableTotal}} 个已启用书源（已达上限或总耗时截止）",
   "Search stopped at deadline; showing partial results returned so far": "搜索已达总超时限制，已展示当前返回的全部结果",
-  "Subscription \"{{name}}\" up to date (304 Not Modified)": "订阅“{{name}}”已是最新（未变更）"
+  "Subscription \"{{name}}\" up to date (304 Not Modified)": "订阅“{{name}}”已是最新（未变更）",
+  "Delete Subscription?": "确认删除订阅？",
+  "Delete subscription \"{{name}}\"? Up to {{count}} disabled sources owned by this subscription may be removed.": "确定删除订阅“{{name}}”吗？最多将清理其所属的 {{count}} 条未启用独占书源（手工或其它订阅共享书源会保留）。",
+  "Delete subscription \"{{name}}\"? Existing sources will be kept and detached.": "确定删除订阅“{{name}}”吗？既有书源将全部保留并解除关联。",
+  "Delete failed: {{message}}": "删除失败：{{message}}",
+  "Delete failed": "删除失败",
+  "Deleting…": "删除中…",
+  "Confirm Delete": "确认删除"
 }
