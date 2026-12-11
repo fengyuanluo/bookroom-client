@@ -16,8 +16,12 @@ import {
   setDiscoverCoverCacheLimitForTests,
 } from '@/services/bookroom/discoverCoverLoader';
 import {
+  deleteRuleSub,
   fetchDiscoverSourceKinds,
+  getLegadoSource,
+  listLegadoSourcesSummary,
   mergeDiscoverSearchWorks,
+  refreshRuleSub,
   streamDiscoverSearch,
   upsertRuleSub,
 } from '@/services/bookroom/discoverApi';
@@ -507,5 +511,85 @@ describe('Phase 0 BookRoom-Client Security, Proxy Overlay & Cover Loader', () =>
     expect(works.map((w) => w.key)).toEqual(['三体|刘慈欣', '三体ii|刘慈欣', '球状闪电|刘慈欣']);
     expect(works[0]?.inLibrary).toBe(true);
     expect(works[0]?.origins).toHaveLength(2);
+  });
+
+  it('uses paginated sources/summary, single-source GET, and subscription cleanup/prune params', async () => {
+    vi.spyOn(bookroomSession, 'getValidAccessToken').mockResolvedValue('admin-jwt');
+    const calls: Array<{ url: string; method: string }> = [];
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      calls.push({ url, method });
+      if (url.includes('/api/v1/legado/sources/summary')) {
+        return new Response(
+          JSON.stringify({
+            items: [
+              {
+                sourceId: 'src_1',
+                bookSourceUrl: 'https://qidian.example.com',
+                bookSourceName: '起点中文',
+                bookSourceType: 0,
+                customOrder: 1,
+                enabled: true,
+                enabledExplore: true,
+                respondTime: 120,
+                hasLoginUi: true,
+              },
+            ],
+            total: 3140,
+            limit: 80,
+            offset: 80,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.endsWith('/api/v1/legado/sources/src_1')) {
+        return new Response(
+          JSON.stringify({
+            sourceId: 'src_1',
+            bookSourceUrl: 'https://qidian.example.com',
+            bookSourceName: '起点中文',
+            bookSourceType: 0,
+            ruleSearch: { bookList: '.item', name: 'h3@text', bookUrl: 'a@href' },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes('/refresh')) {
+        return new Response(JSON.stringify({ subId: 'sub_1', imported: 1, pruned: 2 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(null, { status: 204 });
+    }) as unknown as typeof fetch;
+
+    const summary = await listLegadoSourcesSummary({
+      limit: 80,
+      offset: 80,
+      q: '起点',
+      enabledOnly: true,
+      subId: 'sub_1',
+    });
+    expect(summary.total).toBe(3140);
+    expect(summary.items[0]?.hasLoginUi).toBe(true);
+    expect(calls[0]?.url).toContain('/api/v1/legado/sources/summary?');
+    expect(calls[0]?.url).toContain('limit=80');
+    expect(calls[0]?.url).toContain('offset=80');
+    expect(calls[0]?.url).toContain('enabledOnly=true');
+    expect(calls[0]?.url).toContain('subId=sub_1');
+
+    const full = await getLegadoSource('src_1');
+    expect(full['ruleSearch']).toBeTruthy();
+
+    const refRes = await refreshRuleSub('sub_1', { pruneRemoved: true });
+    expect(refRes.pruned).toBe(2);
+    expect(calls[2]?.url).toContain('/api/v1/legado/rule-subs/sub_1/refresh?pruneRemoved=true');
+
+    await deleteRuleSub('sub_1', { cleanupSources: true });
+    expect(calls[3]).toEqual({
+      url: '/api/v1/legado/rule-subs/sub_1?cleanupSources=true',
+      method: 'DELETE',
+    });
   });
 });
