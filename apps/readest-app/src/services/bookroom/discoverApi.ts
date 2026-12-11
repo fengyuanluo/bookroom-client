@@ -5,6 +5,7 @@ import type {
   DiscoverImportResponse,
   DiscoverOriginHit,
   DiscoverSource,
+  DiscoverSourceKindsResponse,
   DiscoverWork,
   LegadoBookSource,
   LegadoExploreKind,
@@ -43,6 +44,7 @@ export type {
   DiscoverCatalogResponse,
   DiscoverImportRequest,
   DiscoverOriginHit,
+  DiscoverSourceKindsResponse,
   LegadoLoginActionRequest,
   LegadoLoginActionResponse,
   LegadoReplaceRule,
@@ -141,6 +143,17 @@ export async function fetchDiscoverCatalog(): Promise<DiscoverCatalogResponse> {
   return (await res.json()) as DiscoverCatalogResponse;
 }
 
+export async function fetchDiscoverSourceKinds(
+  sourceId: string,
+  refresh = false,
+): Promise<DiscoverSourceKindsResponse> {
+  const qs = refresh ? '?refresh=true' : '';
+  const res = await authFetch(
+    `/api/v1/discover/sources/${encodeURIComponent(sourceId)}/kinds${qs}`,
+  );
+  return (await res.json()) as DiscoverSourceKindsResponse;
+}
+
 export async function fetchDiscoverBooks(params: {
   source: string;
   url?: string;
@@ -156,10 +169,75 @@ export async function fetchDiscoverBooks(params: {
 }
 
 export type DiscoverSearchStreamEvent =
-  | { type: 'results'; sourceId: string; items: DiscoverMergedWork[] }
-  | { type: 'progress'; searched: number; total: number }
+  | { type: 'results'; sourceId: string; delta?: boolean; items: DiscoverMergedWork[] }
+  | { type: 'progress'; searched: number; total: number; availableTotal?: number; capped?: boolean }
   | { type: 'source_error'; error: DiscoverSourceError }
-  | { type: 'done'; total: number };
+  | {
+      type: 'done';
+      total: number;
+      searched?: number;
+      availableTotal?: number;
+      truncated?: boolean;
+    };
+
+/**
+ * Merges incoming delta work hits with accumulated search works using BookRoom's 4-bucket
+ * ranking (tier desc -> inLibrary desc -> origins length desc -> canonical key asc).
+ */
+export function mergeDiscoverSearchWorks(
+  existing: DiscoverMergedWork[],
+  incoming: DiscoverMergedWork[],
+): DiscoverMergedWork[] {
+  const byKey = new Map<string, DiscoverMergedWork>();
+  for (const w of existing) {
+    byKey.set(w.key, {
+      ...w,
+      origins: [...(w.origins ?? [])],
+    });
+  }
+  for (const w of incoming) {
+    const cur = byKey.get(w.key);
+    if (!cur) {
+      byKey.set(w.key, {
+        ...w,
+        origins: [...(w.origins ?? [])],
+      });
+      continue;
+    }
+    const nextTier = w.tier ?? 0;
+    if (nextTier > (cur.tier ?? 0)) {
+      cur.tier = nextTier;
+    }
+    if (w.inLibrary) {
+      cur.inLibrary = true;
+      if (w.bookHash) cur.bookHash = w.bookHash;
+      if (w.workId) cur.workId = w.workId;
+      if (w.format) cur.format = w.format;
+      if (w.isSerial) cur.isSerial = true;
+    }
+    if (!cur.coverUrl && w.coverUrl) cur.coverUrl = w.coverUrl;
+    if (!cur.intro && w.intro) cur.intro = w.intro;
+    if (!cur.lastChapter && w.lastChapter) cur.lastChapter = w.lastChapter;
+    for (const o of w.origins ?? []) {
+      const dup = cur.origins.some((x) => x.sourceId === o.sourceId && x.bookUrl === o.bookUrl);
+      if (!dup) {
+        cur.origins.push(o);
+      }
+    }
+  }
+  const merged = Array.from(byKey.values());
+  merged.sort((a, b) => {
+    const tierDiff = (b.tier ?? 0) - (a.tier ?? 0);
+    if (tierDiff !== 0) return tierDiff;
+    if (Boolean(a.inLibrary) !== Boolean(b.inLibrary)) {
+      return a.inLibrary ? -1 : 1;
+    }
+    const originDiff = (b.origins?.length ?? 0) - (a.origins?.length ?? 0);
+    if (originDiff !== 0) return originDiff;
+    return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
+  });
+  return merged;
+}
 
 export async function streamDiscoverSearch(
   query: string,
@@ -182,6 +260,7 @@ export async function streamDiscoverSearch(
         onEvent({
           type: 'results',
           sourceId: String(parsed['sourceId'] ?? ''),
+          delta: Boolean(parsed['delta']),
           items: (parsed['items'] as DiscoverMergedWork[]) ?? [],
         });
       } else if (event === 'progress') {
@@ -189,6 +268,9 @@ export async function streamDiscoverSearch(
           type: 'progress',
           searched: Number(parsed['searched'] ?? 0),
           total: Number(parsed['total'] ?? 0),
+          availableTotal:
+            parsed['availableTotal'] != null ? Number(parsed['availableTotal']) : undefined,
+          capped: Boolean(parsed['capped']),
         });
       } else if (event === 'source_error') {
         onEvent({
@@ -196,7 +278,14 @@ export async function streamDiscoverSearch(
           error: parsed as unknown as DiscoverSourceError,
         });
       } else if (event === 'done') {
-        onEvent({ type: 'done', total: Number(parsed['total'] ?? 0) });
+        onEvent({
+          type: 'done',
+          total: Number(parsed['total'] ?? 0),
+          searched: parsed['searched'] != null ? Number(parsed['searched']) : undefined,
+          availableTotal:
+            parsed['availableTotal'] != null ? Number(parsed['availableTotal']) : undefined,
+          truncated: Boolean(parsed['truncated']),
+        });
       }
     } catch {
       // Ignore SSE heartbeat frames

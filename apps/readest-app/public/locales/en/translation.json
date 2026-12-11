@@ -657,5 +657,9 @@
   "Delete rule": "Delete rule",
   "Login Settings · {{name}}": "Login Settings · {{name}}",
   "Submitting…": "Submitting…",
-  "Save & Login": "Save & Login"
+  "Save & Login": "Save & Login",
+  "Enable newly imported sources by default": "Enable newly imported sources by default",
+  "New sources disabled": "New sources disabled",
+  "Enabled only": "Enabled only",
+  "Load more ({{remaining}} remaining)": "Load more ({{remaining}} remaining)"
 }

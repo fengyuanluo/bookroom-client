@@ -3382,5 +3382,9 @@
   "Delete rule": "删除规则",
   "Login Settings · {{name}}": "登录配置 · {{name}}",
   "Submitting…": "提交中…",
-  "Save & Login": "保存并登录"
+  "Save & Login": "保存并登录",
+  "Enable newly imported sources by default": "默认启用新导入的书源",
+  "New sources disabled": "新源默认禁用",
+  "Enabled only": "仅看已启用",
+  "Load more ({{remaining}} remaining)": "加载更多（剩余 {{remaining}} 条）"
 }
