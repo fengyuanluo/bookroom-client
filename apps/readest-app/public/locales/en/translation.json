@@ -680,5 +680,12 @@
   "Saving…": "Saving…",
   "Searched {{searched}} of {{availableTotal}} enabled sources (source limit or search deadline reached)": "Searched {{searched}} of {{availableTotal}} enabled sources (source limit or search deadline reached)",
   "Search stopped at deadline; showing partial results returned so far": "Search stopped at deadline; showing partial results returned so far",
-  "Subscription \"{{name}}\" up to date (304 Not Modified)": "Subscription \"{{name}}\" up to date (304 Not Modified)"
+  "Subscription \"{{name}}\" up to date (304 Not Modified)": "Subscription \"{{name}}\" up to date (304 Not Modified)",
+  "Delete Subscription?": "Delete Subscription?",
+  "Delete subscription \"{{name}}\"? Up to {{count}} disabled sources owned by this subscription may be removed.": "Delete subscription \"{{name}}\"? Up to {{count}} disabled sources owned by this subscription may be removed.",
+  "Delete subscription \"{{name}}\"? Existing sources will be kept and detached.": "Delete subscription \"{{name}}\"? Existing sources will be kept and detached.",
+  "Delete failed: {{message}}": "Delete failed: {{message}}",
+  "Delete failed": "Delete failed",
+  "Deleting…": "Deleting…",
+  "Confirm Delete": "Delete"
 }

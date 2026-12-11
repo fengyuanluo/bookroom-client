@@ -80,7 +80,7 @@ export default function SourcesPage() {
   const [subJs, setSubJs] = useState('');
   const [subTrusted, setSubTrusted] = useState(true);
   const [subDefaultEnabled, setSubDefaultEnabled] = useState(false);
-  const [cleanupOnDelete, setCleanupOnDelete] = useState(true);
+  const [cleanupOnDelete, setCleanupOnDelete] = useState(false);
   const [pruneOnSync, setPruneOnSync] = useState(false);
   const [updatingSubId, setUpdatingSubId] = useState<string | null>(null);
   const [enabledOnlyFilter, setEnabledOnlyFilter] = useState(false);
@@ -88,6 +88,8 @@ export default function SourcesPage() {
 
   const sourcesReqRef = useRef(0);
   const filterMountedRef = useRef(false);
+  const tRef = useRef(_);
+  tRef.current = _;
 
   // LoginUI modal state
   const [loginModal, setLoginModal] = useState<{
@@ -110,6 +112,14 @@ export default function SourcesPage() {
     saving: boolean;
   } | null>(null);
 
+  // Subscription deletion confirmation modal
+  const [deleteSubModal, setDeleteSubModal] = useState<{
+    sub: LegadoRuleSub;
+    cleanupSources: boolean;
+    deleteCount: number | null;
+    busy: boolean;
+  } | null>(null);
+
   const ruleSubTypeLabel = useCallback(
     (t?: number): string => {
       if (t === 0) return _('Book Source');
@@ -129,9 +139,7 @@ export default function SourcesPage() {
       subIdVal: string,
     ) => {
       const reqId = ++sourcesReqRef.current;
-      if (append) {
-        setLoadingMoreSources(true);
-      }
+      setLoadingMoreSources(append);
       try {
         const res = await listLegadoSourcesSummary({
           limit: SOURCES_PAGE_SIZE,
@@ -145,15 +153,15 @@ export default function SourcesPage() {
         setSources((prev) => (append ? [...prev, ...res.items] : res.items));
       } catch (err) {
         if (reqId === sourcesReqRef.current) {
-          setNotice(err instanceof Error ? err.message : _('Failed to load sources'));
+          setNotice(err instanceof Error ? err.message : tRef.current('Failed to load sources'));
         }
       } finally {
-        if (append && reqId === sourcesReqRef.current) {
+        if (reqId === sourcesReqRef.current) {
           setLoadingMoreSources(false);
         }
       }
     },
-    [_],
+    [],
   );
 
   useEffect(() => {
@@ -170,7 +178,7 @@ export default function SourcesPage() {
     ])
       .catch((err) => {
         if (active) {
-          setNotice(err instanceof Error ? err.message : _('Failed to load sources'));
+          setNotice(err instanceof Error ? err.message : tRef.current('Failed to load sources'));
         }
       })
       .finally(() => {
@@ -179,7 +187,7 @@ export default function SourcesPage() {
     return () => {
       active = false;
     };
-  }, [loadSourcesPage, _]);
+  }, [loadSourcesPage]);
 
   useEffect(() => {
     if (!filterMountedRef.current) {
@@ -232,6 +240,58 @@ export default function SourcesPage() {
         err instanceof Error
           ? _('Subscription failed: {{message}}', { message: err.message })
           : _('Subscription failed'),
+      );
+    }
+  };
+
+  const handleRequestDeleteSub = async (sub: LegadoRuleSub) => {
+    if (!sub.id) return;
+    setNotice(null);
+    const cleanupSources = cleanupOnDelete;
+    if (!cleanupSources) {
+      setDeleteSubModal({ sub, cleanupSources: false, deleteCount: 0, busy: false });
+      return;
+    }
+    setDeleteSubModal({ sub, cleanupSources: true, deleteCount: null, busy: false });
+    try {
+      const [allRes, enabledRes] = await Promise.all([
+        listLegadoSourcesSummary({ limit: 1, offset: 0, subId: sub.id }),
+        listLegadoSourcesSummary({ limit: 1, offset: 0, subId: sub.id, enabledOnly: true }),
+      ]);
+      const disabledCount = Math.max(0, allRes.total - enabledRes.total);
+      setDeleteSubModal((prev) =>
+        prev && prev.sub.id === sub.id ? { ...prev, deleteCount: disabledCount } : prev,
+      );
+    } catch (err) {
+      setDeleteSubModal(null);
+      setNotice(
+        err instanceof Error
+          ? _('Delete failed: {{message}}', { message: err.message })
+          : _('Delete failed'),
+      );
+    }
+  };
+
+  const handleConfirmDeleteSub = async () => {
+    if (!deleteSubModal?.sub.id || deleteSubModal.busy) return;
+    const { sub, cleanupSources } = deleteSubModal;
+    setDeleteSubModal((prev) => (prev ? { ...prev, busy: true } : null));
+    setNotice(null);
+    try {
+      await deleteRuleSub(sub.id!, { cleanupSources });
+      setSubs((prev) => prev.filter((item) => item.id !== sub.id));
+      const nextSubFilter = sourceSubFilter === sub.id ? '' : sourceSubFilter;
+      if (sourceSubFilter === sub.id) {
+        setSourceSubFilter('');
+      }
+      await loadSourcesPage(0, false, sourceQuery, enabledOnlyFilter, nextSubFilter);
+      setDeleteSubModal(null);
+    } catch (err) {
+      setDeleteSubModal(null);
+      setNotice(
+        err instanceof Error
+          ? _('Delete failed: {{message}}', { message: err.message })
+          : _('Delete failed'),
       );
     }
   };
@@ -737,20 +797,7 @@ export default function SourcesPage() {
                       <button
                         type='button'
                         className='btn btn-ghost btn-xs text-error'
-                        onClick={async () => {
-                          await deleteRuleSub(sub.id!, { cleanupSources: cleanupOnDelete });
-                          setSubs((prev) => prev.filter((item) => item.id !== sub.id));
-                          await loadSourcesPage(
-                            0,
-                            false,
-                            sourceQuery,
-                            enabledOnlyFilter,
-                            sourceSubFilter === sub.id ? '' : sourceSubFilter,
-                          );
-                          if (sourceSubFilter === sub.id) {
-                            setSourceSubFilter('');
-                          }
-                        }}
+                        onClick={() => void handleRequestDeleteSub(sub)}
                         aria-label={_('Delete subscription')}
                       >
                         <RiDeleteBinLine className='h-3.5 w-3.5' />
@@ -1115,6 +1162,60 @@ export default function SourcesPage() {
                 onClick={() => void handleSaveEditSource()}
               >
                 {editModal.saving ? _('Saving…') : _('Save changes')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {deleteSubModal && (
+        <div
+          className='fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4'
+          onClick={() => !deleteSubModal.busy && setDeleteSubModal(null)}
+        >
+          <div
+            role='dialog'
+            aria-modal='true'
+            className='bg-base-100 border-base-200 w-full max-w-md rounded-2xl border p-5 shadow-xl'
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 className='text-base font-semibold'>{_('Delete Subscription?')}</h2>
+            <p className='text-base-content/80 mt-2 text-xs leading-relaxed'>
+              {deleteSubModal.deleteCount === null ? (
+                <>
+                  <span className='loading loading-spinner loading-xs mr-1.5 align-middle' />
+                  {_('Loading…')}
+                </>
+              ) : deleteSubModal.cleanupSources ? (
+                _(
+                  'Delete subscription "{{name}}"? Up to {{count}} disabled sources owned by this subscription may be removed.',
+                  {
+                    name: deleteSubModal.sub.name ?? deleteSubModal.sub.url,
+                    count: deleteSubModal.deleteCount,
+                  },
+                )
+              ) : (
+                _('Delete subscription "{{name}}"? Existing sources will be kept and detached.', {
+                  name: deleteSubModal.sub.name ?? deleteSubModal.sub.url,
+                })
+              )}
+            </p>
+            <div className='mt-4 flex justify-end gap-2'>
+              <button
+                type='button'
+                disabled={deleteSubModal.busy}
+                className='btn btn-ghost btn-sm'
+                onClick={() => setDeleteSubModal(null)}
+              >
+                {_('Cancel')}
+              </button>
+              <button
+                type='button'
+                disabled={deleteSubModal.busy || deleteSubModal.deleteCount === null}
+                className='btn btn-error btn-sm'
+                onClick={() => void handleConfirmDeleteSub()}
+              >
+                {deleteSubModal.busy ? _('Deleting…') : _('Confirm Delete')}
               </button>
             </div>
           </div>
