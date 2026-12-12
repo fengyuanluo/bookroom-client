@@ -2,7 +2,7 @@ import clsx from 'clsx';
 import React, { useEffect, useState } from 'react';
 import { PiUserCircle, PiUserCircleCheck, PiGear, PiChartBar, PiCardsThree } from 'react-icons/pi';
 import { PiSun, PiMoon } from 'react-icons/pi';
-import { LuCompass, LuLibrary, LuSlidersHorizontal } from 'react-icons/lu';
+import { LuCompass, LuLibrary, LuListChecks, LuReplace, LuSlidersHorizontal } from 'react-icons/lu';
 import { TbSunMoon } from 'react-icons/tb';
 import { MdCloudSync, MdSync, MdSyncProblem, MdOutlineSensors } from 'react-icons/md';
 
@@ -342,6 +342,22 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({
         Icon={LuSlidersHorizontal}
         onClick={() => {
           router.push('/sources');
+          setIsDropdownOpen?.(false);
+        }}
+      />
+      <MenuItem
+        label={_('Rule Subscription')}
+        Icon={LuListChecks}
+        onClick={() => {
+          router.push('/sources/subs');
+          setIsDropdownOpen?.(false);
+        }}
+      />
+      <MenuItem
+        label={_('Replacement')}
+        Icon={LuReplace}
+        onClick={() => {
+          router.push('/sources/replace');
           setIsDropdownOpen?.(false);
         }}
       />

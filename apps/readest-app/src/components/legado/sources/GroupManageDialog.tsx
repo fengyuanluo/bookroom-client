@@ -1,0 +1,129 @@
+'use client';
+
+// Ported from 阅读Sigma (legado-E) `ui/book/source/manage/GroupManageDialog.kt`
+// (https://github.com/Luoyacheng/legado-E, GPL-3.0): every source group with Edit (rename the
+// token on all its sources) and Delete (drop the token only; the sources stay).
+
+import React, { useCallback, useEffect, useState } from 'react';
+import Dialog from '@/components/Dialog';
+import { useTranslation } from '@/hooks/useTranslation';
+import {
+  listLegadoSourceGroups,
+  removeLegadoSourceGroup,
+  renameLegadoSourceGroup,
+  type LegadoGroupCount,
+} from '@/services/bookroom/discoverApi';
+import { friendlyErrorMessage } from '@/services/bookroom/friendlyError';
+import SourceGroupPromptDialog from './SourceGroupPromptDialog';
+
+interface GroupManageDialogProps {
+  isOpen: boolean;
+  onClose: () => void;
+  /** Called after a rename/delete so the caller can refresh its list and group menu. */
+  onChanged: () => void;
+}
+
+const GroupManageDialog: React.FC<GroupManageDialogProps> = ({ isOpen, onClose, onChanged }) => {
+  const _ = useTranslation();
+  const [groups, setGroups] = useState<LegadoGroupCount[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    try {
+      setGroups(await listLegadoSourceGroups());
+      setError(null);
+    } catch (err) {
+      setError(friendlyErrorMessage(_, err));
+    } finally {
+      setLoading(false);
+    }
+  }, [_]);
+
+  useEffect(() => {
+    if (isOpen) void refresh();
+  }, [isOpen, refresh]);
+
+  const mutate = async (op: () => Promise<number>) => {
+    setBusy(true);
+    try {
+      await op();
+      setError(null);
+      onChanged();
+      await refresh();
+    } catch (err) {
+      setError(friendlyErrorMessage(_, err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRename = (from: string, to: string) => {
+    setEditing(null);
+    if (to === from) return;
+    void mutate(() => renameLegadoSourceGroup(from, to));
+  };
+
+  return (
+    <>
+      <Dialog
+        isOpen={isOpen}
+        onClose={onClose}
+        suspended={editing !== null}
+        title={_('Group management')}
+        boxClassName='sm:w-[480px]! sm:max-w-[480px]! sm:h-auto! sm:max-h-[85vh]!'
+      >
+        <div className='flex flex-col gap-2 pt-2 pb-5'>
+          {loading && groups.length === 0 && (
+            <div className='text-base-content/60 flex items-center justify-center py-6 text-sm'>
+              <span className='loading loading-spinner loading-sm me-2' />
+              {_('Loading…')}
+            </div>
+          )}
+          {!loading && groups.length === 0 && !error && (
+            <div className='text-base-content/60 py-6 text-center text-sm'>{_('Empty')}</div>
+          )}
+          {error && <div className='text-error text-sm'>{error}</div>}
+          <ul className='divide-base-200 eink:divide-base-content divide-y'>
+            {groups.map((group) => (
+              <li key={group.name} className='flex items-center gap-2 py-2'>
+                <span className='min-w-0 flex-1 truncate text-sm'>{group.name}</span>
+                <span className='text-base-content/60 shrink-0 text-xs'>{group.count}</span>
+                <button
+                  type='button'
+                  className='btn btn-ghost btn-xs'
+                  disabled={busy}
+                  onClick={() => setEditing(group.name)}
+                >
+                  {_('Edit')}
+                </button>
+                <button
+                  type='button'
+                  className='btn btn-ghost btn-xs text-error eink:text-base-content'
+                  disabled={busy}
+                  onClick={() => void mutate(() => removeLegadoSourceGroup(group.name))}
+                >
+                  {_('Delete')}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </Dialog>
+      {editing !== null && (
+        <SourceGroupPromptDialog
+          title={_('Group editing')}
+          initialValue={editing}
+          suggestions={[]}
+          onClose={() => setEditing(null)}
+          onConfirm={(to) => handleRename(editing, to)}
+        />
+      )}
+    </>
+  );
+};
+
+export default GroupManageDialog;

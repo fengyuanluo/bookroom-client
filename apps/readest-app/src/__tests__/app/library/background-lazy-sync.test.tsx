@@ -12,7 +12,6 @@ import {
 } from '@/app/library/utils/mergeSyncedBooks';
 import { pullBooksPaged, type PullBooksPagedBatchInfo } from '@/hooks/useSync';
 import { fetchWithTimeout } from '@/utils/fetch';
-import { SortMenu, type SortMenuOption } from '@/components/browse';
 import { useLibraryStore } from '@/store/libraryStore';
 
 const appService = vi.hoisted(() => ({
@@ -102,7 +101,11 @@ const makeRecord = (hash: string, syncedMs: number): BookDataRecord =>
     uploaded_at: new Date(syncedMs).toISOString(),
   }) as unknown as BookDataRecord;
 
-const SORT_OPTIONS: ReadonlyArray<SortMenuOption<LibrarySortByType>> = [
+const SORT_OPTIONS: ReadonlyArray<{
+  id: LibrarySortByType;
+  label: string;
+  defaultAscending: boolean;
+}> = [
   { id: LibrarySortByType.Updated, label: 'Recently Read', defaultAscending: false },
   { id: LibrarySortByType.Title, label: 'Title', defaultAscending: true },
 ];
@@ -116,6 +119,7 @@ function LazyHomeHarness() {
   const backgroundSync = useLibraryStore((s) => s.backgroundSync);
   const [sortBy, setSortBy] = useState<LibrarySortByType>(LibrarySortByType.Updated);
   const [asc, setAsc] = useState(false);
+  const [sortOpen, setSortOpen] = useState(false);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
 
   const isBackgroundSyncing = backgroundSync.status === 'syncing';
@@ -137,16 +141,30 @@ function LazyHomeHarness() {
         value={syncProgressValue}
         max='100'
       />
-      <SortMenu
-        options={SORT_OPTIONS}
-        value={sortBy}
-        ascending={asc}
-        onChange={(by, nextAsc) => {
-          setSortBy(by);
-          setAsc(nextAsc);
-        }}
-        ariaLabel='Sort by'
-      />
+      <div>
+        <button type='button' onClick={() => setSortOpen((v) => !v)}>
+          Sort by
+        </button>
+        {sortOpen && (
+          <div role='menu'>
+            {SORT_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type='button'
+                role='menuitemradio'
+                aria-checked={sortBy === opt.id}
+                onClick={() => {
+                  setSortBy(opt.id);
+                  setAsc(opt.defaultAscending);
+                  setSortOpen(false);
+                }}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
       <button type='button' data-testid='cancel-sync' onClick={cancelSync}>
         Cancel
       </button>
