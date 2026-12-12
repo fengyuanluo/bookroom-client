@@ -3,12 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import BookDetailPage from '@/app/book/page';
 import DiscoverPage from '@/app/discover/page';
-import SearchPage, {
+import SearchPage from '@/app/search/page';
+import {
   addSearchHistoryEntry,
   clearSearchHistory,
   loadSearchHistory,
   removeSearchHistoryEntry,
-} from '@/app/search/page';
+} from '@/components/legado/search/searchPrefs';
 import UnifiedSearchResults from '@/app/library/components/UnifiedSearchResults';
 import type { DiscoverSearchStreamEvent } from '@/services/bookroom/discoverApi';
 

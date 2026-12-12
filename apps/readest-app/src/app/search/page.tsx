@@ -14,7 +14,14 @@ import Dialog from '@/components/Dialog';
 import LegadoToolbar from '@/components/legado/LegadoToolbar';
 import SearchResults from '@/components/legado/search/SearchResults';
 import SearchScopeDialog from '@/components/legado/search/SearchScopeDialog';
-import { describeSearchScope, usePrecisionSearch } from '@/components/legado/search/searchPrefs';
+import {
+  addSearchHistoryEntry,
+  clearSearchHistory,
+  describeSearchScope,
+  loadSearchHistory,
+  removeSearchHistoryEntry,
+  usePrecisionSearch,
+} from '@/components/legado/search/searchPrefs';
 import { useCatalogSources } from '@/components/legado/search/useCatalogSources';
 import MenuItem from '@/components/MenuItem';
 import { useAppRouter } from '@/hooks/useAppRouter';
@@ -22,48 +29,6 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { useLibraryStore } from '@/store/libraryStore';
 import type { Book } from '@/types/book';
 import { navigateToReader } from '@/utils/nav';
-
-const HISTORY_STORAGE_KEY = 'legado-search-history';
-const MAX_HISTORY_ITEMS = 30;
-
-export function loadSearchHistory(): string[] {
-  try {
-    const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter((x): x is string => typeof x === 'string' && x.trim().length > 0);
-  } catch {
-    return [];
-  }
-}
-
-export function saveSearchHistory(items: string[]): void {
-  try {
-    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(items.slice(0, MAX_HISTORY_ITEMS)));
-  } catch {
-    /* best effort */
-  }
-}
-
-export function addSearchHistoryEntry(prev: string[], term: string): string[] {
-  const clean = term.trim();
-  if (!clean) return prev;
-  const next = [clean, ...prev.filter((x) => x !== clean)].slice(0, MAX_HISTORY_ITEMS);
-  saveSearchHistory(next);
-  return next;
-}
-
-export function removeSearchHistoryEntry(prev: string[], term: string): string[] {
-  const next = prev.filter((x) => x !== term);
-  saveSearchHistory(next);
-  return next;
-}
-
-export function clearSearchHistory(): string[] {
-  saveSearchHistory([]);
-  return [];
-}
 
 function SearchPageContent() {
   const _ = useTranslation();
