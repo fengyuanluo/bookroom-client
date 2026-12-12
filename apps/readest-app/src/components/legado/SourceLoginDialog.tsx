@@ -1,0 +1,165 @@
+'use client';
+
+// Mirrors 阅读Sigma (legado-E) `ui/login/SourceLoginDialog.kt`
+// (https://github.com/Luoyacheng/legado-E, GPL-3.0): the source's own loginUi rows rendered as
+// a form. Submitting runs the source's login script on the BookRoom server, which stores the
+// resulting cookies/variables on the source; nothing is executed in the browser.
+
+import React, { useEffect, useState } from 'react';
+import Dialog from '@/components/Dialog';
+import { useTranslation } from '@/hooks/useTranslation';
+import {
+  getLegadoLoginUI,
+  runLegadoLoginAction,
+  type LoginRowUI,
+} from '@/services/bookroom/discoverApi';
+import { friendlyErrorMessage } from '@/services/bookroom/friendlyError';
+
+interface SourceLoginDialogProps {
+  sourceId: string | null;
+  sourceName: string;
+  onClose: () => void;
+}
+
+const SourceLoginDialog: React.FC<SourceLoginDialogProps> = ({ sourceId, sourceName, onClose }) => {
+  const _ = useTranslation();
+  const [rows, setRows] = useState<LoginRowUI[]>([]);
+  const [infoMap, setInfoMap] = useState<Record<string, string>>({});
+  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!sourceId) return;
+    let alive = true;
+    setLoading(true);
+    setMessage(null);
+    getLegadoLoginUI(sourceId)
+      .then((res) => {
+        if (!alive) return;
+        setRows(res.rows ?? []);
+        setInfoMap({ ...(res.infoMap ?? {}) });
+      })
+      .catch((err) => alive && setMessage(friendlyErrorMessage(_, err)))
+      .finally(() => alive && setLoading(false));
+    return () => {
+      alive = false;
+    };
+  }, [sourceId, _]);
+
+  const run = async (action = '') => {
+    if (!sourceId) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const res = await runLegadoLoginAction(sourceId, infoMap, action);
+      setMessage(res.ok ? res.message || _('Login succeeded') : res.message || _('Login failed'));
+    } catch (err) {
+      setMessage(friendlyErrorMessage(_, err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const setValue = (name: string, value: string) =>
+    setInfoMap((prev) => ({ ...prev, [name]: value }));
+
+  return (
+    <Dialog
+      isOpen={Boolean(sourceId)}
+      onClose={onClose}
+      title={`${_('Login')} · ${sourceName}`}
+      boxClassName='sm:w-[440px]! sm:max-w-[440px]! sm:h-auto! sm:max-h-[80vh]!'
+    >
+      <div className='flex flex-col gap-3 pt-2 pb-5'>
+        {loading && (
+          <div className='text-base-content/60 flex items-center justify-center py-6 text-sm'>
+            <span className='loading loading-spinner loading-sm mr-2' />
+            {_('Loading…')}
+          </div>
+        )}
+        {!loading &&
+          rows.map((row, idx) => {
+            const value = infoMap[row.name] ?? row.default ?? '';
+            const key = `${row.name}-${idx}`;
+            if (row.type === 'button') {
+              return (
+                <button
+                  key={key}
+                  type='button'
+                  disabled={busy}
+                  className='btn btn-outline btn-sm w-full'
+                  onClick={() => void run(row.action || row.name)}
+                >
+                  {row.viewName || row.name}
+                </button>
+              );
+            }
+            if (row.type === 'toggle') {
+              const checked = value === 'true' || value === '1';
+              return (
+                <label
+                  key={key}
+                  className='flex cursor-pointer items-center justify-between text-sm'
+                >
+                  <span>{row.viewName || row.name}</span>
+                  <input
+                    type='checkbox'
+                    className='toggle toggle-sm toggle-primary'
+                    checked={checked}
+                    onChange={(e) => setValue(row.name, e.target.checked ? 'true' : 'false')}
+                  />
+                </label>
+              );
+            }
+            if (row.type === 'select' && row.chars && row.chars.length > 0) {
+              return (
+                <label key={key} className='flex flex-col gap-1 text-sm'>
+                  <span>{row.viewName || row.name}</span>
+                  <select
+                    value={value}
+                    onChange={(e) => setValue(row.name, e.target.value)}
+                    className='select select-sm select-bordered w-full'
+                  >
+                    {row.chars.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              );
+            }
+            return (
+              <label key={key} className='flex flex-col gap-1 text-sm'>
+                <span>{row.viewName || row.name}</span>
+                <input
+                  type={row.type === 'password' ? 'password' : 'text'}
+                  value={value}
+                  autoComplete='off'
+                  onChange={(e) => setValue(row.name, e.target.value)}
+                  className='input input-sm input-bordered w-full'
+                />
+              </label>
+            );
+          })}
+        {message && <div className='bg-base-200 rounded-lg px-3 py-2 text-sm'>{message}</div>}
+        <div className='flex justify-end gap-2 pt-1'>
+          <button type='button' className='btn btn-ghost btn-sm' onClick={onClose}>
+            {_('Cancel')}
+          </button>
+          <button
+            type='button'
+            className='btn btn-primary btn-sm'
+            disabled={busy || loading}
+            onClick={() => void run('')}
+          >
+            {busy ? <span className='loading loading-spinner loading-xs' /> : _('Login')}
+          </button>
+        </div>
+      </div>
+    </Dialog>
+  );
+};
+
+export default SourceLoginDialog;

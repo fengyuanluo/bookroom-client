@@ -159,4 +159,8 @@ it('includes Online Library entry invoking the same CatalogDialog handler as the
   expect(mocks.router.push).toHaveBeenCalledWith('/discover');
   expect(mocks.setIsDropdownOpen).toHaveBeenCalledWith(false);
   expect(screen.getByRole('menuitem', { name: 'Manage Sources' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Rule Subscription' }));
+  expect(mocks.router.push).toHaveBeenCalledWith('/sources/subs');
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Replacement' }));
+  expect(mocks.router.push).toHaveBeenCalledWith('/sources/replace');
 });

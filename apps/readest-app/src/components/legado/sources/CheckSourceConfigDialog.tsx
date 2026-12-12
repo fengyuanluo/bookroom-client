@@ -1,0 +1,169 @@
+'use client';
+
+// Ported from 阅读Sigma (legado-E) `res/layout/dialog_check_source_config.xml`,
+// `ui/config/CheckSourceConfig.kt` and `model/CheckSource.kt`
+// (https://github.com/Luoyacheng/legado-E, GPL-3.0): the search keyword prompt of
+// `BookSourceActivity.checkSource()` merged with the check settings (timeout + check items,
+// Legado defaults, kept locally). Checks never write into source comments here.
+
+import React, { useState } from 'react';
+import Dialog from '@/components/Dialog';
+import { useTranslation } from '@/hooks/useTranslation';
+import type { LegadoSourceCheckRequest } from '@/services/bookroom/discoverApi';
+
+export type CheckSourceConfig = Omit<LegadoSourceCheckRequest, 'ids'>;
+
+const STORAGE_KEY = 'bookroom:legado:checkSource';
+
+const DEFAULT_CONFIG: CheckSourceConfig = {
+  keyword: '我的',
+  timeoutSeconds: 180,
+  checkDomain: false,
+  checkSearch: true,
+  checkDiscovery: true,
+  checkInfo: true,
+  checkCategory: true,
+  checkContent: true,
+};
+
+function loadCheckSourceConfig(): CheckSourceConfig {
+  if (typeof window === 'undefined') return DEFAULT_CONFIG;
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return DEFAULT_CONFIG;
+    return { ...DEFAULT_CONFIG, ...(JSON.parse(raw) as Partial<CheckSourceConfig>) };
+  } catch {
+    return DEFAULT_CONFIG;
+  }
+}
+
+type CheckItem =
+  | 'checkDomain'
+  | 'checkSearch'
+  | 'checkDiscovery'
+  | 'checkInfo'
+  | 'checkCategory'
+  | 'checkContent';
+
+/** Legado `CheckSourceConfig` dependencies: search or discovery must stay on; content needs TOC needs info. */
+function applyCheckItem(
+  config: CheckSourceConfig,
+  key: CheckItem,
+  value: boolean,
+): CheckSourceConfig {
+  const next = { ...config, [key]: value };
+  if (!next.checkSearch && !next.checkDiscovery) {
+    if (key === 'checkSearch') next.checkDiscovery = true;
+    else next.checkSearch = true;
+  }
+  if (!next.checkInfo) {
+    next.checkCategory = false;
+    next.checkContent = false;
+  }
+  if (!next.checkCategory) next.checkContent = false;
+  return next;
+}
+
+interface CheckSourceConfigDialogProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onStart: (config: CheckSourceConfig) => void;
+}
+
+const CheckSourceConfigDialog: React.FC<CheckSourceConfigDialogProps> = ({
+  isOpen,
+  onClose,
+  onStart,
+}) => {
+  const _ = useTranslation();
+  const [config, setConfig] = useState<CheckSourceConfig>(loadCheckSourceConfig);
+  const [timeoutText, setTimeoutText] = useState(() => String(config.timeoutSeconds));
+
+  const items: Array<[CheckItem, string, boolean]> = [
+    ['checkDomain', _('Domain'), false],
+    ['checkSearch', _('Search'), false],
+    ['checkDiscovery', _('Discovery'), false],
+    ['checkInfo', _('Information'), false],
+    ['checkCategory', _('Chapters'), !config.checkInfo],
+    ['checkContent', _('Content'), !config.checkCategory],
+  ];
+
+  const timeoutSeconds = Number.parseInt(timeoutText, 10);
+  const valid = Number.isFinite(timeoutSeconds) && timeoutSeconds > 0;
+
+  const handleOk = () => {
+    if (!valid) return;
+    const next = {
+      ...config,
+      keyword: config.keyword.trim() || DEFAULT_CONFIG.keyword,
+      timeoutSeconds,
+    };
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    setConfig(next);
+    onStart(next);
+  };
+
+  return (
+    <Dialog
+      isOpen={isOpen}
+      onClose={onClose}
+      title={_('Check book sources')}
+      boxClassName='sm:w-[440px]! sm:max-w-[440px]! sm:h-auto! sm:max-h-[85vh]!'
+    >
+      <div className='flex flex-col gap-3 pt-2 pb-5'>
+        <label className='flex flex-col gap-1 text-sm'>
+          <span>{_('Search book name/author')}</span>
+          <input
+            type='text'
+            value={config.keyword}
+            onChange={(e) => setConfig((c) => ({ ...c, keyword: e.target.value }))}
+            className='input input-sm input-bordered w-full'
+          />
+        </label>
+        <div className='text-primary eink:text-base-content pt-1 text-sm font-medium'>
+          {_('Check setting')}
+        </div>
+        <label className='flex flex-col gap-1 text-sm'>
+          <span>{_('Single book source check timeout (seconds)')}</span>
+          <input
+            type='text'
+            inputMode='numeric'
+            value={timeoutText}
+            onChange={(e) => setTimeoutText(e.target.value.replace(/\D/g, ''))}
+            className='input input-sm input-bordered w-full'
+          />
+        </label>
+        <div className='text-sm'>{_('Check item')}</div>
+        <div className='flex flex-wrap gap-x-4 gap-y-2'>
+          {items.map(([key, label, disabled]) => (
+            <label key={key} className='flex cursor-pointer items-center gap-2 text-sm'>
+              <input
+                type='checkbox'
+                className='checkbox checkbox-sm'
+                checked={config[key]}
+                disabled={disabled}
+                onChange={(e) => setConfig((c) => applyCheckItem(c, key, e.target.checked))}
+              />
+              {label}
+            </label>
+          ))}
+        </div>
+        <div className='flex justify-end gap-2 pt-1'>
+          <button type='button' className='btn btn-ghost btn-sm' onClick={onClose}>
+            {_('Cancel')}
+          </button>
+          <button
+            type='button'
+            className='btn btn-primary btn-sm'
+            disabled={!valid}
+            onClick={handleOk}
+          >
+            {_('OK')}
+          </button>
+        </div>
+      </div>
+    </Dialog>
+  );
+};
+
+export default CheckSourceConfigDialog;

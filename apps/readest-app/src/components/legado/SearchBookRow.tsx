@@ -1,0 +1,102 @@
+'use client';
+
+// Layout follows 阅读Sigma (legado-E) `res/layout/item_search.xml`
+// (https://github.com/Luoyacheng/legado-E, GPL-3.0): cover with in-bookshelf marker and
+// origin-count badge, then name, author + kind labels, latest chapter and a two-line intro.
+
+import clsx from 'clsx';
+import React, { memo } from 'react';
+import { RiBookOpenLine, RiCheckLine } from 'react-icons/ri';
+import { useTranslation } from '@/hooks/useTranslation';
+import type { DiscoverMergedWork } from '@/services/bookroom/discoverApi';
+import { useDiscoverCover } from '@/services/bookroom/discoverCoverLoader';
+import { isLocalDiscoverWork } from '@/services/bookroom/unifiedSearch';
+
+export interface SearchBookRowProps {
+  book: DiscoverMergedWork;
+  onSelect: (book: DiscoverMergedWork) => void;
+}
+
+/** Split Legado `kind` strings ("玄幻,连载" / "玄幻 连载") into display labels. */
+export function splitKindLabels(kind: string | undefined): string[] {
+  if (!kind) return [];
+  return kind
+    .split(/[,，\s\n]+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(0, 4);
+}
+
+const SearchBookRow: React.FC<SearchBookRowProps> = ({ book, onSelect }) => {
+  const _ = useTranslation();
+  const local = isLocalDiscoverWork(book);
+  const primaryOrigin = book.origins[0];
+  const remoteCover = useDiscoverCover(
+    primaryOrigin?.sourceId ?? 'library',
+    local ? undefined : book.coverUrl,
+    'normal',
+  );
+  const coverSrc = local ? (book.coverUrl ?? null) : remoteCover;
+  const originCount = book.origins.length;
+  const kinds = splitKindLabels(book.kind);
+
+  return (
+    <button
+      type='button'
+      onClick={() => onSelect(book)}
+      className={clsx(
+        'hover:bg-base-200/60 flex w-full items-start gap-3 px-3 py-2.5 text-left transition-colors',
+        'focus-visible:bg-base-200 focus-visible:outline-hidden',
+      )}
+    >
+      <div className='bg-base-200 relative h-[84px] w-[60px] shrink-0 overflow-hidden rounded'>
+        {coverSrc ? (
+          /* eslint-disable-next-line @next/next/no-img-element */
+          <img src={coverSrc} alt='' className='h-full w-full object-cover' />
+        ) : (
+          <div className='text-base-content/35 flex h-full w-full items-center justify-center'>
+            <RiBookOpenLine className='h-6 w-6' />
+          </div>
+        )}
+        {(book.inLibrary || local) && (
+          <span
+            className='bg-primary text-primary-content absolute top-0.5 left-0.5 flex h-4 w-4 items-center justify-center rounded-full'
+            title={_('In bookshelf')}
+          >
+            <RiCheckLine className='h-3 w-3' />
+          </span>
+        )}
+        {originCount > 1 && (
+          <span className='badge badge-xs badge-primary absolute right-0.5 bottom-0.5 border-0 px-1'>
+            {originCount}
+          </span>
+        )}
+      </div>
+      <div className='flex min-w-0 flex-1 flex-col gap-0.5'>
+        <div className='truncate text-sm font-medium'>{book.name}</div>
+        <div className='flex min-w-0 flex-wrap items-center gap-1 text-xs'>
+          {book.author && (
+            <span className='text-base-content/70 max-w-full truncate'>{book.author}</span>
+          )}
+          {kinds.map((k) => (
+            <span key={k} className='badge badge-xs badge-ghost'>
+              {k}
+            </span>
+          ))}
+        </div>
+        {book.lastChapter && (
+          <div className='text-base-content/55 truncate text-xs'>
+            {_('Latest: {{chapter}}', { chapter: book.lastChapter })}
+          </div>
+        )}
+        {book.intro && (
+          <div className='text-base-content/55 line-clamp-2 text-xs leading-snug'>
+            {book.intro.trim()}
+          </div>
+        )}
+      </div>
+    </button>
+  );
+};
+
+export default memo(SearchBookRow);

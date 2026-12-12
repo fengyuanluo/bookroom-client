@@ -1,30 +1,19 @@
 // @vitest-environment happy-dom
-import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import SourcesPage from '@/app/sources/page';
+import { DropdownProvider } from '@/context/DropdownContext';
+import type { LegadoSourceSummary } from '@/services/bookroom/discoverApi';
 
 const mocks = vi.hoisted(() => ({
   listLegadoSourcesSummary: vi.fn(),
-  listRuleSubs: vi.fn(),
-  listReplaceRules: vi.fn(),
-  deleteRuleSub: vi.fn(),
+  listLegadoSourceGroups: vi.fn(),
   patchLegadoSource: vi.fn(),
-  upsertRuleSub: vi.fn(),
-  refreshRuleSub: vi.fn(),
-  getLegadoSource: vi.fn(),
-}));
-
-vi.mock('next/link', () => ({
-  default: ({
-    href,
-    children,
-    ...rest
-  }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) => (
-    <a href={href} {...rest}>
-      {children}
-    </a>
-  ),
+  batchLegadoSources: vi.fn(),
+  exportSelectedLegadoSources: vi.fn(),
+  streamLegadoSourceCheck: vi.fn(),
+  saveFile: vi.fn(),
+  push: vi.fn(),
 }));
 
 const translate = (key: string, opts?: Record<string, string | number>) => {
@@ -38,172 +27,109 @@ vi.mock('@/hooks/useTranslation', () => ({
   useTranslation: () => translate,
 }));
 
-vi.mock('@/services/bookroom/discoverApi', () => ({
-  listLegadoSourcesSummary: (...args: unknown[]) => mocks.listLegadoSourcesSummary(...args),
-  listRuleSubs: (...args: unknown[]) => mocks.listRuleSubs(...args),
-  listReplaceRules: (...args: unknown[]) => mocks.listReplaceRules(...args),
-  deleteRuleSub: (...args: unknown[]) => mocks.deleteRuleSub(...args),
-  patchLegadoSource: (...args: unknown[]) => mocks.patchLegadoSource(...args),
-  upsertRuleSub: (...args: unknown[]) => mocks.upsertRuleSub(...args),
-  refreshRuleSub: (...args: unknown[]) => mocks.refreshRuleSub(...args),
-  getLegadoSource: (...args: unknown[]) => mocks.getLegadoSource(...args),
-  deleteLegadoSource: vi.fn(),
-  deleteReplaceRule: vi.fn(),
-  exportLegadoSources: vi.fn(),
-  exportReplaceRules: vi.fn(),
-  getLegadoLoginUI: vi.fn(),
-  importLegadoSources: vi.fn(),
-  importReplaceRules: vi.fn(),
-  patchReplaceRule: vi.fn(),
-  runLegadoLoginAction: vi.fn(),
-  testLegadoSource: vi.fn(),
+vi.mock('@/hooks/useAppRouter', () => ({
+  useAppRouter: () => ({ push: mocks.push, back: vi.fn(), replace: vi.fn() }),
 }));
 
-describe('SourcesPage Round 3 safety & pagination fixes', () => {
+vi.mock('@/context/EnvContext', () => ({
+  useEnv: () => ({ envConfig: {}, appService: { saveFile: mocks.saveFile } }),
+}));
+
+vi.mock('@/services/bookroom/discoverApi', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/bookroom/discoverApi')>()),
+  listLegadoSourcesSummary: (...args: unknown[]) => mocks.listLegadoSourcesSummary(...args),
+  listLegadoSourceGroups: (...args: unknown[]) => mocks.listLegadoSourceGroups(...args),
+  patchLegadoSource: (...args: unknown[]) => mocks.patchLegadoSource(...args),
+  batchLegadoSources: (...args: unknown[]) => mocks.batchLegadoSources(...args),
+  exportSelectedLegadoSources: (...args: unknown[]) => mocks.exportSelectedLegadoSources(...args),
+  streamLegadoSourceCheck: (...args: unknown[]) => mocks.streamLegadoSourceCheck(...args),
+}));
+
+const makeSource = (
+  idx: number,
+  patch: Partial<LegadoSourceSummary> = {},
+): LegadoSourceSummary => ({
+  sourceId: `src_${idx}`,
+  bookSourceUrl: `https://s-${idx}.example.com`,
+  bookSourceName: `Source ${idx}`,
+  bookSourceType: 0,
+  customOrder: idx,
+  enabled: false,
+  enabledExplore: true,
+  respondTime: 100,
+  ...patch,
+});
+
+type ListOpts = {
+  limit?: number;
+  offset?: number;
+  q?: string;
+  filter?: string;
+  group?: string;
+  sort?: string;
+  order?: string;
+};
+
+const pageOf = (list: LegadoSourceSummary[], opts?: ListOpts) => {
+  const limit = opts?.limit ?? 80;
+  const offset = opts?.offset ?? 0;
+  return { items: list.slice(offset, offset + limit), total: list.length, limit, offset };
+};
+
+const renderPage = () =>
+  render(
+    <DropdownProvider>
+      <SourcesPage />
+    </DropdownProvider>,
+  );
+
+const lastListCall = () => mocks.listLegadoSourcesSummary.mock.calls.at(-1)?.[0] as ListOpts;
+
+const openSelectionMenu = () => {
+  const buttons = screen.getAllByRole('button', { name: 'More menu' });
+  fireEvent.click(buttons[buttons.length - 1]!);
+};
+
+describe('SourcesPage (Legado BookSourceActivity)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.listRuleSubs.mockResolvedValue([
-      {
-        id: 'sub_aoaostar',
-        name: 'aoaostar/legado',
-        url: 'https://example.com/sub.json',
-        type: 0,
-        defaultEnabled: false,
-      },
-    ]);
-    mocks.listReplaceRules.mockResolvedValue([]);
+    window.localStorage.clear();
+    mocks.listLegadoSourceGroups.mockResolvedValue([{ name: '精品', count: 3 }]);
+    mocks.batchLegadoSources.mockResolvedValue(1);
+    mocks.saveFile.mockResolvedValue(true);
   });
 
   afterEach(() => {
     cleanup();
-    vi.useRealTimers();
   });
 
-  it('defaults subscription orphan cleanup to unchecked, requires confirmation with count, and surfaces delete errors', async () => {
-    mocks.listLegadoSourcesSummary.mockImplementation(
-      async (opts?: { subId?: string; enabledOnly?: boolean }) => {
-        if (opts?.subId === 'sub_aoaostar' && opts.enabledOnly) {
-          return { items: [], total: 3, limit: 1, offset: 0 };
-        }
-        if (opts?.subId === 'sub_aoaostar') {
-          return { items: [], total: 103, limit: 1, offset: 0 };
-        }
-        return { items: [], total: 103, limit: 80, offset: 0 };
-      },
-    );
-    mocks.deleteRuleSub.mockRejectedValueOnce(new Error('sqlite busy'));
-
-    render(<SourcesPage />);
-
-    // Switch to Subscriptions tab.
-    const subsTab = await screen.findByRole('button', { name: /Subscriptions \(1\)/ });
-    fireEvent.click(subsTab);
-
-    // Checkbox "Also delete disabled orphan sources..." MUST default to false.
-    const cleanupCheckbox = screen.getByLabelText(
-      'Also delete disabled orphan sources when deleting a subscription',
-    ) as HTMLInputElement;
-    expect(cleanupCheckbox.checked).toBe(false);
-
-    // Click Delete subscription -> opens confirmation modal WITHOUT calling deleteRuleSub yet.
-    fireEvent.click(screen.getByRole('button', { name: 'Delete subscription' }));
-    expect(mocks.deleteRuleSub).not.toHaveBeenCalled();
-    expect(
-      await screen.findByText(
-        'Delete subscription "aoaostar/legado"? Existing sources will be kept and detached.',
-      ),
-    ).toBeTruthy();
-
-    // Cancel closes dialog without deleting.
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(mocks.deleteRuleSub).not.toHaveBeenCalled();
-
-    // Check cleanup option, re-open delete -> queries summary totals and shows 100 disabled sources (103 - 3).
-    fireEvent.click(cleanupCheckbox);
-    expect(cleanupCheckbox.checked).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: 'Delete subscription' }));
-    expect(
-      await screen.findByText(
-        'Delete subscription "aoaostar/legado"? Up to 100 disabled sources owned by this subscription may be removed.',
-      ),
-    ).toBeTruthy();
-    expect(mocks.deleteRuleSub).not.toHaveBeenCalled();
-
-    // Confirming when server rejects displays notice instead of crashing/leaving modal stuck.
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm Delete' }));
-    await waitFor(() => {
-      expect(mocks.deleteRuleSub).toHaveBeenCalledWith('sub_aoaostar', { cleanupSources: true });
-    });
-    expect(await screen.findByText('Delete failed: sqlite busy')).toBeTruthy();
-  });
-
-  it('resets loadingMoreSources when an in-flight Load more request is superseded by a filter change', async () => {
-    const makeSource = (idx: number) => ({
-      sourceId: `src_${idx}`,
-      bookSourceUrl: `https://s-${idx}.example.com`,
-      bookSourceName: `Source ${idx}`,
-      bookSourceType: 0,
-      customOrder: idx,
-      enabled: false,
-      enabledExplore: true,
-      respondTime: 100,
-    });
-
-    let resolveLoadMore!: (val: {
-      items: ReturnType<typeof makeSource>[];
-      total: number;
-      limit: number;
-      offset: number;
-    }) => void;
-
-    mocks.listLegadoSourcesSummary.mockImplementation(
-      (opts?: { offset?: number; q?: string; enabledOnly?: boolean }) => {
-        if ((opts?.offset ?? 0) > 0) {
-          return new Promise((resolve) => {
-            resolveLoadMore = resolve;
-          });
-        }
-        if (opts?.q === 'Alpha') {
-          return Promise.resolve({
-            items: [makeSource(999)],
-            total: 10,
-            limit: 80,
-            offset: 0,
-          });
-        }
-        return Promise.resolve({
-          items: [makeSource(1)],
-          total: 5,
-          limit: 80,
-          offset: 0,
+  it('drops a superseded load-more request without leaving a spinner', async () => {
+    let resolveLoadMore!: (val: ReturnType<typeof pageOf>) => void;
+    mocks.listLegadoSourcesSummary.mockImplementation((opts?: ListOpts) => {
+      if ((opts?.offset ?? 0) > 0) {
+        return new Promise((resolve) => {
+          resolveLoadMore = resolve;
         });
-      },
-    );
-
-    render(<SourcesPage />);
-
-    const loadMoreBtn = (await screen.findByRole('button', {
-      name: /Load more \(4 remaining\)/,
-    })) as HTMLButtonElement;
-    expect(loadMoreBtn.disabled).toBe(false);
-
-    // Click Load more (append=true stays in flight indefinitely via resolveLoadMore).
-    fireEvent.click(loadMoreBtn);
-    await waitFor(() => {
-      expect(loadMoreBtn.disabled).toBe(true);
+      }
+      if (opts?.q === 'Alpha') {
+        return Promise.resolve({ items: [makeSource(999)], total: 10, limit: 80, offset: 0 });
+      }
+      return Promise.resolve({ items: [makeSource(1)], total: 5, limit: 80, offset: 0 });
     });
 
-    // Type a search filter while Load more is still pending (180ms debounce runs normally).
-    const searchInput = screen.getByPlaceholderText('Search source name, group, or URL…');
-    fireEvent.change(searchInput, { target: { value: 'Alpha' } });
+    renderPage();
 
-    // Superseded Load more MUST NOT stay stuck disabled!
-    const refreshedBtn = await screen.findByRole('button', {
-      name: /Load more \(9 remaining\)/,
+    fireEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+    expect(await screen.findByRole('status', { name: 'Loading…' })).toBeTruthy();
+
+    fireEvent.change(screen.getByPlaceholderText('Search book sources'), {
+      target: { value: 'Alpha' },
     });
-    expect((refreshedBtn as HTMLButtonElement).disabled).toBe(false);
 
-    // Resolving the stale Load more promise afterwards must not clobber newer filtered list.
+    expect(await screen.findByText('Source 999')).toBeTruthy();
+    expect(screen.queryByRole('status', { name: 'Loading…' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Load more' })).toBeTruthy();
+
     await act(async () => {
       resolveLoadMore({ items: [makeSource(2)], total: 5, limit: 80, offset: 1 });
       await Promise.resolve();
@@ -212,65 +138,39 @@ describe('SourcesPage Round 3 safety & pagination fixes', () => {
     expect(screen.queryByText('Source 2')).toBeNull();
   });
 
-  it('prevents duplicate keys and skipped rows after disabling an enabled source before loading more', async () => {
+  it('loads more after toggling a source without skipping or duplicating rows', async () => {
     const serverRows = [
-      {
+      makeSource(0, {
         sourceId: 'src_e0',
-        bookSourceUrl: 'https://e0.example.com',
-        bookSourceName: 'Enabled High Order E0',
-        bookSourceType: 0,
+        bookSourceName: 'Enabled E0',
+        enabled: true,
         customOrder: 100,
-        enabled: true,
-        enabledExplore: true,
-        respondTime: 50,
-      },
-      {
+      }),
+      makeSource(1, {
         sourceId: 'src_e1',
-        bookSourceUrl: 'https://e1.example.com',
-        bookSourceName: 'Enabled First E1',
-        bookSourceType: 0,
-        customOrder: 1,
+        bookSourceName: 'Enabled E1',
         enabled: true,
-        enabledExplore: true,
-        respondTime: 50,
-      },
-      ...Array.from({ length: 80 }, (_, idx) => ({
-        sourceId: `src_d${idx}`,
-        bookSourceUrl: `https://d-${idx}.example.com`,
-        bookSourceName: `Disabled Row D${String(idx).padStart(2, '0')}`,
-        bookSourceType: 0,
-        customOrder: idx,
-        enabled: false,
-        enabledExplore: true,
-        respondTime: 50,
-      })),
+        customOrder: 1,
+      }),
+      ...Array.from({ length: 80 }, (_, idx) =>
+        makeSource(idx, {
+          sourceId: `src_d${idx}`,
+          bookSourceName: `Disabled D${String(idx).padStart(2, '0')}`,
+        }),
+      ),
     ];
-
     const sortedRows = () =>
       [...serverRows].sort((a, b) => {
         if (a.enabled !== b.enabled) return a.enabled ? -1 : 1;
         if (a.customOrder !== b.customOrder) return a.customOrder - b.customOrder;
         return a.bookSourceName.localeCompare(b.bookSourceName);
       });
-
-    mocks.listLegadoSourcesSummary.mockImplementation(
-      async (opts?: { limit?: number; offset?: number }) => {
-        const list = sortedRows();
-        const limit = opts?.limit ?? 80;
-        const offset = opts?.offset ?? 0;
-        return {
-          items: list.slice(offset, offset + limit),
-          total: list.length,
-          limit,
-          offset,
-        };
-      },
+    mocks.listLegadoSourcesSummary.mockImplementation(async (opts?: ListOpts) =>
+      pageOf(sortedRows(), opts),
     );
-
     mocks.patchLegadoSource.mockImplementation(
       async (sourceId: string, patch: { enabled?: boolean }) => {
-        const row = serverRows.find((r) => r.sourceId === sourceId);
-        if (!row) throw new Error('not found');
+        const row = serverRows.find((r) => r.sourceId === sourceId)!;
         if (typeof patch.enabled === 'boolean') row.enabled = patch.enabled;
         return row;
       },
@@ -278,32 +178,153 @@ describe('SourcesPage Round 3 safety & pagination fixes', () => {
 
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      render(<SourcesPage />);
+      renderPage();
+      expect(await screen.findByText('Enabled E0')).toBeTruthy();
+      expect(screen.queryByText('Disabled D78')).toBeNull();
 
-      // Page 1 shows E0 and E1 plus D0..D77 (80 rows); D78 is still on page 2.
-      expect(await screen.findByText('Enabled High Order E0')).toBeTruthy();
-      expect(screen.queryByText('Disabled Row D78')).toBeNull();
-      expect(screen.getByRole('button', { name: 'Load more (2 remaining)' })).toBeTruthy();
-
-      // Disabling E0 drops it past index 80 on the server, shifting D78 into index 79.
-      fireEvent.click(screen.getByLabelText('Enable Enabled High Order E0'));
+      // Disabling E0 moves it past index 80 on the server, shifting D78 into page 1.
+      fireEvent.click(screen.getByLabelText('Enable Enabled E0'));
       await waitFor(() => {
         expect(mocks.patchLegadoSource).toHaveBeenCalledWith('src_e0', { enabled: false });
       });
 
-      // Clicking Load more reconciles shifted server ordering without dropping D78 or duplicating E0.
-      fireEvent.click(screen.getByRole('button', { name: 'Load more (2 remaining)' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
 
-      expect(await screen.findByText('Disabled Row D78')).toBeTruthy();
-      expect(screen.getByText('Disabled Row D79')).toBeTruthy();
-      expect(screen.getAllByText('Enabled High Order E0')).toHaveLength(1);
+      expect(await screen.findByText('Disabled D78')).toBeTruthy();
+      expect(screen.getByText('Disabled D79')).toBeTruthy();
+      expect(screen.getAllByText('Enabled E0')).toHaveLength(1);
       for (let i = 0; i < 80; i++) {
-        expect(screen.getAllByText(`Disabled Row D${String(i).padStart(2, '0')}`)).toHaveLength(1);
+        expect(screen.getAllByText(`Disabled D${String(i).padStart(2, '0')}`)).toHaveLength(1);
       }
-      expect(screen.queryByRole('button', { name: /Load more/ })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
       expect(errSpy).not.toHaveBeenCalled();
     } finally {
       errSpy.mockRestore();
     }
+  }, 15_000);
+
+  it('sends Sort and Groups menu choices to the server query', async () => {
+    mocks.listLegadoSourcesSummary.mockImplementation(async (opts?: ListOpts) =>
+      pageOf([makeSource(1, { bookSourceGroup: '精品' })], opts),
+    );
+    renderPage();
+    expect(await screen.findByText('Source 1 (精品)')).toBeTruthy();
+    expect(lastListCall()).toMatchObject({ sort: 'manual', order: 'asc', offset: 0, limit: 80 });
+
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Sort by name/ }));
+    await waitFor(() => expect(lastListCall()).toMatchObject({ sort: 'name', order: 'asc' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Descend order/ }));
+    await waitFor(() => expect(lastListCall()).toMatchObject({ sort: 'name', order: 'desc' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'need login' }));
+    await waitFor(() => expect(lastListCall()).toMatchObject({ filter: 'needLogin' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '精品' }));
+    await waitFor(() => expect(lastListCall()).toMatchObject({ group: '精品' }));
+    expect(lastListCall().filter).toBeUndefined();
+  });
+
+  it('selects the zone between the first and last selection and exports it in list order', async () => {
+    mocks.listLegadoSourcesSummary.mockImplementation(async (opts?: ListOpts) =>
+      pageOf(
+        [1, 2, 3, 4].map((i) => makeSource(i)),
+        opts,
+      ),
+    );
+    mocks.exportSelectedLegadoSources.mockResolvedValue('[{"bookSourceName":"x"}]');
+    renderPage();
+    await screen.findByText('Source 1');
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Source 3' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Source 1' }));
+    expect(screen.getByText('Select all (2/4)')).toBeTruthy();
+
+    openSelectionMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Select zones' }));
+    expect(screen.getByText('Select all (3/4)')).toBeTruthy();
+    expect((screen.getByRole('checkbox', { name: 'Source 4' }) as HTMLInputElement).checked).toBe(
+      false,
+    );
+
+    openSelectionMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Export selected' }));
+    await waitFor(() =>
+      expect(mocks.saveFile).toHaveBeenCalledWith('bookSource.json', '[{"bookSourceName":"x"}]', {
+        mimeType: 'application/json',
+      }),
+    );
+    expect(mocks.exportSelectedLegadoSources).toHaveBeenCalledWith(['src_1', 'src_2', 'src_3']);
+  });
+
+  it('checks the selection with Legado defaults, shows invalid groups and refreshes the list', async () => {
+    mocks.listLegadoSourcesSummary.mockImplementation(async (opts?: ListOpts) =>
+      pageOf([makeSource(1), makeSource(2)], opts),
+    );
+    mocks.streamLegadoSourceCheck.mockImplementation(
+      async (req: { ids: string[] }, onEvent: (e: Record<string, unknown>) => void) => {
+        onEvent({
+          type: 'progress',
+          done: 0,
+          total: req.ids.length,
+          sourceId: 'src_2',
+          sourceName: 'Source 2',
+        });
+        onEvent({
+          type: 'result',
+          sourceId: 'src_2',
+          sourceName: 'Source 2',
+          ok: false,
+          invalidGroups: ['搜索失效'],
+          group: '搜索失效',
+          respondTime: 180000,
+        });
+        onEvent({ type: 'done', total: 1, passed: 0, failed: 1 });
+      },
+    );
+    renderPage();
+    await screen.findByText('Source 2');
+    const callsBefore = mocks.listLegadoSourcesSummary.mock.calls.length;
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Source 2' }));
+    openSelectionMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Check the selected source' }));
+    const dialog = await screen.findByText('Single book source check timeout (seconds)');
+    fireEvent.click(
+      within(dialog.closest('div.flex.flex-col.gap-3') as HTMLElement).getByRole('button', {
+        name: 'OK',
+      }),
+    );
+
+    await waitFor(() => expect(mocks.streamLegadoSourceCheck).toHaveBeenCalledTimes(1));
+    expect(mocks.streamLegadoSourceCheck.mock.calls[0]?.[0]).toEqual({
+      ids: ['src_2'],
+      keyword: '我的',
+      timeoutSeconds: 180,
+      checkDomain: false,
+      checkSearch: true,
+      checkDiscovery: true,
+      checkInfo: true,
+      checkCategory: true,
+      checkContent: true,
+    });
+    expect(await screen.findByText('搜索失效')).toBeTruthy();
+    await waitFor(() =>
+      expect(mocks.listLegadoSourcesSummary.mock.calls.length).toBeGreaterThan(callsBefore),
+    );
+  });
+
+  it('shows a plain permission message when the server answers 403', async () => {
+    const { DiscoverApiError } = await import('@/services/bookroom/discoverApi');
+    mocks.listLegadoSourcesSummary.mockRejectedValue(
+      new DiscoverApiError('forbidden: admin only', 403, 'forbidden'),
+    );
+    renderPage();
+    expect(await screen.findByText('Administrator permission required')).toBeTruthy();
+    expect(screen.queryByText(/admin only/)).toBeNull();
   });
 });

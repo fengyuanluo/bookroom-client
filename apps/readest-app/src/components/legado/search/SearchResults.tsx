@@ -1,0 +1,329 @@
+'use client';
+
+// Results area of 阅读Sigma (legado-E) `ui/book/search/SearchActivity.kt` +
+// `res/layout/activity_book_search.xml` (https://github.com/Luoyacheng/legado-E, GPL-3.0):
+// refresh progress bar under the title bar, bookshelf matches on top (`tv_book_show` +
+// `rv_bookshelf_search`), the streamed result list (`item_search`) and the start/stop floating
+// button. Shared by the /search page and the bookshelf's "all" search.
+
+import React, { useCallback, useMemo, useState } from 'react';
+import { MdPlayArrow, MdStop } from 'react-icons/md';
+import SearchBookRow from '@/components/legado/SearchBookRow';
+import { useAuth } from '@/context/AuthContext';
+import { useAppRouter } from '@/hooks/useAppRouter';
+import { useTranslation } from '@/hooks/useTranslation';
+import { useUnifiedSearch } from '@/hooks/useUnifiedSearch';
+import type { DiscoverMergedWork, DiscoverSourceError } from '@/services/bookroom/discoverApi';
+import { friendlyCodeMessage, friendlyErrorMessage } from '@/services/bookroom/friendlyError';
+import { isLocalDiscoverWork } from '@/services/bookroom/unifiedSearch';
+import type { Book } from '@/types/book';
+import { navigateToLogin, navigateToReader } from '@/utils/nav';
+import { openBookInfo } from './bookHandoff';
+import { describeSearchScope } from './searchPrefs';
+import { useCatalogSources } from './useCatalogSources';
+
+export interface SearchResultsProps {
+  /** Submitted search key. */
+  query: string;
+  /** Bump to search without the typing debounce. */
+  immediateNonce?: number;
+  /** The user's books; matches are listed above the online results. */
+  books: Book[];
+  /** `''` = all sources, otherwise a source id or a group name. */
+  scope: string;
+  precision: boolean;
+  onScopeChange: (scope: string) => void;
+  onPrecisionChange: (value: boolean) => void;
+  onOpenLocalBook: (book: Book) => void;
+  onProgress?: (value: number | null) => void;
+  /** Extra actions offered when nothing was found. */
+  emptyActions?: React.ReactNode;
+}
+
+function distinctFailures(errors: DiscoverSourceError[]): DiscoverSourceError[] {
+  const seen = new Set<string>();
+  return errors.filter((e) => {
+    if (seen.has(e.sourceId)) return false;
+    seen.add(e.sourceId);
+    return true;
+  });
+}
+
+const SearchResults: React.FC<SearchResultsProps> = ({
+  query,
+  immediateNonce = 0,
+  books,
+  scope,
+  precision,
+  onScopeChange,
+  onPrecisionChange,
+  onOpenLocalBook,
+  onProgress,
+  emptyActions,
+}) => {
+  const _ = useTranslation();
+  const router = useAppRouter();
+  const { user, token } = useAuth();
+  const isAuthenticated = Boolean(user || token);
+  const [showFailures, setShowFailures] = useState(false);
+
+  const {
+    localWorks,
+    remoteWorks,
+    localBookByHash,
+    remoteSearching,
+    remoteCompleted,
+    stopped,
+    progress,
+    truncated,
+    capped,
+    sourceErrors,
+    remoteError,
+    unauthenticated,
+    emptyReason,
+    stop,
+    retry,
+  } = useUnifiedSearch({
+    query,
+    books,
+    enabled: Boolean(query.trim()),
+    isAuthenticated,
+    scope,
+    precision,
+    immediateNonce,
+    onProgress,
+  });
+
+  const { sources } = useCatalogSources(Boolean(scope));
+  const scopeName = useMemo(() => describeSearchScope(scope, sources).name, [scope, sources]);
+  const failures = useMemo(() => distinctFailures(sourceErrors), [sourceErrors]);
+
+  const handleSelect = useCallback(
+    (work: DiscoverMergedWork) => {
+      if (isLocalDiscoverWork(work) && work.bookHash) {
+        const local = localBookByHash.get(work.bookHash);
+        if (local) {
+          onOpenLocalBook(local);
+          return;
+        }
+      }
+      if (!openBookInfo(router, work) && work.bookHash) {
+        navigateToReader(router, [work.bookHash]);
+      }
+    },
+    [localBookByHash, onOpenLocalBook, router],
+  );
+
+  const percent =
+    progress && progress.total > 0
+      ? Math.min(100, Math.round((progress.searched / progress.total) * 100))
+      : undefined;
+  const skippedSources =
+    capped && progress?.availableTotal != null && progress.availableTotal > progress.total;
+  const scopedEmpty =
+    remoteCompleted &&
+    !stopped &&
+    !remoteError &&
+    !unauthenticated &&
+    remoteWorks.length === 0 &&
+    (Boolean(scope) || precision);
+
+  return (
+    <div className='relative flex h-full min-h-0 flex-col'>
+      <div className='h-0.5 shrink-0'>
+        {remoteSearching && (
+          <progress
+            aria-label={_('Search')}
+            className='progress progress-primary block h-0.5 w-full rounded-none'
+            value={percent}
+            max={100}
+          />
+        )}
+      </div>
+
+      <div
+        className='min-h-0 flex-1 overflow-y-auto'
+        style={{
+          paddingBottom:
+            'calc(var(--now-playing-inset, 0px) + var(--safe-area-inset-bottom, 0px) + 5rem)',
+        }}
+      >
+        <div className='mx-auto flex w-full max-w-3xl flex-col gap-2 py-2'>
+          {unauthenticated && (
+            <div
+              role='status'
+              className='bg-info/10 border-info/30 mx-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs'
+            >
+              <span>{_('Sign in to search online book sources')}</span>
+              <button
+                type='button'
+                onClick={() => navigateToLogin(router)}
+                className='btn btn-primary btn-xs'
+              >
+                {_('Sign In')}
+              </button>
+            </div>
+          )}
+
+          {(skippedSources || truncated) && (
+            <div
+              role='status'
+              className='bg-info/10 border-info/30 mx-3 rounded-lg border px-3 py-2 text-xs'
+            >
+              {skippedSources
+                ? _(
+                    'Searched {{searched}} of {{total}} sources. Narrow the search scope to search the rest.',
+                    {
+                      searched: progress.searched,
+                      total: progress.availableTotal ?? progress.total,
+                    },
+                  )
+                : _('Search took too long; showing what was found so far.')}
+            </div>
+          )}
+
+          {failures.length > 0 && (
+            <div className='bg-warning/10 border-warning/30 mx-3 rounded-lg border px-3 py-2 text-xs'>
+              <button
+                type='button'
+                className='flex w-full items-center justify-between gap-2 text-start'
+                aria-expanded={showFailures}
+                onClick={() => setShowFailures((v) => !v)}
+              >
+                <span>
+                  {_('{{count}} sources could not be searched', { count: failures.length })}
+                </span>
+                <span className='text-base-content/60'>
+                  {showFailures ? _('Hide') : _('Details')}
+                </span>
+              </button>
+              {showFailures && (
+                <ul className='mt-1.5 flex flex-col gap-0.5'>
+                  {failures.map((err) => (
+                    <li key={err.sourceId} className='flex gap-2'>
+                      <span className='min-w-0 truncate font-medium'>{err.sourceName}</span>
+                      <span className='text-base-content/65 shrink-0'>
+                        {friendlyCodeMessage(_, err.code)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
+          {remoteError != null && (
+            <div
+              role='alert'
+              className='bg-error/10 border-error/30 text-error mx-3 flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs'
+            >
+              <span>{friendlyErrorMessage(_, remoteError)}</span>
+              <button type='button' onClick={retry} className='btn btn-ghost btn-xs'>
+                {_('Retry')}
+              </button>
+            </div>
+          )}
+
+          {scopedEmpty && (
+            <div
+              role='status'
+              className='bg-base-200/60 mx-3 flex flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs'
+            >
+              <span>
+                {scope
+                  ? _('No results in {{scope}}.', { scope: scopeName })
+                  : _('No results with precise search.')}
+              </span>
+              <span className='flex gap-1'>
+                {precision && (
+                  <button
+                    type='button'
+                    className='btn btn-ghost btn-xs'
+                    onClick={() => onPrecisionChange(false)}
+                  >
+                    {_('Turn off precise search')}
+                  </button>
+                )}
+                {scope && (
+                  <button
+                    type='button'
+                    className='btn btn-ghost btn-xs'
+                    onClick={() => onScopeChange('')}
+                  >
+                    {_('All Sources')}
+                  </button>
+                )}
+              </span>
+            </div>
+          )}
+
+          {localWorks.length > 0 && (
+            <section aria-label={_('Bookshelf')}>
+              <h2 className='text-base-content/60 px-3 py-1.5 text-xs font-medium'>
+                {_('Bookshelf')}
+              </h2>
+              <div className='divide-base-200 divide-y'>
+                {localWorks.map((work) => (
+                  <SearchBookRow key={work.key} book={work} onSelect={handleSelect} />
+                ))}
+              </div>
+            </section>
+          )}
+
+          {remoteWorks.length > 0 && (
+            <section aria-label={_('Search results')}>
+              {localWorks.length > 0 && <div className='border-base-200 mx-3 border-t' />}
+              <div className='divide-base-200 divide-y'>
+                {remoteWorks.map((work) => (
+                  <SearchBookRow key={work.key} book={work} onSelect={handleSelect} />
+                ))}
+              </div>
+            </section>
+          )}
+
+          {emptyReason && (
+            <div role='status' className='flex flex-col items-center gap-3 px-6 py-16 text-center'>
+              <p className='text-base-content/70 text-sm'>
+                {emptyReason === 'unauthenticated'
+                  ? _('Sign in to search online book sources')
+                  : emptyReason === 'no-remote-sources'
+                    ? _('No book sources are enabled')
+                    : _('No results found')}
+              </p>
+              <div className='flex flex-wrap items-center justify-center gap-2'>
+                {emptyReason === 'no-remote-sources' && (
+                  <button
+                    type='button'
+                    className='btn btn-primary btn-sm'
+                    onClick={() => router.push('/sources')}
+                  >
+                    {_('Sources management')}
+                  </button>
+                )}
+                {emptyActions}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {(remoteSearching || stopped) && (
+        <button
+          type='button'
+          className='btn btn-primary btn-circle btn-sm absolute end-4 shadow-md'
+          style={{
+            bottom:
+              'calc(var(--now-playing-inset, 0px) + var(--safe-area-inset-bottom, 0px) + 1rem)',
+          }}
+          onClick={remoteSearching ? stop : retry}
+          aria-label={remoteSearching ? _('Stop') : _('Start')}
+          title={remoteSearching ? _('Stop') : _('Start')}
+        >
+          {remoteSearching ? <MdStop className='h-5 w-5' /> : <MdPlayArrow className='h-5 w-5' />}
+        </button>
+      )}
+    </div>
+  );
+};
+
+export default SearchResults;

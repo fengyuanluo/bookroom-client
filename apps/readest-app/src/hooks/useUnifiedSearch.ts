@@ -13,12 +13,9 @@ import {
 } from '@/services/bookroom/unifiedSearch';
 import type { Book } from '@/types/book';
 
-export type UnifiedSearchScope = 'all' | 'library' | 'local';
-
 export type UnifiedSearchEmptyReason =
   | 'unauthenticated'
   | 'no-remote-sources'
-  | 'local-only'
   | 'no-results'
   | null;
 
@@ -33,28 +30,45 @@ export interface UseUnifiedSearchOptions {
   books: Book[];
   enabled: boolean;
   isAuthenticated: boolean;
-  scope?: UnifiedSearchScope;
+  /** `''` searches all sources; otherwise a source id or a source group name. */
+  scope?: string;
   precision?: boolean;
+  /** Bumping this runs the search without the typing debounce. */
   immediateNonce?: number;
   onProgress?: (value: number | null) => void;
 }
 
 export interface UseUnifiedSearchResult {
   trimmedQuery: string;
+  /** Bookshelf matches (Legado `rv_bookshelf_search`), newest first. */
+  localBooks: Book[];
   localWorks: DiscoverMergedWork[];
   remoteWorks: DiscoverMergedWork[];
   localBookByHash: Map<string, Book>;
   remoteSearching: boolean;
   remoteCompleted: boolean;
+  /** The last search was stopped by the user before it finished. */
+  stopped: boolean;
   progress: UnifiedSearchProgress | null;
   truncated: boolean;
   capped: boolean;
   sourceErrors: DiscoverSourceError[];
-  remoteError: string | null;
+  /** Whole-search failure; render through `friendlyErrorMessage`, never raw. */
+  remoteError: unknown;
   unauthenticated: boolean;
   emptyReason: UnifiedSearchEmptyReason;
   stop: () => void;
   retry: () => void;
+}
+
+/** Bookshelf books matching `query` (title/author/etc. via the library filter), newest first. */
+export function matchBookshelfBooks(books: Book[], query: string): Book[] {
+  const trimmed = query.trim();
+  if (!trimmed) return [];
+  const filter = createBookFilter(trimmed);
+  return books
+    .filter((b) => !b.deletedAt && filter(b))
+    .sort((a, b) => (b.updatedAt ?? b.createdAt ?? 0) - (a.updatedAt ?? a.createdAt ?? 0));
 }
 
 export function useUnifiedSearch({
@@ -62,7 +76,7 @@ export function useUnifiedSearch({
   books,
   enabled,
   isAuthenticated,
-  scope = 'all',
+  scope = '',
   precision = false,
   immediateNonce = 0,
   onProgress,
@@ -72,27 +86,25 @@ export function useUnifiedSearch({
   const [rawRemoteWorks, setRawRemoteWorks] = useState<DiscoverMergedWork[]>([]);
   const [remoteSearching, setRemoteSearching] = useState(false);
   const [remoteCompleted, setRemoteCompleted] = useState(false);
+  const [stopped, setStopped] = useState(false);
   const [progress, setProgress] = useState<UnifiedSearchProgress | null>(null);
   const [truncated, setTruncated] = useState(false);
   const [capped, setCapped] = useState(false);
   const [sourceErrors, setSourceErrors] = useState<DiscoverSourceError[]>([]);
-  const [remoteError, setRemoteError] = useState<string | null>(null);
+  const [remoteError, setRemoteError] = useState<unknown>(null);
   const [remoteUnauthorized, setRemoteUnauthorized] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
 
   const abortRef = useRef<AbortController | null>(null);
   const lastImmediateNonceRef = useRef(immediateNonce);
+  const lastRetryNonceRef = useRef(retryNonce);
   const onProgressRef = useRef(onProgress);
   onProgressRef.current = onProgress;
 
-  // Synchronous local bookshelf filtering (reusing Readest's createBookFilter)
-  const localMatchedBooks = useMemo(() => {
-    if (!enabled || !trimmedQuery) return [];
-    const filter = createBookFilter(trimmedQuery);
-    return books
-      .filter((b) => !b.deletedAt && filter(b))
-      .sort((a, b) => (b.updatedAt ?? b.createdAt ?? 0) - (a.updatedAt ?? a.createdAt ?? 0));
-  }, [books, enabled, trimmedQuery]);
+  const localBooks = useMemo(
+    () => (enabled ? matchBookshelfBooks(books, trimmedQuery) : []),
+    [books, enabled, trimmedQuery],
+  );
 
   const localBookByHash = useMemo(() => {
     const map = new Map<string, Book>();
@@ -102,17 +114,19 @@ export function useUnifiedSearch({
     return map;
   }, [books]);
 
-  const localWorks = useMemo(() => localMatchedBooks.map(bookToDiscoverWork), [localMatchedBooks]);
+  const localWorks = useMemo(() => localBooks.map(bookToDiscoverWork), [localBooks]);
 
   const remoteWorks = useMemo(
-    () => dedupeRemoteAgainstLocal(localMatchedBooks, rawRemoteWorks),
-    [localMatchedBooks, rawRemoteWorks],
+    () => dedupeRemoteAgainstLocal(localBooks, rawRemoteWorks),
+    [localBooks, rawRemoteWorks],
   );
 
   const stop = useCallback(() => {
-    abortRef.current?.abort();
+    if (!abortRef.current) return;
+    abortRef.current.abort();
     abortRef.current = null;
     setRemoteSearching(false);
+    setStopped(true);
     onProgressRef.current?.(null);
   }, []);
 
@@ -124,51 +138,48 @@ export function useUnifiedSearch({
     abortRef.current?.abort();
     abortRef.current = null;
 
-    if (!enabled || !trimmedQuery || scope === 'local') {
+    const reset = (unauthorized: boolean) => {
       setRawRemoteWorks([]);
       setRemoteSearching(false);
-      setRemoteCompleted(scope === 'local' && Boolean(trimmedQuery));
+      setRemoteCompleted(unauthorized);
+      setStopped(false);
       setProgress(null);
       setTruncated(false);
       setCapped(false);
       setSourceErrors([]);
       setRemoteError(null);
-      setRemoteUnauthorized(false);
+      setRemoteUnauthorized(unauthorized);
       onProgressRef.current?.(null);
+    };
+
+    if (!enabled || !trimmedQuery) {
+      reset(false);
       return;
     }
-
     if (!isAuthenticated) {
-      setRawRemoteWorks([]);
-      setRemoteSearching(false);
-      setRemoteCompleted(true);
-      setProgress(null);
-      setTruncated(false);
-      setCapped(false);
-      setSourceErrors([]);
-      setRemoteError(null);
-      setRemoteUnauthorized(true);
-      onProgressRef.current?.(null);
+      reset(true);
       return;
     }
 
     const controller = new AbortController();
     abortRef.current = controller;
 
-    setRawRemoteWorks([]);
+    reset(false);
     setRemoteSearching(true);
-    setRemoteCompleted(false);
-    setProgress(null);
-    setTruncated(false);
-    setCapped(false);
-    setSourceErrors([]);
-    setRemoteError(null);
-    setRemoteUnauthorized(false);
     onProgressRef.current?.(0);
 
-    const isImmediate = immediateNonce !== lastImmediateNonceRef.current || retryNonce > 0;
+    const isImmediate =
+      immediateNonce !== lastImmediateNonceRef.current || retryNonce !== lastRetryNonceRef.current;
     lastImmediateNonceRef.current = immediateNonce;
+    lastRetryNonceRef.current = retryNonce;
     const delayMs = isImmediate ? 0 : 280;
+
+    const finish = () => {
+      if (abortRef.current === controller) abortRef.current = null;
+      setRemoteSearching(false);
+      setRemoteCompleted(true);
+      onProgressRef.current?.(null);
+    };
 
     const timer = setTimeout(() => {
       void (async () => {
@@ -177,7 +188,7 @@ export function useUnifiedSearch({
             trimmedQuery,
             {
               precision,
-              scope: scope === 'all' ? undefined : scope,
+              scope: scope || undefined,
               signal: controller.signal,
             },
             (evt) => {
@@ -187,16 +198,16 @@ export function useUnifiedSearch({
                   evt.delta ? mergeDiscoverSearchWorks(prev, evt.items) : evt.items,
                 );
               } else if (evt.type === 'progress') {
-                const nextTotal = evt.total ?? 0;
-                const nextSearched = evt.searched ?? 0;
+                // Progress frames after the first usually omit availableTotal; keep the last
+                // known value so the "searched N of M sources" notice does not flip.
                 setProgress((prev) => ({
-                  searched: nextSearched ?? prev?.searched ?? 0,
-                  total: nextTotal ?? prev?.total ?? 0,
+                  searched: evt.searched,
+                  total: evt.total,
                   availableTotal: evt.availableTotal ?? prev?.availableTotal,
                 }));
-                if (nextTotal > 0) {
+                if (evt.total > 0) {
                   onProgressRef.current?.(
-                    Math.min(100, Math.round((nextSearched / nextTotal) * 100)),
+                    Math.min(100, Math.round((evt.searched / evt.total) * 100)),
                   );
                 }
                 if (evt.capped || (evt.availableTotal != null && evt.availableTotal > evt.total)) {
@@ -217,9 +228,7 @@ export function useUnifiedSearch({
                 ) {
                   setCapped(true);
                 }
-                setRemoteSearching(false);
-                setRemoteCompleted(true);
-                onProgressRef.current?.(null);
+                finish();
               }
             },
           );
@@ -229,17 +238,11 @@ export function useUnifiedSearch({
           }
           if (isUnauthorizedSearchError(err)) {
             setRemoteUnauthorized(true);
-            setRemoteError(null);
           } else {
-            setRemoteError(err instanceof Error ? err.message : 'Search failed');
-          }
-        } finally {
-          if (!controller.signal.aborted) {
-            setRemoteSearching(false);
-            setRemoteCompleted(true);
-            onProgressRef.current?.(null);
+            setRemoteError(err);
           }
         }
+        if (!controller.signal.aborted) finish();
       })();
     }, delayMs);
 
@@ -250,33 +253,24 @@ export function useUnifiedSearch({
     };
   }, [enabled, trimmedQuery, isAuthenticated, scope, precision, immediateNonce, retryNonce]);
 
-  const unauthenticated = scope !== 'local' && (!isAuthenticated || remoteUnauthorized);
+  const unauthenticated = !isAuthenticated || remoteUnauthorized;
 
   const emptyReason: UnifiedSearchEmptyReason = useMemo(() => {
-    if (!enabled || !trimmedQuery || remoteSearching) return null;
-    if (localWorks.length > 0 && remoteWorks.length === 0 && scope !== 'local') {
-      return 'local-only';
-    }
+    if (!enabled || !trimmedQuery || remoteSearching || stopped) return null;
     if (localWorks.length > 0 || remoteWorks.length > 0) return null;
     if (unauthenticated) return 'unauthenticated';
     if (remoteError) return null;
-    if (
-      scope !== 'local' &&
-      remoteCompleted &&
-      progress !== null &&
-      progress.total === 0 &&
-      sourceErrors.length === 0
-    ) {
+    if (remoteCompleted && progress?.total === 0 && sourceErrors.length === 0) {
       return 'no-remote-sources';
     }
-    return 'no-results';
+    return remoteCompleted ? 'no-results' : null;
   }, [
     enabled,
     trimmedQuery,
     remoteSearching,
+    stopped,
     localWorks.length,
     remoteWorks.length,
-    scope,
     unauthenticated,
     remoteError,
     remoteCompleted,
@@ -286,11 +280,13 @@ export function useUnifiedSearch({
 
   return {
     trimmedQuery,
+    localBooks,
     localWorks,
     remoteWorks,
     localBookByHash,
     remoteSearching,
     remoteCompleted,
+    stopped,
     progress,
     truncated,
     capped,
