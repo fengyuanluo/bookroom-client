@@ -17,13 +17,13 @@ BookRoom 的官方客户端。基线：`upstream` = github.com/readest/readest�
 
 ### 2. BookRoom 账号
 - 登录页 `/auth`：服务器地址 + 用户名 + 密码 → `POST /api/v1/auth/login`；刷新 `POST /api/v1/auth/refresh`；登出 `POST /api/v1/auth/logout`。
-- 服务器地址运行时可配：Tauri 版存本机；Web 版默认同源（BookRoom `WEB_DIR` 托管）。`getAPIBaseUrl()` = `<服务器>/api`。
+- 服务器地址运行时可配：Tauri 版存本机；Web 版默认取当前页面同源。`getAPIBaseUrl()` = `<服务器>/api`。
 - 令牌由 `utils/access.ts` 的 `getAccessToken()` 提供（过期前自动刷新），`AuthContext` 去掉 Supabase。
 
 ### 3. 存储 / 同步 / 代理
 - `/api/sync`、`/api/sync/replicas`、`/api/sync/replica-keys`、`/api/sync/vocabulary`、`/api/storage/*` 线格式不变，只换基址。
 - Web 版跨域代理全部走 BookRoom：`/api/opds/proxy`、`/api/kosync`、`/api/bookorbit`、`/api/grimmory`、`/api/hardcover/graphql`（Hardcover 令牌放 `X-Upstream-Authorization`）、`/api/notion/*`。
-- Web 版构建改为静态导出（与 Tauri 相同），交给 BookRoom 托管。
+- Web 版是 Next.js **服务端构建**（不是静态导出）：`next.config.mjs` 只在 `NEXT_PUBLIC_APP_PLATFORM !== 'web'`（即 Tauri/Android）时启用 `output: 'export'` 输出 `out/`。Web 必须保留服务端，因为 `/api/opds/proxy`、`/api/hardcover/graphql`、`/api/notion/*`、`/api/kosync`、`/api/bookorbit`、`/api/grimmory` 这些代理与 `middleware.ts` 的 COOP/COEP 都在服务端；自托管产物是 `Dockerfile` + `.github/workflows/docker.yml` 推出的 `ghcr.io/<repo>` 镜像（`BUILD_STANDALONE=true` → `.next/standalone`），或自行 `pnpm build-web` + `pnpm start-web`。Service Worker 落在 `apps/readest-app/public/sw.js`，以 `/sw.js` 提供。
 - 元数据搜索在客户端直接调用 Open Library（原 `/api/metadata/search` 路由逻辑）。
 
 ### 4. TXT 原样入库（ADR 0011）
@@ -44,7 +44,7 @@ Android 应用 ID 与 Kotlin 包名都是 `com.bookroom.reader`（`gen/android/a
 
 发版：把 `apps/readest-app/package.json` 的 `version` 与 `release-notes.json` 改好推到 `main`，在 GitHub 发布 Release（标签 `v<版本>`）即触发 `release.yml`：Android ×3、Linux ×2、macOS、Windows ×2 与 KOReader/Calibre/CrossPoint 插件构建并上传，`latest.json` 由各平台合并。重跑用 `workflow_dispatch`（取最新 Release，资源覆盖上传）。
 
-CI（`.github/workflows`）：删除 `docker-image`、`vercel-merge`、`upload-to-r2`；`release.yml` 去掉 Discord 通知、浏览器扩展、R2 上传与 PostHog/Supabase/Sentry 注入，`latest.json` 的读写地址改为 `${{ github.repository }}`；`pull-request.yml` 去掉扩展测试与构建，Web e2e 用 `pnpm start-web`（`scripts/serve-web.mjs`，与 BookRoom `WEB_DIR` 相同的路由与跨源隔离头）；`nightly.yml` 发布到 GitHub `nightly` prerelease（上传签名产物并合并 `releases/download/nightly/latest.json`，自动保留最近 7 个 nightly 版本的资源）。`nix-build.yml` 只读上游 Cachix（无 `CACHIX_AUTH_TOKEN` 不推送）。
+CI（`.github/workflows`）：`release.yml` 产出各平台安装包与插件并合并 `latest.json`（读写地址为 `${{ github.repository }}`）；`pull-request.yml` 跑 Web 单测、浏览器测试与 Playwright e2e（`playwright.config.ts` 在 CI 下用 `pnpm start-web` 起 Next 服务端）；`docker.yml` 在 `main` 上构建并推送自托管 Web 镜像；`nightly.yml` 发布到 GitHub `nightly` prerelease（上传签名产物并合并 `releases/download/nightly/latest.json`，自动保留最近 7 个 nightly 版本的资源）。`nix-build.yml` 只读上游 Cachix（无 `CACHIX_AUTH_TOKEN` 不推送）。
 
 ## 构建与验证
 
@@ -62,8 +62,8 @@ git submodule update --init --recursive
 
 ```bash
 cd apps/readest-app
-pnpm build-web                 # 静态导出到 out/（Next.js 16.4.5，16.4.2 有已公开漏洞，构建会被 Next 拦下）
-BOOKROOM_WEB_DIR=$PWD/out bookroom serve   # BookRoom 同源托管：/ 打开登录页
+pnpm build-web                 # Next.js 服务端构建（Next 16.4.5，16.4.2 有已公开漏洞，构建会被 Next 拦下）
+pnpm start-web                 # next start，默认 PORT=3000；或直接跑根目录 Dockerfile 的镜像
 npx tsc --noEmit -p tsconfig.json && npx biome lint . && npx biome format ../..
 npx vitest run                 # 单元测试；浏览器测试另跑 vitest.browser.config.mts
 ```
@@ -74,5 +74,5 @@ npx vitest run                 # 单元测试；浏览器测试另跑 vitest.bro
 
 面向 AI Agent 与维护者的操作手册位于仓库根目录 [`AGENTS.md`](AGENTS.md) 与 `.agents/skills/`：
 
-- **使用端（配置 / 托管 / 排障）**：[`.agents/skills/bookroom-reader-setup/SKILL.md`](.agents/skills/bookroom-reader-setup/SKILL.md) — 覆盖 Web 静态导出（COOP/COEP + `out/sw.js`）、Tauri/Android/KOReader（`readest.koplugin`）接入、搜索源/AI 配置与 `409`/跨标签刷新/缓存排障。
+- **使用端（配置 / 托管 / 排障）**：[`.agents/skills/bookroom-reader-setup/SKILL.md`](.agents/skills/bookroom-reader-setup/SKILL.md) — 覆盖自托管 Web 服务端构建（Docker/`build-web`+`start-web`、COOP/COEP、`public/sw.js`）、Tauri/Android/KOReader（`readest.koplugin`）接入、书源/订阅/净化替换规则与 AI 配置、`409`/跨标签刷新/缓存排障。
 - **开发端（契约 / 性能红线 / 维护）**：[`.agents/skills/bookroom-reader-dev/SKILL.md`](.agents/skills/bookroom-reader-dev/SKILL.md) — 覆盖 `ADR 0009` 分叉边界、`generate:api` / `check:api` 契约同步、Track A1–A4 性能与缓存约束及 LuaJIT/Vitest 验证流程。
