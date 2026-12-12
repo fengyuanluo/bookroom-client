@@ -28,17 +28,24 @@ const SourceLoginDialog: React.FC<SourceLoginDialogProps> = ({ sourceId, sourceN
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [unsupported, setUnsupported] = useState(false);
+  const [loginUrl, setLoginUrl] = useState<string | null>(null);
 
   useEffect(() => {
     if (!sourceId) return;
     let alive = true;
     setLoading(true);
     setMessage(null);
+    setUnsupported(false);
+    setLoginUrl(null);
     getLegadoLoginUI(sourceId)
       .then((res) => {
         if (!alive) return;
         setRows(res.rows ?? []);
         setInfoMap({ ...(res.infoMap ?? {}) });
+        setUnsupported(Boolean(res.unsupported));
+        setLoginUrl(res.loginUrl ?? null);
+        if (res.message) setMessage(res.message);
       })
       .catch((err) => alive && setMessage(friendlyErrorMessage(_, err)))
       .finally(() => alive && setLoading(false));
@@ -64,6 +71,12 @@ const SourceLoginDialog: React.FC<SourceLoginDialogProps> = ({ sourceId, sourceN
   const setValue = (name: string, value: string) =>
     setInfoMap((prev) => ({ ...prev, [name]: value }));
 
+  const captchaRow = rows.find((row) =>
+    /验证码|captcha|checkcode|seccode/i.test(`${row.name} ${row.action ?? ''}`),
+  );
+  const captchaFilled = Boolean(captchaRow && (infoMap[captchaRow.name] ?? '').trim());
+  const needsCaptcha = Boolean(captchaRow);
+
   return (
     <Dialog
       isOpen={Boolean(sourceId)}
@@ -78,7 +91,28 @@ const SourceLoginDialog: React.FC<SourceLoginDialogProps> = ({ sourceId, sourceN
             {_('Loading…')}
           </div>
         )}
+        {!loading && unsupported && (
+          <div className='bg-base-200 flex flex-col gap-2 rounded-lg px-3 py-2 text-sm'>
+            <p>{message || _('This source needs a browser login, which is not supported.')}</p>
+            {loginUrl && (
+              <a
+                href={loginUrl}
+                target='_blank'
+                rel='noreferrer'
+                className='link link-primary text-sm'
+              >
+                {_('Open login page')}
+              </a>
+            )}
+          </div>
+        )}
+        {!loading && !unsupported && needsCaptcha && (
+          <div className='bg-warning/10 border-warning/30 rounded-lg border px-3 py-2 text-xs'>
+            {_('This source asks for a captcha image; automatic login is not supported.')}
+          </div>
+        )}
         {!loading &&
+          !unsupported &&
           rows.map((row, idx) => {
             const value = infoMap[row.name] ?? row.default ?? '';
             const key = `${row.name}-${idx}`;
@@ -151,7 +185,7 @@ const SourceLoginDialog: React.FC<SourceLoginDialogProps> = ({ sourceId, sourceN
           <button
             type='button'
             className='btn btn-primary btn-sm'
-            disabled={busy || loading}
+            disabled={busy || loading || unsupported || (needsCaptcha && !captchaFilled)}
             onClick={() => void run('')}
           >
             {busy ? <span className='loading loading-spinner loading-xs' /> : _('Login')}

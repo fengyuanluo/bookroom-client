@@ -7,7 +7,8 @@
 // exclude scope and timeout, saved from the title bar. New rules get Legado's
 // `System.currentTimeMillis()` id and are appended after the last rule.
 
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
+import clsx from 'clsx';
 import { MdSave } from 'react-icons/md';
 import { useSearchParams } from 'next/navigation';
 import LegadoToolbar from '@/components/legado/LegadoToolbar';
@@ -58,7 +59,9 @@ function ReplaceEditContent() {
   const [form, setForm] = useState<FormState>(NEW_RULE_FORM);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [patternInvalid, setPatternInvalid] = useState(false);
   const [saving, setSaving] = useState(false);
+  const patternRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let active = true;
@@ -105,9 +108,13 @@ function ReplaceEditContent() {
   const handleSave = async () => {
     if (!base?.id || saving) return;
     if (!isValidReplacePattern(form.pattern, form.isRegex)) {
-      setError(_('Pattern rule is empty or does not conform the regex specification.'));
+      setPatternInvalid(true);
+      setError(null);
+      patternRef.current?.scrollIntoView({ block: 'center' });
+      patternRef.current?.focus();
       return;
     }
+    setPatternInvalid(false);
     setSaving(true);
     setError(null);
     try {
@@ -137,15 +144,21 @@ function ReplaceEditContent() {
   const textField = (
     key: 'name' | 'group' | 'pattern' | 'replacement' | 'scope' | 'excludeScope',
     label: string,
+    invalid = false,
   ) => (
     <label className='flex flex-col gap-1'>
       <span className='text-base-content/70 text-xs'>{label}</span>
       <input
+        ref={key === 'pattern' ? patternRef : undefined}
         type='text'
         value={form[key]}
         autoComplete='off'
-        onChange={(e) => set(key, e.target.value)}
-        className='input input-sm input-bordered w-full'
+        aria-invalid={invalid || undefined}
+        onChange={(e) => {
+          set(key, e.target.value);
+          if (key === 'pattern') setPatternInvalid(false);
+        }}
+        className={clsx('input input-sm input-bordered w-full', invalid && 'input-error')}
       />
     </label>
   );
@@ -170,7 +183,7 @@ function ReplaceEditContent() {
         actions={
           <button
             type='button'
-            className='btn btn-ghost btn-sm btn-circle'
+            className='btn btn-ghost btn-sm gap-1'
             aria-label={_('Save')}
             title={_('Save')}
             disabled={loading || saving || !base}
@@ -181,6 +194,7 @@ function ReplaceEditContent() {
             ) : (
               <MdSave className='h-5 w-5' />
             )}
+            <span className='hidden sm:inline'>{_('Save')}</span>
           </button>
         }
       />
@@ -197,9 +211,19 @@ function ReplaceEditContent() {
               void handleSave();
             }}
           >
+            {error && (
+              <p role='alert' className='text-error text-xs'>
+                {error}
+              </p>
+            )}
             {textField('name', _('Rule name'))}
             {textField('group', _('Group'))}
-            {textField('pattern', _('Pattern'))}
+            {textField('pattern', _('Pattern'), patternInvalid)}
+            {patternInvalid && (
+              <p role='alert' className='text-error text-xs'>
+                {_('Pattern is empty or not a valid regular expression.')}
+              </p>
+            )}
             {checkbox('isRegex', _('Using Regex'))}
             {textField('replacement', _('Replacement'))}
             <div className='flex flex-wrap gap-x-6 gap-y-2'>
@@ -218,11 +242,6 @@ function ReplaceEditContent() {
                 className='input input-sm input-bordered w-full'
               />
             </label>
-            {error && (
-              <p role='alert' className='text-error text-xs'>
-                {error}
-              </p>
-            )}
             <button type='submit' className='hidden' aria-hidden tabIndex={-1} />
           </form>
         )}

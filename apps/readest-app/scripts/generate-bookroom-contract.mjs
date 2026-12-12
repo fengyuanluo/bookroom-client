@@ -130,6 +130,7 @@ const EXPORTED_ALIASES = [
   'LegadoSourceImportPreviewItem',
   'LegadoSourceImportPreviewResponse',
   'LegadoSourceImportResponse',
+  'LegadoSourceIDListResponse',
   'LegadoSourceListFilter',
   'LegadoSourceListResponse',
   'LegadoSourcePatch',

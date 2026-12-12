@@ -7,6 +7,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { MdAdd } from 'react-icons/md';
+import Dialog from '@/components/Dialog';
 import LegadoToolbar from '@/components/legado/LegadoToolbar';
 import RuleSubDeleteDialog from '@/components/legado/rules/RuleSubDeleteDialog';
 import RuleSubEditDialog, {
@@ -16,8 +17,14 @@ import RuleSubEditDialog, {
 } from '@/components/legado/rules/RuleSubEditDialog';
 import RuleSubRow from '@/components/legado/rules/RuleSubRow';
 import { Toast } from '@/components/Toast';
+import { useAppRouter } from '@/hooks/useAppRouter';
 import { useTranslation, type TranslationFunc } from '@/hooks/useTranslation';
-import { listRuleSubs, refreshRuleSub, type LegadoRuleSub } from '@/services/bookroom/discoverApi';
+import {
+  batchLegadoSources,
+  listRuleSubs,
+  refreshRuleSub,
+  type LegadoRuleSub,
+} from '@/services/bookroom/discoverApi';
 import type { LegadoRuleSubRefreshResponse } from '@/services/bookroom/contract.gen';
 import { friendlyErrorMessage } from '@/services/bookroom/friendlyError';
 import { eventDispatcher } from '@/utils/event';
@@ -39,12 +46,15 @@ function refreshSummary(_: TranslationFunc, res: LegadoRuleSubRefreshResponse): 
 
 export default function RuleSubPage() {
   const _ = useTranslation();
+  const router = useAppRouter();
   const [subs, setSubs] = useState<LegadoRuleSub[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [refreshingId, setRefreshingId] = useState<string | null>(null);
   const [editing, setEditing] = useState<LegadoRuleSub | null>(null);
   const [deleting, setDeleting] = useState<(LegadoRuleSub & { id: string }) | null>(null);
+  const [orphans, setOrphans] = useState<Record<string, string[]>>({});
+  const [orphanConfirm, setOrphanConfirm] = useState<{ ids: string[]; subId: string } | null>(null);
 
   const reload = useCallback(async () => {
     try {
@@ -73,10 +83,20 @@ export default function RuleSubPage() {
 
   const handleOpen = useCallback(
     async (sub: LegadoRuleSub) => {
-      if (!sub.id) return;
-      setRefreshingId(sub.id);
+      const subId = sub.id;
+      if (!subId) return;
+      setRefreshingId(subId);
       try {
-        const res = await refreshRuleSub(sub.id, { pruneRemoved: readPrunePref(sub.id) });
+        const res = await refreshRuleSub(subId, {
+          pruneRemoved: readPrunePref(subId),
+        });
+        const orphanedIds = res.orphanedEnabled ?? [];
+        setOrphans((prev) => {
+          const next = { ...prev };
+          if (orphanedIds.length > 0) next[subId] = orphanedIds;
+          else delete next[subId];
+          return next;
+        });
         eventDispatcher.dispatch('toast', {
           type: (res.failed ?? 0) > 0 ? 'warning' : 'success',
           message: refreshSummary(_, res),
@@ -90,6 +110,45 @@ export default function RuleSubPage() {
     },
     [_, reload],
   );
+
+  const handleManageOrphans = useCallback(
+    (sub: LegadoRuleSub) => {
+      if (!sub.id) return;
+      router.push(`/sources?subId=${encodeURIComponent(sub.id)}&filter=enabled`);
+    },
+    [router],
+  );
+
+  const handleRemoveOrphans = useCallback(
+    (sub: LegadoRuleSub) => {
+      if (!sub.id) return;
+      const ids = orphans[sub.id] ?? [];
+      if (ids.length === 0) return;
+      setOrphanConfirm({ ids, subId: sub.id });
+    },
+    [orphans],
+  );
+
+  const confirmRemoveOrphans = useCallback(async () => {
+    if (!orphanConfirm) return;
+    const { ids, subId } = orphanConfirm;
+    setOrphanConfirm(null);
+    try {
+      await batchLegadoSources(ids, 'delete');
+      setOrphans((prev) => {
+        const next = { ...prev };
+        delete next[subId];
+        return next;
+      });
+      eventDispatcher.dispatch('toast', {
+        type: 'success',
+        message: _('Deleted {{count}} sources', { count: ids.length }),
+      });
+      void reload();
+    } catch (err) {
+      eventDispatcher.dispatch('toast', { type: 'error', message: friendlyErrorMessage(_, err) });
+    }
+  }, [orphanConfirm, _, reload]);
 
   const handleEdit = useCallback((sub: LegadoRuleSub) => setEditing(sub), []);
 
@@ -148,6 +207,9 @@ export default function RuleSubPage() {
               key={sub.id ?? sub.url}
               sub={sub}
               refreshing={refreshingId !== null && refreshingId === sub.id}
+              orphanedCount={sub.id ? (orphans[sub.id]?.length ?? 0) : 0}
+              onManageOrphans={handleManageOrphans}
+              onRemoveOrphans={handleRemoveOrphans}
               onOpen={handleOpen}
               onEdit={handleEdit}
               onDelete={handleDelete}
@@ -170,6 +232,36 @@ export default function RuleSubPage() {
           onDeleted={handleDeleted}
         />
       )}
+      <Dialog
+        isOpen={orphanConfirm !== null}
+        onClose={() => setOrphanConfirm(null)}
+        title={_('Warning')}
+        boxClassName='sm:w-[400px]! sm:max-w-[400px]! sm:h-auto!'
+      >
+        <div className='flex flex-col gap-4 pt-2 pb-5'>
+          <p className='text-sm'>
+            {_('Delete {{count}} sources that were removed from this subscription?', {
+              count: orphanConfirm?.ids.length ?? 0,
+            })}
+          </p>
+          <div className='flex justify-end gap-2'>
+            <button
+              type='button'
+              className='btn btn-ghost btn-sm'
+              onClick={() => setOrphanConfirm(null)}
+            >
+              {_('Cancel')}
+            </button>
+            <button
+              type='button'
+              className='btn btn-error btn-sm'
+              onClick={() => void confirmRemoveOrphans()}
+            >
+              {_('OK')}
+            </button>
+          </div>
+        </div>
+      </Dialog>
       <Toast />
     </div>
   );

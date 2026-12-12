@@ -251,6 +251,17 @@ export default function ReplaceRulePage() {
           </div>
         ) : loadError ? (
           <p className='text-error p-6 text-center text-sm'>{loadError}</p>
+        ) : visible.length === 0 ? (
+          <div className='flex flex-col items-center gap-3 px-6 py-16 text-center text-sm'>
+            <p className='text-base-content/60'>{_('No replacement rules yet.')}</p>
+            <button
+              type='button'
+              className='btn btn-primary btn-sm'
+              onClick={() => setImportMode('file')}
+            >
+              {_('New replacement rule')}
+            </button>
+          </div>
         ) : (
           visible.map((rule) => (
             <ReplaceRuleRow
@@ -317,7 +328,7 @@ export default function ReplaceRulePage() {
         >
           <div className='flex flex-col gap-3 pt-2 pb-5 text-sm'>
             <p className='whitespace-pre-line'>
-              {_('Are you sure to delete it?')}
+              {_('Delete this item?')}
               {confirmDelete.length === 1 ? `\n${confirmDelete[0]!.name ?? ''}` : ''}
             </p>
             <div className='flex justify-end gap-2'>

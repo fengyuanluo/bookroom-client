@@ -15,6 +15,8 @@ import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.OnBackPressedCallback
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -79,6 +81,24 @@ class MainActivity : TauriActivity(), KeyDownInterceptor {
 
     override fun onWebViewCreate(webView: WebView) {
         wv = webView
+        // The activity is edge-to-edge, so the IME draws over the WebView instead of
+        // resizing it. Pad the WebView by the IME inset and fire a window resize so CSS
+        // `dvh`/`min-h-dvh` layouts (sign-in, search, dialogs) reflow above the keyboard.
+        ViewCompat.setOnApplyWindowInsetsListener(webView) { view, insets ->
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+            if (view.paddingBottom != ime) {
+                view.setPadding(view.paddingLeft, view.paddingTop, view.paddingRight, ime)
+                view.requestLayout()
+                webView.post {
+                    webView.evaluateJavascript(
+                        "window.dispatchEvent(new Event('resize'))",
+                        null,
+                    )
+                }
+            }
+            insets
+        }
+        ViewCompat.requestApplyInsets(webView)
         // requestFocus() out of touch mode (after a hardware page-turn key)
         // otherwise focuses the page's first focusable node, the a11y skip link
         // at the section start, and scrolls the reader there on every wake (#6967).

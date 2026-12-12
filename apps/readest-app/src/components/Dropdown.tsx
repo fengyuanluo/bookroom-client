@@ -22,6 +22,7 @@ interface DropdownProps {
   children: ReactElement<{
     setIsDropdownOpen: (isOpen: boolean) => void;
     menuClassName?: string;
+    onCancel?: () => void;
     children: ReactNode;
   }>;
   disabled?: boolean;
@@ -86,6 +87,7 @@ const Dropdown: React.FC<DropdownProps> = ({
   const isOpen = context ? context.openDropdownId === dropdownId : false;
   const containerRef = useRef<HTMLDivElement>(null);
   const detailsRef = useRef<HTMLDetailsElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
   const [isFocused, setIsFocused] = useState(false);
 
   // The menu stays CSS-anchored next to its toggle (screen readers and Tab
@@ -99,14 +101,26 @@ const Dropdown: React.FC<DropdownProps> = ({
       content.style.transform = '';
       const rect = content.getBoundingClientRect();
       let dx = 0;
+      let dy = 0;
       if (rect.right > window.innerWidth - MENU_VIEWPORT_PADDING) {
         dx = window.innerWidth - MENU_VIEWPORT_PADDING - rect.right;
       }
       if (rect.left + dx < MENU_VIEWPORT_PADDING) {
         dx = MENU_VIEWPORT_PADDING - rect.left;
       }
-      if (dx !== 0) {
-        content.style.transform = `translateX(${dx}px)`;
+      // A row near the bottom edge opens its menu below the viewport: flip it
+      // above the toggle when there is room, otherwise slide it up until it fits
+      // (#5259 follow-up: bottom rows and the 11-item selection bar menus).
+      const overflowBottom = rect.bottom - (window.innerHeight - MENU_VIEWPORT_PADDING);
+      if (overflowBottom > 0) {
+        const above = toggleRef.current?.getBoundingClientRect().top ?? 0;
+        dy = above >= rect.height + MENU_VIEWPORT_PADDING ? -(rect.height + 8) : -overflowBottom;
+      }
+      if (rect.top + dy < MENU_VIEWPORT_PADDING) {
+        dy += MENU_VIEWPORT_PADDING - (rect.top + dy);
+      }
+      if (dx !== 0 || dy !== 0) {
+        content.style.transform = `translate(${dx}px, ${dy}px)`;
       }
     };
     clamp();
@@ -156,6 +170,9 @@ const Dropdown: React.FC<DropdownProps> = ({
         ...(typeof children.type !== 'string' && {
           setIsDropdownOpen,
           menuClassName,
+          ...(children.props?.onCancel === undefined && {
+            onCancel: () => setIsDropdownOpen(false),
+          }),
         }),
         children: enhanceMenuItems(children.props?.children, setIsDropdownOpen),
       })
@@ -166,6 +183,7 @@ const Dropdown: React.FC<DropdownProps> = ({
       {isOpen && <Overlay onDismiss={() => setIsDropdownOpen(false)} />}
       <div className={clsx('relative', isOpen && 'z-50')}>
         <button
+          ref={toggleRef}
           tabIndex={0}
           aria-haspopup='menu'
           aria-expanded={isOpen}

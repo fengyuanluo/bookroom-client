@@ -66,7 +66,7 @@ const RuleSubDeleteDialog: React.FC<RuleSubDeleteDialogProps> = ({ sub, onClose,
     >
       <div className='flex flex-col gap-3 pt-2 pb-5 text-sm'>
         <p className='whitespace-pre-line'>
-          {_('Are you sure to delete it?')}
+          {_('Delete this item?')}
           {'\n'}
           {sub.name || sub.url}
         </p>

@@ -1133,14 +1133,17 @@ class NativeBridgePlugin(private val activity: Activity): Plugin(activity) {
             val windowInsets = androidx.core.view.ViewCompat.getRootWindowInsets(rootView)
 
             if (windowInsets != null) {
-                val insets = windowInsets.getInsets(
-                    WindowInsetsCompat.Type.displayCutout()
-                )
+                // systemBars() covers the status/navigation bars on devices with no display
+                // cutout (most phones/tablets); displayCutout() covers notches. Use the max per
+                // side, never the sum, so an edge-to-edge page clears both. The IME is handled by
+                // MainActivity's resize path and must not become permanent bottom padding here.
+                val cutout = windowInsets.getInsets(WindowInsetsCompat.Type.displayCutout())
+                val bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars())
                 val density = activity.resources.displayMetrics.density
-                ret.put("top", insets.top / density)
-                ret.put("right", insets.right / density)
-                ret.put("bottom", insets.bottom / density)
-                ret.put("left", insets.left / density)
+                ret.put("top", maxOf(cutout.top, bars.top) / density)
+                ret.put("right", maxOf(cutout.right, bars.right) / density)
+                ret.put("bottom", maxOf(cutout.bottom, bars.bottom) / density)
+                ret.put("left", maxOf(cutout.left, bars.left) / density)
                 // Rounded screen corners are not part of the cutout insets; report
                 // the bottom radius so the reader footer can keep clear of the curve.
                 var bottomCornerRadius = 0

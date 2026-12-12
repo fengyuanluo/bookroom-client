@@ -222,10 +222,7 @@ export function useUnifiedSearch({
                   availableTotal: evt.availableTotal ?? prev?.availableTotal,
                 }));
                 if (evt.truncated) setTruncated(true);
-                if (
-                  evt.availableTotal != null &&
-                  evt.availableTotal > (evt.searched ?? evt.total)
-                ) {
+                if (evt.availableTotal != null && evt.availableTotal > evt.total) {
                   setCapped(true);
                 }
                 finish();

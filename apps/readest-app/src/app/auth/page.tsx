@@ -329,7 +329,7 @@ export default function AuthPage() {
       )}
     >
       <div
-        className='flex h-full w-full flex-col items-center overflow-y-auto'
+        className='flex h-full min-h-0 w-full flex-col items-center overflow-y-auto'
         style={{
           paddingTop: `${safeAreaInsets?.top || 0}px`,
           ...getHorizontalInsetStyle(safeAreaInsets, isIPhoneDuo),

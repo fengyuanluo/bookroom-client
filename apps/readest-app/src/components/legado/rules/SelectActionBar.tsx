@@ -52,11 +52,11 @@ const SelectActionBar: React.FC<SelectActionBarProps> = ({
           />
           <span className='truncate'>
             {allSelected
-              ? _('Cancel select all({{selected}}/{{total}})', {
+              ? _('Clear selection ({{selected}}/{{total}})', {
                   selected: selectedCount,
                   total: totalCount,
                 })
-              : _('Select all({{selected}}/{{total}})', {
+              : _('Select all ({{selected}}/{{total}})', {
                   selected: selectedCount,
                   total: totalCount,
                 })}
@@ -81,7 +81,7 @@ const SelectActionBar: React.FC<SelectActionBarProps> = ({
           buttonClassName='btn btn-ghost btn-sm btn-circle'
           toggleButton={<MdMoreVert className='h-5 w-5' />}
         >
-          <Menu className='w-56'>{menu}</Menu>
+          <Menu className='dropdown-content w-56'>{menu}</Menu>
         </Dropdown>
       </div>
     </footer>

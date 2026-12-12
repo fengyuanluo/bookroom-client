@@ -11,7 +11,7 @@ import {
   removeSearchHistoryEntry,
 } from '@/components/legado/search/searchPrefs';
 import UnifiedSearchResults from '@/app/library/components/UnifiedSearchResults';
-import type { DiscoverSearchStreamEvent } from '@/services/bookroom/discoverApi';
+import { DiscoverApiError, type DiscoverSearchStreamEvent } from '@/services/bookroom/discoverApi';
 
 const routerMocks = vi.hoisted(() => ({
   push: vi.fn(),
@@ -152,12 +152,12 @@ describe('Legado Discover / Search / Book pages', () => {
       });
     });
 
+    // Streaming with a capped/availableTotal denominator no longer claims a partial search.
     expect(
-      screen.getByText('Searched 1 of 100 sources. Narrow the search scope to search the rest.'),
-    ).toBeTruthy();
+      screen.queryByText('Searched 1 of 100 sources. Narrow the search scope to search the rest.'),
+    ).toBeNull();
     expect(screen.getByText('三体')).toBeTruthy();
 
-    // Subsequent progress omits availableTotal and capped: MUST retain availableTotal=100.
     await act(async () => {
       emitEvent({
         type: 'progress',
@@ -179,18 +179,52 @@ describe('Legado Discover / Search / Book pages', () => {
           },
         ],
       });
+      emitEvent({
+        type: 'source_error',
+        error: {
+          sourceId: 's9',
+          sourceName: '失效源',
+          code: 'auth_required',
+          detail: 'login page returned',
+        },
+      });
     });
 
-    expect(
-      screen.getByText('Searched 2 of 100 sources. Narrow the search scope to search the rest.'),
-    ).toBeTruthy();
     expect(screen.getByText('三体')).toBeTruthy();
     expect(screen.getByText('三体II')).toBeTruthy();
 
+    fireEvent.click(screen.getByRole('button', { name: /1 sources could not be searched/ }));
+    expect(screen.getByText('login page returned')).toBeTruthy();
+    expect(screen.getByText('Login required')).toBeTruthy();
+
     await act(async () => {
-      emitEvent({ type: 'done', searched: 32, total: 32 });
+      emitEvent({
+        type: 'done',
+        searched: 32,
+        total: 100,
+        availableTotal: 100,
+        truncated: true,
+      });
       resolveStream();
     });
+
+    expect(screen.getByText('Search stopped after 32 of 100 sources.')).toBeTruthy();
+  });
+
+  it('shows a completion summary when the whole enabled set was searched', async () => {
+    mocks.streamDiscoverSearch.mockImplementation(
+      async (_q: string, _opts: unknown, onEvent: (evt: DiscoverSearchStreamEvent) => void) => {
+        onEvent({
+          type: 'done',
+          searched: 119,
+          total: 119,
+          availableTotal: 119,
+        });
+      },
+    );
+    routerMocks.searchParams = new URLSearchParams('key=%E4%B8%89%E4%BD%93');
+    render(<SearchPage />);
+    expect(await screen.findByText('Search complete: 0 results')).toBeTruthy();
   });
 
   it('persists local search history add / delete / clear', () => {
@@ -207,6 +241,25 @@ describe('Legado Discover / Search / Book pages', () => {
     h = clearSearchHistory();
     expect(h).toEqual([]);
     expect(loadSearchHistory()).toEqual([]);
+  });
+
+  it('shows a retry when categories fail and marks search-only sources', async () => {
+    mocks.fetchDiscoverCatalog.mockResolvedValue({
+      sources: [
+        { id: 's_search', name: '仅搜索', group: '', enabledExplore: false },
+        { id: 's_cat', name: '有分类', group: '', enabledExplore: true, needsKindsLoad: true },
+      ],
+    });
+    mocks.fetchDiscoverSourceKinds.mockRejectedValue(new Error('kinds failed'));
+
+    render(<DiscoverPage />);
+    await screen.findByText('仅搜索');
+    expect(screen.getByText('Search only')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /有分类/ }));
+    expect(await screen.findByText('Could not load categories')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+    expect(screen.queryByText('Empty now!')).toBeNull();
   });
 
   it('pins BookRoom 书库 first on /discover and navigates to /discover/show on kind tap', async () => {
@@ -272,6 +325,75 @@ describe('Legado Discover / Search / Book pages', () => {
     render(<BookDetailPage />);
     expect(await screen.findByRole('button', { name: 'In Bookshelf' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Start reading' })).toBeTruthy();
+  });
+
+  it('never shows a raw source id on /book and offers Retry plus login remediation', async () => {
+    routerMocks.searchParams = new URLSearchParams('source=src_x&url=https%3A%2F%2Fa%2Fb1');
+    mocks.fetchDiscoverCatalog.mockResolvedValue({
+      sources: [{ id: 'src_x', name: '目录源', group: '', sourceType: 0, enabledExplore: true }],
+    });
+    mocks.fetchDiscoverBookInfo.mockRejectedValueOnce(
+      new DiscoverApiError('login required', 401, 'auth_required'),
+    );
+
+    render(<BookDetailPage />);
+    expect(await screen.findByText('Login required')).toBeTruthy();
+    expect(screen.queryByText(/src_x/)).toBeNull();
+    expect(screen.getByText('Origin: 目录源')).toBeTruthy();
+    expect(screen.getByText('This source needs a login; see the source manager.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+  });
+
+  it('cancels an in-flight /book import and localizes progress stages', async () => {
+    routerMocks.searchParams = new URLSearchParams('source=s1&url=https%3A%2F%2Fa%2Fb2');
+    mocks.fetchDiscoverBookInfo.mockResolvedValue({
+      sourceId: 's1',
+      sourceName: '源1',
+      sourceType: 0,
+      bookUrl: 'https://a/b2',
+      name: '示例书',
+      author: '作者',
+      inLibrary: false,
+      bookHash: 'hash1',
+    });
+    let emitProgress!: (p: {
+      stage: string;
+      current: number;
+      total: number;
+      message: string;
+    }) => void;
+    mocks.importDiscoverBook.mockImplementation(
+      (_req: unknown, opts: { onProgress: typeof emitProgress; signal: AbortSignal }) => {
+        const { promise, reject } = Promise.withResolvers<unknown>();
+        emitProgress = opts.onProgress;
+        opts.signal.addEventListener('abort', () => {
+          const err = new Error('aborted');
+          err.name = 'AbortError';
+          reject(err);
+        });
+        return promise;
+      },
+    );
+
+    render(<BookDetailPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Start reading' }));
+    await waitFor(() => expect(emitProgress).toBeTypeOf('function'));
+
+    act(() =>
+      emitProgress({ stage: 'book_info', current: 0, total: 0, message: '正在获取书籍信息' }),
+    );
+    expect(screen.getByText('Reading book details…')).toBeTruthy();
+    expect(document.querySelector('progress')).toBeNull();
+
+    act(() =>
+      emitProgress({ stage: 'download', current: 512, total: 1024, message: '正在下载文件' }),
+    );
+    expect(screen.getByText('Downloading file…')).toBeTruthy();
+    expect(screen.getByText('512 B / 1.0 KiB')).toBeTruthy();
+    expect(document.querySelector('progress')).not.toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByText('Import cancelled')).toBeTruthy();
   });
 
   it('renders the shared SearchResults inside UnifiedSearchResults for bookshelf all-search', async () => {

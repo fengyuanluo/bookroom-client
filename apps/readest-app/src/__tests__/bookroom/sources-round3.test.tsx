@@ -7,6 +7,7 @@ import type { LegadoSourceSummary } from '@/services/bookroom/discoverApi';
 
 const mocks = vi.hoisted(() => ({
   listLegadoSourcesSummary: vi.fn(),
+  listLegadoSourceIds: vi.fn(),
   listLegadoSourceGroups: vi.fn(),
   patchLegadoSource: vi.fn(),
   batchLegadoSources: vi.fn(),
@@ -38,6 +39,7 @@ vi.mock('@/context/EnvContext', () => ({
 vi.mock('@/services/bookroom/discoverApi', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/services/bookroom/discoverApi')>()),
   listLegadoSourcesSummary: (...args: unknown[]) => mocks.listLegadoSourcesSummary(...args),
+  listLegadoSourceIds: (...args: unknown[]) => mocks.listLegadoSourceIds(...args),
   listLegadoSourceGroups: (...args: unknown[]) => mocks.listLegadoSourceGroups(...args),
   patchLegadoSource: (...args: unknown[]) => mocks.patchLegadoSource(...args),
   batchLegadoSources: (...args: unknown[]) => mocks.batchLegadoSources(...args),
@@ -95,6 +97,7 @@ describe('SourcesPage (Legado BookSourceActivity)', () => {
     vi.clearAllMocks();
     window.localStorage.clear();
     mocks.listLegadoSourceGroups.mockResolvedValue([{ name: '精品', count: 3 }]);
+    mocks.listLegadoSourceIds.mockResolvedValue({ ids: [], total: 0 });
     mocks.batchLegadoSources.mockResolvedValue(1);
     mocks.saveFile.mockResolvedValue(true);
   });
@@ -242,11 +245,11 @@ describe('SourcesPage (Legado BookSourceActivity)', () => {
 
     fireEvent.click(screen.getByRole('checkbox', { name: 'Source 3' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Source 1' }));
-    expect(screen.getByText('Select all (2/4)')).toBeTruthy();
+    expect(screen.getByText('(2/4)')).toBeTruthy();
 
     openSelectionMenu();
     fireEvent.click(screen.getByRole('menuitem', { name: 'Select zones' }));
-    expect(screen.getByText('Select all (3/4)')).toBeTruthy();
+    expect(screen.getByText('(3/4)')).toBeTruthy();
     expect((screen.getByRole('checkbox', { name: 'Source 4' }) as HTMLInputElement).checked).toBe(
       false,
     );
@@ -259,6 +262,38 @@ describe('SourcesPage (Legado BookSourceActivity)', () => {
       }),
     );
     expect(mocks.exportSelectedLegadoSources).toHaveBeenCalledWith(['src_1', 'src_2', 'src_3']);
+  });
+
+  it('selects every matching id through the ids endpoint without materialising the catalog', async () => {
+    const rows = Array.from({ length: 250 }, (_, idx) => makeSource(idx));
+    mocks.listLegadoSourcesSummary.mockImplementation(async (opts?: ListOpts) =>
+      pageOf(rows, opts),
+    );
+    mocks.listLegadoSourceIds.mockResolvedValue({
+      ids: rows.map((r) => r.sourceId),
+      total: rows.length,
+    });
+    renderPage();
+    await screen.findByText('Source 0');
+    expect(screen.getAllByText(/^Source \d+$/)).toHaveLength(80);
+
+    const bar = screen.getByRole('contentinfo');
+    fireEvent.click(within(bar).getByRole('checkbox'));
+
+    await waitFor(() => expect(mocks.listLegadoSourceIds).toHaveBeenCalledTimes(1));
+    expect(mocks.listLegadoSourceIds.mock.calls[0]?.[0]).toMatchObject({
+      sort: 'manual',
+      order: 'asc',
+    });
+    expect(await screen.findByText('(250/250)')).toBeTruthy();
+    // The catalog stays on the first page: select-all must not page in 2,891 rows.
+    expect(screen.getAllByText(/^Source \d+$/)).toHaveLength(80);
+    expect(mocks.listLegadoSourcesSummary).toHaveBeenCalledTimes(1);
+
+    openSelectionMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Enable selected' }));
+    await waitFor(() => expect(mocks.batchLegadoSources).toHaveBeenCalledTimes(1));
+    expect(mocks.batchLegadoSources.mock.calls[0]?.[0]).toHaveLength(250);
   });
 
   it('checks the selection with Legado defaults, shows invalid groups and refreshes the list', async () => {
@@ -312,7 +347,7 @@ describe('SourcesPage (Legado BookSourceActivity)', () => {
       checkCategory: true,
       checkContent: true,
     });
-    expect(await screen.findByText('搜索失效')).toBeTruthy();
+    expect(await screen.findByText('Search failed')).toBeTruthy();
     await waitFor(() =>
       expect(mocks.listLegadoSourcesSummary.mock.calls.length).toBeGreaterThan(callsBefore),
     );

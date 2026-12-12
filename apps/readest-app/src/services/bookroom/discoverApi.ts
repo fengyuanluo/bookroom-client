@@ -39,6 +39,7 @@ import type {
   LegadoSourceImportCommitRequest,
   LegadoSourceImportPreviewItem,
   LegadoSourceImportPreviewResponse,
+  LegadoSourceIDListResponse,
   LegadoSourceImportResponse,
   LegadoSourceListFilter,
   LegadoSourcePatch,
@@ -87,6 +88,7 @@ export type {
   LegadoSourceImportCommitRequest,
   LegadoSourceImportPreviewItem,
   LegadoSourceImportPreviewResponse,
+  LegadoSourceIDListResponse,
   LegadoSourceImportResponse,
   LegadoSourceListFilter,
   LegadoSourcePatch,
@@ -374,7 +376,7 @@ export async function importDiscoverBook(
   }
 
   let finalResult: DiscoverImportResult | null = null;
-  let streamError: Error | null = null;
+  let streamError: DiscoverApiError | null = null;
 
   await readSSEStream(res.body, (event, raw) => {
     try {
@@ -389,7 +391,12 @@ export async function importDiscoverBook(
       } else if (event === 'done') {
         finalResult = parsed as unknown as DiscoverImportResult;
       } else if (event === 'error') {
-        streamError = new Error(String(parsed['detail'] || parsed['code'] || 'Import failed'));
+        const status = Number(parsed['status'] ?? 0);
+        streamError = new DiscoverApiError(
+          String(parsed['detail'] || parsed['code'] || 'Import failed'),
+          status || 502,
+          String(parsed['code'] || 'import_error'),
+        );
       }
     } catch {
       // Ignore malformed heartbeat frames
@@ -442,12 +449,8 @@ export interface LegadoSourceListQuery {
   order?: 'asc' | 'desc';
 }
 
-export async function listLegadoSourcesSummary(
-  options: LegadoSourceListQuery = {},
-): Promise<LegadoSourceSummaryListResponse> {
+function buildLegadoSourceQuery(options: Omit<LegadoSourceListQuery, 'limit' | 'offset'>): string {
   const qs = new URLSearchParams();
-  if (options.limit != null) qs.set('limit', String(options.limit));
-  if (options.offset != null) qs.set('offset', String(options.offset));
   if (options.q) qs.set('q', options.q);
   if (options.enabledOnly) qs.set('enabledOnly', 'true');
   if (options.subId) qs.set('subId', options.subId);
@@ -455,9 +458,32 @@ export async function listLegadoSourcesSummary(
   if (options.filter) qs.set('filter', options.filter);
   if (options.sort) qs.set('sort', options.sort);
   if (options.order) qs.set('order', options.order);
-  const query = qs.toString();
+  return qs.toString();
+}
+
+export async function listLegadoSourcesSummary(
+  options: LegadoSourceListQuery = {},
+): Promise<LegadoSourceSummaryListResponse> {
+  const qs = new URLSearchParams();
+  if (options.limit != null) qs.set('limit', String(options.limit));
+  if (options.offset != null) qs.set('offset', String(options.offset));
+  const filters = buildLegadoSourceQuery(options);
+  const query = [qs.toString(), filters].filter(Boolean).join('&');
   const res = await authFetch(`/api/v1/legado/sources/summary${query ? `?${query}` : ''}`);
   return (await res.json()) as LegadoSourceSummaryListResponse;
+}
+
+/**
+ * Every source id matching the current list query, without paging the catalog into the DOM
+ * (Legado "select all" over thousands of rows). The server applies the same filters as
+ * `/sources/summary` but returns ids only.
+ */
+export async function listLegadoSourceIds(
+  options: Omit<LegadoSourceListQuery, 'limit' | 'offset'> = {},
+): Promise<LegadoSourceIDListResponse> {
+  const query = buildLegadoSourceQuery(options);
+  const res = await authFetch(`/api/v1/legado/sources/ids${query ? `?${query}` : ''}`);
+  return (await res.json()) as LegadoSourceIDListResponse;
 }
 
 export async function getLegadoSource(sourceId: string): Promise<LegadoSourceRecord> {

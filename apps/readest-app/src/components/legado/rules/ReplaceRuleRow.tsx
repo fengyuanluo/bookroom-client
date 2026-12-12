@@ -71,7 +71,7 @@ const ReplaceRuleRow: React.FC<ReplaceRuleRowProps> = ({
         buttonClassName='btn btn-ghost btn-sm btn-circle'
         toggleButton={<MdMoreVert className='h-5 w-5' />}
       >
-        <Menu className='w-40'>
+        <Menu className='dropdown-content w-40'>
           <MenuItem label={_('To Top')} noIcon transient onClick={() => onAction(rule, 'toTop')} />
           <MenuItem
             label={_('To Bottom')}
