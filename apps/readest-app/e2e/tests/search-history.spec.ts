@@ -68,7 +68,7 @@ test('reuses a search immediately after clearing it and persists history deletio
   await expect(input).toHaveValue('Alice');
   await expect(page).toHaveURL(/q=Alice/);
   await expect(
-    page.getByRole('region', { name: 'Local Bookshelf', exact: true }).getByRole('button'),
+    page.getByRole('region', { name: 'Bookshelf', exact: true }).getByRole('button'),
   ).toHaveCount(1);
 
   await page.getByRole('button', { name: 'Clear Search', exact: true }).click();
