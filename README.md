@@ -83,6 +83,10 @@ The following open-source libraries and frameworks are used in this software:
 - [React](https://github.com/facebook/react) (MIT)
 - [Tauri](https://github.com/tauri-apps/tauri) (MIT)
 
+### Acknowledgments
+
+The Discover, Search, book detail, book source management, rule subscription and replacement rule screens re-create the interface and interaction design of [阅读Sigma (legado-E)](https://github.com/Luoyacheng/legado-E) and its upstream [Legado](https://github.com/gedoor/legado), both licensed under GPL-3.0. Screen structure, menu actions, import/check flows and interface wording follow legado-E; files that port its layouts, configuration or strings name the original source at the top. Thanks to both projects and their contributors.
+
 [badge-license]: https://img.shields.io/badge/license-AGPL--3.0-teal
 [badge-release]: https://img.shields.io/github/v/release/fengyuanluo/bookroom-client?color=green
 [badge-platforms]: https://img.shields.io/badge/platforms-macOS%2C%20Windows%2C%20Linux%2C%20Android%2C%20iOS%2C%20Web%2C%20PWA-green

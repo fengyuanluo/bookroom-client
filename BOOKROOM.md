@@ -46,6 +46,15 @@ Android 应用 ID 与 Kotlin 包名都是 `com.bookroom.reader`（`gen/android/a
 
 CI（`.github/workflows`）：`release.yml` 产出各平台安装包与插件并合并 `latest.json`（读写地址为 `${{ github.repository }}`）；`pull-request.yml` 跑 Web 单测、浏览器测试与 Playwright e2e（`playwright.config.ts` 在 CI 下用 `pnpm start-web` 起 Next 服务端）；`docker.yml` 在 `main` 上构建并推送自托管 Web 镜像；`nightly.yml` 发布到 GitHub `nightly` prerelease（上传签名产物并合并 `releases/download/nightly/latest.json`，自动保留最近 7 个 nightly 版本的资源）。`nix-build.yml` 只读上游 Cachix（无 `CACHIX_AUTH_TOKEN` 不推送）。
 
+### 7. 发现与书源管理（对齐 阅读Sigma）
+界面结构、菜单动作、导入/校验流程与文案按 [阅读Sigma (legado-E)](https://github.com/Luoyacheng/legado-E) Android 版复刻，视觉沿用 Readest 主题；书源执行仍全部在 BookRoom 服务端。
+- 页面：`/discover`（发现：书源列表 + 展开分类，「BookRoom 书库」置顶）、`/discover/show`（分类书单）、`/search`（跨源搜索：历史词、精准搜索、搜索范围 = 全部/一个分组/一个书源）、`/book`（书籍详情：换源、放入书架、开始阅读）、`/sources`（书源管理：排序、分组筛选、分组管理、多选批量、校验所选）、`/sources/edit`、`/sources/subs`（规则订阅）、`/sources/replace` 与 `/sources/replace/edit`（替换净化）。书架页「全部搜索」结果区与 `/search` 共用同一组件。
+- 面向新手：界面不展示书源 JSON、规则代码、书源网址、原始报错与 type 编号；不提供规则编辑器、逐步调试、网页登录、目录预览、未入库在线试读与 RSS 订阅源。登录只走书源自带的登录表单，登录脚本在服务端执行并把 Cookie 保存在服务端。
+- 导入：本地文件 / 网络地址（服务端拉取）/ 粘贴，先预览（新增 / 更新 / 已有）再勾选导入；音频、图片、视频类书源与需要网页浏览器的书源在导入和订阅同步时自动跳过。
+
+## 致谢
+发现、搜索、书籍详情、书源管理、规则订阅与替换规则页面的界面与交互参考 [阅读Sigma (legado-E)](https://github.com/Luoyacheng/legado-E) 及其上游 [Legado](https://github.com/gedoor/legado)（均为 GPL-3.0）。移植了其布局、结构化配置或界面文案的文件在文件头注明原始路径与许可证。感谢两个项目及其贡献者。
+
 ## 构建与验证
 
 构建 Rust / Tauri 客户端前需先初始化 `packages/tauri` 子模块：
