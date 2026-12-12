@@ -81,6 +81,7 @@ export default function DiscoverPage() {
   const [selectedGroup, setSelectedGroup] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(LIBRARY_SOURCE_ID);
   const [loadingKindsId, setLoadingKindsId] = useState<string | null>(null);
+  const [kindsErrorId, setKindsErrorId] = useState<string | null>(null);
   const [toggleStates, setToggleStates] = useState<Record<string, boolean>>({});
   const [selectStates, setSelectStates] = useState<Record<string, string>>({});
 
@@ -131,6 +132,7 @@ export default function DiscoverPage() {
     async (source: DiscoverSourceSummary, refresh = false) => {
       if (!refresh && !source.needsKindsLoad && (source.kinds?.length ?? 0) > 0) return;
       setLoadingKindsId(source.id);
+      setKindsErrorId((cur) => (cur === source.id ? null : cur));
       setNotice(null);
       try {
         const res = await fetchDiscoverSourceKinds(source.id, refresh);
@@ -140,6 +142,7 @@ export default function DiscoverPage() {
           ),
         );
       } catch (err) {
+        setKindsErrorId(source.id);
         setNotice(friendlyErrorMessage(_, err));
       } finally {
         setLoadingKindsId((cur) => (cur === source.id ? null : cur));
@@ -204,7 +207,7 @@ export default function DiscoverPage() {
   }, [deleteTarget, _]);
 
   return (
-    <div className='bg-base-100 text-base-content flex min-h-screen flex-col font-sans'>
+    <div className='bg-base-100 text-base-content flex min-h-dvh flex-col font-sans'>
       <LegadoToolbar
         title={_('Discovery')}
         backHref='/library'
@@ -309,32 +312,46 @@ export default function DiscoverPage() {
               const expanded = expandedId === source.id;
               const kinds = source.kinds ?? [];
               const isLoadingKinds = loadingKindsId === source.id;
+              const kindsFailed = kindsErrorId === source.id;
+              const exploreDisabled = source.enabledExplore === false;
+              const nameBlock = (
+                <div className='min-w-0 flex-1'>
+                  <span className='block truncate text-sm font-medium'>{source.name}</span>
+                  {source.group && !isLibrary && (
+                    <span className='text-base-content/50 block truncate text-xs'>
+                      {source.group}
+                    </span>
+                  )}
+                </div>
+              );
 
               return (
                 <li key={source.id} className='py-1'>
                   <div className='flex items-center gap-1'>
-                    <button
-                      type='button'
-                      onClick={() => handleToggleExpand(source)}
-                      aria-expanded={expanded}
-                      className={clsx(
-                        'hover:bg-base-200/60 flex min-w-0 flex-1 items-center justify-between gap-2 rounded-lg px-2 py-2.5 text-start transition-colors',
-                      )}
-                    >
-                      <div className='min-w-0 flex-1'>
-                        <span className='block truncate text-sm font-medium'>{source.name}</span>
-                        {source.group && !isLibrary && (
-                          <span className='text-base-content/50 block truncate text-xs'>
-                            {source.group}
-                          </span>
-                        )}
+                    {exploreDisabled ? (
+                      <div className='flex min-w-0 flex-1 items-center justify-between gap-2 px-2 py-2.5'>
+                        {nameBlock}
+                        <span className='badge badge-ghost badge-xs shrink-0'>
+                          {_('Search only')}
+                        </span>
                       </div>
-                      {expanded ? (
-                        <MdExpandLess className='text-base-content/60 h-5 w-5 shrink-0' />
-                      ) : (
-                        <MdExpandMore className='text-base-content/60 h-5 w-5 shrink-0' />
-                      )}
-                    </button>
+                    ) : (
+                      <button
+                        type='button'
+                        onClick={() => handleToggleExpand(source)}
+                        aria-expanded={expanded}
+                        className={clsx(
+                          'hover:bg-base-200/60 flex min-w-0 flex-1 items-center justify-between gap-2 rounded-lg px-2 py-2.5 text-start transition-colors',
+                        )}
+                      >
+                        {nameBlock}
+                        {expanded ? (
+                          <MdExpandLess className='text-base-content/60 h-5 w-5 shrink-0' />
+                        ) : (
+                          <MdExpandMore className='text-base-content/60 h-5 w-5 shrink-0' />
+                        )}
+                      </button>
+                    )}
 
                     <Dropdown
                       label={_('More')}
@@ -342,7 +359,7 @@ export default function DiscoverPage() {
                       buttonClassName='btn btn-ghost btn-sm btn-circle'
                       toggleButton={<MdMoreVert className='h-4 w-4' />}
                     >
-                      <Menu className='w-48'>
+                      <Menu className='dropdown-content w-48'>
                         {!isLibrary && (
                           <MenuItem label={_('To Top')} onClick={() => void handleToTop(source)} />
                         )}
@@ -376,12 +393,25 @@ export default function DiscoverPage() {
                     </Dropdown>
                   </div>
 
-                  {expanded && (
+                  {expanded && !exploreDisabled && (
                     <div className='px-2 pb-3 pt-1'>
                       {isLoadingKinds ? (
                         <div className='flex items-center gap-2 py-2 text-xs opacity-70'>
                           <span className='loading loading-spinner loading-xs' />
                           <span>{_('Loading...')}</span>
+                        </div>
+                      ) : kindsFailed ? (
+                        <div className='flex flex-wrap items-center gap-2 py-1 text-xs'>
+                          <span className='text-base-content/60'>
+                            {_('Could not load categories')}
+                          </span>
+                          <button
+                            type='button'
+                            className='btn btn-ghost btn-xs'
+                            onClick={() => void ensureKindsLoaded(source, true)}
+                          >
+                            {_('Retry')}
+                          </button>
                         </div>
                       ) : kinds.length === 0 ? (
                         <p className='text-base-content/50 py-1 text-xs'>{_('Empty now!')}</p>

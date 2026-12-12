@@ -24,6 +24,7 @@ export type SourceSelectionAction =
   | 'toBottom'
   | 'export'
   | 'check'
+  | 'clearInvalidGroups'
   | 'selectInterval';
 
 interface SourceSelectionBarProps {
@@ -76,8 +77,9 @@ const SourceSelectionBar: React.FC<SourceSelectionBarProps> = ({
             disabled={busy || total === 0}
             onChange={(e) => onSelectAll(e.target.checked)}
           />
-          <span className='truncate'>
-            {_('Select all')} {_('({{selected}}/{{total}})', { selected: selectedCount, total })}
+          <span className='min-w-0 truncate max-sm:hidden'>{_('Select all')}</span>
+          <span className='shrink-0 tabular-nums'>
+            {_('({{selected}}/{{total}})', { selected: selectedCount, total })}
           </span>
         </label>
         <button
@@ -102,7 +104,7 @@ const SourceSelectionBar: React.FC<SourceSelectionBarProps> = ({
           buttonClassName='btn btn-ghost btn-sm btn-circle'
           toggleButton={<MdMoreVert className='h-5 w-5' />}
         >
-          <Menu className='w-60'>
+          <Menu className='dropdown-content w-60'>
             {item('enable', _('Enable selected'))}
             {item('disable', _('Disable selected'))}
             {item('addGroup', _('Add to Groups'))}
@@ -113,6 +115,7 @@ const SourceSelectionBar: React.FC<SourceSelectionBarProps> = ({
             {item('toBottom', _('Selection To Bottom'))}
             {item('export', _('Export selected'))}
             {item('check', _('Check the selected source'), none || checkRunning)}
+            {item('clearInvalidGroups', _('Clear invalid tags'))}
             {item('selectInterval', _('Select zones'))}
           </Menu>
         </Dropdown>

@@ -16,7 +16,6 @@ import LegadoToolbar from '@/components/legado/LegadoToolbar';
 import ImportPreviewDialog from '@/components/legado/ImportPreviewDialog';
 import SourceLoginDialog from '@/components/legado/SourceLoginDialog';
 import BookSourceRow, {
-  sourceDisplayName,
   type BookSourceCheckBadge,
   type BookSourceRowAction,
 } from '@/components/legado/sources/BookSourceRow';
@@ -37,6 +36,7 @@ import {
   deleteLegadoSource,
   exportSelectedLegadoSources,
   listLegadoSourceGroups,
+  listLegadoSourceIds,
   listLegadoSourcesSummary,
   patchLegadoSource,
   streamLegadoSourceCheck,
@@ -55,15 +55,47 @@ const CHECK_REFRESH_MS = 300;
 
 type SortOrder = 'asc' | 'desc';
 type ImportMode = 'file' | 'url';
-/** `more`: next page; `window`: re-read every loaded row; `all`: page in the rest of the list. */
-type LoadMode = 'reset' | 'more' | 'window' | 'all';
+/** `more`: next page; `window`: re-read every loaded row. */
+type LoadMode = 'reset' | 'more' | 'window';
 
 interface ListQuery {
   q: string;
   filter: LegadoSourceListFilter | null;
   group: string | null;
+  subId: string | null;
   sort: LegadoSourceSort;
   order: SortOrder;
+}
+
+const SOURCE_LIST_FILTERS: LegadoSourceListFilter[] = [
+  'enabled',
+  'disabled',
+  'needLogin',
+  'noGroup',
+  'enabledExplore',
+  'disabledExplore',
+];
+
+/** `/sources?subId=…&filter=enabled` deep link from the orphan-source notice (C-27). */
+function initialListQuery(): ListQuery {
+  const base: ListQuery = {
+    q: '',
+    filter: null,
+    group: null,
+    subId: null,
+    sort: 'manual',
+    order: 'asc',
+  };
+  if (typeof window === 'undefined') return base;
+  const params = new URLSearchParams(window.location.search);
+  const filter = params.get('filter');
+  return {
+    ...base,
+    subId: params.get('subId'),
+    filter: SOURCE_LIST_FILTERS.includes(filter as LegadoSourceListFilter)
+      ? (filter as LegadoSourceListFilter)
+      : null,
+  };
 }
 
 interface CheckProgress {
@@ -106,6 +138,7 @@ export default function SourcesPage() {
     q: '',
     filter: null,
     group: null,
+    subId: null,
     sort: 'manual',
     order: 'asc',
   });
@@ -163,13 +196,11 @@ export default function SourcesPage() {
       const loaded = offsetRef.current;
       let cursor = fresh ? 0 : loaded;
       const target =
-        mode === 'all'
-          ? Number.POSITIVE_INFINITY
-          : mode === 'reset'
-            ? PAGE_SIZE
-            : mode === 'window'
-              ? Math.max(loaded, PAGE_SIZE)
-              : loaded + PAGE_SIZE;
+        mode === 'reset'
+          ? PAGE_SIZE
+          : mode === 'window'
+            ? Math.max(loaded, PAGE_SIZE)
+            : loaded + PAGE_SIZE;
       try {
         const fetched: LegadoSourceSummary[] = [];
         let latestTotal: number | null = null;
@@ -181,6 +212,7 @@ export default function SourcesPage() {
             q: q.q.trim() || undefined,
             filter: q.filter ?? undefined,
             group: q.group ?? undefined,
+            subId: q.subId ?? undefined,
             sort: q.sort,
             order: q.order,
           });
@@ -231,7 +263,15 @@ export default function SourcesPage() {
   }, []);
 
   useEffect(() => {
+    const deepLink = initialListQuery();
+    setQuery((prev) =>
+      prev.subId === deepLink.subId && prev.filter === deepLink.filter ? prev : deepLink,
+    );
+  }, []);
+
+  useEffect(() => {
     queryRef.current = query;
+    setSelected(new Set());
     void load('reset');
   }, [query, load]);
 
@@ -399,7 +439,12 @@ export default function SourcesPage() {
           setSelected((prev) => new Set([...prev].filter((id) => !ids.includes(id))));
         }
         await load('window');
-        if (action === 'addGroup' || action === 'removeGroup' || action === 'delete') {
+        if (
+          action === 'addGroup' ||
+          action === 'removeGroup' ||
+          action === 'delete' ||
+          action === 'clearInvalidGroups'
+        ) {
           void refreshGroups();
         }
       } catch (err) {
@@ -453,9 +498,12 @@ export default function SourcesPage() {
           break;
         case 'delete':
           setConfirm({
-            message: `${tRef.current('Are you sure to delete it?')}\n${source.bookSourceName}`,
+            message: `${tRef.current('Delete this item?')}\n${source.bookSourceName}`,
             onConfirm: () => void deleteOne(source),
           });
+          break;
+        case 'clearInvalidGroups':
+          void runBatch([source.sourceId], 'clearInvalidGroups');
           break;
         case 'toggleExplore': {
           const enabledExplore = !source.enabledExplore;
@@ -474,10 +522,20 @@ export default function SourcesPage() {
 
   // ───────────── selection ─────────────
 
-  const selectedIds = useMemo(
-    () => items.filter((s) => selected.has(s.sourceId)).map((s) => s.sourceId),
-    [items, selected],
-  );
+  const selectedIds = useMemo(() => {
+    const onPage = items.filter((s) => selected.has(s.sourceId)).map((s) => s.sourceId);
+    const onPageIds = new Set(onPage);
+    return [...onPage, ...[...selected].filter((id) => !onPageIds.has(id))];
+  }, [items, selected]);
+
+  const toSourceListQuery = (q: ListQuery) => ({
+    q: q.q.trim() || undefined,
+    filter: q.filter ?? undefined,
+    group: q.group ?? undefined,
+    subId: q.subId ?? undefined,
+    sort: q.sort,
+    order: q.order,
+  });
 
   const handleSelectAll = useCallback(
     async (selectAll: boolean) => {
@@ -485,22 +543,29 @@ export default function SourcesPage() {
         setSelected(new Set());
         return;
       }
-      const all = hasMore ? await load('all') : itemsRef.current;
-      if (all) setSelected(new Set(all.map((s) => s.sourceId)));
+      try {
+        const res = await listLegadoSourceIds(toSourceListQuery(queryRef.current));
+        setSelected(new Set(res.ids));
+      } catch (err) {
+        toast(friendlyErrorMessage(tRef.current, err), 'error');
+      }
     },
-    [hasMore, load],
+    [toast],
   );
 
   const handleInvert = useCallback(async () => {
-    const all = hasMore ? await load('all') : itemsRef.current;
-    if (!all) return;
-    setSelected((prev) => new Set(all.filter((s) => !prev.has(s.sourceId)).map((s) => s.sourceId)));
-  }, [hasMore, load]);
+    try {
+      const res = await listLegadoSourceIds(toSourceListQuery(queryRef.current));
+      setSelected((prev) => new Set(res.ids.filter((id) => !prev.has(id))));
+    } catch (err) {
+      toast(friendlyErrorMessage(tRef.current, err), 'error');
+    }
+  }, [toast]);
 
   const handleDeleteSelected = useCallback(() => {
     const ids = selectedIds;
     setConfirm({
-      message: tRef.current('Are you sure to delete it?'),
+      message: tRef.current('Delete this item?'),
       onConfirm: () => void runBatch(ids, 'delete'),
     });
   }, [selectedIds, runBatch]);
@@ -543,6 +608,9 @@ export default function SourcesPage() {
           break;
         case 'check':
           setCheckConfigOpen(true);
+          break;
+        case 'clearInvalidGroups':
+          void runBatch(selectedIds, 'clearInvalidGroups');
           break;
         case 'selectInterval': {
           const list = itemsRef.current;
@@ -850,7 +918,7 @@ export default function SourcesPage() {
 
       <SourceLoginDialog
         sourceId={loginSource?.sourceId ?? null}
-        sourceName={loginSource ? sourceDisplayName(loginSource) : ''}
+        sourceName={loginSource?.bookSourceName ?? ''}
         onClose={() => setLoginSource(null)}
       />
     </div>

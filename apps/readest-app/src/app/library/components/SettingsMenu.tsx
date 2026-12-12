@@ -2,7 +2,14 @@ import clsx from 'clsx';
 import React, { useEffect, useState } from 'react';
 import { PiUserCircle, PiUserCircleCheck, PiGear, PiChartBar, PiCardsThree } from 'react-icons/pi';
 import { PiSun, PiMoon } from 'react-icons/pi';
-import { LuCompass, LuLibrary, LuListChecks, LuReplace, LuSlidersHorizontal } from 'react-icons/lu';
+import {
+  LuCompass,
+  LuLibrary,
+  LuListChecks,
+  LuReplace,
+  LuSearch,
+  LuSlidersHorizontal,
+} from 'react-icons/lu';
 import { TbSunMoon } from 'react-icons/tb';
 import { MdCloudSync, MdSync, MdSyncProblem, MdOutlineSensors } from 'react-icons/md';
 
@@ -334,6 +341,14 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({
         Icon={LuCompass}
         onClick={() => {
           router.push('/discover');
+          setIsDropdownOpen?.(false);
+        }}
+      />
+      <MenuItem
+        label={_('Search')}
+        Icon={LuSearch}
+        onClick={() => {
+          router.push('/search');
           setIsDropdownOpen?.(false);
         }}
       />

@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   upsertRuleSub: vi.fn(),
   refreshRuleSub: vi.fn(),
   deleteRuleSub: vi.fn(),
+  batchLegadoSources: vi.fn(),
   listLegadoSourcesSummary: vi.fn(),
   listReplaceRules: vi.fn(),
   listReplaceRuleGroups: vi.fn(),
@@ -58,6 +59,7 @@ vi.mock('@/services/bookroom/discoverApi', () => ({
   upsertRuleSub: (...a: unknown[]) => mocks.upsertRuleSub(...a),
   refreshRuleSub: (...a: unknown[]) => mocks.refreshRuleSub(...a),
   deleteRuleSub: (...a: unknown[]) => mocks.deleteRuleSub(...a),
+  batchLegadoSources: (...a: unknown[]) => mocks.batchLegadoSources(...a),
   listLegadoSourcesSummary: (...a: unknown[]) => mocks.listLegadoSourcesSummary(...a),
   listReplaceRules: (...a: unknown[]) => mocks.listReplaceRules(...a),
   listReplaceRuleGroups: (...a: unknown[]) => mocks.listReplaceRuleGroups(...a),
@@ -82,6 +84,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.searchParams = new URLSearchParams();
   mocks.listRuleSubs.mockResolvedValue([]);
+  mocks.batchLegadoSources.mockResolvedValue(1);
   mocks.listLegadoSourcesSummary.mockResolvedValue({ items: [], total: 0 });
   mocks.listReplaceRules.mockResolvedValue(RULES);
   mocks.listReplaceRuleGroups.mockResolvedValue([
@@ -110,6 +113,41 @@ describe('RuleSubPage', () => {
     expect(options).toEqual(['Book source', 'Replace rules']);
     expect(dialog.querySelector('textarea')).toBeNull();
     expect(within(dialog).queryByText(/\b(pre-fetch|script|js)\b/i)).toBeNull();
+  });
+
+  it('surfaces orphaned enabled sources after a refresh and deletes them only after confirmation', async () => {
+    mocks.listRuleSubs.mockResolvedValue([
+      { id: 'sub1', name: 'Shared', url: 'https://example.com/s.json', type: 0 },
+    ]);
+    mocks.refreshRuleSub.mockResolvedValue({
+      subId: 'sub1',
+      imported: 0,
+      orphanedEnabled: ['src_a', 'src_b'],
+      orphanedEnabledCount: 2,
+    });
+    mocks.batchLegadoSources.mockResolvedValue(2);
+    renderWithDropdowns(<RuleSubPage />);
+    await screen.findByText('Shared');
+
+    fireEvent.click(screen.getByRole('button', { name: /Shared/ }));
+    expect(
+      await screen.findByText('2 sources were removed upstream but are still enabled'),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Manage' }));
+    expect(mocks.router.push).toHaveBeenCalledWith('/sources?subId=sub1&filter=enabled');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    const dialog = screen.getByRole('dialog', { name: 'Warning' });
+    expect(
+      within(dialog).getByText('Delete 2 sources that were removed from this subscription?'),
+    ).toBeTruthy();
+    expect(mocks.batchLegadoSources).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'OK' }));
+    await waitFor(() =>
+      expect(mocks.batchLegadoSources).toHaveBeenCalledWith(['src_a', 'src_b'], 'delete'),
+    );
   });
 
   it('confirms deletion with the orphan-source cleanup option unchecked by default', async () => {
@@ -174,7 +212,7 @@ describe('ReplaceRulePage', () => {
 
     fireEvent.click(screen.getByLabelText('Typos'));
     fireEvent.click(screen.getByLabelText('Ads (Clean)'));
-    expect(screen.getByText('Select all(2/3)')).toBeTruthy();
+    expect(screen.getByText('Select all (2/3)')).toBeTruthy();
 
     const bar = screen.getByRole('contentinfo');
     fireEvent.click(within(bar).getByRole('button', { name: 'More menu' }));
@@ -195,8 +233,10 @@ describe('ReplaceEditPage', () => {
     fireEvent.change(pattern, { target: { value: '(unclosed' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect((await screen.findByRole('alert')).textContent).toBe(
-      'Pattern rule is empty or does not conform the regex specification.',
+      'Pattern is empty or not a valid regular expression.',
     );
+    expect(pattern.getAttribute('aria-invalid')).toBe('true');
+    expect(pattern.className).toContain('input-error');
     expect(mocks.patchReplaceRule).not.toHaveBeenCalled();
 
     // The same text is fine as a plain-text rule.

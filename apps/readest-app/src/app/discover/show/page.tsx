@@ -116,7 +116,7 @@ function DiscoverShowContent() {
   );
 
   return (
-    <div className='bg-base-100 text-base-content flex min-h-screen flex-col font-sans'>
+    <div className='bg-base-100 text-base-content flex min-h-dvh flex-col font-sans'>
       <LegadoToolbar title={title} backHref='/discover' />
 
       <main className='mx-auto flex w-full max-w-5xl flex-1 flex-col'>
@@ -164,7 +164,7 @@ export default function DiscoverShowPage() {
   return (
     <Suspense
       fallback={
-        <div className='flex min-h-screen items-center justify-center'>
+        <div className='flex min-h-dvh items-center justify-center'>
           <span className='loading loading-spinner loading-md' />
         </div>
       }

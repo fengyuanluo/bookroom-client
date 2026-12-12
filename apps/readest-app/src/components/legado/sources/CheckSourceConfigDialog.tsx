@@ -120,8 +120,11 @@ const CheckSourceConfigDialog: React.FC<CheckSourceConfigDialogProps> = ({
             className='input input-sm input-bordered w-full'
           />
         </label>
-        <div className='text-primary eink:text-base-content pt-1 text-sm font-medium'>
-          {_('Check setting')}
+        <div className='text-base-content/70 pt-1 text-xs font-medium'>{_('Check setting')}</div>
+        <div className='bg-info/10 border-info/30 rounded-lg border px-3 py-2 text-xs leading-relaxed'>
+          {_(
+            'Failed checks tag the source with 搜索失效/发现失效/校验超时 in its group. You can clear these tags later from the selection menu.',
+          )}
         </div>
         <label className='flex flex-col gap-1 text-sm'>
           <span>{_('Single book source check timeout (seconds)')}</span>
@@ -133,7 +136,7 @@ const CheckSourceConfigDialog: React.FC<CheckSourceConfigDialogProps> = ({
             className='input input-sm input-bordered w-full'
           />
         </label>
-        <div className='text-sm'>{_('Check item')}</div>
+        <div className='text-sm'>{_('Checks to run')}</div>
         <div className='flex flex-wrap gap-x-4 gap-y-2'>
           {items.map(([key, label, disabled]) => (
             <label key={key} className='flex cursor-pointer items-center gap-2 text-sm'>

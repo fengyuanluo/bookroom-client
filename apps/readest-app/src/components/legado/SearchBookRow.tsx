@@ -5,7 +5,7 @@
 // origin-count badge, then name, author + kind labels, latest chapter and a two-line intro.
 
 import clsx from 'clsx';
-import React, { memo } from 'react';
+import React, { memo, useEffect, useState } from 'react';
 import { RiBookOpenLine, RiCheckLine } from 'react-icons/ri';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { DiscoverMergedWork } from '@/services/bookroom/discoverApi';
@@ -37,8 +37,11 @@ const SearchBookRow: React.FC<SearchBookRowProps> = ({ book, onSelect }) => {
     'normal',
   );
   const coverSrc = local ? (book.coverUrl ?? null) : remoteCover;
+  const [imgError, setImgError] = useState(false);
+  useEffect(() => setImgError(false), [coverSrc]);
   const originCount = book.origins.length;
   const kinds = splitKindLabels(book.kind);
+  const showCover = Boolean(coverSrc) && !imgError;
 
   return (
     <button
@@ -49,26 +52,34 @@ const SearchBookRow: React.FC<SearchBookRowProps> = ({ book, onSelect }) => {
         'focus-visible:bg-base-200 focus-visible:outline-hidden',
       )}
     >
-      <div className='bg-base-200 relative h-[84px] w-[60px] shrink-0 overflow-hidden rounded'>
-        {coverSrc ? (
-          /* eslint-disable-next-line @next/next/no-img-element */
-          <img src={coverSrc} alt='' className='h-full w-full object-cover' />
-        ) : (
-          <div className='text-base-content/35 flex h-full w-full items-center justify-center'>
-            <RiBookOpenLine className='h-6 w-6' />
-          </div>
-        )}
+      <div className='relative h-[84px] w-[60px] shrink-0'>
+        <div className='bg-base-200 h-full w-full overflow-hidden rounded'>
+          {showCover ? (
+            /* eslint-disable-next-line @next/next/no-img-element */
+            <img
+              src={coverSrc ?? undefined}
+              alt=''
+              loading='lazy'
+              onError={() => setImgError(true)}
+              className='h-full w-full object-cover'
+            />
+          ) : (
+            <div className='text-base-content/35 flex h-full w-full items-center justify-center'>
+              <RiBookOpenLine className='h-6 w-6' />
+            </div>
+          )}
+          {originCount > 1 && (
+            <span className='badge badge-xs badge-primary absolute right-0.5 bottom-0.5 border-0 px-1'>
+              {originCount}
+            </span>
+          )}
+        </div>
         {(book.inLibrary || local) && (
           <span
-            className='bg-primary text-primary-content absolute top-0.5 left-0.5 flex h-4 w-4 items-center justify-center rounded-full'
+            className='bg-primary text-primary-content absolute -top-1 -left-1 z-10 flex h-4 w-4 items-center justify-center rounded-full'
             title={_('In bookshelf')}
           >
             <RiCheckLine className='h-3 w-3' />
-          </span>
-        )}
-        {originCount > 1 && (
-          <span className='badge badge-xs badge-primary absolute right-0.5 bottom-0.5 border-0 px-1'>
-            {originCount}
           </span>
         )}
       </div>

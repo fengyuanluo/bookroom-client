@@ -8,18 +8,20 @@
 // overflow menu offers TXT snapshot import plus Refresh and Full re-scrape for in-library serials.
 
 import clsx from 'clsx';
-import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { RiBookOpenLine, RiCheckLine, RiRefreshLine, RiSwapLine } from 'react-icons/ri';
 import Dialog from '@/components/Dialog';
 import LegadoToolbar from '@/components/legado/LegadoToolbar';
 import { splitKindLabels } from '@/components/legado/SearchBookRow';
 import { loadBookHandoff, remoteOrigins } from '@/components/legado/search/bookHandoff';
+import { useCatalogSources } from '@/components/legado/search/useCatalogSources';
 import MenuItem from '@/components/MenuItem';
 import { useAppRouter } from '@/hooks/useAppRouter';
 import { useTranslation } from '@/hooks/useTranslation';
 import {
   checkWorkUpdate,
+  DiscoverApiError,
   fetchDiscoverBookInfo,
   importDiscoverBook,
   rescrapeWork,
@@ -30,7 +32,24 @@ import {
 import { useDiscoverCover } from '@/services/bookroom/discoverCoverLoader';
 import { friendlyErrorMessage } from '@/services/bookroom/friendlyError';
 import { useLibraryStore } from '@/store/libraryStore';
+import { eventDispatcher } from '@/utils/event';
 import { navigateToReader } from '@/utils/nav';
+
+const IMPORT_STAGE_LABEL: Record<string, string> = {
+  book_info: 'Reading book details…',
+  download: 'Downloading file…',
+  toc: 'Fetching chapters…',
+  chapters: 'Downloading chapter {{current}}/{{total}}',
+  packaging: 'Packaging and saving…',
+};
+
+function formatBytes(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return '0 B';
+  const units = ['B', 'KiB', 'MiB', 'GiB'];
+  const index = Math.min(units.length - 1, Math.floor(Math.log(value) / Math.log(1024)));
+  const scaled = value / 1024 ** index;
+  return `${scaled >= 10 || index === 0 ? Math.round(scaled) : scaled.toFixed(1)} ${units[index]}`;
+}
 
 function BookDetailContent() {
   const _ = useTranslation();
@@ -98,7 +117,9 @@ function BookDetailContent() {
   const [bookInfo, setBookInfo] = useState<DiscoverBookInfo | null>(null);
   const [loading, setLoading] = useState(!isLocalOnly);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorInfo, setErrorInfo] = useState<unknown>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [coverError, setCoverError] = useState(false);
 
   const [originDialogOpen, setOriginDialogOpen] = useState(false);
   const [busyAction, setBusyAction] = useState<
@@ -106,6 +127,10 @@ function BookDetailContent() {
   >(null);
   const [importProgress, setImportProgress] = useState<DiscoverImportProgress | null>(null);
   const [confirmRescrape, setConfirmRescrape] = useState(false);
+  const importAbortRef = useRef<AbortController | null>(null);
+  const alertRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => () => importAbortRef.current?.abort(), []);
 
   const loadInfo = useCallback(async () => {
     if (!activeOrigin?.sourceId || !activeOrigin.bookUrl) {
@@ -114,11 +139,13 @@ function BookDetailContent() {
     }
     setLoading(true);
     setErrorMsg(null);
+    setErrorInfo(null);
     try {
       const info = await fetchDiscoverBookInfo(activeOrigin.sourceId, activeOrigin.bookUrl);
       setBookInfo(info);
     } catch (err) {
       setErrorMsg(friendlyErrorMessage(_, err));
+      setErrorInfo(err);
     } finally {
       setLoading(false);
     }
@@ -130,16 +157,34 @@ function BookDetailContent() {
     }
   }, [isLocalOnly, loadInfo]);
 
+  const { sources: catalogSources } = useCatalogSources(
+    Boolean(!isLocalOnly && activeOrigin?.sourceId),
+  );
+  const catalogSource = catalogSources.find((s) => s.id === activeOrigin?.sourceId);
+
   const displayName = bookInfo?.name || handoff?.name || localBook?.title || '';
   const displayAuthor = bookInfo?.author || handoff?.author || localBook?.author || '';
   const displayKind = bookInfo?.kind || activeOrigin?.kind || handoff?.kind || '';
   const displayLatest =
     bookInfo?.lastChapter || activeOrigin?.lastChapter || handoff?.lastChapter || '';
   const displayIntro = bookInfo?.intro || handoff?.intro || '';
+  const carriedSourceName =
+    activeOrigin?.sourceName && activeOrigin.sourceName !== activeOrigin.sourceId
+      ? activeOrigin.sourceName
+      : '';
   const displaySourceName =
-    bookInfo?.sourceName || activeOrigin?.sourceName || (isLocalOnly ? _('Bookshelf') : '');
-  const sourceType = bookInfo?.sourceType ?? 0;
+    bookInfo?.sourceName ||
+    catalogSource?.name ||
+    carriedSourceName ||
+    (isLocalOnly ? _('Bookshelf') : _('Unknown source'));
+  const sourceType = bookInfo?.sourceType ?? catalogSource?.sourceType ?? 0;
   const isFileSource = sourceType === 3;
+  const errorCode = errorInfo instanceof DiscoverApiError ? errorInfo.code : undefined;
+  const needsSourceLogin =
+    errorCode === 'auth_required' ||
+    errorCode === 'session_expired' ||
+    errorCode === 'login_required' ||
+    errorCode === 'no_available_credential';
 
   const inLibrary = Boolean(isLocalOnly ? localBook : bookInfo?.inLibrary || handoff?.inLibrary);
   const bookHash = bookInfo?.bookHash || localBook?.hash || handoff?.bookHash || '';
@@ -153,13 +198,19 @@ function BookDetailContent() {
     'high',
   );
   const coverSrc = isLocalOnly ? (localBook?.coverImageUrl ?? null) : proxiedCover;
+  const showCover = Boolean(coverSrc) && !coverError;
+  useEffect(() => setCoverError(false), [coverSrc]);
   const kindLabels = useMemo(() => splitKindLabels(displayKind), [displayKind]);
 
   const performImport = useCallback(
     async (format: 'epub' | 'txt', openAfter: boolean) => {
       if (!activeOrigin?.sourceId || !activeOrigin.bookUrl) return;
+      importAbortRef.current?.abort();
+      const controller = new AbortController();
+      importAbortRef.current = controller;
       setBusyAction(openAfter ? 'read' : format === 'txt' ? 'txt' : 'import');
       setErrorMsg(null);
+      setErrorInfo(null);
       setNotice(null);
       setImportProgress(null);
       try {
@@ -169,7 +220,10 @@ function BookDetailContent() {
             bookUrl: activeOrigin.bookUrl,
             format,
           },
-          { onProgress: (p: DiscoverImportProgress) => setImportProgress(p) },
+          {
+            onProgress: (p: DiscoverImportProgress) => setImportProgress(p),
+            signal: controller.signal,
+          },
         );
         const importedHash = res.hash;
         setBookInfo((prev) =>
@@ -190,14 +244,33 @@ function BookDetailContent() {
           setNotice(_('Added to bookshelf'));
         }
       } catch (err) {
-        setErrorMsg(friendlyErrorMessage(_, err));
+        if (controller.signal.aborted || (err as Error)?.name === 'AbortError') {
+          setNotice(_('Import cancelled'));
+          return;
+        }
+        const message = friendlyErrorMessage(_, err);
+        const code = err instanceof DiscoverApiError ? err.code : undefined;
+        setErrorMsg(message);
+        setErrorInfo(err);
+        if (code === 'not_found' && bookInfo?.inLibrary) {
+          setNotice(_('Already in library'));
+        } else {
+          void eventDispatcher.dispatch('toast', { type: 'error', message });
+        }
+        requestAnimationFrame(() => alertRef.current?.scrollIntoView({ block: 'nearest' }));
       } finally {
+        if (importAbortRef.current === controller) importAbortRef.current = null;
         setBusyAction(null);
         setImportProgress(null);
       }
     },
-    [activeOrigin, isFileSource, router, _],
+    [activeOrigin, isFileSource, router, _, bookInfo?.inLibrary],
   );
+
+  const cancelImport = useCallback(() => {
+    importAbortRef.current?.abort();
+    importAbortRef.current = null;
+  }, []);
 
   const handleAddToBookshelf = useCallback(() => {
     if (inLibrary) return;
@@ -250,9 +323,17 @@ function BookDetailContent() {
   }, [workId, _, loadInfo]);
 
   const hasOverflowMenu = !isLocalOnly;
+  const importStageKey = importProgress ? IMPORT_STAGE_LABEL[importProgress.stage] : undefined;
+  const importStageLabel = !importProgress
+    ? ''
+    : importProgress.stage === 'chapters' && importStageKey
+      ? _(importStageKey, { current: importProgress.current, total: importProgress.total })
+      : importStageKey
+        ? _(importStageKey)
+        : importProgress.message || _('Importing...');
 
   return (
-    <div className='bg-base-100 text-base-content flex min-h-screen flex-col font-sans'>
+    <div className='bg-base-100 text-base-content flex min-h-dvh flex-col font-sans'>
       <LegadoToolbar
         title={_('Book information')}
         backHref='/discover'
@@ -299,8 +380,14 @@ function BookDetailContent() {
           )}
           <div className='relative flex gap-4'>
             <div className='bg-base-300 relative h-36 w-24 shrink-0 overflow-hidden rounded-md shadow-sm'>
-              {coverSrc ? (
-                <img src={coverSrc} alt={displayName} className='h-full w-full object-cover' />
+              {showCover ? (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img
+                  src={coverSrc ?? undefined}
+                  alt=''
+                  onError={() => setCoverError(true)}
+                  className='h-full w-full object-cover'
+                />
               ) : (
                 <div className='text-base-content/30 flex h-full w-full items-center justify-center'>
                   <RiBookOpenLine className='h-8 w-8' />
@@ -310,9 +397,11 @@ function BookDetailContent() {
 
             <div className='flex min-w-0 flex-1 flex-col justify-between gap-1.5'>
               <div>
-                <h2 className='line-clamp-2 text-lg font-bold leading-snug'>
-                  {displayName || (loading ? _('Loading...') : '')}
-                </h2>
+                {(displayName || loading) && (
+                  <h2 className='line-clamp-2 text-lg font-bold leading-snug'>
+                    {displayName || _('Loading...')}
+                  </h2>
+                )}
                 {displayAuthor && (
                   <p className='text-base-content/75 mt-1 truncate text-sm'>
                     {_('Author: {{author}}', { author: displayAuthor })}
@@ -364,19 +453,33 @@ function BookDetailContent() {
 
           {importProgress && (
             <div className='bg-base-200 flex flex-col gap-1.5 rounded-lg p-3 text-xs'>
-              <div className='flex items-center justify-between'>
-                <span>{importProgress.message || _('Importing...')}</span>
-                {importProgress.total > 0 && (
-                  <span>
-                    {importProgress.current}/{importProgress.total}
-                  </span>
-                )}
+              <div className='flex items-center justify-between gap-2'>
+                <span className='flex min-w-0 items-center gap-2'>
+                  {importProgress.total === 0 && (
+                    <span className='loading loading-spinner loading-xs shrink-0' />
+                  )}
+                  <span className='truncate'>{importStageLabel}</span>
+                </span>
+                <span className='flex shrink-0 items-center gap-2'>
+                  {importProgress.total > 0 && (
+                    <span className='tabular-nums'>
+                      {importProgress.stage === 'download'
+                        ? `${formatBytes(importProgress.current)} / ${formatBytes(importProgress.total)}`
+                        : `${importProgress.current}/${importProgress.total}`}
+                    </span>
+                  )}
+                  <button type='button' className='btn btn-ghost btn-xs' onClick={cancelImport}>
+                    {_('Cancel')}
+                  </button>
+                </span>
               </div>
-              <progress
-                className='progress progress-primary w-full'
-                value={importProgress.total > 0 ? importProgress.current : undefined}
-                max={importProgress.total > 0 ? importProgress.total : undefined}
-              />
+              {importProgress.total > 0 && (
+                <progress
+                  className='progress progress-primary w-full'
+                  value={importProgress.current}
+                  max={importProgress.total}
+                />
+              )}
             </div>
           )}
 
@@ -387,8 +490,24 @@ function BookDetailContent() {
           )}
 
           {errorMsg && (
-            <div className='alert alert-error py-2 text-sm' role='alert'>
-              <span>{errorMsg}</span>
+            <div ref={alertRef} className='alert alert-error py-2 text-sm' role='alert'>
+              <div className='flex min-w-0 flex-1 flex-col gap-1'>
+                <span>{errorMsg}</span>
+                {needsSourceLogin && (
+                  <span className='text-xs'>
+                    {_('This source needs a login; see the source manager.')}
+                  </span>
+                )}
+              </div>
+              {!bookInfo && (
+                <button
+                  type='button'
+                  className='btn btn-ghost btn-xs'
+                  onClick={() => void loadInfo()}
+                >
+                  {_('Retry')}
+                </button>
+              )}
             </div>
           )}
 
@@ -399,7 +518,7 @@ function BookDetailContent() {
             </div>
           ) : (
             <div className='text-base-content/85 whitespace-pre-line text-sm leading-relaxed'>
-              {displayIntro || _('Description: no introduction')}
+              {displayIntro || _('No description')}
             </div>
           )}
         </section>
@@ -422,7 +541,14 @@ function BookDetailContent() {
               <button
                 type='button'
                 className={clsx('btn flex-1', inLibrary ? 'btn-ghost bg-base-200' : 'btn-outline')}
-                disabled={inLibrary || Boolean(busyAction) || loading}
+                disabled={
+                  inLibrary || Boolean(busyAction) || loading || (needsSourceLogin && !inLibrary)
+                }
+                title={
+                  needsSourceLogin && !inLibrary
+                    ? _('This source needs a login; see the source manager.')
+                    : undefined
+                }
                 onClick={handleAddToBookshelf}
               >
                 {busyAction === 'import' && <span className='loading loading-spinner loading-xs' />}
@@ -535,7 +661,7 @@ export default function BookDetailPage() {
   return (
     <Suspense
       fallback={
-        <div className='flex min-h-screen items-center justify-center'>
+        <div className='flex min-h-dvh items-center justify-center'>
           <span className='loading loading-spinner loading-md' />
         </div>
       }

@@ -1140,6 +1140,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/legado/sources/ids": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List only the IDs of all Legado book sources matching the summary filters (admin only; select-all without paging)
+         * @description Returns the matching source IDs in the requested order with no pagination, so clients can implement
+         *     "select all matching the current filter" without materialising every row. Parameters are identical to
+         *     `/api/v1/legado/sources/summary` except `limit`/`offset`. Queries matching more than 100000 rows are
+         *     rejected with `413`.
+         */
+        get: operations["listLegadoSourceIDs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/legado/sources/export": {
         parameters: {
             query?: never;
@@ -2758,6 +2781,7 @@ export interface components {
             sourceId: string;
             bookUrl: string;
             /**
+             * @description Preferred chapter-book container format. Ignored for `bookSourceType=3` file sources, where the format is detected from the attachment (Content-Disposition, extracted archive entry name, or magic bytes).
              * @default epub
              * @enum {string}
              */
@@ -2836,6 +2860,10 @@ export interface components {
             respondTime: number;
             hasLoginUi?: boolean;
         };
+        LegadoSourceIDListResponse: {
+            ids: string[];
+            total: number;
+        };
         LegadoSourceSummaryListResponse: {
             items: components["schemas"]["LegadoSourceSummary"][];
             total: number;
@@ -2898,6 +2926,12 @@ export interface components {
             infoMap: {
                 [key: string]: string;
             };
+            /** @description True when the source's login UI cannot be rendered (web login page, captcha image row, or unparseable definition); rows/infoMap are still present and usually empty. */
+            unsupported?: boolean;
+            /** @description Human-readable explanation for unsupported login UIs. */
+            message?: string;
+            /** @description Web login page URL when the source only supports a browser login. */
+            loginUrl?: string;
         };
         LegadoLoginActionRequest: {
             infoMap?: {
@@ -2948,6 +2982,9 @@ export interface components {
             notModified?: boolean;
             failed?: number;
             errors?: components["schemas"]["LegadoBatchImportError"][];
+            /** @description Source IDs still enabled but no longer present in the feed; they are never deleted implicitly. Delete them explicitly with the batch delete action. */
+            orphanedEnabled?: string[];
+            orphanedEnabledCount?: number;
         };
         LegadoReplaceRule: {
             id?: string;
@@ -3009,7 +3046,7 @@ export interface components {
         LegadoSourceBatchRequest: {
             ids: string[];
             /** @enum {string} */
-            action: "enable" | "disable" | "enableExplore" | "disableExplore" | "toTop" | "toBottom" | "addGroup" | "removeGroup" | "delete";
+            action: "enable" | "disable" | "enableExplore" | "disableExplore" | "toTop" | "toBottom" | "addGroup" | "removeGroup" | "clearInvalidGroups" | "delete";
             /** @description Group token for addGroup/removeGroup. */
             group?: string;
         };
@@ -4909,7 +4946,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description SSE stream emitting incremental per-source results (delta=true when carrying only that source's hits), progress, source_error, and done events. */
+            /** @description SSE stream emitting incremental per-source results (delta=true when carrying only that source's hits), progress (`{searched,total,availableTotal,capped}`), source_error (`{sourceId,sourceName,code,detail,remediation}` with the classified upstream code), and a final done event (`{total,searched,availableTotal,truncated,capped}`). Every enabled source in scope is searched; `total`/`availableTotal` are the full matching count. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5150,6 +5187,41 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    listLegadoSourceIDs: {
+        parameters: {
+            query?: {
+                /** @description Case-insensitive substring match against source name, URL, group, or ID. */
+                q?: string;
+                enabledOnly?: boolean;
+                /** @description Filter by owning RuleSub ID (or '__manual__' for unsubscribed sources). */
+                subId?: string;
+                /** @description Keep sources whose comma/semicolon-separated bookSourceGroup contains this exact group token. */
+                group?: string;
+                filter?: components["schemas"]["LegadoSourceListFilter"];
+                sort?: components["schemas"]["LegadoSourceSort"];
+                /** @description Sort direction (Legado "reverse sort" toggle). */
+                order?: "asc" | "desc";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Matching Legado source IDs. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegadoSourceIDListResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["BadRequest"];
         };
     };
     exportLegadoSources: {
@@ -5599,7 +5671,7 @@ export interface operations {
     refreshLegadoRuleSub: {
         parameters: {
             query?: {
-                /** @description Delete exclusive unenabled sources removed from the feed. */
+                /** @description Delete **disabled** exclusive sources that were removed from the feed. Enabled orphans are never deleted implicitly; the response reports them as `orphanedEnabled`. */
                 pruneRemoved?: boolean;
             };
             header?: never;
@@ -6028,6 +6100,7 @@ export type LegadoSourceImportCommitRequest = components['schemas']['LegadoSourc
 export type LegadoSourceImportPreviewItem = components['schemas']['LegadoSourceImportPreviewItem'];
 export type LegadoSourceImportPreviewResponse = components['schemas']['LegadoSourceImportPreviewResponse'];
 export type LegadoSourceImportResponse = components['schemas']['LegadoSourceImportResponse'];
+export type LegadoSourceIDListResponse = components['schemas']['LegadoSourceIDListResponse'];
 export type LegadoSourceListFilter = components['schemas']['LegadoSourceListFilter'];
 export type LegadoSourceListResponse = components['schemas']['LegadoSourceListResponse'];
 export type LegadoSourcePatch = components['schemas']['LegadoSourcePatch'];

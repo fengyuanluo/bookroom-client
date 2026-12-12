@@ -76,7 +76,6 @@ const SearchResults: React.FC<SearchResultsProps> = ({
     stopped,
     progress,
     truncated,
-    capped,
     sourceErrors,
     remoteError,
     unauthenticated,
@@ -118,8 +117,8 @@ const SearchResults: React.FC<SearchResultsProps> = ({
     progress && progress.total > 0
       ? Math.min(100, Math.round((progress.searched / progress.total) * 100))
       : undefined;
-  const skippedSources =
-    capped && progress?.availableTotal != null && progress.availableTotal > progress.total;
+  const completedSummary =
+    remoteCompleted && !truncated && !stopped && !remoteError && !unauthenticated;
   const scopedEmpty =
     remoteCompleted &&
     !stopped &&
@@ -165,20 +164,21 @@ const SearchResults: React.FC<SearchResultsProps> = ({
             </div>
           )}
 
-          {(skippedSources || truncated) && (
+          {truncated && (
             <div
               role='status'
               className='bg-info/10 border-info/30 mx-3 rounded-lg border px-3 py-2 text-xs'
             >
-              {skippedSources
-                ? _(
-                    'Searched {{searched}} of {{total}} sources. Narrow the search scope to search the rest.',
-                    {
-                      searched: progress.searched,
-                      total: progress.availableTotal ?? progress.total,
-                    },
-                  )
-                : _('Search took too long; showing what was found so far.')}
+              {_('Search stopped after {{searched}} of {{total}} sources.', {
+                searched: progress?.searched ?? 0,
+                total: progress?.total ?? 0,
+              })}
+            </div>
+          )}
+
+          {completedSummary && (
+            <div role='status' className='bg-base-200/60 mx-3 rounded-lg px-3 py-2 text-xs'>
+              {_('Search complete: {{count}} results', { count: remoteWorks.length })}
             </div>
           )}
 
@@ -200,8 +200,18 @@ const SearchResults: React.FC<SearchResultsProps> = ({
               {showFailures && (
                 <ul className='mt-1.5 flex flex-col gap-0.5'>
                   {failures.map((err) => (
-                    <li key={err.sourceId} className='flex gap-2'>
-                      <span className='min-w-0 truncate font-medium'>{err.sourceName}</span>
+                    <li key={err.sourceId} className='flex items-start gap-2'>
+                      <span className='min-w-0 shrink-0 truncate font-medium'>
+                        {err.sourceName}
+                      </span>
+                      {err.detail && (
+                        <span
+                          className='text-base-content/55 min-w-0 flex-1 truncate'
+                          title={err.detail}
+                        >
+                          {err.detail.slice(0, 160)}
+                        </span>
+                      )}
                       <span className='text-base-content/65 shrink-0'>
                         {friendlyCodeMessage(_, err.code)}
                       </span>
@@ -310,7 +320,7 @@ const SearchResults: React.FC<SearchResultsProps> = ({
       {(remoteSearching || stopped) && (
         <button
           type='button'
-          className='btn btn-primary btn-circle btn-sm absolute end-4 shadow-md'
+          className='btn btn-primary btn-sm absolute end-4 z-30 gap-1 rounded-full shadow-md'
           style={{
             bottom:
               'calc(var(--now-playing-inset, 0px) + var(--safe-area-inset-bottom, 0px) + 1rem)',
@@ -320,6 +330,7 @@ const SearchResults: React.FC<SearchResultsProps> = ({
           title={remoteSearching ? _('Stop') : _('Start')}
         >
           {remoteSearching ? <MdStop className='h-5 w-5' /> : <MdPlayArrow className='h-5 w-5' />}
+          <span className='hidden sm:inline'>{remoteSearching ? _('Stop') : _('Start')}</span>
         </button>
       )}
     </div>

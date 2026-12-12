@@ -14,6 +14,11 @@ import Menu from '@/components/Menu';
 import MenuItem from '@/components/MenuItem';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { LegadoSourceSummary } from '@/services/bookroom/discoverApi';
+import {
+  invalidGroupLabel,
+  invalidSourceGroups,
+  sourceDisplayName,
+} from '@/components/legado/invalidGroups';
 
 export type BookSourceRowAction =
   | 'open'
@@ -22,7 +27,8 @@ export type BookSourceRowAction =
   | 'login'
   | 'search'
   | 'delete'
-  | 'toggleExplore';
+  | 'toggleExplore'
+  | 'clearInvalidGroups';
 
 export interface BookSourceCheckBadge {
   ok: boolean;
@@ -41,14 +47,6 @@ interface BookSourceRowProps {
   onToggleSelect: (sourceId: string) => void;
   onToggleEnabled: (source: LegadoSourceSummary, enabled: boolean) => void;
   onAction: (action: BookSourceRowAction, source: LegadoSourceSummary) => void;
-}
-
-/** Legado `BookSourcePart.getDisPlayNameGroup()`. */
-export function sourceDisplayName(
-  source: Pick<LegadoSourceSummary, 'bookSourceName' | 'bookSourceGroup'>,
-) {
-  const group = source.bookSourceGroup?.trim();
-  return group ? `${source.bookSourceName} (${group})` : source.bookSourceName;
 }
 
 const BookSourceRow: React.FC<BookSourceRowProps> = ({
@@ -100,7 +98,7 @@ const BookSourceRow: React.FC<BookSourceRowProps> = ({
           buttonClassName='btn btn-ghost btn-sm btn-circle'
           toggleButton={<MdMoreVert className='h-5 w-5' />}
         >
-          <Menu className='w-48'>
+          <Menu className='dropdown-content w-48'>
             {showMoveActions && (
               <MenuItem
                 label={_('To Top')}
@@ -143,6 +141,14 @@ const BookSourceRow: React.FC<BookSourceRowProps> = ({
               transient
               onClick={() => onAction('toggleExplore', source)}
             />
+            {invalidSourceGroups(source.bookSourceGroup).length > 0 && (
+              <MenuItem
+                label={_('Clear invalid tags')}
+                noIcon
+                transient
+                onClick={() => onAction('clearInvalidGroups', source)}
+              />
+            )}
           </Menu>
         </Dropdown>
       </div>
@@ -159,7 +165,7 @@ const BookSourceRow: React.FC<BookSourceRowProps> = ({
           ) : checkResult && checkResult.invalidGroups.length > 0 ? (
             checkResult.invalidGroups.map((name) => (
               <span key={name} className={clsx('badge badge-error badge-sm', 'eink:badge-outline')}>
-                {name}
+                {invalidGroupLabel(_, name)}
               </span>
             ))
           ) : (

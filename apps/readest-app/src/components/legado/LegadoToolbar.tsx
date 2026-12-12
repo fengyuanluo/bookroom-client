@@ -76,7 +76,7 @@ const LegadoToolbar: React.FC<LegadoToolbarProps> = ({
               buttonClassName='btn btn-ghost btn-sm btn-circle'
               toggleButton={<MdMoreVert className='h-5 w-5' />}
             >
-              <Menu className='w-60'>{menu}</Menu>
+              <Menu className='dropdown-content w-60'>{menu}</Menu>
             </Dropdown>
           )}
         </div>

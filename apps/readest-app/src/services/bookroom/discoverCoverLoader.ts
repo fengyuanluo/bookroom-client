@@ -4,6 +4,8 @@ import { getServerUrl, getValidAccessToken } from './session';
 
 const CACHE_NAME = 'bookroom-discover-covers-v1';
 const DEFAULT_MAX_CACHE_ENTRIES = 2000;
+/** Matches the server-side discover cover cap; anything larger is not a book cover. */
+const MAX_COVER_BYTES = 8 * 1024 * 1024;
 let maxCacheEntries = DEFAULT_MAX_CACHE_ENTRIES;
 
 interface ActiveObjectUrl {
@@ -187,8 +189,16 @@ export async function acquireDiscoverCover(
           if (!res.ok) {
             throw new Error(`Cover proxy failed with HTTP ${res.status}`);
           }
-          const contentType = res.headers.get('content-type') || 'image/jpeg';
+          const contentType = (res.headers.get('content-type') || 'image/jpeg').toLowerCase();
+          // Discovery sources sometimes point coverUrl at a book/search page; the proxy then
+          // returns 200 text/html. Blobbing that into <img> shows a broken image + alt text.
+          if (!contentType.startsWith('image/')) {
+            throw new Error('cover proxy returned non-image content');
+          }
           const blob = await res.blob();
+          if (blob.size === 0 || blob.size > MAX_COVER_BYTES) {
+            throw new Error('cover proxy returned an invalid image size');
+          }
           scheduleCacheOp(writeToCache(cacheKey, blob, contentType));
           return blob;
         },

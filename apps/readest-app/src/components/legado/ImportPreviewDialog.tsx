@@ -206,7 +206,7 @@ const ImportPreviewDialog: React.FC<ImportPreviewDialogProps> = ({
   }, [customGroup, appendGroup, _]);
 
   const toggles = (
-    <Menu className='w-60'>
+    <Menu className='dropdown-content w-60'>
       <MenuItem
         label={groupMenuLabel}
         onClick={() => setGroupPrompt({ name: customGroup, append: appendGroup })}
@@ -340,9 +340,11 @@ const ImportPreviewDialog: React.FC<ImportPreviewDialogProps> = ({
           </>
         ) : (
           <>
-            <div className='flex items-center justify-between gap-2'>
+            <div className='flex flex-wrap items-center justify-between gap-2'>
               <span className='text-base-content/70 text-sm'>
-                {_('{{count}} entries', { count: total })}
+                {total === 1
+                  ? _('{{count}} entry', { count: total })
+                  : _('{{count}} entries', { count: total })}
               </span>
               <Dropdown
                 label={_('More')}
@@ -364,8 +366,12 @@ const ImportPreviewDialog: React.FC<ImportPreviewDialogProps> = ({
                 >
                   <span>
                     {isSource
-                      ? _('Skipped {{count}} unsupported book sources', { count: skipped.length })
-                      : _('Skipped {{count}} invalid entries', { count: skipped.length })}
+                      ? skipped.length === 1
+                        ? _('Skipped {{count}} unsupported book source', { count: skipped.length })
+                        : _('Skipped {{count}} unsupported book sources', { count: skipped.length })
+                      : skipped.length === 1
+                        ? _('Skipped {{count}} invalid entry', { count: skipped.length })
+                        : _('Skipped {{count}} invalid entries', { count: skipped.length })}
                   </span>
                   {showSkipped ? <MdExpandLess /> : <MdExpandMore />}
                 </button>
@@ -452,7 +458,7 @@ const ImportPreviewDialog: React.FC<ImportPreviewDialogProps> = ({
 
             {error && <div className='text-error text-sm'>{error}</div>}
 
-            <div className='flex items-center justify-between gap-2'>
+            <div className='flex flex-wrap items-center justify-between gap-2'>
               <button
                 type='button'
                 className='btn btn-ghost btn-sm'
@@ -460,11 +466,11 @@ const ImportPreviewDialog: React.FC<ImportPreviewDialogProps> = ({
                 onClick={() => setSelected(rows.map(() => !allSelected))}
               >
                 {allSelected
-                  ? _('Cancel select all({{selected}}/{{total}})', {
+                  ? _('Clear selection ({{selected}}/{{total}})', {
                       selected: selectedCount,
                       total,
                     })
-                  : _('Select all({{selected}}/{{total}})', { selected: selectedCount, total })}
+                  : _('Select all ({{selected}}/{{total}})', { selected: selectedCount, total })}
               </button>
               <div className='flex gap-2'>
                 <button type='button' className='btn btn-ghost btn-sm' onClick={reset}>
