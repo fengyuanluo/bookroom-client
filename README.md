@@ -41,7 +41,7 @@
 
 Download installers and builds for macOS, Windows, Linux, and Android from [GitHub Releases][link-gh-releases].
 
-For self-hosted Web deployment, build the static export (`pnpm build-web`) and serve `apps/readest-app/out` via your BookRoom server (`BOOKROOM_WEB_DIR`). See [BOOKROOM.md](./BOOKROOM.md) for deployment and build details.
+For self-hosted Web deployment, run the container image built from the root `Dockerfile` (published to `ghcr.io/<repo>`), or build with `pnpm build-web` and run `pnpm start-web` — Web is a Next.js server build, not a static export. See [BOOKROOM.md](./BOOKROOM.md) for deployment and build details.
 
 ## Documentation
 

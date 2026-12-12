@@ -19,8 +19,8 @@ Engineering playbook for maintaining **BookRoom-Reader** (`apps/readest-app`, `a
    - `apps/readest-app/src/services/nodeAppService.ts`
    - All 7 reader connectors (`BookOrbit`, `Grimmory`, `Hardcover`, `Pagebound`, `Readwise`, `Notion`, `Obsidian`)
    - `react-window` (`FontDropDown.tsx`) & `virtua` (`AgentThread.tsx`)
-   - Upstream tests (`multiSourceSearch.test.tsx:316,605` and `library.test.tsx:1170` are known upstream baseline failures on `9e44fe220`; keep untouched unless explicitly tasked)
-3. **Hard-Fork Surface (`BOOKROOM.md`)**: Server auth lives in `src/services/bookroom/session.ts` (`/api/v1/auth/*`); native API client is `src/services/bookroom/api.ts`; external BookRoom/OPDS search adapters live in `src/services/bookroom/externalClient.ts` and `src/services/search/`.
+   - Upstream tests (keep untouched unless explicitly tasked; the aggregator-era `multiSourceSearch.test.tsx` / `useServerBookSearch*.test.tsx` are gone with `40ee4fafc`, so do not resurrect them)
+3. **Hard-Fork Surface (`BOOKROOM.md`)**: Server auth lives in `src/services/bookroom/session.ts` (`/api/v1/auth/*`); the native API client (library, storage, covers) is `src/services/bookroom/api.ts`. Discovery search, Legado book sources / subscriptions / replace rules and their SSE streams live in `src/services/bookroom/discoverApi.ts` (server-executed, see `/discover` + `/sources`); local-vs-remote dedup helpers are in `src/services/bookroom/unifiedSearch.ts`. There is **no** client-side `services/search/` aggregator or `externalClient`/`externalSession` any more (`40ee4fafc` purged them) — do not reintroduce one, and do not look for search-source config in Settings.
 
 ## 2. OpenAPI Contract Workflow (`generate:api` / `check:api`)
 
@@ -51,14 +51,15 @@ pnpm --filter @readest/readest-app exec vitest run <test-files>
 pnpm test:lua
 pnpm lint:lua
 
-# Web static export + Service Worker (use >= 8 GiB RAM, unset NODE_OPTIONS)
-unset NODE_OPTIONS
+# Web build (server output, not a static export): emits the service worker at public/sw.js
+# Use >= 8 GiB RAM with NODE_OPTIONS=--max-old-space-size=8192; `next build --webpack` is required for @serwist/next
 NEXT_TELEMETRY_DISABLED=1 pnpm --filter @readest/readest-app build-web
-ls -lh apps/readest-app/out/sw.js
+ls -lh apps/readest-app/public/sw.js   # served as /sw.js; nothing is emitted to out/ for Web
 ```
 
 ## 4. Upstream & Cross-Repo Invariants
 
-- **Author Work-Key Parity (`INV-2.4` / `bookroom-sdk@19c6435`)**: `normalizeAuthorsForWorkKey` (`src/services/search/workGrouping.ts`) checks `isJunkPlaceholder(raw)` **before** `splitAuthorSegments(raw, language)`, matching Go SDK `NormalizeAuthorForMatchWithLang` so `'N/A'` does not split on `/` into `'a|n'`. Keep `testdata/golden_vectors.json` aligned on any `textnorm` bump.
+- **Author Work-Key Parity (`INV-2.4`)**: The Go-side work-key norm lives in `bookroom-sdk` (`NormalizeAuthorForMatchWithLang`), which checks junk placeholders **before** splitting author segments so `'N/A'` does not split on `/` into `'a|n'`. The client-side aggregator that mirrored it (`src/services/search/workGrouping.ts` + `golden_vectors.json`) was deleted in `40ee4fafc` along with client-side work grouping; dedup now happens server-side on merged `DiscoverWork` keys. If a client-side work key is ever reintroduced, it must re-derive the same norm and re-add parity fixtures rather than re-adding the deleted module.
 - **`HTTP 409` Integrity Conflicts (`INV-2.1`)**: Preserve `isUploadIntegrityConflictError` (`src/utils/uploadErrors.ts`) so `transferManager.ts` and `syncbooks.lua` treat server content-hash `409` responses as non-retryable.
 - **`next build --webpack`**: Required by `build-web` (`apps/readest-app/package.json`) because `@serwist/next` only hooks webpack in Next 16; keep `experimental.webpackMemoryOptimizations: true` in `next.config.mjs`.
+- **Web is a server build, not a static export**: `next.config.mjs` sets `output: 'export'` only when `NEXT_PUBLIC_APP_PLATFORM !== 'web'` (Tauri/Android, consumed via `tauri.conf.json` `frontendDist: ../out`). Web keeps the Next server so `src/app/api/**`, `src/pages/api/**` and `src/middleware.ts` (COOP/COEP, proxy gating) exist; `BUILD_STANDALONE=true` (Dockerfile) emits `.next/standalone`. Never gate a Web feature on a prebuilt `out/` tree — it is not produced for `NEXT_PUBLIC_APP_PLATFORM=web`.

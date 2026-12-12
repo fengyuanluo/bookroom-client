@@ -27,5 +27,5 @@ Full-text library search on Web relies on Turso SQLite WASM (`SharedArrayBuffer`
 1. Confirm response headers on `/library` and `/reader`:
    - `Cross-Origin-Opener-Policy: same-origin`
    - `Cross-Origin-Embedder-Policy: require-corp`
-2. If search inside Web opens no local DB or logs `SharedArrayBuffer is not defined`, check reverse proxy/CDN header stripping (compare against `apps/readest-app/scripts/serve-web.mjs`).
+2. If search inside Web opens no local DB or logs `SharedArrayBuffer is not defined`, check reverse proxy/CDN header stripping: the app's own `src/middleware.ts` sets COOP/COEP on every document response, so a proxy or CDN that overrides them (or serves HTML from a different origin) breaks the isolation the Turso WASM index needs.
 3. Confirm `/sw.js` resolves with `200 OK` and `Content-Type: text/javascript` (emitted only by `next build --webpack`; Turbopack production builds do not emit `@serwist/next` service workers).
