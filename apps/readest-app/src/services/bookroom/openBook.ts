@@ -11,6 +11,7 @@ import type { Book } from '@/types/book';
 import type { EnvConfigType } from '@/services/environment';
 import type { ProgressHandler } from '@/utils/transfer';
 import { useLibraryStore } from '@/store/libraryStore';
+import { useSettingsStore } from '@/store/settingsStore';
 import { fetchServerSyncBook } from './api';
 import * as bookroomSession from './session';
 
@@ -28,6 +29,19 @@ export async function ensureBookRoomBookOnDevice(
 ): Promise<Book | null> {
   if (!hash) return null;
   const appService = await envConfig.getAppService();
+  // `<Reader />` gates its first render on `settings.globalReadSettings`, and
+  // this open path is reached from `/book` before any page has read settings
+  // (a session that never visited `/library`). Hydrate here as well so the
+  // reader paints on its very first frame instead of after a mount effect.
+  if (!useSettingsStore.getState().settings.globalReadSettings) {
+    try {
+      useSettingsStore.getState().setSettings(await appService.loadSettings());
+    } catch (error) {
+      // Never fail the open over it: the reader's own `useLibrary` mount
+      // retries the read, and a missing settings file must not block a book.
+      console.warn('[openBook] Failed to load settings before opening:', error);
+    }
+  }
   let book = useLibraryStore.getState().getBookByHash(hash);
   if (!book || book.deletedAt) {
     const token = await bookroomSession.getValidAccessToken();

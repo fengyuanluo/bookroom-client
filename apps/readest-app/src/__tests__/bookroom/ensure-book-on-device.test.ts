@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   updateBook: vi.fn(async () => {}),
   isBookAvailable: vi.fn(),
   downloadBook: vi.fn(async () => {}),
+  loadSettings: vi.fn(),
 }));
 
 vi.mock('@/services/bookroom/api', () => ({
@@ -30,14 +31,20 @@ vi.mock('@/store/libraryStore', () => ({
 }));
 
 import { ensureBookRoomBookOnDevice } from '@/services/bookroom/openBook';
+import { useSettingsStore } from '@/store/settingsStore';
+import type { SystemSettings } from '@/types/settings';
 
 const makeBook = (hash: string, extra: Partial<Book> = {}): Book =>
   ({ hash, title: hash, format: 'EPUB', ...extra }) as Book;
+
+const loadedSettings = () =>
+  ({ version: 1, globalReadSettings: { themeMode: 0 } }) as unknown as SystemSettings;
 
 const envConfig = {
   getAppService: async () => ({
     isBookAvailable: mocks.isBookAvailable,
     downloadBook: mocks.downloadBook,
+    loadSettings: mocks.loadSettings,
   }),
 } as unknown as EnvConfigType;
 
@@ -48,6 +55,34 @@ describe('ensureBookRoomBookOnDevice', () => {
     mocks.upsertBook.mockResolvedValue(undefined);
     mocks.updateBook.mockResolvedValue(undefined);
     mocks.downloadBook.mockResolvedValue(undefined);
+    mocks.loadSettings.mockReset().mockResolvedValue(loadedSettings());
+    useSettingsStore.setState({ settings: {} as SystemSettings });
+  });
+
+  // `/book` → "Start reading" navigates straight to `/reader`, whose first
+  // render is gated on `settings.globalReadSettings`; the open path must not
+  // rely on `/library` having hydrated the store first.
+  it('hydrates global settings on the way to the reader', async () => {
+    const book = makeBook('h-cold');
+    mocks.getBookByHash.mockReturnValue(book);
+    mocks.isBookAvailable.mockResolvedValue(true);
+
+    await ensureBookRoomBookOnDevice(envConfig, 'h-cold');
+
+    expect(mocks.loadSettings).toHaveBeenCalledTimes(1);
+    expect(useSettingsStore.getState().settings.globalReadSettings).toBeDefined();
+  });
+
+  it('keeps already-hydrated settings without re-reading them', async () => {
+    const book = makeBook('h-warm');
+    mocks.getBookByHash.mockReturnValue(book);
+    mocks.isBookAvailable.mockResolvedValue(true);
+    useSettingsStore.setState({ settings: loadedSettings() });
+
+    await ensureBookRoomBookOnDevice(envConfig, 'h-warm');
+
+    expect(mocks.loadSettings).not.toHaveBeenCalled();
+    expect(useSettingsStore.getState().settings.globalReadSettings).toBeDefined();
   });
 
   it('returns an already-present local book without touching the network', async () => {
