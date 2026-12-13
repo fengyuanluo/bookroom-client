@@ -211,7 +211,10 @@ describe('SourcesPage (Legado BookSourceActivity)', () => {
       pageOf([makeSource(1, { bookSourceGroup: '精品' })], opts),
     );
     renderPage();
-    expect(await screen.findByText('Source 1 (精品)')).toBeTruthy();
+    // The group is a subtitle, not part of the title (Legado `getDisPlayNameGroup`
+    // style rows read badly on a phone: "Source 1 (精品)" truncates the name).
+    expect(await screen.findByText('Source 1')).toBeTruthy();
+    expect(screen.getByText('精品')).toBeTruthy();
     expect(lastListCall()).toMatchObject({ sort: 'manual', order: 'asc', offset: 0, limit: 80 });
 
     fireEvent.click(screen.getByRole('button', { name: 'More' }));
@@ -329,6 +332,12 @@ describe('SourcesPage (Legado BookSourceActivity)', () => {
     openSelectionMenu();
     fireEvent.click(screen.getByRole('menuitem', { name: 'Check the selected source' }));
     const dialog = await screen.findByText('Single book source check timeout (seconds)');
+    // The warning names the tags in the UI language, never as raw Chinese tokens.
+    expect(
+      screen.getByText(
+        'Failed checks tag the source in its group (Search failed / Discovery failed / Check timed out). You can clear these tags later from the selection menu.',
+      ),
+    ).toBeTruthy();
     fireEvent.click(
       within(dialog.closest('div.flex.flex-col.gap-3') as HTMLElement).getByRole('button', {
         name: 'OK',

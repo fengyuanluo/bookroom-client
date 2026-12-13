@@ -148,6 +148,10 @@ const Dialog: React.FC<DialogProps> = ({
   suspendedRef.current = suspended;
   const iconSize22 = useResponsiveSize(22);
   const isMobile = window.innerWidth < 640 || window.innerHeight < 640;
+  // Breathing room after the last element of any dialog body: an action row
+  // that ends the scroll must never sit flush on the screen's bottom edge
+  // (Android gesture bar / sheet corner).
+  const bodyBottomPadding = 24 + (appService?.hasSafeAreaInset ? safeAreaInsets?.bottom || 0 : 0);
   const [keyboardInset, setKeyboardInset] = useState(0);
   // Where a drag that began on a sheet lifted onto the keyboard started: that
   // sheet's top sits far above its resting place, so the usual snap bands
@@ -621,7 +625,11 @@ const Dialog: React.FC<DialogProps> = ({
           // padding chassis so the body still occupies remaining height
           // and the children's horizontal rhythm is unchanged.
           <OverlayScrollbarsComponent
-            className={clsx('text-base-content my-2 grow px-6 sm:px-[10%]', contentClassName)}
+            className={clsx(
+              'text-base-content my-2 min-h-0 grow px-6 sm:px-[10%]',
+              contentClassName,
+            )}
+            style={{ paddingBottom: `${bodyBottomPadding}px` }}
             options={{
               scrollbars: { autoHide: 'scroll', clickScroll: true },
               showNativeOverlaidScrollbars: false,
@@ -633,9 +641,10 @@ const Dialog: React.FC<DialogProps> = ({
         ) : (
           <div
             className={clsx(
-              'text-base-content my-2 grow overflow-y-auto px-6 sm:px-[10%]',
+              'text-base-content my-2 min-h-0 grow overflow-y-auto px-6 sm:px-[10%]',
               contentClassName,
             )}
+            style={{ paddingBottom: `${bodyBottomPadding}px` }}
           >
             {body}
           </div>

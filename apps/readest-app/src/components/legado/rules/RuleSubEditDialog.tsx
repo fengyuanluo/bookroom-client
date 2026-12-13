@@ -213,7 +213,7 @@ const RuleSubEditDialog: React.FC<RuleSubEditDialogProps> = ({
           </>
         )}
         {error && <p className='text-error text-xs'>{error}</p>}
-        <div className='flex justify-end gap-2'>
+        <div className='border-base-200 bg-base-100 sticky bottom-0 z-10 -mx-6 mt-1 flex justify-end gap-2 border-t px-6 py-4'>
           <button type='button' className='btn btn-ghost btn-sm' onClick={onClose}>
             {_('Cancel')}
           </button>

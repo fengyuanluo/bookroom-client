@@ -140,6 +140,36 @@ const SearchResults: React.FC<SearchResultsProps> = ({
         )}
       </div>
 
+      {(remoteSearching || stopped) && (
+        <div className='border-base-200 bg-base-100 flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1.5 text-xs'>
+          <span className='text-base-content/75 flex min-w-0 items-center gap-2'>
+            <span className='truncate'>
+              {remoteSearching
+                ? _('Searching {{done}}/{{total}}…', {
+                    done: progress?.searched ?? 0,
+                    total: progress?.total ?? 0,
+                  })
+                : _('Search stopped')}
+            </span>
+            {remoteWorks.length > 0 && (
+              <span className='text-base-content/55 shrink-0 tabular-nums'>
+                {_('{{count}} results', { count: remoteWorks.length })}
+              </span>
+            )}
+          </span>
+          <button
+            type='button'
+            className='btn btn-primary btn-xs shrink-0 gap-1'
+            onClick={remoteSearching ? stop : retry}
+            aria-label={remoteSearching ? _('Stop') : _('Start')}
+            title={remoteSearching ? _('Stop') : _('Start')}
+          >
+            {remoteSearching ? <MdStop className='h-4 w-4' /> : <MdPlayArrow className='h-4 w-4' />}
+            {remoteSearching ? _('Stop') : _('Start')}
+          </button>
+        </div>
+      )}
+
       <div
         className='min-h-0 flex-1 overflow-y-auto'
         style={{
@@ -200,18 +230,8 @@ const SearchResults: React.FC<SearchResultsProps> = ({
               {showFailures && (
                 <ul className='mt-1.5 flex flex-col gap-0.5'>
                   {failures.map((err) => (
-                    <li key={err.sourceId} className='flex items-start gap-2'>
-                      <span className='min-w-0 shrink-0 truncate font-medium'>
-                        {err.sourceName}
-                      </span>
-                      {err.detail && (
-                        <span
-                          className='text-base-content/55 min-w-0 flex-1 truncate'
-                          title={err.detail}
-                        >
-                          {err.detail.slice(0, 160)}
-                        </span>
-                      )}
+                    <li key={err.sourceId} className='flex items-start justify-between gap-2'>
+                      <span className='min-w-0 flex-1 truncate'>{err.sourceName}</span>
                       <span className='text-base-content/65 shrink-0'>
                         {friendlyCodeMessage(_, err.code)}
                       </span>
@@ -316,23 +336,6 @@ const SearchResults: React.FC<SearchResultsProps> = ({
           )}
         </div>
       </div>
-
-      {(remoteSearching || stopped) && (
-        <button
-          type='button'
-          className='btn btn-primary btn-sm absolute end-4 z-30 gap-1 rounded-full shadow-md'
-          style={{
-            bottom:
-              'calc(var(--now-playing-inset, 0px) + var(--safe-area-inset-bottom, 0px) + 1rem)',
-          }}
-          onClick={remoteSearching ? stop : retry}
-          aria-label={remoteSearching ? _('Stop') : _('Start')}
-          title={remoteSearching ? _('Stop') : _('Start')}
-        >
-          {remoteSearching ? <MdStop className='h-5 w-5' /> : <MdPlayArrow className='h-5 w-5' />}
-          <span className='hidden sm:inline'>{remoteSearching ? _('Stop') : _('Start')}</span>
-        </button>
-      )}
     </div>
   );
 };

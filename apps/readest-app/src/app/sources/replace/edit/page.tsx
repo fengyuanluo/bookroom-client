@@ -183,7 +183,7 @@ function ReplaceEditContent() {
         actions={
           <button
             type='button'
-            className='btn btn-ghost btn-sm gap-1'
+            className='btn btn-primary btn-sm gap-1'
             aria-label={_('Save')}
             title={_('Save')}
             disabled={loading || saving || !base}
@@ -192,9 +192,9 @@ function ReplaceEditContent() {
             {saving ? (
               <span className='loading loading-spinner loading-xs' />
             ) : (
-              <MdSave className='h-5 w-5' />
+              <MdSave className='h-4 w-4' />
             )}
-            <span className='hidden sm:inline'>{_('Save')}</span>
+            <span>{_('Save')}</span>
           </button>
         }
       />

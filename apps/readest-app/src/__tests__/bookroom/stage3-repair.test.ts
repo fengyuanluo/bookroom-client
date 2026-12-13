@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TranslationFunc } from '@/hooks/useTranslation';
-import { sourceDisplayName } from '@/components/legado/invalidGroups';
+import { visibleSourceGroups } from '@/components/legado/invalidGroups';
 import {
   acquireDiscoverCover,
   resetDiscoverCoverLoaderForTests,
@@ -64,23 +64,11 @@ describe('friendlyError codes', () => {
   });
 });
 
-describe('sourceDisplayName', () => {
-  it('omits a group identical to the source name', () => {
-    expect(sourceDisplayName({ bookSourceName: '☁️百度网盘', bookSourceGroup: '☁️百度网盘' })).toBe(
-      '☁️百度网盘',
-    );
-  });
-
+describe('visibleSourceGroups', () => {
   it('hides check-failure tokens and keeps real groups', () => {
-    expect(
-      sourceDisplayName({
-        bookSourceName: '夜伴书屋',
-        bookSourceGroup: '②🌸  常用,搜索失效,发现失效',
-      }),
-    ).toBe('夜伴书屋 (②🌸  常用)');
-    expect(sourceDisplayName({ bookSourceName: '源', bookSourceGroup: '搜索失效,校验超时' })).toBe(
-      '源',
-    );
+    expect(visibleSourceGroups('②🌸  常用,搜索失效,发现失效')).toEqual(['②🌸  常用']);
+    expect(visibleSourceGroups('搜索失效,校验超时')).toEqual([]);
+    expect(visibleSourceGroups(null)).toEqual([]);
   });
 });
 

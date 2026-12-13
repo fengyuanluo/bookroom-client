@@ -131,6 +131,13 @@ export default function AuthPage() {
     }
   };
 
+  // Keep the focused field (and the button under it) inside the visible area
+  // once the soft keyboard has finished resizing the viewport.
+  const revealFocusedField = (event: React.FocusEvent<HTMLInputElement>) => {
+    const field = event.currentTarget;
+    setTimeout(() => field.scrollIntoView({ block: 'center', behavior: 'smooth' }), 150);
+  };
+
   const handleGoBack = async () => {
     if (leavingRef.current) return;
     leavingRef.current = true;
@@ -184,6 +191,7 @@ export default function AuthPage() {
             spellCheck={false}
             defaultValue={defaultServer}
             placeholder='https://books.example.com'
+            onFocus={revealFocusedField}
             aria-invalid={Boolean(fieldErrors.server)}
             aria-describedby={fieldErrors.server ? 'server-error' : undefined}
             onBlur={(e) =>
@@ -218,6 +226,7 @@ export default function AuthPage() {
             autoCapitalize='off'
             autoCorrect='off'
             autoComplete='username'
+            onFocus={revealFocusedField}
             aria-invalid={Boolean(fieldErrors.username)}
             aria-describedby={fieldErrors.username ? 'username-error' : undefined}
             onBlur={(e) =>
@@ -254,6 +263,7 @@ export default function AuthPage() {
               type={showPassword ? 'text' : 'password'}
               required
               autoComplete='current-password'
+              onFocus={revealFocusedField}
               aria-invalid={Boolean(fieldErrors.password)}
               aria-describedby={fieldErrors.password ? 'password-error' : undefined}
               onBlur={(e) =>
@@ -296,6 +306,14 @@ export default function AuthPage() {
             {fieldErrors.password ?? ''}
           </p>
         </div>
+        {error && (
+          <div
+            role='alert'
+            className='eink-bordered border-error/30 bg-error/5 text-error rounded-lg border px-3 py-2.5 text-center text-sm leading-relaxed'
+          >
+            {error}
+          </div>
+        )}
         <div className='pt-1'>
           <button
             type='submit'
@@ -306,14 +324,6 @@ export default function AuthPage() {
             {loading ? _('Signing in…') : _('Sign in')}
           </button>
         </div>
-        {error && (
-          <div
-            role='alert'
-            className='eink-bordered border-error/30 bg-error/5 text-error rounded-lg border px-3 py-2.5 text-center text-sm leading-relaxed'
-          >
-            {error}
-          </div>
-        )}
         <p className='text-base-content/70 pt-2 text-center text-xs leading-relaxed'>
           {_('Accounts are created by your BookRoom administrator.')}
         </p>
@@ -329,9 +339,14 @@ export default function AuthPage() {
       )}
     >
       <div
-        className='flex h-full min-h-0 w-full flex-col items-center overflow-y-auto'
+        className='flex h-dvh min-h-0 w-full flex-col items-center overflow-y-auto pb-10'
         style={{
           paddingTop: `${safeAreaInsets?.top || 0}px`,
+          // The Android webview can keep its layout viewport at the full height
+          // while the keyboard overlays it; this bottom padding keeps the form
+          // scrollable above the IME (MainActivity publishes the inset).
+          paddingBottom:
+            'calc(2.5rem + env(safe-area-inset-bottom, 0px) + var(--android-ime-inset, 0px))',
           ...getHorizontalInsetStyle(safeAreaInsets, isIPhoneDuo),
         }}
       >
@@ -384,7 +399,13 @@ export default function AuthPage() {
       </div>
     </div>
   ) : (
-    <div className='bg-base-100 flex min-h-dvh flex-col items-center overflow-y-auto px-6 pb-12 pt-20'>
+    <div
+      className='bg-base-100 flex min-h-dvh flex-col items-center overflow-y-auto px-6 pt-20'
+      style={{
+        paddingBottom:
+          'calc(3rem + env(safe-area-inset-bottom, 0px) + var(--android-ime-inset, 0px))',
+      }}
+    >
       {isWebPwa ? (
         <div
           className='bg-base-100 fixed inset-x-0 top-0 z-30 flex items-center px-4 py-2'

@@ -49,14 +49,3 @@ export function invalidGroupLabel(_: TranslationFunc, token: string): string {
   const key = INVALID_GROUP_LABELS[token];
   return key ? _(key) : token;
 }
-
-/** Legado `BookSourcePart.getDisPlayNameGroup()`, without duplicated or machine-only groups. */
-export function sourceDisplayName(source: {
-  bookSourceName: string;
-  bookSourceGroup?: string | null;
-}): string {
-  const name = source.bookSourceName.trim();
-  const visible = visibleSourceGroups(source.bookSourceGroup).join(',');
-  if (!visible || visible === name) return source.bookSourceName;
-  return `${source.bookSourceName} (${visible})`;
-}

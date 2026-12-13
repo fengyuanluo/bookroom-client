@@ -5,6 +5,8 @@ import android.os.Bundle
 import android.view.ActionMode
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
 import android.webkit.WebView
 import android.util.Log
 import android.content.Intent
@@ -82,23 +84,19 @@ class MainActivity : TauriActivity(), KeyDownInterceptor {
     override fun onWebViewCreate(webView: WebView) {
         wv = webView
         // The activity is edge-to-edge, so the IME draws over the WebView instead of
-        // resizing it. Pad the WebView by the IME inset and fire a window resize so CSS
-        // `dvh`/`min-h-dvh` layouts (sign-in, search, dialogs) reflow above the keyboard.
-        ViewCompat.setOnApplyWindowInsetsListener(webView) { view, insets ->
+        // resizing it. WebView ignores `paddingBottom` for the layout viewport
+        // (`window.innerHeight` stayed at the full screen height), so shrink the
+        // WebView itself with a bottom margin instead: the measured height drops to
+        // `screen - ime`, `100dvh`/`min-h-dvh` layouts (sign-in, search, dialogs)
+        // reflow above the keyboard, and the top/left/right edges stay untouched.
+        // Also publish the inset for CSS that wants it and fire a resize.
+        val root = findViewById<View>(android.R.id.content)
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
-            if (view.paddingBottom != ime) {
-                view.setPadding(view.paddingLeft, view.paddingTop, view.paddingRight, ime)
-                view.requestLayout()
-                webView.post {
-                    webView.evaluateJavascript(
-                        "window.dispatchEvent(new Event('resize'))",
-                        null,
-                    )
-                }
-            }
+            applyImeInset(ime)
             insets
         }
-        ViewCompat.requestApplyInsets(webView)
+        ViewCompat.requestApplyInsets(root)
         // requestFocus() out of touch mode (after a hardware page-turn key)
         // otherwise focuses the page's first focusable node, the a11y skip link
         // at the section start, and scrolls the reader there on every wake (#6967).
@@ -112,6 +110,30 @@ class MainActivity : TauriActivity(), KeyDownInterceptor {
     // focus lands on the a11y skip link, resetting the page to the chapter start).
     private fun focusWebView() {
         if (hasWindowFocus) wv?.requestFocus()
+    }
+
+    // Last IME inset applied to the WebView's layout params, so repeated inset
+    // dispatches (status bar, navbar, rotation) do not thrash the layout.
+    private var appliedImeInset = -1
+
+    private fun applyImeInset(imePx: Int) {
+        val webView = wv ?: return
+        if (imePx == appliedImeInset) return
+        appliedImeInset = imePx
+        val lp = webView.layoutParams
+        if (lp is ViewGroup.MarginLayoutParams && lp.bottomMargin != imePx) {
+            lp.bottomMargin = imePx
+            webView.layoutParams = lp
+            webView.requestLayout()
+        }
+        val cssPx = imePx / resources.displayMetrics.density
+        webView.post {
+            webView.evaluateJavascript(
+                "document.documentElement.style.setProperty('--android-ime-inset','${cssPx}px');" +
+                    "window.dispatchEvent(new Event('resize'));",
+                null,
+            )
+        }
     }
 
     private fun ensureInitialPaint() {

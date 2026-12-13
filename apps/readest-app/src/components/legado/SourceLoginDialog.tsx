@@ -21,6 +21,28 @@ interface SourceLoginDialogProps {
   onClose: () => void;
 }
 
+/**
+ * The source's `loginUi` comes from Legado rules and its labels are whatever the
+ * rule author wrote (usually Simplified Chinese). Map the common ones onto the
+ * UI language so the dialog does not mix an English chrome with Chinese fields;
+ * anything unknown is the source's own vocabulary and stays verbatim.
+ */
+const FIELD_LABEL_KEYS: Record<string, string> = {
+  账号: 'Username',
+  帐号: 'Username',
+  用户名: 'Username',
+  邮箱: 'Email',
+  密码: 'Password',
+  口令: 'Password',
+  验证码: 'Captcha',
+  校验码: 'Captcha',
+  登录: 'Sign in',
+  登陆: 'Sign in',
+  注册: 'Register',
+  提交: 'Submit',
+  确定: 'OK',
+};
+
 const SourceLoginDialog: React.FC<SourceLoginDialogProps> = ({ sourceId, sourceName, onClose }) => {
   const _ = useTranslation();
   const [rows, setRows] = useState<LoginRowUI[]>([]);
@@ -66,6 +88,12 @@ const SourceLoginDialog: React.FC<SourceLoginDialogProps> = ({ sourceId, sourceN
     } finally {
       setBusy(false);
     }
+  };
+
+  const fieldLabel = (row: LoginRowUI) => {
+    const raw = (row.viewName || row.name || '').trim();
+    const key = FIELD_LABEL_KEYS[raw];
+    return key ? _(key) : raw;
   };
 
   const setValue = (name: string, value: string) =>
@@ -125,7 +153,7 @@ const SourceLoginDialog: React.FC<SourceLoginDialogProps> = ({ sourceId, sourceN
                   className='btn btn-outline btn-sm w-full'
                   onClick={() => void run(row.action || row.name)}
                 >
-                  {row.viewName || row.name}
+                  {fieldLabel(row)}
                 </button>
               );
             }
@@ -136,7 +164,7 @@ const SourceLoginDialog: React.FC<SourceLoginDialogProps> = ({ sourceId, sourceN
                   key={key}
                   className='flex cursor-pointer items-center justify-between text-sm'
                 >
-                  <span>{row.viewName || row.name}</span>
+                  <span>{fieldLabel(row)}</span>
                   <input
                     type='checkbox'
                     className='toggle toggle-sm toggle-primary'
@@ -149,7 +177,7 @@ const SourceLoginDialog: React.FC<SourceLoginDialogProps> = ({ sourceId, sourceN
             if (row.type === 'select' && row.chars && row.chars.length > 0) {
               return (
                 <label key={key} className='flex flex-col gap-1 text-sm'>
-                  <span>{row.viewName || row.name}</span>
+                  <span>{fieldLabel(row)}</span>
                   <select
                     value={value}
                     onChange={(e) => setValue(row.name, e.target.value)}
@@ -166,7 +194,7 @@ const SourceLoginDialog: React.FC<SourceLoginDialogProps> = ({ sourceId, sourceN
             }
             return (
               <label key={key} className='flex flex-col gap-1 text-sm'>
-                <span>{row.viewName || row.name}</span>
+                <span>{fieldLabel(row)}</span>
                 <input
                   type={row.type === 'password' ? 'password' : 'text'}
                   value={value}
@@ -178,7 +206,7 @@ const SourceLoginDialog: React.FC<SourceLoginDialogProps> = ({ sourceId, sourceN
             );
           })}
         {message && <div className='bg-base-200 rounded-lg px-3 py-2 text-sm'>{message}</div>}
-        <div className='flex justify-end gap-2 pt-1'>
+        <div className='border-base-200 bg-base-100 sticky bottom-0 z-10 -mx-6 mt-1 flex justify-end gap-2 border-t px-6 py-4'>
           <button type='button' className='btn btn-ghost btn-sm' onClick={onClose}>
             {_('Cancel')}
           </button>

@@ -17,6 +17,7 @@ import { splitKindLabels } from '@/components/legado/SearchBookRow';
 import { loadBookHandoff, remoteOrigins } from '@/components/legado/search/bookHandoff';
 import { useCatalogSources } from '@/components/legado/search/useCatalogSources';
 import MenuItem from '@/components/MenuItem';
+import { useEnv } from '@/context/EnvContext';
 import { useAppRouter } from '@/hooks/useAppRouter';
 import { useTranslation } from '@/hooks/useTranslation';
 import {
@@ -31,6 +32,7 @@ import {
 } from '@/services/bookroom/discoverApi';
 import { useDiscoverCover } from '@/services/bookroom/discoverCoverLoader';
 import { friendlyErrorMessage } from '@/services/bookroom/friendlyError';
+import { ensureBookRoomBookOnDevice } from '@/services/bookroom/openBook';
 import { useLibraryStore } from '@/store/libraryStore';
 import { eventDispatcher } from '@/utils/event';
 import { navigateToReader } from '@/utils/nav';
@@ -54,6 +56,7 @@ function formatBytes(value: number): string {
 function BookDetailContent() {
   const _ = useTranslation();
   const router = useAppRouter();
+  const { envConfig } = useEnv();
   const searchParams = useSearchParams();
   const paramSource = searchParams?.get('source') ?? '';
   const paramUrl = searchParams?.get('url') ?? '';
@@ -190,6 +193,10 @@ function BookDetailContent() {
   const bookHash = bookInfo?.bookHash || localBook?.hash || handoff?.bookHash || '';
   const workId = bookInfo?.workId || handoff?.workId || paramWork || '';
   const isSerial = Boolean(bookInfo?.isSerial || handoff?.isSerial);
+  // The detail request failed and nothing trustworthy came with the handoff:
+  // the bottom actions would act on unknown metadata, so keep them inert.
+  const detailUnavailable =
+    !isLocalOnly && !bookInfo && Boolean(errorMsg) && !(inLibrary && bookHash);
 
   const remoteCoverUrl = bookInfo?.coverUrl || activeOrigin?.coverUrl || handoff?.coverUrl;
   const proxiedCover = useDiscoverCover(
@@ -239,6 +246,13 @@ function BookDetailContent() {
             : prev,
         );
         if (openAfter && importedHash) {
+          const ready = await ensureBookRoomBookOnDevice(envConfig, importedHash);
+          if (!ready) {
+            const message = _('Unable to open book');
+            setErrorMsg(message);
+            void eventDispatcher.dispatch('toast', { type: 'error', message });
+            return;
+          }
           navigateToReader(router, [importedHash]);
         } else {
           setNotice(_('Added to bookshelf'));
@@ -264,7 +278,7 @@ function BookDetailContent() {
         setImportProgress(null);
       }
     },
-    [activeOrigin, isFileSource, router, _, bookInfo?.inLibrary],
+    [activeOrigin, isFileSource, router, _, bookInfo?.inLibrary, envConfig],
   );
 
   const cancelImport = useCallback(() => {
@@ -277,13 +291,30 @@ function BookDetailContent() {
     void performImport('epub', false);
   }, [inLibrary, performImport]);
 
-  const handleStartReading = useCallback(() => {
+  const handleStartReading = useCallback(async () => {
     if (inLibrary && bookHash) {
+      // The row can be in the shelf while its file is not yet on this device
+      // (it was imported on another client). Fetch it before navigating, or
+      // the reader would open on a missing file.
+      try {
+        const ready = await ensureBookRoomBookOnDevice(envConfig, bookHash);
+        if (!ready) {
+          const message = _('Unable to open book');
+          setErrorMsg(message);
+          void eventDispatcher.dispatch('toast', { type: 'error', message });
+          return;
+        }
+      } catch (err) {
+        const message = friendlyErrorMessage(_, err);
+        setErrorMsg(message);
+        void eventDispatcher.dispatch('toast', { type: 'error', message });
+        return;
+      }
       navigateToReader(router, [bookHash]);
       return;
     }
-    void performImport('epub', true);
-  }, [inLibrary, bookHash, router, performImport]);
+    await performImport('epub', true);
+  }, [inLibrary, bookHash, envConfig, router, _, performImport]);
 
   const handleCheckUpdate = useCallback(async () => {
     if (!workId) return;
@@ -323,6 +354,12 @@ function BookDetailContent() {
   }, [workId, _, loadInfo]);
 
   const hasOverflowMenu = !isLocalOnly;
+  // Only stage reports that actually count work get a bar; `book_info`, `toc`
+  // and `packaging` report no usable total, so they spin instead of showing a
+  // half-filled determinate bar.
+  const importDeterminate = Boolean(
+    importProgress && importProgress.total > 0 && importProgress.stage !== 'packaging',
+  );
   const importStageKey = importProgress ? IMPORT_STAGE_LABEL[importProgress.stage] : undefined;
   const importStageLabel = !importProgress
     ? ''
@@ -397,9 +434,9 @@ function BookDetailContent() {
 
             <div className='flex min-w-0 flex-1 flex-col justify-between gap-1.5'>
               <div>
-                {(displayName || loading) && (
+                {(displayName || loading || errorMsg) && (
                   <h2 className='line-clamp-2 text-lg font-bold leading-snug'>
-                    {displayName || _('Loading...')}
+                    {displayName || (errorMsg ? _('Unable to load book') : _('Loading...'))}
                   </h2>
                 )}
                 {displayAuthor && (
@@ -455,25 +492,31 @@ function BookDetailContent() {
             <div className='bg-base-200 flex flex-col gap-1.5 rounded-lg p-3 text-xs'>
               <div className='flex items-center justify-between gap-2'>
                 <span className='flex min-w-0 items-center gap-2'>
-                  {importProgress.total === 0 && (
+                  {!importDeterminate && (
                     <span className='loading loading-spinner loading-xs shrink-0' />
                   )}
                   <span className='truncate'>{importStageLabel}</span>
                 </span>
                 <span className='flex shrink-0 items-center gap-2'>
-                  {importProgress.total > 0 && (
-                    <span className='tabular-nums'>
-                      {importProgress.stage === 'download'
-                        ? `${formatBytes(importProgress.current)} / ${formatBytes(importProgress.total)}`
-                        : `${importProgress.current}/${importProgress.total}`}
-                    </span>
-                  )}
+                  {importProgress.stage === 'download'
+                    ? (importProgress.current > 0 || importProgress.total > 0) && (
+                        <span className='tabular-nums'>
+                          {importProgress.total > 0
+                            ? `${formatBytes(importProgress.current)} / ${formatBytes(importProgress.total)}`
+                            : formatBytes(importProgress.current)}
+                        </span>
+                      )
+                    : importProgress.total > 0 && (
+                        <span className='tabular-nums'>
+                          {importProgress.current}/{importProgress.total}
+                        </span>
+                      )}
                   <button type='button' className='btn btn-ghost btn-xs' onClick={cancelImport}>
                     {_('Cancel')}
                   </button>
                 </span>
               </div>
-              {importProgress.total > 0 && (
+              {importDeterminate && (
                 <progress
                   className='progress progress-primary w-full'
                   value={importProgress.current}
@@ -499,7 +542,7 @@ function BookDetailContent() {
                   </span>
                 )}
               </div>
-              {!bookInfo && (
+              {!isLocalOnly && (
                 <button
                   type='button'
                   className='btn btn-ghost btn-xs'
@@ -542,7 +585,11 @@ function BookDetailContent() {
                 type='button'
                 className={clsx('btn flex-1', inLibrary ? 'btn-ghost bg-base-200' : 'btn-outline')}
                 disabled={
-                  inLibrary || Boolean(busyAction) || loading || (needsSourceLogin && !inLibrary)
+                  inLibrary ||
+                  Boolean(busyAction) ||
+                  loading ||
+                  detailUnavailable ||
+                  (needsSourceLogin && !inLibrary)
                 }
                 title={
                   needsSourceLogin && !inLibrary
@@ -566,7 +613,7 @@ function BookDetailContent() {
               <button
                 type='button'
                 className='btn btn-primary flex-1'
-                disabled={Boolean(busyAction) || (loading && !bookHash)}
+                disabled={Boolean(busyAction) || (loading && !bookHash) || detailUnavailable}
                 onClick={handleStartReading}
               >
                 {busyAction === 'read' && <span className='loading loading-spinner loading-xs' />}

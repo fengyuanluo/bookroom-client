@@ -30,6 +30,7 @@ import { SUPPORTED_LANGNAMES } from '@/services/constants';
 import { useSettingsStore } from './settingsStore';
 import { BookData, useBookDataStore } from './bookDataStore';
 import { useLibraryStore } from './libraryStore';
+import { ensureBookRoomBookOnDevice } from '@/services/bookroom/openBook';
 import { clearBookProgress, getBookProgress, setBookProgress } from './readerProgressStore';
 import { uniqueId } from '@/utils/misc';
 import { getWidePages, type WidePagesOptions } from '@/utils/spread';
@@ -221,7 +222,18 @@ export const useReaderStore = create<ReaderStore>((set, get) => ({
       const appService = await envConfig.getAppService();
       const { settings } = useSettingsStore.getState();
       const { getBookByHash, library } = useLibraryStore.getState();
-      const book = getBookByHash(id);
+      // A BookRoom row can reach the reader before the shelf's next sync pass
+      // has adopted it (opening `/reader?ids=<hash>` right after an import or
+      // from a handoff link). Adopt and fetch it here instead of failing the
+      // open and bouncing the user back to `/library`.
+      let book = getBookByHash(id);
+      if (!book || book.deletedAt) {
+        book =
+          (await ensureBookRoomBookOnDevice(envConfig, id).catch((error: unknown) => {
+            console.warn(`Failed to hydrate book ${id} from BookRoom`, error);
+            return null;
+          })) ?? book;
+      }
       if (!book) {
         console.error(
           `Book ${id} not found in library (size=${library.length}); likely the in-memory entry was dropped by a library reload.`,
@@ -232,6 +244,16 @@ export const useReaderStore = create<ReaderStore>((set, get) => ({
       let bookDoc = bookData?.bookDoc;
       let docFormat = bookData?.docFormat;
       let file: File | null = bookData?.file ?? null;
+      // A shelf row can arrive from the server's sync pass (metadata + progress)
+      // before its file is on this device, so "in the library" is not "readable".
+      // Fetch it the same way `/book` does instead of failing the open.
+      if (!isPseStream && !file && !(await appService.isBookAvailable(book))) {
+        book =
+          (await ensureBookRoomBookOnDevice(envConfig, id).catch((error: unknown) => {
+            console.warn(`Failed to fetch book ${id} from BookRoom`, error);
+            return null;
+          })) ?? book;
+      }
       // Per-book config and the third-party annotation module are pure IO
       // with no dependency on the document load. Kick them off here so their
       // round trips overlap with the content fetch / document parsing below

@@ -121,9 +121,12 @@ const CheckSourceConfigDialog: React.FC<CheckSourceConfigDialogProps> = ({
           />
         </label>
         <div className='text-base-content/70 pt-1 text-xs font-medium'>{_('Check setting')}</div>
-        <div className='bg-info/10 border-info/30 rounded-lg border px-3 py-2 text-xs leading-relaxed'>
+        <div className='bg-info/10 border-info/30 rounded-lg border px-3 py-2 text-xs leading-relaxed break-words whitespace-normal'>
           {_(
-            'Failed checks tag the source with 搜索失效/发现失效/校验超时 in its group. You can clear these tags later from the selection menu.',
+            'Failed checks tag the source in its group ({{tags}}). You can clear these tags later from the selection menu.',
+            {
+              tags: [_('Search failed'), _('Discovery failed'), _('Check timed out')].join(' / '),
+            },
           )}
         </div>
         <label className='flex flex-col gap-1 text-sm'>
@@ -151,7 +154,7 @@ const CheckSourceConfigDialog: React.FC<CheckSourceConfigDialogProps> = ({
             </label>
           ))}
         </div>
-        <div className='flex justify-end gap-2 pt-1'>
+        <div className='border-base-200 bg-base-100 sticky bottom-0 z-10 -mx-6 mt-1 flex justify-end gap-2 border-t px-6 py-4'>
           <button type='button' className='btn btn-ghost btn-sm' onClick={onClose}>
             {_('Cancel')}
           </button>
