@@ -147,7 +147,7 @@ const ReplaceGroupManageDialog: React.FC<ReplaceGroupManageDialogProps> = ({
               placeholder={_('Group name')}
               className='input input-sm input-bordered w-full'
             />
-            <div className='flex justify-end gap-2'>
+            <div className='border-base-200 bg-base-100 sticky bottom-0 z-10 -mx-6 mt-1 flex justify-end gap-2 border-t px-6 py-4'>
               <button
                 type='button'
                 className='btn btn-ghost btn-sm'

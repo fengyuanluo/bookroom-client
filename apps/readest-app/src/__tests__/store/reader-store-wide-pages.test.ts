@@ -80,6 +80,8 @@ const open = async (cached?: string[]) => {
   } as never);
   vi.mocked(useLibraryStore.getState().getBookByHash).mockReturnValue(book as never);
   const appService = {
+    // The open probes the file before loading it (BookRoom on-demand fetch).
+    isBookAvailable: async () => true,
     loadBookContent: async () => ({ file: new File([], 'comic.cbz') }),
     resolveNativeBookFilePath: async () => '/books/comic.cbz',
     loadBookConfig: async () => ({ widePages: cached, viewSettings: {}, updatedAt: 0 }),

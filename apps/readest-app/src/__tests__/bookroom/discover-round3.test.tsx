@@ -194,7 +194,8 @@ describe('Legado Discover / Search / Book pages', () => {
     expect(screen.getByText('三体II')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: /1 sources could not be searched/ }));
-    expect(screen.getByText('login page returned')).toBeTruthy();
+    // Upstream detail strings are never shown: only the localized category.
+    expect(screen.queryByText('login page returned')).toBeNull();
     expect(screen.getByText('Login required')).toBeTruthy();
 
     await act(async () => {

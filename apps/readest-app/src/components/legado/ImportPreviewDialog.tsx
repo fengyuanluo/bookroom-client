@@ -458,7 +458,7 @@ const ImportPreviewDialog: React.FC<ImportPreviewDialogProps> = ({
 
             {error && <div className='text-error text-sm'>{error}</div>}
 
-            <div className='flex flex-wrap items-center justify-between gap-2'>
+            <div className='border-base-200 bg-base-100 sticky bottom-0 z-10 -mx-6 mt-1 flex flex-wrap items-center justify-between gap-2 border-t px-6 py-4'>
               <button
                 type='button'
                 className='btn btn-ghost btn-sm'

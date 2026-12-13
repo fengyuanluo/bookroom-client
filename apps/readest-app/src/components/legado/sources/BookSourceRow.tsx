@@ -2,11 +2,12 @@
 
 // Layout and item menu follow 阅读Sigma (legado-E) `res/layout/item_book_source.xml`,
 // `res/menu/book_source_item.xml` and `ui/book/source/manage/BookSourceAdapter.kt`
-// (https://github.com/Luoyacheng/legado-E, GPL-3.0): selection checkbox carrying
-// `name (group)`, enabled switch, more menu, an optional domain header above the row and the
-// check-source message line below it. The source URL itself is never shown.
+// (https://github.com/Luoyacheng/legado-E, GPL-3.0): enabled switch, more menu, an
+// optional domain header above the row and the check-source message line below it.
+// Unlike Legado's `name (group)` title, the name is on its own line and the groups
+// plus check-failure badges sit in a muted second line, matching /discover's rows.
+// The source URL itself is never shown.
 
-import clsx from 'clsx';
 import React, { memo } from 'react';
 import { MdMoreVert } from 'react-icons/md';
 import Dropdown from '@/components/Dropdown';
@@ -17,7 +18,7 @@ import type { LegadoSourceSummary } from '@/services/bookroom/discoverApi';
 import {
   invalidGroupLabel,
   invalidSourceGroups,
-  sourceDisplayName,
+  visibleSourceGroups,
 } from '@/components/legado/invalidGroups';
 
 export type BookSourceRowAction =
@@ -61,7 +62,16 @@ const BookSourceRow: React.FC<BookSourceRowProps> = ({
   onAction,
 }) => {
   const _ = useTranslation();
-  const displayName = sourceDisplayName(source);
+  const displayName = source.bookSourceName.trim() || source.sourceId;
+  const groups = visibleSourceGroups(source.bookSourceGroup).filter((g) => g !== displayName);
+  // Badge tokens come from the row itself and, right after a check, from the
+  // check result: dedupe so a refreshed row never shows one twice.
+  const invalidTokens = Array.from(
+    new Set([
+      ...invalidSourceGroups(source.bookSourceGroup),
+      ...(checkResult?.invalidGroups ?? []),
+    ]),
+  );
   return (
     <li className='border-base-200 eink:border-base-content border-b'>
       {hostHeader && (
@@ -79,10 +89,25 @@ const BookSourceRow: React.FC<BookSourceRowProps> = ({
         />
         <button
           type='button'
-          className='min-w-0 flex-1 truncate py-3 text-start text-sm'
+          className='flex min-w-0 flex-1 flex-col items-start py-2 text-start text-sm'
           onClick={() => onAction('open', source)}
         >
-          {displayName}
+          <span className='w-full truncate'>{displayName}</span>
+          {(groups.length > 0 || invalidTokens.length > 0) && (
+            <span className='mt-0.5 flex min-w-0 flex-wrap items-center gap-1'>
+              {groups.length > 0 && (
+                <span className='text-base-content/60 truncate text-xs'>{groups.join(' · ')}</span>
+              )}
+              {invalidTokens.map((token) => (
+                <span
+                  key={token}
+                  className='badge badge-error badge-xs eink:badge-outline shrink-0'
+                >
+                  {invalidGroupLabel(_, token)}
+                </span>
+              ))}
+            </span>
+          )}
         </button>
         <input
           type='checkbox'
@@ -152,27 +177,26 @@ const BookSourceRow: React.FC<BookSourceRowProps> = ({
           </Menu>
         </Dropdown>
       </div>
-      {(checkPending || checkResult) && (
+      {checkResult && (checkResult.ok || invalidTokens.length === 0) && (
         <div className='flex flex-wrap items-center gap-1 ps-11 pe-4 pb-2'>
-          {checkPending ? (
-            <span
-              className='loading loading-spinner loading-xs'
-              role='status'
-              aria-label={_('Checking')}
-            />
-          ) : checkResult?.ok ? (
-            <span className='badge badge-success badge-sm eink:badge-outline'>{_('Success')}</span>
-          ) : checkResult && checkResult.invalidGroups.length > 0 ? (
-            checkResult.invalidGroups.map((name) => (
-              <span key={name} className={clsx('badge badge-error badge-sm', 'eink:badge-outline')}>
-                {invalidGroupLabel(_, name)}
-              </span>
-            ))
-          ) : (
-            <span className='badge badge-error badge-sm eink:badge-outline'>
-              {_('Check failed')}
-            </span>
-          )}
+          <span
+            className={
+              checkResult.ok
+                ? 'badge badge-success badge-sm eink:badge-outline'
+                : 'badge badge-error badge-sm eink:badge-outline'
+            }
+          >
+            {checkResult.ok ? _('Success') : _('Check failed')}
+          </span>
+        </div>
+      )}
+      {checkPending && (
+        <div className='flex flex-wrap items-center gap-1 ps-11 pe-4 pb-2'>
+          <span
+            className='loading loading-spinner loading-xs'
+            role='status'
+            aria-label={_('Checking')}
+          />
         </div>
       )}
     </li>

@@ -48,6 +48,8 @@ const open = async () => {
   } as never);
   vi.mocked(useLibraryStore.getState().getBookByHash).mockReturnValue(book as never);
   const appService = {
+    // The open probes the file before loading it (BookRoom on-demand fetch).
+    isBookAvailable: async () => true,
     loadBookContent: async () => ({ file }),
     resolveNativeBookFilePath: async () => null,
     loadBookConfig: async () => ({ viewSettings: {}, updatedAt: 0 }),
