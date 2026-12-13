@@ -57,6 +57,14 @@ export interface UseUnifiedSearchResult {
   remoteError: unknown;
   unauthenticated: boolean;
   emptyReason: UnifiedSearchEmptyReason;
+  /** 1-based page of the remote results currently loaded (reset to 1 on any new search). */
+  page: number;
+  /** A follow-up page request is in flight. */
+  loadingMore: boolean;
+  /** The source reported another page, or page 1 returned hits. */
+  hasMore: boolean;
+  /** Requests the next page and appends its hits below the loaded ones. */
+  loadMore: () => void;
   stop: () => void;
   retry: () => void;
 }
@@ -69,6 +77,16 @@ export function matchBookshelfBooks(books: Book[], query: string): Book[] {
   return books
     .filter((b) => !b.deletedAt && filter(b))
     .sort((a, b) => (b.updatedAt ?? b.createdAt ?? 0) - (a.updatedAt ?? a.createdAt ?? 0));
+}
+
+/** Keeps one failure per source so later pages do not stack duplicates. */
+function mergeSourceError(
+  list: DiscoverSourceError[],
+  error: DiscoverSourceError,
+): DiscoverSourceError[] {
+  const index = list.findIndex((e) => e.sourceId === error.sourceId);
+  if (index === -1) return [...list, error];
+  return list.map((e, i) => (i === index ? error : e));
 }
 
 export function useUnifiedSearch({
@@ -94,8 +112,14 @@ export function useUnifiedSearch({
   const [remoteError, setRemoteError] = useState<unknown>(null);
   const [remoteUnauthorized, setRemoteUnauthorized] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
+  const [page, setPage] = useState(1);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
+  // Mirrors `rawRemoteWorks` so `done`/`loadMore` can read the accumulated hits without
+  // re-running the search effect.
+  const rawWorksRef = useRef<DiscoverMergedWork[]>([]);
   const lastImmediateNonceRef = useRef(immediateNonce);
   const lastRetryNonceRef = useRef(retryNonce);
   const onProgressRef = useRef(onProgress);
@@ -116,6 +140,11 @@ export function useUnifiedSearch({
 
   const localWorks = useMemo(() => localBooks.map(bookToDiscoverWork), [localBooks]);
 
+  const replaceRawWorks = useCallback((next: DiscoverMergedWork[]) => {
+    rawWorksRef.current = next;
+    setRawRemoteWorks(next);
+  }, []);
+
   const remoteWorks = useMemo(
     () => dedupeRemoteAgainstLocal(localBooks, rawRemoteWorks),
     [localBooks, rawRemoteWorks],
@@ -126,6 +155,7 @@ export function useUnifiedSearch({
     abortRef.current.abort();
     abortRef.current = null;
     setRemoteSearching(false);
+    setLoadingMore(false);
     setStopped(true);
     onProgressRef.current?.(null);
   }, []);
@@ -139,6 +169,7 @@ export function useUnifiedSearch({
     abortRef.current = null;
 
     const reset = (unauthorized: boolean) => {
+      rawWorksRef.current = [];
       setRawRemoteWorks([]);
       setRemoteSearching(false);
       setRemoteCompleted(unauthorized);
@@ -149,6 +180,9 @@ export function useUnifiedSearch({
       setSourceErrors([]);
       setRemoteError(null);
       setRemoteUnauthorized(unauthorized);
+      setPage(1);
+      setLoadingMore(false);
+      setHasMore(false);
       onProgressRef.current?.(null);
     };
 
@@ -194,8 +228,8 @@ export function useUnifiedSearch({
             (evt) => {
               if (controller.signal.aborted) return;
               if (evt.type === 'results') {
-                setRawRemoteWorks((prev) =>
-                  evt.delta ? mergeDiscoverSearchWorks(prev, evt.items) : evt.items,
+                replaceRawWorks(
+                  evt.delta ? mergeDiscoverSearchWorks(rawWorksRef.current, evt.items) : evt.items,
                 );
               } else if (evt.type === 'progress') {
                 // Progress frames after the first usually omit availableTotal; keep the last
@@ -214,7 +248,7 @@ export function useUnifiedSearch({
                   setCapped(true);
                 }
               } else if (evt.type === 'source_error') {
-                setSourceErrors((prev) => [...prev, evt.error]);
+                setSourceErrors((prev) => mergeSourceError(prev, evt.error));
               } else if (evt.type === 'done') {
                 setProgress((prev) => ({
                   searched: evt.searched ?? prev?.searched ?? evt.total,
@@ -225,6 +259,10 @@ export function useUnifiedSearch({
                 if (evt.availableTotal != null && evt.availableTotal > evt.total) {
                   setCapped(true);
                 }
+                // Page 1 is the only page carrying local-library hits; offer "Load more"
+                // unless the server says this was the last page or nothing was found.
+                const count = rawWorksRef.current.length;
+                setHasMore(evt.hasMore === false ? false : (evt.hasMore ?? count > 0));
                 finish();
               }
             },
@@ -248,7 +286,119 @@ export function useUnifiedSearch({
       controller.abort();
       onProgressRef.current?.(null);
     };
-  }, [enabled, trimmedQuery, isAuthenticated, scope, precision, immediateNonce, retryNonce]);
+  }, [
+    enabled,
+    trimmedQuery,
+    isAuthenticated,
+    scope,
+    precision,
+    immediateNonce,
+    retryNonce,
+    replaceRawWorks,
+  ]);
+
+  const loadMore = useCallback(() => {
+    if (!enabled || !trimmedQuery || remoteSearching || loadingMore || !hasMore) return;
+    const nextPage = page + 1;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setLoadingMore(true);
+    setStopped(false);
+    setRemoteError(null);
+    onProgressRef.current?.(0);
+
+    let addedCount = 0;
+    const applyItems = (items: DiscoverMergedWork[]) => {
+      const base = rawWorksRef.current;
+      const before = new Map(base.map((w) => [w.key, w.origins?.length ?? 0]));
+      const merged = mergeDiscoverSearchWorks(base, items);
+      for (const work of merged) {
+        const prevOrigins = before.get(work.key);
+        // A new work key, or a known work that gained a new origin/book source, counts as a
+        // fresh hit; a page made purely of duplicates stops the "Load more" offer.
+        if (prevOrigins === undefined || (work.origins?.length ?? 0) > prevOrigins) {
+          addedCount += 1;
+        }
+      }
+      replaceRawWorks(merged);
+    };
+
+    const finish = () => {
+      if (abortRef.current === controller) abortRef.current = null;
+      setLoadingMore(false);
+      onProgressRef.current?.(null);
+    };
+
+    void (async () => {
+      try {
+        await streamDiscoverSearch(
+          trimmedQuery,
+          {
+            precision,
+            scope: scope || undefined,
+            page: nextPage,
+            signal: controller.signal,
+          },
+          (evt) => {
+            if (controller.signal.aborted) return;
+            if (evt.type === 'results') {
+              applyItems(evt.items);
+            } else if (evt.type === 'progress') {
+              setProgress((prev) => ({
+                searched: evt.searched,
+                total: evt.total,
+                availableTotal: evt.availableTotal ?? prev?.availableTotal,
+              }));
+              if (evt.total > 0) {
+                onProgressRef.current?.(
+                  Math.min(100, Math.round((evt.searched / evt.total) * 100)),
+                );
+              }
+              if (evt.capped || (evt.availableTotal != null && evt.availableTotal > evt.total)) {
+                setCapped(true);
+              }
+            } else if (evt.type === 'source_error') {
+              setSourceErrors((prev) => mergeSourceError(prev, evt.error));
+            } else if (evt.type === 'done') {
+              setProgress((prev) => ({
+                searched: evt.searched ?? prev?.searched ?? evt.total,
+                total: evt.total,
+                availableTotal: evt.availableTotal ?? prev?.availableTotal,
+              }));
+              if (evt.truncated) setTruncated(true);
+              if (evt.availableTotal != null && evt.availableTotal > evt.total) {
+                setCapped(true);
+              }
+              setPage(evt.page && evt.page > 1 ? evt.page : nextPage);
+              setHasMore(evt.hasMore !== false && addedCount > 0);
+              finish();
+            }
+          },
+        );
+      } catch (err) {
+        if (controller.signal.aborted || (err as Error)?.name === 'AbortError') {
+          return;
+        }
+        if (isUnauthorizedSearchError(err)) {
+          setRemoteUnauthorized(true);
+        } else {
+          setRemoteError(err);
+        }
+      }
+      if (!controller.signal.aborted) finish();
+    })();
+  }, [
+    enabled,
+    trimmedQuery,
+    remoteSearching,
+    loadingMore,
+    hasMore,
+    page,
+    precision,
+    scope,
+    replaceRawWorks,
+  ]);
 
   const unauthenticated = !isAuthenticated || remoteUnauthorized;
 
@@ -291,6 +441,10 @@ export function useUnifiedSearch({
     remoteError,
     unauthenticated,
     emptyReason,
+    page,
+    loadingMore,
+    hasMore,
+    loadMore,
     stop,
     retry,
   };

@@ -80,6 +80,10 @@ const SearchResults: React.FC<SearchResultsProps> = ({
     remoteError,
     unauthenticated,
     emptyReason,
+    page,
+    loadingMore,
+    hasMore,
+    loadMore,
     stop,
     retry,
   } = useUnifiedSearch({
@@ -119,6 +123,20 @@ const SearchResults: React.FC<SearchResultsProps> = ({
       : undefined;
   const completedSummary =
     remoteCompleted && !truncated && !stopped && !remoteError && !unauthenticated;
+  const canLoadMore =
+    !remoteSearching &&
+    !loadingMore &&
+    remoteCompleted &&
+    !stopped &&
+    hasMore &&
+    remoteWorks.length > 0;
+  const exhausted =
+    !remoteSearching &&
+    !loadingMore &&
+    remoteCompleted &&
+    page > 1 &&
+    !hasMore &&
+    remoteWorks.length > 0;
   const scopedEmpty =
     remoteCompleted &&
     !stopped &&
@@ -130,7 +148,7 @@ const SearchResults: React.FC<SearchResultsProps> = ({
   return (
     <div className='relative flex h-full min-h-0 flex-col'>
       <div className='h-0.5 shrink-0'>
-        {remoteSearching && (
+        {(remoteSearching || loadingMore) && (
           <progress
             aria-label={_('Search')}
             className='progress progress-primary block h-0.5 w-full rounded-none'
@@ -140,11 +158,11 @@ const SearchResults: React.FC<SearchResultsProps> = ({
         )}
       </div>
 
-      {(remoteSearching || stopped) && (
+      {(remoteSearching || loadingMore || stopped) && (
         <div className='border-base-200 bg-base-100 flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1.5 text-xs'>
           <span className='text-base-content/75 flex min-w-0 items-center gap-2'>
             <span className='truncate'>
-              {remoteSearching
+              {remoteSearching || loadingMore
                 ? _('Searching {{done}}/{{total}}…', {
                     done: progress?.searched ?? 0,
                     total: progress?.total ?? 0,
@@ -160,12 +178,16 @@ const SearchResults: React.FC<SearchResultsProps> = ({
           <button
             type='button'
             className='btn btn-primary btn-xs shrink-0 gap-1'
-            onClick={remoteSearching ? stop : retry}
-            aria-label={remoteSearching ? _('Stop') : _('Start')}
-            title={remoteSearching ? _('Stop') : _('Start')}
+            onClick={remoteSearching || loadingMore ? stop : retry}
+            aria-label={remoteSearching || loadingMore ? _('Stop') : _('Start')}
+            title={remoteSearching || loadingMore ? _('Stop') : _('Start')}
           >
-            {remoteSearching ? <MdStop className='h-4 w-4' /> : <MdPlayArrow className='h-4 w-4' />}
-            {remoteSearching ? _('Stop') : _('Start')}
+            {remoteSearching || loadingMore ? (
+              <MdStop className='h-4 w-4' />
+            ) : (
+              <MdPlayArrow className='h-4 w-4' />
+            )}
+            {remoteSearching || loadingMore ? _('Stop') : _('Start')}
           </button>
         </div>
       )}
@@ -308,6 +330,31 @@ const SearchResults: React.FC<SearchResultsProps> = ({
                   <SearchBookRow key={work.key} book={work} onSelect={handleSelect} />
                 ))}
               </div>
+              {loadingMore && (
+                <div
+                  role='status'
+                  className='flex items-center justify-center gap-2 px-3 py-4 text-xs'
+                >
+                  <span className='loading loading-spinner loading-xs' aria-hidden='true' />
+                  <span className='text-base-content/65'>{_('Loading more…')}</span>
+                </div>
+              )}
+              {canLoadMore && (
+                <div className='px-3 py-3'>
+                  <button
+                    type='button'
+                    className='btn btn-outline btn-sm w-full'
+                    onClick={loadMore}
+                  >
+                    {_('Load more')}
+                  </button>
+                </div>
+              )}
+              {exhausted && !loadingMore && (
+                <div role='status' className='text-base-content/50 px-3 py-3 text-center text-xs'>
+                  {_('No more results')}
+                </div>
+              )}
             </section>
           )}
 
