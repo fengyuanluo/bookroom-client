@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import BookDetailPage from '@/app/book/page';
 import DiscoverPage from '@/app/discover/page';
 import SearchPage from '@/app/search/page';
+import { saveBookHandoff } from '@/components/legado/search/bookHandoff';
 import {
   addSearchHistoryEntry,
   clearSearchHistory,
@@ -430,5 +431,76 @@ describe('Legado Discover / Search / Book pages', () => {
     );
 
     expect(await screen.findByText('远端命中')).toBeTruthy();
+  });
+
+  it('keeps the handoff title/author/kind on /book when the Telegram source returns an empty detail', async () => {
+    saveBookHandoff({
+      key: 'h1',
+      name: '斗罗大陆',
+      author: '唐家三少',
+      kind: '玄幻',
+      intro: '搜索结果简介',
+      tier: 1,
+      inLibrary: false,
+      origins: [
+        { sourceId: 'tg_soshu_shenqi', sourceName: '搜书神器', bookUrl: 'https://t.me/x/1' },
+      ],
+    });
+    routerMocks.searchParams = new URLSearchParams(
+      'source=tg_soshu_shenqi&url=https%3A%2F%2Ft.me%2Fx%2F1&key=h1',
+    );
+    // Cache-miss path: the detail endpoint answers with the Telegram bot intro but no title.
+    mocks.fetchDiscoverBookInfo.mockResolvedValueOnce({
+      sourceId: 'tg_soshu_shenqi',
+      sourceName: '搜书神器',
+      sourceType: 0,
+      bookUrl: 'https://t.me/x/1',
+      name: '',
+      author: '',
+      intro: 'Telegram Bot 电子书文件（搜书神器）',
+      inLibrary: false,
+    });
+
+    render(<BookDetailPage />);
+
+    expect(await screen.findByText('斗罗大陆')).toBeTruthy();
+    expect(screen.getByText('Author: 唐家三少')).toBeTruthy();
+    expect(screen.getByText('玄幻')).toBeTruthy();
+    expect(screen.getByText('Telegram Bot 电子书文件（搜书神器）')).toBeTruthy();
+    expect(screen.getByText('Origin: 搜书神器')).toBeTruthy();
+    // No source id / work key leaks into the rendered page.
+    expect(screen.queryByText(/tg_soshu_shenqi/)).toBeNull();
+    expect(screen.queryByText(/^h1$/)).toBeNull();
+  });
+
+  it('prefers the fetched detail title on /book when the source cache hits', async () => {
+    saveBookHandoff({
+      key: 'h2',
+      name: '斗罗大陆',
+      author: '唐家三少',
+      kind: '玄幻',
+      tier: 1,
+      inLibrary: false,
+      origins: [
+        { sourceId: 'tg_soshu_shenqi', sourceName: '搜书神器', bookUrl: 'https://t.me/x/2' },
+      ],
+    });
+    routerMocks.searchParams = new URLSearchParams(
+      'source=tg_soshu_shenqi&url=https%3A%2F%2Ft.me%2Fx%2F2&key=h2',
+    );
+    mocks.fetchDiscoverBookInfo.mockResolvedValueOnce({
+      sourceId: 'tg_soshu_shenqi',
+      sourceName: '搜书神器',
+      sourceType: 0,
+      bookUrl: 'https://t.me/x/2',
+      name: '斗罗大陆·典藏版',
+      author: '唐家三少',
+      inLibrary: false,
+    });
+
+    render(<BookDetailPage />);
+
+    expect(await screen.findByText('斗罗大陆·典藏版')).toBeTruthy();
+    expect(screen.queryByText('斗罗大陆')).toBeNull();
   });
 });

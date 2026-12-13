@@ -4939,6 +4939,8 @@ export interface operations {
                 precision?: boolean;
                 /** @description Optional sourceId or source group filter. */
                 scope?: string;
+                /** @description 1-based result page forwarded to each upstream book source (defaults to 1). */
+                page?: number;
             };
             header?: never;
             path?: never;
@@ -4946,7 +4948,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description SSE stream emitting incremental per-source results (delta=true when carrying only that source's hits), progress (`{searched,total,availableTotal,capped}`), source_error (`{sourceId,sourceName,code,detail,remediation}` with the classified upstream code), and a final done event (`{total,searched,availableTotal,truncated,capped}`). Every enabled source in scope is searched; `total`/`availableTotal` are the full matching count. */
+            /** @description SSE stream emitting incremental per-source results (delta=true when carrying only that source's hits), progress (`{searched,total,availableTotal,capped}`), source_error (`{sourceId,sourceName,code,detail,remediation}` with the classified upstream code), and a final done event (`{total,searched,availableTotal,truncated,capped,page,hasMore}`; `hasMore` reports whether any upstream source returned hits for this page, and local library hits are emitted only for `page=1`). Every enabled source in scope is searched; `total`/`availableTotal` are the full matching count. */
             200: {
                 headers: {
                     [name: string]: unknown;

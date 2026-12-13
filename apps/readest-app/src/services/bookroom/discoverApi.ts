@@ -239,6 +239,10 @@ export type DiscoverSearchStreamEvent =
       searched?: number;
       availableTotal?: number;
       truncated?: boolean;
+      /** 1-based result page this stream covered (server echoes the requested page). */
+      page?: number;
+      /** Whether any upstream source returned hits for this page. */
+      hasMore?: boolean;
     };
 
 /**
@@ -302,12 +306,13 @@ export function mergeDiscoverSearchWorks(
 
 export async function streamDiscoverSearch(
   query: string,
-  options: { precision?: boolean; scope?: string; signal?: AbortSignal },
+  options: { precision?: boolean; scope?: string; page?: number; signal?: AbortSignal },
   onEvent: (event: DiscoverSearchStreamEvent) => void,
 ): Promise<void> {
   const qs = new URLSearchParams({ q: query });
   if (options.precision) qs.set('precision', '1');
   if (options.scope) qs.set('scope', options.scope);
+  if (options.page && options.page > 1) qs.set('page', String(options.page));
   const res = await authFetch(`/api/v1/discover/search?${qs.toString()}`, {
     method: 'GET',
     headers: { Accept: 'text/event-stream' },
@@ -346,6 +351,8 @@ export async function streamDiscoverSearch(
           availableTotal:
             parsed['availableTotal'] != null ? Number(parsed['availableTotal']) : undefined,
           truncated: Boolean(parsed['truncated']),
+          page: parsed['page'] != null ? Number(parsed['page']) : undefined,
+          hasMore: typeof parsed['hasMore'] === 'boolean' ? parsed['hasMore'] : undefined,
         });
       }
     } catch {
