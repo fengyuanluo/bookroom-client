@@ -655,3 +655,12 @@ msgstr "Pridobivanje statistike branja ni uspelo"
 
 msgid "Reading statistics pulled"
 msgstr "Statistika branja pridobljena"
+
+msgid "Download to"
+msgstr "Prenesi v"
+
+msgid "Download folder"
+msgstr "Mapa za prenose"
+
+msgid "Ask each time"
+msgstr "Vprašaj vsakič"

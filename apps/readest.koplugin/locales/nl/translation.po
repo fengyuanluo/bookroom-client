@@ -655,3 +655,12 @@ msgstr "Leesstatistieken ophalen mislukt"
 
 msgid "Reading statistics pulled"
 msgstr "Leesstatistieken opgehaald"
+
+msgid "Download to"
+msgstr "Downloaden naar"
+
+msgid "Download folder"
+msgstr "Downloadmap"
+
+msgid "Ask each time"
+msgstr "Elke keer vragen"

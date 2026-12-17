@@ -655,3 +655,12 @@ msgstr "Falha ao obter as estatísticas de leitura"
 
 msgid "Reading statistics pulled"
 msgstr "Estatísticas de leitura obtidas"
+
+msgid "Download to"
+msgstr "Transferir para"
+
+msgid "Download folder"
+msgstr "Pasta de download"
+
+msgid "Ask each time"
+msgstr "Perguntar sempre"

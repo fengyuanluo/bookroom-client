@@ -655,3 +655,12 @@ msgstr "Abrufen der Lesestatistik fehlgeschlagen"
 
 msgid "Reading statistics pulled"
 msgstr "Lesestatistik abgerufen"
+
+msgid "Download to"
+msgstr "Herunterladen nach"
+
+msgid "Download folder"
+msgstr "Download-Ordner"
+
+msgid "Ask each time"
+msgstr "Jedes Mal fragen"

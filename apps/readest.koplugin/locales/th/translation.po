@@ -655,3 +655,12 @@ msgstr "ดึงสถิติการอ่านไม่สำเร็จ
 
 msgid "Reading statistics pulled"
 msgstr "ดึงสถิติการอ่านแล้ว"
+
+msgid "Download to"
+msgstr "ดาวน์โหลดไปที่"
+
+msgid "Download folder"
+msgstr "โฟลเดอร์ดาวน์โหลด"
+
+msgid "Ask each time"
+msgstr "ถามทุกครั้ง"

@@ -655,3 +655,12 @@ msgstr "Η λήψη των στατιστικών ανάγνωσης απέτυ�
 
 msgid "Reading statistics pulled"
 msgstr "Τα στατιστικά ανάγνωσης ελήφθησαν"
+
+msgid "Download to"
+msgstr "Λήψη σε"
+
+msgid "Download folder"
+msgstr "Φάκελος λήψης"
+
+msgid "Ask each time"
+msgstr "Ερώτηση κάθε φορά"

@@ -655,3 +655,12 @@ msgstr "読書統計の取得に失敗しました"
 
 msgid "Reading statistics pulled"
 msgstr "読書統計を取得しました"
+
+msgid "Download to"
+msgstr "ダウンロード先"
+
+msgid "Download folder"
+msgstr "ダウンロードフォルダ"
+
+msgid "Ask each time"
+msgstr "毎回確認する"

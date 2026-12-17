@@ -655,3 +655,12 @@ msgstr "Okuma istatistikleri alınamadı"
 
 msgid "Reading statistics pulled"
 msgstr "Okuma istatistikleri alındı"
+
+msgid "Download to"
+msgstr "İndirme konumu"
+
+msgid "Download folder"
+msgstr "İndirme klasörü"
+
+msgid "Ask each time"
+msgstr "Her seferinde sor"

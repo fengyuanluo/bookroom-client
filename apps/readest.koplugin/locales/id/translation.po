@@ -655,3 +655,12 @@ msgstr "Gagal mengambil statistik baca"
 
 msgid "Reading statistics pulled"
 msgstr "Statistik baca diambil"
+
+msgid "Download to"
+msgstr "Unduh ke"
+
+msgid "Download folder"
+msgstr "Folder unduhan"
+
+msgid "Ask each time"
+msgstr "Tanya setiap kali"

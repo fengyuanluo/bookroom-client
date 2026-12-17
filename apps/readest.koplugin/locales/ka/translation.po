@@ -655,3 +655,12 @@ msgstr "კითხვის სტატისტიკის ჩამოტ�
 
 msgid "Reading statistics pulled"
 msgstr "კითხვის სტატისტიკა ჩამოიტვირთა"
+
+msgid "Download to"
+msgstr "ჩამოტვირთვის ადგილი"
+
+msgid "Download folder"
+msgstr "ჩამოტვირთვის საქაღალდე"
+
+msgid "Ask each time"
+msgstr "ყოველ ჯერზე კითხვა"

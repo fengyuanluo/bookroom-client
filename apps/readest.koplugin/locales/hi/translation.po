@@ -655,3 +655,12 @@ msgstr "पठन आँकड़े प्राप्त करने मे�
 
 msgid "Reading statistics pulled"
 msgstr "पठन आँकड़े प्राप्त हुए"
+
+msgid "Download to"
+msgstr "यहाँ डाउनलोड करें"
+
+msgid "Download folder"
+msgstr "डाउनलोड फ़ोल्डर"
+
+msgid "Ask each time"
+msgstr "हर बार पूछें"
