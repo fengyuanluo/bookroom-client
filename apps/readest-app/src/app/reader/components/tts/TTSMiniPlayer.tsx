@@ -8,6 +8,7 @@ import {
   MdKeyboardArrowUp,
   MdKeyboardDoubleArrowLeft,
   MdKeyboardDoubleArrowRight,
+  MdMenuBook,
   MdOutlinePause,
   MdPauseCircleFilled,
   MdPlayArrow,
@@ -331,7 +332,11 @@ const TTSMiniPlayer = ({
                   className='h-10 w-10 shrink-0 rounded-lg object-cover'
                   onError={() => setCoverFailed(true)}
                 />
-              ) : null}
+              ) : (
+                <div className='eink-bordered bg-base-200 text-base-content/40 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg'>
+                  <MdMenuBook size={iconSize20} />
+                </div>
+              )}
               <div className='flex min-w-0 flex-col'>
                 <span className='truncate text-sm'>{book?.title ?? ''}</span>
                 {(sectionLabel || timeLabel) && (

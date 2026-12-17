@@ -9,6 +9,7 @@ import {
   MdKeyboardArrowRight,
   MdKeyboardDoubleArrowLeft,
   MdKeyboardDoubleArrowRight,
+  MdMenuBook,
   MdOutlinePause,
   MdPlayArrow,
   MdOutlineFileDownload,
@@ -563,7 +564,7 @@ const TTSPlayerSheet = ({
               showLyrics ? 'flex-row items-center gap-3' : 'flex-col items-center gap-4',
             )}
           >
-            {coverImage && (
+            {coverImage ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={coverImage}
@@ -574,6 +575,16 @@ const TTSPlayerSheet = ({
                 )}
                 onError={() => setCoverFailed(true)}
               />
+            ) : (
+              /* A book with no cover (an imported TXT) keeps the cover's place. */
+              <div
+                className={clsx(
+                  'eink-bordered bg-base-200 text-base-content/40 flex aspect-[2/3] shrink-0 items-center justify-center rounded-xl',
+                  showLyrics ? 'h-12' : 'h-32',
+                )}
+              >
+                <MdMenuBook size={showLyrics ? iconSize18 : iconSize32} />
+              </div>
             )}
             <div
               className={clsx(
