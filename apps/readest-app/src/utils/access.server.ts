@@ -17,22 +17,30 @@ export interface VerifyTokenOptions {
 }
 
 const TOKEN_CACHE_TTL_MS = 10_000;
+const NEGATIVE_CACHE_TTL_MS = 2_000;
+const VERIFY_TIMEOUT_MS = 3_000;
 const MAX_CACHE_ENTRIES = 4096;
 
 interface CacheEntry {
-  user: BookRoomVerifiedUser;
+  user: BookRoomVerifiedUser | null;
   expiresAt: number;
 }
 
 const tokenCache = new Map<string, CacheEntry>();
+const inFlightVerifications = new Map<string, Promise<BookRoomVerifiedUser | null>>();
 
 export function clearTokenVerificationCache(): void {
   tokenCache.clear();
+  inFlightVerifications.clear();
 }
 
 function resolveServerUrl(explicit?: string): string {
   const raw = (explicit ?? process.env['BOOKROOM_SERVER_URL'] ?? 'http://127.0.0.1:8080').trim();
   return raw.replace(/\/+$/, '');
+}
+
+function makeTokenCacheKey(baseUrl: string, token: string): string {
+  return `${baseUrl}\0${token}`;
 }
 
 function pruneCacheIfNeeded(nowMs: number): void {
@@ -51,8 +59,8 @@ function pruneCacheIfNeeded(nowMs: number): void {
 
 /**
  * Verifies a BookRoom access JWT against `${BOOKROOM_SERVER_URL}/api/v1/me`
- * with a 10-second positive in-memory cache. Revoked/logged-out tokens expire
- * from this cache within at most 10 seconds.
+ * with a 10-second positive in-memory cache (scoped by serverUrl), 2-second
+ * negative cache on 401/403, 3-second request timeout, and in-flight deduplication.
  */
 export async function verifyBookRoomToken(
   token: string | null | undefined,
@@ -61,46 +69,71 @@ export async function verifyBookRoomToken(
   const trimmed = token?.trim() ?? '';
   if (!trimmed) return null;
 
+  const baseUrl = resolveServerUrl(options.serverUrl);
+  const cacheKey = makeTokenCacheKey(baseUrl, trimmed);
   const now = options.now ?? Date.now;
   const nowMs = now();
-  const cached = tokenCache.get(trimmed);
+  const cached = tokenCache.get(cacheKey);
   if (cached) {
     if (cached.expiresAt > nowMs) {
       return cached.user;
     }
-    tokenCache.delete(trimmed);
+    tokenCache.delete(cacheKey);
+  }
+
+  const existing = inFlightVerifications.get(cacheKey);
+  if (existing) {
+    return existing;
   }
 
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
-  const baseUrl = resolveServerUrl(options.serverUrl);
-  try {
-    const res = await fetchImpl(`${baseUrl}/api/v1/me`, {
-      method: 'GET',
-      headers: {
-        Authorization: `Bearer ${trimmed}`,
-        Accept: 'application/json',
-      },
-      cache: 'no-store',
-    });
-    if (!res.ok) {
+  let promise!: Promise<BookRoomVerifiedUser | null>;
+  promise = (async (): Promise<BookRoomVerifiedUser | null> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), VERIFY_TIMEOUT_MS);
+    try {
+      const res = await fetchImpl(`${baseUrl}/api/v1/me`, {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${trimmed}`,
+          Accept: 'application/json',
+        },
+        cache: 'no-store',
+        signal: controller.signal,
+      });
+      const currentMs = now();
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 403) {
+          pruneCacheIfNeeded(currentMs);
+          tokenCache.set(cacheKey, { user: null, expiresAt: currentMs + NEGATIVE_CACHE_TTL_MS });
+        }
+        return null;
+      }
+      const payload = (await res.json()) as Partial<BookRoomVerifiedUser> | null;
+      if (!payload || typeof payload.id !== 'string' || !payload.id) {
+        return null;
+      }
+      const user: BookRoomVerifiedUser = {
+        id: payload.id,
+        username: typeof payload.username === 'string' ? payload.username : undefined,
+        email: typeof payload.email === 'string' ? payload.email : undefined,
+        isAdmin: Boolean(payload.isAdmin),
+      };
+      pruneCacheIfNeeded(currentMs);
+      tokenCache.set(cacheKey, { user, expiresAt: currentMs + TOKEN_CACHE_TTL_MS });
+      return user;
+    } catch {
       return null;
+    } finally {
+      clearTimeout(timer);
+      if (inFlightVerifications.get(cacheKey) === promise) {
+        inFlightVerifications.delete(cacheKey);
+      }
     }
-    const payload = (await res.json()) as Partial<BookRoomVerifiedUser> | null;
-    if (!payload || typeof payload.id !== 'string' || !payload.id) {
-      return null;
-    }
-    const user: BookRoomVerifiedUser = {
-      id: payload.id,
-      username: typeof payload.username === 'string' ? payload.username : undefined,
-      email: typeof payload.email === 'string' ? payload.email : undefined,
-      isAdmin: Boolean(payload.isAdmin),
-    };
-    pruneCacheIfNeeded(nowMs);
-    tokenCache.set(trimmed, { user, expiresAt: nowMs + TOKEN_CACHE_TTL_MS });
-    return user;
-  } catch {
-    return null;
-  }
+  })();
+
+  inFlightVerifications.set(cacheKey, promise);
+  return promise;
 }
 
 /**

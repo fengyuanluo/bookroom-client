@@ -282,27 +282,69 @@ export const useReaderStore = create<ReaderStore>((set, get) => ({
           bookDoc = doc.book;
           file = null;
         } else {
-          // resolveNativeBookFilePath only reads `book` (it feeds the Rust
-          // EPUB prefetch), so it can race the content load instead of
-          // queueing behind it.
-          const [content, nativeFilePath] = await Promise.all([
-            appService.loadBookContent(book) as Promise<BookContent>,
-            appService.resolveNativeBookFilePath(book).catch((err: unknown) => {
-              console.warn('resolveNativeBookFilePath failed', err);
-              return null;
-            }),
-          ]);
-          file = content.file;
-          const config = await configPromise;
-          const doc = await new DocumentLoader(file, {
-            bookHash: book.hash,
-            nativeFilePath: nativeFilePath ?? undefined,
-            widePages: makeWidePages(config),
-          }).open();
-          bookDoc = doc.book;
-          docFormat = doc.format;
-          if (doc.format === 'CBZ') config.widePages = getWidePages(bookDoc.sections);
+          // For TXT books, check persistent converted-EPUB cache BEFORE loading the raw TXT into memory.
+          let openedFromTxtCache = false;
+          if (book.format === 'TXT' && !reload) {
+            try {
+              const [
+                { TXT_CONVERTER_VERSION },
+                { deleteCachedConvertedTxtEpub, getCachedConvertedTxtEpub },
+              ] = await Promise.all([import('@/utils/txt'), import('@/utils/txtEpubCache')]);
+              const sourceSize = await appService.getBookFileSize(book).catch(() => null);
+              const cachedTxt = await getCachedConvertedTxtEpub(
+                book.hash,
+                TXT_CONVERTER_VERSION,
+                undefined,
+                sourceSize ?? undefined,
+              );
+              if (cachedTxt) {
+                try {
+                  const cachedLoader = new DocumentLoader(cachedTxt.file, {
+                    nativeFilePath: cachedTxt.nativeFilePath,
+                  });
+                  const cachedDoc = await cachedLoader.open();
+                  file = cachedTxt.file;
+                  bookDoc = cachedDoc.book;
+                  docFormat = 'TXT';
+                  openedFromTxtCache = true;
+                } catch {
+                  await deleteCachedConvertedTxtEpub(
+                    book.hash,
+                    TXT_CONVERTER_VERSION,
+                    undefined,
+                    sourceSize ?? undefined,
+                  );
+                }
+              }
+            } catch {}
+          }
+
+          if (!openedFromTxtCache) {
+            // resolveNativeBookFilePath only reads `book` (it feeds the Rust
+            // EPUB prefetch), so it can race the content load instead of
+            // queueing behind it.
+            const [content, nativeFilePath] = await Promise.all([
+              appService.loadBookContent(book) as Promise<BookContent>,
+              appService.resolveNativeBookFilePath(book).catch((err: unknown) => {
+                console.warn('resolveNativeBookFilePath failed', err);
+                return null;
+              }),
+            ]);
+            file = content.file;
+            const config = await configPromise;
+            const doc = await new DocumentLoader(file, {
+              bookHash: book.hash,
+              nativeFilePath: nativeFilePath ?? undefined,
+              widePages: makeWidePages(config),
+            }).open();
+            bookDoc = doc.book;
+            docFormat = doc.format;
+            if (doc.format === 'CBZ') config.widePages = getWidePages(bookDoc.sections);
+          }
         }
+      }
+      if (!bookDoc) {
+        throw new Error('Book document failed to load');
       }
       const config = await configPromise;
       // Import annotations from third-party readers on first open. The

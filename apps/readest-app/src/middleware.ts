@@ -37,6 +37,12 @@ export async function middleware(request: NextRequest) {
     const isAllowedOrigin = allowedOrigins.includes(origin) || origin === request.nextUrl.origin;
 
     if (request.method === 'OPTIONS') {
+      if (origin && !isAllowedOrigin) {
+        return new NextResponse(null, {
+          status: 403,
+          headers: { Vary: 'Origin, Access-Control-Request-Headers' },
+        });
+      }
       // Echo the requested headers rather than answering `*`: the Fetch spec
       // excludes `Authorization` from wildcard matching in the browser's
       // preflight cache, so a wildcard answer forces a fresh OPTIONS round
@@ -73,6 +79,13 @@ export async function middleware(request: NextRequest) {
     }
 
     const response = NextResponse.next();
+
+    const existingVary = response.headers.get('Vary');
+    if (!existingVary) {
+      response.headers.set('Vary', 'Origin');
+    } else if (!existingVary.split(',').some((v) => v.trim().toLowerCase() === 'origin')) {
+      response.headers.set('Vary', `${existingVary}, Origin`);
+    }
 
     if (isAllowedOrigin) {
       response.headers.set('Access-Control-Allow-Origin', origin);

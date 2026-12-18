@@ -15,6 +15,7 @@ import MenuItem from '@/components/MenuItem';
 import LegadoToolbar from '@/components/legado/LegadoToolbar';
 import ImportPreviewDialog from '@/components/legado/ImportPreviewDialog';
 import SourceLoginDialog from '@/components/legado/SourceLoginDialog';
+import { invalidateCatalogSourcesCache } from '@/components/legado/search/useCatalogSources';
 import BookSourceRow, {
   type BookSourceCheckBadge,
   type BookSourceRowAction,
@@ -43,6 +44,7 @@ import {
   type LegadoGroupCount,
   type LegadoSourceBatchAction,
   type LegadoSourceListFilter,
+  type LegadoSourcePatch,
   type LegadoSourceSort,
   type LegadoSourceSummary,
 } from '@/services/bookroom/discoverApi';
@@ -172,7 +174,11 @@ export default function SourcesPage() {
   const dirtyRef = useRef(false);
   const itemsRef = useRef<LegadoSourceSummary[]>([]);
   const queryRef = useRef(query);
+  const querySeqRef = useRef(0);
+  const selectionSeqRef = useRef(0);
+  const patchQueuesRef = useRef<Map<string, Promise<void>>>(new Map());
   const checkAbortRef = useRef<AbortController | null>(null);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const tRef = useRef(_);
   tRef.current = _;
@@ -191,6 +197,7 @@ export default function SourcesPage() {
       const reqId = ++reqRef.current;
       const q = queryRef.current;
       setLoadingMore(mode === 'more');
+      setLoadMoreError(null);
       if (mode === 'reset') setLoading(true);
       const fresh = mode === 'reset' || mode === 'window' || dirtyRef.current;
       const loaded = offsetRef.current;
@@ -206,8 +213,10 @@ export default function SourcesPage() {
         let latestTotal: number | null = null;
         const singlePage = mode === 'reset' || (mode === 'more' && !fresh);
         while (cursor < target && (latestTotal === null || cursor < latestTotal)) {
+          const remainingWindow = Math.max(PAGE_SIZE, target - cursor);
+          const batchLimit = fresh ? Math.min(200, remainingWindow) : PAGE_SIZE;
           const res = await listLegadoSourcesSummary({
-            limit: PAGE_SIZE,
+            limit: batchLimit,
             offset: cursor,
             q: q.q.trim() || undefined,
             filter: q.filter ?? undefined,
@@ -221,7 +230,7 @@ export default function SourcesPage() {
           if (res.items.length === 0) break;
           fetched.push(...res.items);
           cursor += res.items.length;
-          if (singlePage || res.items.length < PAGE_SIZE) break;
+          if (singlePage || res.items.length < batchLimit) break;
         }
         const next = dedupeById(fresh ? fetched : [...itemsRef.current, ...fetched]);
         const nextTotal = latestTotal ?? next.length;
@@ -235,12 +244,15 @@ export default function SourcesPage() {
         return next;
       } catch (err) {
         if (reqId === reqRef.current) {
+          const msg = friendlyErrorMessage(tRef.current, err);
           if (err instanceof DiscoverApiError && err.status === 403) {
             setForbidden(true);
           } else if (itemsRef.current.length === 0) {
-            setError(friendlyErrorMessage(tRef.current, err));
+            setError(msg);
+          } else if (mode === 'more') {
+            setLoadMoreError(msg);
           } else {
-            toast(friendlyErrorMessage(tRef.current, err), 'error');
+            toast(msg, 'error');
           }
         }
         return null;
@@ -270,6 +282,8 @@ export default function SourcesPage() {
   }, []);
 
   useEffect(() => {
+    querySeqRef.current += 1;
+    selectionSeqRef.current += 1;
     queryRef.current = query;
     setSelected(new Set());
     void load('reset');
@@ -294,13 +308,21 @@ export default function SourcesPage() {
 
   useEffect(() => {
     const el = sentinelRef.current;
-    if (!el || !hasMore || loadingMore || typeof IntersectionObserver === 'undefined') return;
+    if (
+      !el ||
+      !hasMore ||
+      loadingMore ||
+      loadMoreError ||
+      typeof IntersectionObserver === 'undefined'
+    ) {
+      return;
+    }
     const observer = new IntersectionObserver((entries) => {
       if (entries.some((e) => e.isIntersecting)) loadMore();
     });
     observer.observe(el);
     return () => observer.disconnect();
-  }, [hasMore, loadingMore, loadMore]);
+  }, [hasMore, loadingMore, loadMoreError, loadMore]);
 
   // ───────────── toolbar menu ─────────────
 
@@ -415,18 +437,41 @@ export default function SourcesPage() {
     });
   }, []);
 
-  const handleToggleEnabled = useCallback(
-    async (source: LegadoSourceSummary, enabled: boolean) => {
-      dirtyRef.current = true;
-      updateItem(source.sourceId, { enabled });
-      try {
-        await patchLegadoSource(source.sourceId, { enabled });
-      } catch (err) {
-        updateItem(source.sourceId, { enabled: !enabled });
-        toast(friendlyErrorMessage(tRef.current, err), 'error');
-      }
+  const enqueueSourcePatch = useCallback(
+    (sourceId: string, patch: LegadoSourcePatch, rollback: LegadoSourcePatch) => {
+      const prevChain = patchQueuesRef.current.get(sourceId) ?? Promise.resolve();
+      const nextChain = prevChain
+        .catch(() => {})
+        .then(async () => {
+          try {
+            const updated = await patchLegadoSource(sourceId, patch);
+            updateItem(sourceId, {
+              enabled: updated.enabled,
+              enabledExplore: updated.enabledExplore,
+            });
+          } catch (err) {
+            updateItem(sourceId, rollback);
+            toast(friendlyErrorMessage(tRef.current, err), 'error');
+          }
+        })
+        .finally(() => {
+          if (patchQueuesRef.current.get(sourceId) === nextChain) {
+            patchQueuesRef.current.delete(sourceId);
+          }
+        });
+      patchQueuesRef.current.set(sourceId, nextChain);
+      return nextChain;
     },
     [updateItem, toast],
+  );
+
+  const handleToggleEnabled = useCallback(
+    (source: LegadoSourceSummary, enabled: boolean) => {
+      dirtyRef.current = true;
+      updateItem(source.sourceId, { enabled });
+      void enqueueSourcePatch(source.sourceId, { enabled }, { enabled: !enabled });
+    },
+    [updateItem, enqueueSourcePatch],
   );
 
   const runBatch = useCallback(
@@ -435,10 +480,28 @@ export default function SourcesPage() {
       setBusy(true);
       try {
         await batchLegadoSources(ids, action, group);
+        const refreshed = await load('window');
+        const membershipChanged =
+          action === 'delete' ||
+          action === 'enable' ||
+          action === 'disable' ||
+          action === 'enableExplore' ||
+          action === 'disableExplore' ||
+          action === 'addGroup' ||
+          action === 'removeGroup' ||
+          action === 'clearInvalidGroups';
         if (action === 'delete') {
-          setSelected((prev) => new Set([...prev].filter((id) => !ids.includes(id))));
+          const deletedSet = new Set(ids);
+          setSelected((prev) => new Set([...prev].filter((id) => !deletedSet.has(id))));
+        } else if (membershipChanged) {
+          const activeFilter = queryRef.current.filter || queryRef.current.group;
+          if (activeFilter && refreshed) {
+            const visibleIds = new Set(refreshed.map((s) => s.sourceId));
+            setSelected((prev) => new Set([...prev].filter((id) => visibleIds.has(id))));
+          } else {
+            setSelected(new Set());
+          }
         }
-        await load('window');
         if (
           action === 'addGroup' ||
           action === 'removeGroup' ||
@@ -509,15 +572,16 @@ export default function SourcesPage() {
           const enabledExplore = !source.enabledExplore;
           dirtyRef.current = true;
           updateItem(source.sourceId, { enabledExplore });
-          patchLegadoSource(source.sourceId, { enabledExplore }).catch((err: unknown) => {
-            updateItem(source.sourceId, { enabledExplore: !enabledExplore });
-            toast(friendlyErrorMessage(tRef.current, err), 'error');
-          });
+          void enqueueSourcePatch(
+            source.sourceId,
+            { enabledExplore },
+            { enabledExplore: !enabledExplore },
+          );
           break;
         }
       }
     },
-    [router, runBatch, descending, deleteOne, updateItem, toast],
+    [router, runBatch, descending, deleteOne, updateItem, enqueueSourcePatch],
   );
 
   // ───────────── selection ─────────────
@@ -539,33 +603,45 @@ export default function SourcesPage() {
 
   const handleSelectAll = useCallback(
     async (selectAll: boolean) => {
+      selectionSeqRef.current += 1;
       if (!selectAll) {
         setSelected(new Set());
         return;
       }
+      const qSeq = querySeqRef.current;
+      const selSeq = selectionSeqRef.current;
       try {
         const res = await listLegadoSourceIds(toSourceListQuery(queryRef.current));
+        if (qSeq !== querySeqRef.current || selSeq !== selectionSeqRef.current) return;
         setSelected(new Set(res.ids));
       } catch (err) {
-        toast(friendlyErrorMessage(tRef.current, err), 'error');
+        if (qSeq === querySeqRef.current && selSeq === selectionSeqRef.current) {
+          toast(friendlyErrorMessage(tRef.current, err), 'error');
+        }
       }
     },
     [toast],
   );
 
   const handleInvert = useCallback(async () => {
+    const qSeq = querySeqRef.current;
+    const selSeq = ++selectionSeqRef.current;
     try {
       const res = await listLegadoSourceIds(toSourceListQuery(queryRef.current));
+      if (qSeq !== querySeqRef.current || selSeq !== selectionSeqRef.current) return;
       setSelected((prev) => new Set(res.ids.filter((id) => !prev.has(id))));
     } catch (err) {
-      toast(friendlyErrorMessage(tRef.current, err), 'error');
+      if (qSeq === querySeqRef.current && selSeq === selectionSeqRef.current) {
+        toast(friendlyErrorMessage(tRef.current, err), 'error');
+      }
     }
   }, [toast]);
 
   const handleDeleteSelected = useCallback(() => {
     const ids = selectedIds;
+    if (ids.length === 0) return;
     setConfirm({
-      message: tRef.current('Delete this item?'),
+      message: tRef.current('Delete {{count}} selected sources?', { count: ids.length }),
       onConfirm: () => void runBatch(ids, 'delete'),
     });
   }, [selectedIds, runBatch]);
@@ -607,7 +683,7 @@ export default function SourcesPage() {
           void exportSelected(selectedIds);
           break;
         case 'check':
-          setCheckConfigOpen(true);
+          if (!checkAbortRef.current) setCheckConfigOpen(true);
           break;
         case 'clearInvalidGroups':
           void runBatch(selectedIds, 'clearInvalidGroups');
@@ -633,6 +709,7 @@ export default function SourcesPage() {
 
   const handleStartCheck = useCallback(
     async (config: CheckSourceConfig) => {
+      if (checkAbortRef.current) return;
       setCheckConfigOpen(false);
       const ids = selectedIds;
       if (ids.length === 0) return;
@@ -705,12 +782,15 @@ export default function SourcesPage() {
   const groupNames = useMemo(() => groups.map((g) => g.name), [groups]);
 
   const handleGroupChanged = useCallback(() => {
+    invalidateCatalogSourcesCache();
     void load('window');
     void refreshGroups();
   }, [load, refreshGroups]);
 
   const handleImported = useCallback(
     (imported: number) => {
+      invalidateCatalogSourcesCache();
+      setSelected(new Set());
       toast(tRef.current('Imported {{count}} sources', { count: imported }));
       void load('reset');
       void refreshGroups();
@@ -811,6 +891,13 @@ export default function SourcesPage() {
                 role='status'
                 aria-label={_('Loading…')}
               />
+            ) : loadMoreError ? (
+              <div className='flex items-center gap-2 text-xs'>
+                <span className='text-error'>{loadMoreError}</span>
+                <button type='button' className='btn btn-ghost btn-xs' onClick={loadMore}>
+                  {_('Retry')}
+                </button>
+              </div>
             ) : hasMore && items.length > 0 ? (
               <button type='button' className='btn btn-ghost btn-sm' onClick={loadMore}>
                 {_('Load more')}
@@ -917,6 +1004,7 @@ export default function SourcesPage() {
       )}
 
       <SourceLoginDialog
+        key={loginSource?.sourceId ?? 'none'}
         sourceId={loginSource?.sourceId ?? null}
         sourceName={loginSource?.bookSourceName ?? ''}
         onClose={() => setLoginSource(null)}

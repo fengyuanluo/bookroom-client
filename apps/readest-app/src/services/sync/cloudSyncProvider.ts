@@ -117,27 +117,48 @@ export const resolveCloudSyncGate = (
   backends: getActiveFileSyncBackends(settings),
 });
 
+const FILE_BACKEND_SET = new Set<string>(['webdav', 'gdrive', 's3', 'onedrive', 'icloud']);
+
 /**
  * The providers that may carry this book's row, file, progress and notes: only
  * the remote it belongs to, and only while that remote is enabled here.
  */
 export const resolveBookSyncGate = (
   settings: SystemSettings | null | undefined,
-  _book?: Pick<Book, 'remote'>,
-): CloudSyncGate => resolveCloudSyncGate(settings);
+  book?: Pick<Book, 'remote'>,
+): CloudSyncGate => {
+  const gate = resolveCloudSyncGate(settings);
+  if (!book) return gate;
+  const remote = book.remote;
+  if (remote === 'bookroom') {
+    return { readest: gate.readest, backends: [] };
+  }
+  if (remote === 'local') {
+    return { readest: false, backends: [] };
+  }
+  if (remote && FILE_BACKEND_SET.has(remote)) {
+    return {
+      readest: false,
+      backends: gate.backends.includes(remote as FileSyncBackendKind)
+        ? [remote as FileSyncBackendKind]
+        : [],
+    };
+  }
+  return gate;
+};
 
 /** Whether BookRoom storage and rows carry this book. */
 export const syncsBookToBookRoom = (
   settings: SystemSettings | null | undefined,
-  _book?: Pick<Book, 'remote'>,
-): boolean => isReadestCloudEnabled(settings);
+  book?: Pick<Book, 'remote'>,
+): boolean => resolveBookSyncGate(settings, book).readest;
 
 /** Whether any configured sync target can hold this book's file right now. */
 export const hasBookSyncTarget = (
   settings: SystemSettings | null | undefined,
-  _book?: Pick<Book, 'remote'>,
+  book?: Pick<Book, 'remote'>,
 ): boolean => {
-  const gate = resolveCloudSyncGate(settings);
+  const gate = resolveBookSyncGate(settings, book);
   return gate.readest || gate.backends.length > 0;
 };
 

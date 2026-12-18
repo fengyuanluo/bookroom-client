@@ -374,19 +374,39 @@ export function FeedView({
     return null;
   }, [loadingMore, loadMoreError, canLoadMore, onLoadMore, _]);
 
-  const [selection, setSelection] = useState<{ feed: OPDSFeed; books: Set<OPDSPublication> }>();
-  const [showBatchFor, setShowBatchFor] = useState<OPDSFeed>();
-  const selected = selection?.feed === feed ? selection.books : undefined;
-  const downloadable = useMemo(() => {
-    if (!onDownloadBatch) return new Set<OPDSPublication>();
-    const publications = [
+  const selectionScope = scrollKey ?? baseURL;
+  const getPubKey = (pub: OPDSPublication) =>
+    pub.metadata?.identifier ||
+    getBatchDownloadLinks(pub)[0]?.href ||
+    `${pub.metadata?.title ?? ''}:${pub.links?.[0]?.href ?? ''}`;
+
+  const [selection, setSelection] = useState<{ scope: string; keys: Set<string> }>();
+  const [showBatchFor, setShowBatchFor] = useState<string>();
+  const allPublications = useMemo(
+    () => [
       ...(feed.publications ?? []),
       ...(feed.groups ?? []).flatMap((group) => group.publications ?? []),
-    ];
+    ],
+    [feed],
+  );
+  const selected = useMemo(() => {
+    if (!selection || selection.scope !== selectionScope) {
+      return undefined;
+    }
+    const matching = new Set<OPDSPublication>();
+    for (const pub of allPublications) {
+      if (selection.keys.has(getPubKey(pub))) {
+        matching.add(pub);
+      }
+    }
+    return matching;
+  }, [selection, selectionScope, allPublications]);
+  const downloadable = useMemo(() => {
+    if (!onDownloadBatch) return new Set<OPDSPublication>();
     return new Set(
-      publications.filter((publication) => getBatchDownloadLinks(publication).length > 0),
+      allPublications.filter((publication) => getBatchDownloadLinks(publication).length > 0),
     );
-  }, [feed, !!onDownloadBatch]);
+  }, [allPublications, !!onDownloadBatch]);
 
   const hasFacets = feed.facets && feed.facets.length > 0;
 
@@ -419,11 +439,12 @@ export function FeedView({
     (publication: OPDSPublication, groupIndex: number, itemIndex: number, list = false) => {
       const canDownload = downloadable.has(publication);
       const updateSelection = (toggle: boolean) => {
+        const pubKey = getPubKey(publication);
         setSelection((previous) => {
-          const books = new Set(previous?.feed === feed ? previous.books : []);
-          if (toggle && books.has(publication)) books.delete(publication);
-          else books.add(publication);
-          return { feed, books };
+          const keys = new Set(previous?.scope === selectionScope ? previous.keys : []);
+          if (toggle && keys.has(pubKey)) keys.delete(pubKey);
+          else keys.add(pubKey);
+          return { scope: selectionScope, keys };
         });
       };
       return (
@@ -519,7 +540,7 @@ export function FeedView({
               <button
                 type='button'
                 className='btn btn-sm btn-contrast'
-                onClick={() => setShowBatchFor(feed)}
+                onClick={() => setShowBatchFor(selectionScope)}
                 disabled={selected.size === 0}
               >
                 {_('Download Selected')}
@@ -532,14 +553,14 @@ export function FeedView({
             <button
               type='button'
               className='btn btn-sm btn-ghost'
-              onClick={() => setSelection({ feed, books: new Set() })}
+              onClick={() => setSelection({ scope: selectionScope, keys: new Set() })}
             >
               {_('Select Books')}
             </button>
           )}
         </div>
       )}
-      {!!selected?.size && showBatchFor === feed && onDownloadBatch && (
+      {!!selected?.size && showBatchFor === selectionScope && onDownloadBatch && (
         <BatchDownloadDialog
           publications={[...selected]}
           onDownload={onDownloadBatch}

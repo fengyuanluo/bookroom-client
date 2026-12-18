@@ -76,6 +76,7 @@ const SearchResults: React.FC<SearchResultsProps> = ({
     stopped,
     progress,
     truncated,
+    capped,
     sourceErrors,
     remoteError,
     unauthenticated,
@@ -126,10 +127,10 @@ const SearchResults: React.FC<SearchResultsProps> = ({
   const canLoadMore =
     !remoteSearching &&
     !loadingMore &&
-    remoteCompleted &&
-    !stopped &&
+    !remoteError &&
     hasMore &&
-    remoteWorks.length > 0;
+    remoteWorks.length > 0 &&
+    (remoteCompleted || stopped);
   const exhausted =
     !remoteSearching &&
     !loadingMore &&
@@ -261,6 +262,25 @@ const SearchResults: React.FC<SearchResultsProps> = ({
                   ))}
                 </ul>
               )}
+            </div>
+          )}
+
+          {capped && !remoteSearching && (
+            <div
+              role='status'
+              className='bg-base-200/70 text-base-content/75 mx-3 flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs'
+            >
+              <span>
+                {progress?.availableTotal != null
+                  ? _(
+                      'Searched {{count}} of {{total}} enabled sources; choose a source or group to narrow further.',
+                      {
+                        count: progress.total,
+                        total: progress.availableTotal,
+                      },
+                    )
+                  : _('Source search limit reached; choose a source or group to narrow further.')}
+              </span>
             </div>
           )}
 

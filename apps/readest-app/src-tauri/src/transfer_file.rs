@@ -412,11 +412,77 @@ pub(crate) const READ_TIMEOUT: Duration = Duration::from_secs(30);
 #[cfg(test)]
 pub(crate) const READ_TIMEOUT: Duration = Duration::from_secs(2);
 
-fn download_client() -> reqwest::ClientBuilder {
-    reqwest::ClientBuilder::new()
+fn build_download_client(relaxed: bool) -> Result<reqwest::Client> {
+    Ok(reqwest::ClientBuilder::new()
         .connect_timeout(CONNECT_TIMEOUT)
         .read_timeout(READ_TIMEOUT)
         .redirect(reqwest::redirect::Policy::none())
+        .danger_accept_invalid_certs(relaxed)
+        .danger_accept_invalid_hostnames(relaxed)
+        .build()?)
+}
+
+fn shared_download_client(relaxed: bool) -> Result<&'static reqwest::Client> {
+    static VERIFIED_CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    static RELAXED_CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    let slot = if relaxed {
+        &RELAXED_CLIENT
+    } else {
+        &VERIFIED_CLIENT
+    };
+    if let Some(client) = slot.get() {
+        return Ok(client);
+    }
+    let client = build_download_client(relaxed)?;
+    let _ = slot.set(client);
+    Ok(slot.get().expect("client initialized"))
+}
+
+#[cfg(not(test))]
+const PART_SIZE: u64 = 4 * 1024 * 1024;
+#[cfg(test)]
+const PART_SIZE: u64 = 1024 * 1024;
+
+const MULTIPART_CONCURRENCY: usize = 4;
+const PART_MAX_ATTEMPTS: usize = 3;
+
+async fn stream_response_to_file(
+    response: reqwest::Response,
+    file: File,
+    on_progress: Channel<ProgressPayload>,
+) -> Result<HashMap<String, String>> {
+    let mut resp_headers = HashMap::new();
+    for (key, value) in response.headers().iter() {
+        if let Ok(val_str) = value.to_str() {
+            resp_headers.insert(key.to_string(), val_str.to_string());
+        }
+    }
+
+    let total = response.content_length().unwrap_or(0);
+    let mut file = BufWriter::new(file);
+    let mut stream = response.bytes_stream();
+
+    let mut stats = TransferStats::default();
+    while let Some(chunk) = stream.try_next().await? {
+        file.write_all(&chunk).await?;
+        stats.record_chunk_transfer(chunk.len());
+        let _ = on_progress.send(ProgressPayload {
+            progress: stats.total_transferred,
+            total,
+            transfer_speed: stats.transfer_speed,
+        });
+    }
+    file.flush().await?;
+
+    Ok(resp_headers)
+}
+
+fn is_transient_part_error(err: &Error) -> bool {
+    match err {
+        Error::Request(_) => true,
+        Error::HttpErrorCode(code, _) => *code == 429 || *code >= 500,
+        _ => false,
+    }
 }
 
 async fn download_into_file(
@@ -432,15 +498,10 @@ async fn download_into_file(
     use std::cmp::min;
     use tokio::io::AsyncSeekExt;
 
-    const PART_SIZE: u64 = 1024 * 1024;
-
     let relaxed = skip_ssl_verification.unwrap_or(false);
-    let client = download_client()
-        .danger_accept_invalid_certs(relaxed)
-        .danger_accept_invalid_hostnames(relaxed)
-        .build()?;
-    let verified = relaxed.then(|| download_client().build()).transpose()?;
-    let force_single = single_threaded.unwrap_or(false);
+    let client = shared_download_client(relaxed)?;
+    let verified = relaxed.then(|| shared_download_client(false)).transpose()?;
+    let force_single = single_threaded.unwrap_or(false) || body.is_some();
 
     async fn single_threaded_download(
         client: &reqwest::Client,
@@ -465,49 +526,24 @@ async fn download_into_file(
             ));
         }
 
-        let mut resp_headers = HashMap::new();
-        for (key, value) in response.headers().iter() {
-            if let Ok(val_str) = value.to_str() {
-                resp_headers.insert(key.to_string(), val_str.to_string());
-            }
-        }
-
-        let total = response.content_length().unwrap_or(0);
-        let mut file = BufWriter::new(file);
-        let mut stream = response.bytes_stream();
-
-        let mut stats = TransferStats::default();
-        while let Some(chunk) = stream.try_next().await? {
-            file.write_all(&chunk).await?;
-            stats.record_chunk_transfer(chunk.len());
-            let _ = on_progress.send(ProgressPayload {
-                progress: stats.total_transferred,
-                total,
-                transfer_speed: stats.transfer_speed,
-            });
-        }
-        file.flush().await?;
-
-        Ok(resp_headers)
+        stream_response_to_file(response, file, on_progress).await
     }
 
     if force_single {
-        return single_threaded_download(
-            &client,
-            verified.as_ref(),
-            url,
-            file,
-            &headers,
-            &body,
-            on_progress,
-        )
-        .await;
+        return single_threaded_download(client, verified, url, file, &headers, &body, on_progress)
+            .await;
     }
 
     // Check if server supports range requests
     let mut range_headers = headers.clone();
     range_headers.insert("Range".into(), "bytes=0-0".into());
-    let range_resp = send(&client, verified.as_ref(), url, None, &range_headers).await?;
+    let range_resp = send(client, verified, url, None, &range_headers).await?;
+    // If server ignores Range and returns 200 OK for a GET request, stream this response body
+    // directly instead of dropping it and making a duplicate request.
+    if body.is_none() && range_resp.status() == reqwest::StatusCode::OK {
+        return stream_response_to_file(range_resp, file, on_progress).await;
+    }
+
     let accept_ranges = range_resp
         .headers()
         .get("accept-ranges")
@@ -533,16 +569,8 @@ async fn download_into_file(
         || total == 0
         || probe_range != Some((0, 0, total))
     {
-        return single_threaded_download(
-            &client,
-            verified.as_ref(),
-            url,
-            file,
-            &headers,
-            &body,
-            on_progress,
-        )
-        .await;
+        return single_threaded_download(client, verified, url, file, &headers, &body, on_progress)
+            .await;
     }
 
     // Multi-part download with range access
@@ -553,9 +581,9 @@ async fn download_into_file(
     let progress = Arc::new(tokio::sync::Mutex::new(TransferStats::default()));
 
     stream::iter((0..part_count).map(Ok::<_, Error>))
-        .try_for_each_concurrent(8, |i| {
+        .try_for_each_concurrent(MULTIPART_CONCURRENCY, |i| {
             let client = client.clone();
-            let verified = verified.clone();
+            let verified = verified.cloned();
             let file = Arc::clone(&file);
             let progress = Arc::clone(&progress);
             let headers = headers.clone();
@@ -567,33 +595,51 @@ async fn download_into_file(
                 let end = min(start + PART_SIZE - 1, total - 1);
                 let range_header = format!("bytes={start}-{end}");
 
-                let mut headers = headers;
-                headers.insert("Range".into(), range_header);
+                let mut part_headers = headers;
+                part_headers.insert("Range".into(), range_header);
 
-                let resp = send(&client, verified.as_ref(), &url, None, &headers).await?;
-                if resp.status() != reqwest::StatusCode::PARTIAL_CONTENT {
-                    return Err(Error::HttpErrorCode(
-                        resp.status().as_u16(),
-                        "expected a partial-content download response".into(),
-                    ));
-                }
-                if resp
-                    .headers()
-                    .get(reqwest::header::CONTENT_RANGE)
-                    .and_then(|v| v.to_str().ok())
-                    .and_then(content_range)
-                    != Some((start, end, total))
-                {
-                    return Err(Error::ContentLength(
-                        "download response has an unexpected Content-Range".into(),
-                    ));
-                }
-                let bytes = resp.bytes().await?;
-                if bytes.len() as u64 != end - start + 1 {
-                    return Err(Error::ContentLength(
-                        "download response has an unexpected byte length".into(),
-                    ));
-                }
+                let mut attempt = 0;
+                let bytes = loop {
+                    attempt += 1;
+                    let res = async {
+                        let resp =
+                            send(&client, verified.as_ref(), &url, None, &part_headers).await?;
+                        if resp.status() != reqwest::StatusCode::PARTIAL_CONTENT {
+                            return Err(Error::HttpErrorCode(
+                                resp.status().as_u16(),
+                                "expected a partial-content download response".into(),
+                            ));
+                        }
+                        if resp
+                            .headers()
+                            .get(reqwest::header::CONTENT_RANGE)
+                            .and_then(|v| v.to_str().ok())
+                            .and_then(content_range)
+                            != Some((start, end, total))
+                        {
+                            return Err(Error::ContentLength(
+                                "download response has an unexpected Content-Range".into(),
+                            ));
+                        }
+                        let bytes = resp.bytes().await?;
+                        if bytes.len() as u64 != end - start + 1 {
+                            return Err(Error::ContentLength(
+                                "download response has an unexpected byte length".into(),
+                            ));
+                        }
+                        Ok(bytes)
+                    }
+                    .await;
+                    match res {
+                        Ok(b) => break b,
+                        Err(err)
+                            if attempt < PART_MAX_ATTEMPTS && is_transient_part_error(&err) =>
+                        {
+                            tokio::time::sleep(Duration::from_millis(150 * attempt as u64)).await;
+                        }
+                        Err(err) => return Err(err),
+                    }
+                };
 
                 {
                     let mut f = file.lock().await;
@@ -892,13 +938,14 @@ mod tests {
 
     #[tokio::test]
     async fn fallback_rejects_a_partial_response_but_accepts_a_full_book() {
+        const NO_ACCEPT_RANGES_PROBE: &str = "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-0/4\r\nContent-Length: 1\r\nConnection: close\r\n\r\nb";
         for partial in [true, false] {
             let dir = TestDir::new();
             let path = dir.join("book.epub");
             std::fs::write(&path, b"existing book").unwrap();
             let (port, server) = serve(move |_| {
                 vec![
-                    BOOK.into(),
+                    NO_ACCEPT_RANGES_PROBE.into(),
                     if partial {
                         BOOK_RANGE.into()
                     } else {
@@ -1609,5 +1656,82 @@ mod tests {
         assert!(requests[1].starts_with("get /done "));
         assert!(requests[2].starts_with("get /book "), "{}", requests[2]);
         assert!(!requests[2].contains("secret"));
+    }
+
+    #[tokio::test]
+    async fn download_reuses_200_ok_response_on_range_probe_without_second_request() {
+        let dir = TestDir::new();
+        let path = dir.join("single-shot.txt");
+        let (port, server) = serve(|_| vec![BOOK.to_string()]).await;
+
+        download_to_path(
+            &format!("http://127.0.0.1:{port}/book"),
+            &path,
+            HashMap::new(),
+            None,
+            None,
+            Some(false),
+            tauri::ipc::Channel::new(|_| Ok(())),
+        )
+        .await
+        .unwrap();
+
+        let requests = finish_fixture(server).await;
+        assert_eq!(requests.len(), 1);
+        assert_eq!(std::fs::read(&path).unwrap(), b"book");
+    }
+
+    #[tokio::test]
+    async fn multipart_download_retries_transient_500_part_failure() {
+        let dir = TestDir::new();
+        let path = dir.join("retry-book.epub");
+        let part_attempts = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            let mut tasks = Vec::new();
+            for _ in 0..3 {
+                let (mut stream, _) =
+                    tokio::time::timeout(std::time::Duration::from_secs(5), listener.accept())
+                        .await
+                        .unwrap()
+                        .unwrap();
+                let attempts = std::sync::Arc::clone(&part_attempts);
+                tasks.push(tokio::spawn(async move {
+                    let request = read_request(&mut stream).await;
+                    if request.contains("range: bytes=0-0\r\n") {
+                        let resp = "HTTP/1.1 206 Partial Content\r\nAccept-Ranges: bytes\r\nContent-Range: bytes 0-0/4\r\nContent-Length: 1\r\nConnection: close\r\n\r\nb";
+                        stream.write_all(resp.as_bytes()).await.unwrap();
+                        return;
+                    }
+                    let count = attempts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    if count == 0 {
+                        let resp = "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                        stream.write_all(resp.as_bytes()).await.unwrap();
+                    } else {
+                        let resp = "HTTP/1.1 206 Partial Content\r\nAccept-Ranges: bytes\r\nContent-Range: bytes 0-3/4\r\nContent-Length: 4\r\nConnection: close\r\n\r\nbook";
+                        stream.write_all(resp.as_bytes()).await.unwrap();
+                    }
+                }));
+            }
+            for task in tasks {
+                finish_fixture(task).await;
+            }
+        });
+
+        download_to_path(
+            &format!("http://127.0.0.1:{port}/book"),
+            &path,
+            HashMap::new(),
+            None,
+            None,
+            Some(false),
+            tauri::ipc::Channel::new(|_| Ok(())),
+        )
+        .await
+        .unwrap();
+
+        finish_fixture(server).await;
+        assert_eq!(std::fs::read(&path).unwrap(), b"book");
     }
 }

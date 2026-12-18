@@ -2,9 +2,9 @@ import type {
   DiscoverBookInfo,
   DiscoverBooksResponse,
   DiscoverCatalogResponse,
-  DiscoverImportRequest,
-  DiscoverImportResponse,
-  DiscoverOriginHit,
+  DiscoverImportRequest as ContractDiscoverImportRequest,
+  DiscoverImportResponse as ContractDiscoverImportResponse,
+  DiscoverOriginHit as ContractDiscoverOriginHit,
   DiscoverSource,
   DiscoverSourceKindsResponse,
   DiscoverWork,
@@ -48,7 +48,37 @@ import type {
   LegadoSourceSummaryListResponse,
   SerialCheckUpdateResponse,
 } from './contract.gen';
-import { getServerUrl, getValidAccessToken } from './session';
+import { getBaseUrl } from '@/services/environment';
+import { fetchWithTimeout } from '@/utils/fetch';
+import * as bookroomSession from './session';
+
+// Incremental contract extensions aligned with `remediation_master_plan.md §2.1`
+// until `bookroom/api/openapi.yaml` regenerates `contract.gen.ts`.
+export interface DiscoverMetadataHint {
+  name?: string;
+  author?: string;
+  kind?: string;
+  intro?: string;
+  coverUrl?: string;
+  lastChapter?: string;
+  wordCount?: string;
+}
+
+export type DiscoverOriginHit = ContractDiscoverOriginHit & {
+  name?: string;
+  author?: string;
+  intro?: string;
+  wordCount?: string;
+};
+
+export type DiscoverImportRequest = ContractDiscoverImportRequest & {
+  metadataHint?: DiscoverMetadataHint;
+};
+
+export type DiscoverImportResponse = ContractDiscoverImportResponse & {
+  metadataApplied?: boolean;
+  book?: Record<string, unknown>;
+};
 
 // Re-export OpenAPI-generated types (single source of truth from BookRoom/api/openapi.yaml).
 export type FlexChildStyle = LegadoFlexChildStyle;
@@ -56,7 +86,9 @@ export type ExploreKind = LegadoExploreKind;
 export type LoginRowUI = LegadoRowUI;
 export type LoginUIResponse = LegadoLoginUIResult;
 export type DiscoverSourceSummary = DiscoverSource;
-export type DiscoverMergedWork = DiscoverWork;
+export type DiscoverMergedWork = Omit<DiscoverWork, 'origins'> & {
+  origins: DiscoverOriginHit[];
+};
 export type DiscoverImportResult = DiscoverImportResponse;
 export type CheckUpdateResult = SerialCheckUpdateResponse;
 export type LegadoSourceRecord = LegadoBookSource;
@@ -66,8 +98,6 @@ export type {
   DiscoverBookInfo,
   DiscoverBooksResponse,
   DiscoverCatalogResponse,
-  DiscoverImportRequest,
-  DiscoverOriginHit,
   DiscoverSourceKindsResponse,
   LegadoGroupCount,
   LegadoImportPreviewRequest,
@@ -112,9 +142,12 @@ export interface DiscoverImportProgress {
   message: string;
 }
 
+const DEFAULT_DISCOVER_TIMEOUT_MS = 30_000;
+
 function apiBase(): string {
-  const stored = getServerUrl();
-  return stored ? stored.replace(/\/+$/, '') : '';
+  const configured = bookroomSession.getServerUrl?.();
+  const base = configured || getBaseUrl?.() || '';
+  return base ? base.replace(/\/+$/, '') : '';
 }
 
 export class DiscoverApiError extends Error {
@@ -129,20 +162,47 @@ export class DiscoverApiError extends Error {
   }
 }
 
-async function authFetch(path: string, init: RequestInit = {}): Promise<Response> {
-  const token = await getValidAccessToken();
-  const headers = new Headers(init.headers);
-  if (token) {
-    headers.set('Authorization', `Bearer ${token}`);
+async function authFetch(
+  path: string,
+  init: RequestInit = {},
+  options?: { timeoutMs?: number },
+): Promise<Response> {
+  const token = await bookroomSession.getValidAccessToken();
+  const url = `${apiBase()}${path}`;
+  const isStream = new Headers(init.headers).get('Accept')?.includes('text/event-stream');
+  const timeoutMs = options?.timeoutMs ?? (isStream ? 0 : DEFAULT_DISCOVER_TIMEOUT_MS);
+
+  const sendOnce = (bearer: string | null | undefined) => {
+    const headers = new Headers(init.headers);
+    if (bearer) {
+      headers.set('Authorization', `Bearer ${bearer}`);
+    }
+    if (init.body && !headers.has('Content-Type')) {
+      headers.set('Content-Type', 'application/json');
+    }
+    const reqInit: RequestInit = {
+      ...init,
+      headers,
+      credentials: 'same-origin',
+    };
+    return timeoutMs > 0 ? fetchWithTimeout(url, reqInit, timeoutMs) : fetch(url, reqInit);
+  };
+
+  let res = await sendOnce(token);
+  if (
+    res.status === 401 &&
+    token &&
+    !init.signal?.aborted &&
+    typeof bookroomSession.refreshSession === 'function'
+  ) {
+    const refreshed = await bookroomSession.refreshSession(token);
+    if (refreshed && !init.signal?.aborted) {
+      const nextToken = await bookroomSession.getValidAccessToken();
+      if (nextToken && nextToken !== token) {
+        res = await sendOnce(nextToken);
+      }
+    }
   }
-  if (init.body && !headers.has('Content-Type')) {
-    headers.set('Content-Type', 'application/json');
-  }
-  const res = await fetch(`${apiBase()}${path}`, {
-    ...init,
-    headers,
-    credentials: 'same-origin',
-  });
   if (!res.ok) {
     const errBody = (await res.json().catch(() => null)) as {
       detail?: string;
@@ -166,21 +226,31 @@ async function readSSEStream(
   const decoder = new TextDecoder();
   let buffer = '';
   let currentEvent = 'message';
+  let dataLines: string[] = [];
 
-  const flushLine = (line: string) => {
+  const dispatchFrame = () => {
+    if (dataLines.length > 0) {
+      onFrame(currentEvent, dataLines.join('\n'));
+      dataLines = [];
+    }
+    currentEvent = 'message';
+  };
+
+  const processLine = (line: string) => {
     if (line === '') {
-      currentEvent = 'message';
+      dispatchFrame();
+      return;
+    }
+    if (line.startsWith(':')) {
       return;
     }
     if (line.startsWith('event:')) {
-      currentEvent = line.slice(6).trim();
+      currentEvent = line.slice(6).trim() || 'message';
       return;
     }
     if (line.startsWith('data:')) {
-      const raw = line.slice(5).trim();
-      if (raw) {
-        onFrame(currentEvent, raw);
-      }
+      const raw = line.slice(5);
+      dataLines.push(raw.startsWith(' ') ? raw.slice(1) : raw);
     }
   };
 
@@ -192,25 +262,33 @@ async function readSSEStream(
     while (idx >= 0) {
       const line = buffer.slice(0, idx).replace(/\r$/, '');
       buffer = buffer.slice(idx + 1);
-      flushLine(line);
+      processLine(line);
       idx = buffer.indexOf('\n');
     }
   }
-  if (buffer.trim()) flushLine(buffer.trim());
+  buffer += decoder.decode();
+  if (buffer.length > 0) {
+    for (const tail of buffer.split('\n')) {
+      processLine(tail.replace(/\r$/, ''));
+    }
+  }
+  dispatchFrame();
 }
 
-export async function fetchDiscoverCatalog(): Promise<DiscoverCatalogResponse> {
-  const res = await authFetch('/api/v1/discover/catalog');
+export async function fetchDiscoverCatalog(signal?: AbortSignal): Promise<DiscoverCatalogResponse> {
+  const res = await authFetch('/api/v1/discover/catalog', { signal });
   return (await res.json()) as DiscoverCatalogResponse;
 }
 
 export async function fetchDiscoverSourceKinds(
   sourceId: string,
   refresh = false,
+  signal?: AbortSignal,
 ): Promise<DiscoverSourceKindsResponse> {
   const qs = refresh ? '?refresh=true' : '';
   const res = await authFetch(
     `/api/v1/discover/sources/${encodeURIComponent(sourceId)}/kinds${qs}`,
+    { signal },
   );
   return (await res.json()) as DiscoverSourceKindsResponse;
 }
@@ -219,13 +297,14 @@ export async function fetchDiscoverBooks(params: {
   source: string;
   url?: string;
   page?: number;
-  q?: string;
+  signal?: AbortSignal;
 }): Promise<DiscoverBooksResponse> {
   const qs = new URLSearchParams({ source: params.source });
   if (params.url) qs.set('url', params.url);
   if (params.page) qs.set('page', String(params.page));
-  if (params.q) qs.set('q', params.q);
-  const res = await authFetch(`/api/v1/discover/books?${qs.toString()}`);
+  const res = await authFetch(`/api/v1/discover/books?${qs.toString()}`, {
+    signal: params.signal,
+  });
   return (await res.json()) as DiscoverBooksResponse;
 }
 
@@ -245,6 +324,12 @@ export type DiscoverSearchStreamEvent =
       hasMore?: boolean;
     };
 
+const isPlaceholderMetadata = (value: string | undefined): boolean => {
+  if (!value) return true;
+  const trimmed = value.trim();
+  return !trimmed || trimmed.toLowerCase() === 'unknown';
+};
+
 /**
  * Merges incoming delta work hits with accumulated search works using BookRoom's 4-bucket
  * ranking (tier desc -> inLibrary desc -> origins length desc -> canonical key asc).
@@ -257,7 +342,7 @@ export function mergeDiscoverSearchWorks(
   for (const w of existing) {
     byKey.set(w.key, {
       ...w,
-      origins: [...(w.origins ?? [])],
+      origins: (w.origins ?? []).map((o) => ({ ...o })),
     });
   }
   for (const w of incoming) {
@@ -265,7 +350,7 @@ export function mergeDiscoverSearchWorks(
     if (!cur) {
       byKey.set(w.key, {
         ...w,
-        origins: [...(w.origins ?? [])],
+        origins: (w.origins ?? []).map((o) => ({ ...o })),
       });
       continue;
     }
@@ -280,13 +365,30 @@ export function mergeDiscoverSearchWorks(
       if (w.format) cur.format = w.format;
       if (w.isSerial) cur.isSerial = true;
     }
+    if (isPlaceholderMetadata(cur.name) && !isPlaceholderMetadata(w.name)) cur.name = w.name;
+    if (isPlaceholderMetadata(cur.author) && !isPlaceholderMetadata(w.author))
+      cur.author = w.author;
+    if (!cur.kind && w.kind) cur.kind = w.kind;
+    if (!cur.wordCount && w.wordCount) cur.wordCount = w.wordCount;
     if (!cur.coverUrl && w.coverUrl) cur.coverUrl = w.coverUrl;
     if (!cur.intro && w.intro) cur.intro = w.intro;
     if (!cur.lastChapter && w.lastChapter) cur.lastChapter = w.lastChapter;
     for (const o of w.origins ?? []) {
-      const dup = cur.origins.some((x) => x.sourceId === o.sourceId && x.bookUrl === o.bookUrl);
-      if (!dup) {
-        cur.origins.push(o);
+      const existingOrigin = cur.origins.find(
+        (x) => x.sourceId === o.sourceId && x.bookUrl === o.bookUrl,
+      );
+      if (!existingOrigin) {
+        cur.origins.push({ ...o });
+      } else {
+        if (!existingOrigin.name && o.name) existingOrigin.name = o.name;
+        if (!existingOrigin.author && o.author) existingOrigin.author = o.author;
+        if (!existingOrigin.intro && o.intro) existingOrigin.intro = o.intro;
+        if (!existingOrigin.wordCount && o.wordCount) existingOrigin.wordCount = o.wordCount;
+        if (!existingOrigin.kind && o.kind) existingOrigin.kind = o.kind;
+        if (!existingOrigin.lastChapter && o.lastChapter) {
+          existingOrigin.lastChapter = o.lastChapter;
+        }
+        if (!existingOrigin.coverUrl && o.coverUrl) existingOrigin.coverUrl = o.coverUrl;
       }
     }
   }
@@ -318,47 +420,70 @@ export async function streamDiscoverSearch(
     headers: { Accept: 'text/event-stream' },
     signal: options.signal,
   });
-  if (!res.body) return;
+  if (!res.body) {
+    throw new DiscoverApiError('Empty search response stream', 502, 'incomplete_stream');
+  }
+  let sawDone = false;
+  let streamError: DiscoverApiError | null = null;
   await readSSEStream(res.body, (event, raw) => {
+    let parsed: Record<string, unknown>;
     try {
-      const parsed = JSON.parse(raw) as Record<string, unknown>;
-      if (event === 'results') {
-        onEvent({
-          type: 'results',
-          sourceId: String(parsed['sourceId'] ?? ''),
-          delta: Boolean(parsed['delta']),
-          items: (parsed['items'] as DiscoverMergedWork[]) ?? [],
-        });
-      } else if (event === 'progress') {
-        onEvent({
-          type: 'progress',
-          searched: Number(parsed['searched'] ?? 0),
-          total: Number(parsed['total'] ?? 0),
-          availableTotal:
-            parsed['availableTotal'] != null ? Number(parsed['availableTotal']) : undefined,
-          capped: Boolean(parsed['capped']),
-        });
-      } else if (event === 'source_error') {
-        onEvent({
-          type: 'source_error',
-          error: parsed as unknown as DiscoverSourceError,
-        });
-      } else if (event === 'done') {
-        onEvent({
-          type: 'done',
-          total: Number(parsed['total'] ?? 0),
-          searched: parsed['searched'] != null ? Number(parsed['searched']) : undefined,
-          availableTotal:
-            parsed['availableTotal'] != null ? Number(parsed['availableTotal']) : undefined,
-          truncated: Boolean(parsed['truncated']),
-          page: parsed['page'] != null ? Number(parsed['page']) : undefined,
-          hasMore: typeof parsed['hasMore'] === 'boolean' ? parsed['hasMore'] : undefined,
-        });
-      }
+      parsed = JSON.parse(raw) as Record<string, unknown>;
     } catch {
-      // Ignore SSE heartbeat frames
+      return; // Ignore SSE heartbeat frames
+    }
+    if (event === 'results') {
+      onEvent({
+        type: 'results',
+        sourceId: String(parsed['sourceId'] ?? ''),
+        delta: Boolean(parsed['delta']),
+        items: (parsed['items'] as DiscoverMergedWork[]) ?? [],
+      });
+    } else if (event === 'progress') {
+      onEvent({
+        type: 'progress',
+        searched: Number(parsed['searched'] ?? 0),
+        total: Number(parsed['total'] ?? 0),
+        availableTotal:
+          parsed['availableTotal'] != null ? Number(parsed['availableTotal']) : undefined,
+        capped: Boolean(parsed['capped']),
+      });
+    } else if (event === 'source_error') {
+      onEvent({
+        type: 'source_error',
+        error: parsed as unknown as DiscoverSourceError,
+      });
+    } else if (event === 'error') {
+      const status = Number(parsed['status'] ?? 0);
+      streamError = new DiscoverApiError(
+        String(parsed['detail'] || parsed['code'] || 'Search failed'),
+        status || 502,
+        parsed['code'] ? String(parsed['code']) : 'search_error',
+      );
+    } else if (event === 'done') {
+      sawDone = true;
+      onEvent({
+        type: 'done',
+        total: Number(parsed['total'] ?? 0),
+        searched: parsed['searched'] != null ? Number(parsed['searched']) : undefined,
+        availableTotal:
+          parsed['availableTotal'] != null ? Number(parsed['availableTotal']) : undefined,
+        truncated: Boolean(parsed['truncated']),
+        page: parsed['page'] != null ? Number(parsed['page']) : undefined,
+        hasMore: typeof parsed['hasMore'] === 'boolean' ? parsed['hasMore'] : undefined,
+      });
     }
   });
+  if (streamError) {
+    throw streamError;
+  }
+  if (!options.signal?.aborted && !sawDone) {
+    throw new DiscoverApiError(
+      'Search stream ended unexpectedly before completion',
+      502,
+      'incomplete_stream',
+    );
+  }
 }
 
 export async function importDiscoverBook(
@@ -419,16 +544,24 @@ export async function importDiscoverBook(
   return finalResult;
 }
 
-export async function checkWorkUpdate(workId: string): Promise<CheckUpdateResult> {
+export async function checkWorkUpdate(
+  workId: string,
+  signal?: AbortSignal,
+): Promise<CheckUpdateResult> {
   const res = await authFetch(`/api/v1/works/${encodeURIComponent(workId)}/check-update`, {
     method: 'POST',
+    signal,
   });
   return (await res.json()) as CheckUpdateResult;
 }
 
-export async function rescrapeWork(workId: string): Promise<DiscoverImportResult> {
+export async function rescrapeWork(
+  workId: string,
+  signal?: AbortSignal,
+): Promise<DiscoverImportResult> {
   const res = await authFetch(`/api/v1/works/${encodeURIComponent(workId)}/rescrape`, {
     method: 'POST',
+    signal,
   });
   return (await res.json()) as DiscoverImportResult;
 }
@@ -436,9 +569,10 @@ export async function rescrapeWork(workId: string): Promise<DiscoverImportResult
 export async function fetchDiscoverBookInfo(
   sourceId: string,
   bookUrl: string,
+  signal?: AbortSignal,
 ): Promise<DiscoverBookInfo> {
   const qs = new URLSearchParams({ source: sourceId, url: bookUrl });
-  const res = await authFetch(`/api/v1/discover/book?${qs.toString()}`);
+  const res = await authFetch(`/api/v1/discover/book?${qs.toString()}`, { signal });
   return (await res.json()) as DiscoverBookInfo;
 }
 
@@ -594,7 +728,11 @@ export async function streamLegadoSourceCheck(
     body: JSON.stringify(req),
     signal,
   });
-  if (!res.body) return;
+  if (!res.body) {
+    throw new DiscoverApiError('Empty check response stream', 502, 'incomplete_stream');
+  }
+  let sawDone = false;
+  let streamError: DiscoverApiError | null = null;
   await readSSEStream(res.body, (event, raw) => {
     let parsed: unknown;
     try {
@@ -606,14 +744,38 @@ export async function streamLegadoSourceCheck(
       onEvent({ type: 'progress', ...(parsed as LegadoSourceCheckProgress) });
     } else if (event === 'result') {
       onEvent({ type: 'result', ...(parsed as LegadoSourceCheckResult) });
+    } else if (event === 'error') {
+      const errObj = parsed as Record<string, unknown>;
+      const status = Number(errObj['status'] ?? 0);
+      streamError = new DiscoverApiError(
+        String(errObj['detail'] || errObj['code'] || 'Source check failed'),
+        status || 502,
+        errObj['code'] ? String(errObj['code']) : 'check_error',
+      );
     } else if (event === 'done') {
+      sawDone = true;
       onEvent({ type: 'done', ...(parsed as LegadoSourceCheckDone) });
     }
   });
+  if (streamError) {
+    throw streamError;
+  }
+  if (!signal?.aborted && !sawDone) {
+    throw new DiscoverApiError(
+      'Source check stream ended unexpectedly before completion',
+      502,
+      'incomplete_stream',
+    );
+  }
 }
 
-export async function getLegadoLoginUI(sourceId: string): Promise<LoginUIResponse> {
-  const res = await authFetch(`/api/v1/legado/sources/${encodeURIComponent(sourceId)}/login-ui`);
+export async function getLegadoLoginUI(
+  sourceId: string,
+  signal?: AbortSignal,
+): Promise<LoginUIResponse> {
+  const res = await authFetch(`/api/v1/legado/sources/${encodeURIComponent(sourceId)}/login-ui`, {
+    signal,
+  });
   return (await res.json()) as LoginUIResponse;
 }
 

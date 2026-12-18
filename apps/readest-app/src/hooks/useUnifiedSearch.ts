@@ -125,6 +125,13 @@ export function useUnifiedSearch({
   const onProgressRef = useRef(onProgress);
   onProgressRef.current = onProgress;
 
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+      abortRef.current = null;
+    };
+  }, []);
+
   const localBooks = useMemo(
     () => (enabled ? matchBookshelfBooks(books, trimmedQuery) : []),
     [books, enabled, trimmedQuery],
@@ -208,15 +215,18 @@ export function useUnifiedSearch({
     lastRetryNonceRef.current = retryNonce;
     const delayMs = isImmediate ? 0 : 280;
 
-    const finish = () => {
+    const finish = (completed: boolean) => {
       if (abortRef.current === controller) abortRef.current = null;
       setRemoteSearching(false);
-      setRemoteCompleted(true);
+      if (completed) {
+        setRemoteCompleted(true);
+      }
       onProgressRef.current?.(null);
     };
 
     const timer = setTimeout(() => {
       void (async () => {
+        let sawDone = false;
         try {
           await streamDiscoverSearch(
             trimmedQuery,
@@ -250,6 +260,7 @@ export function useUnifiedSearch({
               } else if (evt.type === 'source_error') {
                 setSourceErrors((prev) => mergeSourceError(prev, evt.error));
               } else if (evt.type === 'done') {
+                sawDone = true;
                 setProgress((prev) => ({
                   searched: evt.searched ?? prev?.searched ?? evt.total,
                   total: evt.total,
@@ -263,10 +274,13 @@ export function useUnifiedSearch({
                 // unless the server says this was the last page or nothing was found.
                 const count = rawWorksRef.current.length;
                 setHasMore(evt.hasMore === false ? false : (evt.hasMore ?? count > 0));
-                finish();
+                finish(true);
               }
             },
           );
+          if (!controller.signal.aborted && !sawDone) {
+            finish(false);
+          }
         } catch (err) {
           if (controller.signal.aborted || (err as Error)?.name === 'AbortError') {
             return;
@@ -276,8 +290,8 @@ export function useUnifiedSearch({
           } else {
             setRemoteError(err);
           }
+          finish(false);
         }
-        if (!controller.signal.aborted) finish();
       })();
     }, delayMs);
 
@@ -324,13 +338,17 @@ export function useUnifiedSearch({
       replaceRawWorks(merged);
     };
 
-    const finish = () => {
+    const finish = (completed: boolean) => {
       if (abortRef.current === controller) abortRef.current = null;
       setLoadingMore(false);
+      if (completed) {
+        setRemoteCompleted(true);
+      }
       onProgressRef.current?.(null);
     };
 
     void (async () => {
+      let sawDone = false;
       try {
         await streamDiscoverSearch(
           trimmedQuery,
@@ -361,6 +379,7 @@ export function useUnifiedSearch({
             } else if (evt.type === 'source_error') {
               setSourceErrors((prev) => mergeSourceError(prev, evt.error));
             } else if (evt.type === 'done') {
+              sawDone = true;
               setProgress((prev) => ({
                 searched: evt.searched ?? prev?.searched ?? evt.total,
                 total: evt.total,
@@ -372,10 +391,13 @@ export function useUnifiedSearch({
               }
               setPage(evt.page && evt.page > 1 ? evt.page : nextPage);
               setHasMore(evt.hasMore !== false && addedCount > 0);
-              finish();
+              finish(true);
             }
           },
         );
+        if (!controller.signal.aborted && !sawDone) {
+          finish(false);
+        }
       } catch (err) {
         if (controller.signal.aborted || (err as Error)?.name === 'AbortError') {
           return;
@@ -385,8 +407,8 @@ export function useUnifiedSearch({
         } else {
           setRemoteError(err);
         }
+        finish(false);
       }
-      if (!controller.signal.aborted) finish();
     })();
   }, [
     enabled,

@@ -39,7 +39,15 @@ const LegadoToolbar: React.FC<LegadoToolbarProps> = ({
   const insets = useThemeStore((s) => s.safeAreaInsets);
 
   const goBack = () => {
-    if (typeof window !== 'undefined' && window.history.length > 1) {
+    const state =
+      typeof window !== 'undefined' ? (window.history.state as { idx?: number } | null) : null;
+    const hasInAppHistory =
+      typeof state?.idx === 'number'
+        ? state.idx > 0
+        : typeof document !== 'undefined' &&
+          document.referrer.startsWith(window.location.origin) &&
+          window.history.length > 1;
+    if (hasInAppHistory) {
       router.back();
     } else {
       router.push(backHref);

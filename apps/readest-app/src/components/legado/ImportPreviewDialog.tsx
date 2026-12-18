@@ -50,10 +50,21 @@ interface ImportPreviewDialogProps {
 }
 
 const PREF_PREFIX = 'bookroom:legado:import:';
-const readPref = (key: string) =>
-  typeof window !== 'undefined' && window.localStorage.getItem(PREF_PREFIX + key) === 'true';
+const MAX_IMPORT_FILE_BYTES = 20 * 1024 * 1024;
+const readPref = (key: string) => {
+  try {
+    return (
+      typeof window !== 'undefined' && window.localStorage.getItem(PREF_PREFIX + key) === 'true'
+    );
+  } catch {
+    return false;
+  }
+};
 const writePref = (key: string, value: boolean) => {
-  if (typeof window !== 'undefined') window.localStorage.setItem(PREF_PREFIX + key, String(value));
+  try {
+    if (typeof window !== 'undefined')
+      window.localStorage.setItem(PREF_PREFIX + key, String(value));
+  } catch {}
 };
 
 const ImportPreviewDialog: React.FC<ImportPreviewDialogProps> = ({
@@ -67,6 +78,9 @@ const ImportPreviewDialog: React.FC<ImportPreviewDialogProps> = ({
   const _ = useTranslation();
   const isSource = kind === 'source';
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const previewSeqRef = useRef(0);
+  const isOpenRef = useRef(isOpen);
+  isOpenRef.current = isOpen;
 
   const [mode, setMode] = useState<InputMode>(initialMode ?? (initialUrl ? 'url' : 'text'));
   const [text, setText] = useState('');
@@ -90,6 +104,7 @@ const ImportPreviewDialog: React.FC<ImportPreviewDialogProps> = ({
   const [groupPrompt, setGroupPrompt] = useState<{ name: string; append: boolean } | null>(null);
 
   const reset = useCallback(() => {
+    previewSeqRef.current += 1;
     setRows(null);
     setSelected([]);
     setSkipped([]);
@@ -108,11 +123,13 @@ const ImportPreviewDialog: React.FC<ImportPreviewDialogProps> = ({
   };
 
   const runPreview = async (req: { text?: string; url?: string }) => {
+    const seq = ++previewSeqRef.current;
     setLoading(true);
     setError(null);
     try {
       if (isSource) {
         const res = await previewLegadoSourceImport(req);
+        if (seq !== previewSeqRef.current || !isOpenRef.current) return;
         const next = res.items.map<PreviewRow>((it) => ({
           status: it.status,
           name: it.source.bookSourceName ?? '',
@@ -125,6 +142,7 @@ const ImportPreviewDialog: React.FC<ImportPreviewDialogProps> = ({
         setSkipped(res.skipped ?? []);
       } else {
         const res = await previewReplaceRuleImport(req);
+        if (seq !== previewSeqRef.current || !isOpenRef.current) return;
         const next = res.items.map<PreviewRow>((it) => ({
           status: it.status,
           name: it.rule.name ?? '',
@@ -137,9 +155,13 @@ const ImportPreviewDialog: React.FC<ImportPreviewDialogProps> = ({
         setSkipped(res.skipped ?? []);
       }
     } catch (err) {
-      setError(friendlyErrorMessage(_, err));
+      if (seq === previewSeqRef.current && isOpenRef.current) {
+        setError(friendlyErrorMessage(_, err));
+      }
     } finally {
-      setLoading(false);
+      if (seq === previewSeqRef.current) {
+        setLoading(false);
+      }
     }
   };
 
@@ -153,6 +175,11 @@ const ImportPreviewDialog: React.FC<ImportPreviewDialogProps> = ({
 
   const handleFile = async (file: File | undefined) => {
     if (!file) return;
+    if (file.size > MAX_IMPORT_FILE_BYTES) {
+      setError(_('File exceeds maximum allowed size (20 MB)'));
+      return;
+    }
+    setError(null);
     setFileName(file.name);
     setText(await file.text());
   };

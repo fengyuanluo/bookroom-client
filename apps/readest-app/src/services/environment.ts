@@ -14,12 +14,22 @@ export const hasCli = () => window.__READEST_CLI_ACCESS === true;
 export const isPWA = () => window.matchMedia('(display-mode: standalone)').matches;
 /**
  * The BookRoom server origin. The web build is served by BookRoom itself, so
- * it defaults to its own origin; native builds use the server chosen at
- * sign-in and have none before it.
+ * it defaults to its own origin and ignores stale cross-origin `bookroom:server`
+ * overrides that could hijack API calls on a same-origin deployment.
  */
-export const getBaseUrl = () =>
-  getServerUrl() ??
-  (isWebAppPlatform() && typeof window !== 'undefined' ? window.location.origin : '');
+export const getBaseUrl = () => {
+  if (
+    isWebAppPlatform() &&
+    typeof window !== 'undefined' &&
+    /^https?:$/i.test(window.location.protocol)
+  ) {
+    return window.location.origin;
+  }
+  return (
+    getServerUrl() ??
+    (isWebAppPlatform() && typeof window !== 'undefined' ? window.location.origin : '')
+  );
+};
 
 /**
  * Whether window move/resize has to be driven from JS with pointer events.

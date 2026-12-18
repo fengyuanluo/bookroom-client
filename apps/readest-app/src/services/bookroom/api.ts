@@ -26,6 +26,7 @@ type ContractShelf = components['schemas']['Shelf'];
 type ContractTag = components['schemas']['Tag'];
 import { SERVER_BOOK_SEARCH_MAX_RESULTS, SERVER_BOOK_SEARCH_PAGE_SIZE } from '@/services/constants';
 import { getPrimaryLanguage } from '@/utils/book';
+import { fetchWithTimeout } from '@/utils/fetch';
 import { md5Fingerprint } from '@/utils/md5';
 import { transformBookFromDB } from '@/utils/transform';
 
@@ -65,16 +66,33 @@ export const DEFAULT_THUMBNAIL_COVER_WIDTH = 320;
 export const SERVER_COVER_CACHE_MAX = 2_000;
 export const COVER_CACHE_STORAGE_NAME = 'readest-covers-v1';
 const MAX_PRIMARY_COVER_CONCURRENCY = 6;
+const DEFAULT_API_TIMEOUT_MS = 20_000;
+const COVER_FETCH_TIMEOUT_MS = 15_000;
+const NEGATIVE_COVER_TTL_MS = 30_000;
+const SYNC_BOOK_CACHE_TTL_MS = 5_000;
 
 const serverCoverCache = new Map<string, CachedCoverEntry>();
 const serverCoverInFlight = new Map<string, InFlightCoverEntry>();
+const serverCoverNegativeCache = new Map<string, number>();
 const primaryCoverQueue = createCoverQueue(MAX_PRIMARY_COVER_CONCURRENCY);
 let coverCacheEpoch = 0;
+let cacheStorageEstimatedCount: number | null = null;
+const syncBookStatusCache = new Map<
+  string,
+  { result: ServerSyncBookFetchResult; expiresAt: number }
+>();
+const syncBookStatusInFlight = new Map<string, Promise<ServerSyncBookFetchResult>>();
 
-if (typeof bookroomSession.onAccountReset === 'function') {
-  bookroomSession.onAccountReset(() => {
-    clearServerBookCoverCache();
-  });
+try {
+  if (typeof bookroomSession.onAccountReset === 'function') {
+    bookroomSession.onAccountReset(() => {
+      clearServerBookCoverCache();
+      syncBookStatusCache.clear();
+      syncBookStatusInFlight.clear();
+    });
+  }
+} catch {
+  // Partial unit-test mocks may omit onAccountReset.
 }
 
 const getCoverAccountScope = (): string => {
@@ -83,6 +101,13 @@ const getCoverAccountScope = (): string => {
   const base = getBaseUrl() || 'local';
   return `${userScope}@${base}`;
 };
+
+const makeCoverRamCacheKey = (
+  hash: string,
+  sourceId: string,
+  coverHash: string | null,
+  width: number,
+): string => `${makeSourceCacheKey(hash, sourceId)}:${coverHash ?? ''}:${width}`;
 
 const buildCoverCacheStorageUrl = (
   hash: string,
@@ -119,11 +144,21 @@ const writeCoverToCacheStorage = async (
       'Cache-Control': 'private, max-age=31536000, immutable',
     });
     await cache.put(cacheUrl, new Response(blob, { status: 200, headers }));
-    // Bound CacheStorage size to SERVER_COVER_CACHE_MAX (2,000 entries LRU/FIFO)
-    const keys = await cache.keys();
-    if (keys.length > SERVER_COVER_CACHE_MAX) {
-      const excess = keys.slice(0, keys.length - SERVER_COVER_CACHE_MAX);
-      await Promise.all(excess.map((req) => cache.delete(req)));
+    if (cacheStorageEstimatedCount === null) {
+      const keys = await cache.keys();
+      cacheStorageEstimatedCount = keys.length;
+    } else {
+      cacheStorageEstimatedCount += 1;
+    }
+    // Bound CacheStorage size to SERVER_COVER_CACHE_MAX (2,000 entries FIFO) without O(N) scans on every put.
+    if (cacheStorageEstimatedCount > SERVER_COVER_CACHE_MAX) {
+      const keys = await cache.keys();
+      cacheStorageEstimatedCount = keys.length;
+      if (keys.length > SERVER_COVER_CACHE_MAX) {
+        const excess = keys.slice(0, keys.length - SERVER_COVER_CACHE_MAX);
+        await Promise.all(excess.map((req) => cache.delete(req)));
+        cacheStorageEstimatedCount = SERVER_COVER_CACHE_MAX;
+      }
     }
   } catch {}
 };
@@ -194,6 +229,15 @@ export function hasServerBookCover(book: Book): boolean {
   );
 }
 
+/**
+ * True when server metadata explicitly reported this book has no cover (`hasCover === false` or `coverHash === null`).
+ */
+export function isServerBookCoverKnownAbsent(book: Book): boolean {
+  if (book.coverHash === null) return true;
+  const sourceId = bookSourceIdMap.get(book) ?? PRIMARY_SOURCE_ID;
+  return serverCoverAvailability.get(makeSourceCacheKey(book.hash, sourceId)) === false;
+}
+
 export function getServerBookSize(book: Book): number | null {
   const explicitSourceId = bookSourceIdMap.get(book);
   if (explicitSourceId) {
@@ -209,19 +253,42 @@ export function getCachedServerBookCoverUrl(
   expectedCoverHash?: string | null,
   expectedWidth?: number,
 ): string | null {
-  const key = makeSourceCacheKey(hash, sourceId);
-  const cached = serverCoverCache.get(key);
-  if (!cached) return null;
-  if (expectedCoverHash !== undefined && expectedCoverHash !== cached.coverHash) {
+  if (expectedCoverHash !== undefined && expectedWidth !== undefined) {
+    const exactKey = makeCoverRamCacheKey(hash, sourceId, expectedCoverHash, expectedWidth);
+    const exact = serverCoverCache.get(exactKey);
+    if (exact) {
+      serverCoverCache.delete(exactKey);
+      serverCoverCache.set(exactKey, exact);
+      return exact.url;
+    }
+    if (expectedWidth !== 0) {
+      const fullKey = makeCoverRamCacheKey(hash, sourceId, expectedCoverHash, 0);
+      const full = serverCoverCache.get(fullKey);
+      if (full) {
+        serverCoverCache.delete(fullKey);
+        serverCoverCache.set(fullKey, full);
+        return full.url;
+      }
+    }
     return null;
   }
-  if (expectedWidth !== undefined && cached.width !== expectedWidth && cached.width !== 0) {
-    return null;
+
+  const prefix = `${makeSourceCacheKey(hash, sourceId)}:`;
+  let matchedKey: string | null = null;
+  let matchedEntry: CachedCoverEntry | null = null;
+  for (const [key, entry] of serverCoverCache) {
+    if (!key.startsWith(prefix)) continue;
+    if (expectedCoverHash !== undefined && expectedCoverHash !== entry.coverHash) continue;
+    if (expectedWidth !== undefined && entry.width !== expectedWidth && entry.width !== 0) {
+      continue;
+    }
+    matchedKey = key;
+    matchedEntry = entry;
   }
-  // Refresh LRU order.
-  serverCoverCache.delete(key);
-  serverCoverCache.set(key, cached);
-  return cached.url;
+  if (!matchedKey || !matchedEntry) return null;
+  serverCoverCache.delete(matchedKey);
+  serverCoverCache.set(matchedKey, matchedEntry);
+  return matchedEntry.url;
 }
 
 export function storeServerBookCoverBlob(
@@ -232,12 +299,14 @@ export function storeServerBookCoverBlob(
   meta?: { coverHash?: string | null; width?: number },
 ): string | null {
   if (!blob.size || epoch !== coverCacheEpoch) return null;
+  const coverHash = meta?.coverHash ?? null;
+  const width = meta?.width ?? DEFAULT_THUMBNAIL_COVER_WIDTH;
+  const key = makeCoverRamCacheKey(hash, sourceId, coverHash, width);
   const url = URL.createObjectURL(blob);
   if (epoch !== coverCacheEpoch) {
     URL.revokeObjectURL(url);
     return null;
   }
-  const key = makeSourceCacheKey(hash, sourceId);
   const prev = serverCoverCache.get(key);
   if (prev && prev.url !== url) {
     try {
@@ -247,8 +316,8 @@ export function storeServerBookCoverBlob(
   serverCoverCache.delete(key);
   serverCoverCache.set(key, {
     url,
-    coverHash: meta?.coverHash ?? null,
-    width: meta?.width ?? DEFAULT_THUMBNAIL_COVER_WIDTH,
+    coverHash,
+    width,
   });
   while (serverCoverCache.size > SERVER_COVER_CACHE_MAX) {
     const oldest = serverCoverCache.keys().next().value;
@@ -359,6 +428,14 @@ export async function fetchServerBookCoverUrl(
 
   const epoch = coverCacheEpoch;
   const accountScope = getCoverAccountScope();
+  const negativeKey = `${accountScope}:${makeCoverRamCacheKey(hash, sourceId, coverHash, width)}`;
+  const negativeUntil = serverCoverNegativeCache.get(negativeKey);
+  if (negativeUntil !== undefined) {
+    if (negativeUntil > Date.now()) {
+      return null;
+    }
+    serverCoverNegativeCache.delete(negativeKey);
+  }
   const cacheStorageUrl = buildCoverCacheStorageUrl(hash, sourceId, coverHash, width, accountScope);
 
   return getOrCreateInFlightCoverFetch(
@@ -377,22 +454,26 @@ export async function fetchServerBookCoverUrl(
           sourceId,
           sharedSignal,
           async () => {
-            const base = getBaseUrl();
-            const token = await bookroomSession.getValidAccessToken();
-            if (!base || !token || sharedSignal.aborted) return null;
-
+            if (sharedSignal.aborted) return null;
             const qs = new URLSearchParams();
             if (coverHash) qs.set('v', coverHash);
             if (width > 0) qs.set('w', String(width));
             const query = qs.toString();
-            const url = `${base}/api/v1/books/${encodeURIComponent(hash)}/cover${query ? `?${query}` : ''}`;
+            const path = `/api/v1/books/${encodeURIComponent(hash)}/cover${query ? `?${query}` : ''}`;
 
-            const response = await fetch(url, {
+            const response = await sendAuthedRequest(path, {
               method: 'GET',
-              headers: { Authorization: `Bearer ${token}` },
               signal: sharedSignal,
+              timeoutMs: COVER_FETCH_TIMEOUT_MS,
             });
-            if (!response.ok) return null;
+            if (!response) return null;
+            if (!response.ok) {
+              if (response.status === 404 || response.status === 401 || response.status === 403) {
+                serverCoverNegativeCache.set(negativeKey, Date.now() + NEGATIVE_COVER_TTL_MS);
+              }
+              return null;
+            }
+            serverCoverNegativeCache.delete(negativeKey);
             const blob = await response.blob();
             if (blob.size > 0 && coverHash) {
               void writeCoverToCacheStorage(cacheStorageUrl, blob, epoch);
@@ -411,6 +492,8 @@ export async function fetchServerBookCoverUrl(
 /** Revoke and drop all cached server book cover Blob URLs (e.g. on logout). */
 export function clearServerBookCoverCache(): void {
   coverCacheEpoch += 1;
+  cacheStorageEstimatedCount = null;
+  serverCoverNegativeCache.clear();
   primaryCoverQueue.clearPending();
   for (const entry of serverCoverCache.values()) {
     try {
@@ -498,12 +581,13 @@ export interface BookRoomRequestOptions {
   headers?: Record<string, string>;
   body?: unknown;
   signal?: AbortSignal;
+  timeoutMs?: number;
 }
 
 /**
  * Send an authenticated request to the configured primary BookRoom server.
  * Returns null when no server URL or active access token is available.
- * Retries once on 401 when session refresh succeeds.
+ * Enforces a bounded request timeout and retries once on 401 when session refresh succeeds.
  */
 export async function sendAuthedRequest(
   path: string,
@@ -516,6 +600,7 @@ export async function sendAuthedRequest(
 
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
   const url = `${base.replace(/\/+$/, '')}${normalizedPath}`;
+  const timeoutMs = options.timeoutMs ?? DEFAULT_API_TIMEOUT_MS;
 
   const sendOnce = async (bearer: string): Promise<Response> => {
     const headers: Record<string, string> = {
@@ -533,13 +618,17 @@ export async function sendAuthedRequest(
       }
       init.body = typeof options.body === 'string' ? options.body : JSON.stringify(options.body);
     }
-    return fetch(url, init);
+    return timeoutMs > 0 ? fetchWithTimeout(url, init, timeoutMs) : fetch(url, init);
   };
 
   let response = await sendOnce(token);
-  if (response.status === 401 && typeof bookroomSession.refreshSession === 'function') {
+  if (
+    response.status === 401 &&
+    !options.signal?.aborted &&
+    typeof bookroomSession.refreshSession === 'function'
+  ) {
     const refreshed = await bookroomSession.refreshSession(token);
-    if (refreshed) {
+    if (refreshed && !options.signal?.aborted) {
       const nextToken = await bookroomSession.getValidAccessToken();
       if (nextToken && nextToken !== token) {
         response = await sendOnce(nextToken);
@@ -557,10 +646,6 @@ export const SERVER_CATALOG_PAGE_SIZE = 40;
  * tens of thousands of books without syncing the full library locally.
  */
 export async function listLibraryBooks(opts?: LibraryBooksQuery): Promise<ServerBookPage | null> {
-  const base = getBaseUrl();
-  const token = await bookroomSession.getValidAccessToken();
-  if (!base || !token) return null;
-
   const params = new URLSearchParams();
   const trimmedQ = opts?.q?.trim();
   if (trimmedQ) {
@@ -593,11 +678,12 @@ export async function listLibraryBooks(opts?: LibraryBooksQuery): Promise<Server
   const limit = Math.max(1, Math.min(200, opts?.limit ?? SERVER_CATALOG_PAGE_SIZE));
   params.set('limit', String(limit));
 
-  const response = await fetch(`${base}/api/v1/books?${params.toString()}`, {
+  const response = await sendAuthedRequest(`/api/v1/books?${params.toString()}`, {
     method: 'GET',
-    headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+    headers: { Accept: 'application/json' },
     signal: opts?.signal,
   });
+  if (!response) return null;
   if (!response.ok) {
     const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
     throw new Error(problem?.detail || response.statusText);
@@ -609,15 +695,12 @@ export async function listLibraryBooks(opts?: LibraryBooksQuery): Promise<Server
  * List the signed-in user's shelves on BookRoom (`GET /api/v1/shelves`).
  */
 export async function listServerShelves(signal?: AbortSignal): Promise<ServerShelf[] | null> {
-  const base = getBaseUrl();
-  const token = await bookroomSession.getValidAccessToken();
-  if (!base || !token) return null;
-
-  const response = await fetch(`${base}/api/v1/shelves`, {
+  const response = await sendAuthedRequest('/api/v1/shelves', {
     method: 'GET',
-    headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+    headers: { Accept: 'application/json' },
     signal,
   });
+  if (!response) return null;
   if (!response.ok) {
     const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
     throw new Error(problem?.detail || response.statusText);
@@ -630,15 +713,12 @@ export async function listServerShelves(signal?: AbortSignal): Promise<ServerShe
  * List the shared library's tags with work counts on BookRoom (`GET /api/v1/tags`).
  */
 export async function listServerTags(signal?: AbortSignal): Promise<ServerTag[] | null> {
-  const base = getBaseUrl();
-  const token = await bookroomSession.getValidAccessToken();
-  if (!base || !token) return null;
-
-  const response = await fetch(`${base}/api/v1/tags`, {
+  const response = await sendAuthedRequest('/api/v1/tags', {
     method: 'GET',
-    headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+    headers: { Accept: 'application/json' },
     signal,
   });
+  if (!response) return null;
   if (!response.ok) {
     const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
     throw new Error(problem?.detail || response.statusText);
@@ -658,10 +738,6 @@ export async function setServerBookState(
   state: { shelf?: string | null; readingStatus?: ReadingStatus | null },
   opts?: { signal?: AbortSignal },
 ): Promise<ServerBook | null> {
-  const base = getBaseUrl();
-  const token = await bookroomSession.getValidAccessToken();
-  if (!base || !token) return null;
-
   const payload: { shelf?: string | null; readingStatus?: ReadingStatus | null } = {};
   if ('shelf' in state) {
     payload.shelf = state.shelf ?? null;
@@ -671,16 +747,13 @@ export async function setServerBookState(
   }
   if (Object.keys(payload).length === 0) return null;
 
-  const response = await fetch(`${base}/api/v1/books/${encodeURIComponent(hash)}/state`, {
+  const response = await sendAuthedRequest(`/api/v1/books/${encodeURIComponent(hash)}/state`, {
     method: 'PUT',
-    headers: {
-      Accept: 'application/json',
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify(payload),
+    headers: { Accept: 'application/json' },
+    body: payload,
     signal: opts?.signal,
   });
+  if (!response) return null;
   if (!response.ok) {
     const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
     throw new Error(problem?.detail || response.statusText);
@@ -692,8 +765,7 @@ export async function setServerBookState(
  * Search the whole BookRoom library server-side, paging through results up to
  * `maxResults` starting from optional `cursor`. Returns null when there is no
  * configured server or token (the caller then falls back to the local filter).
- * Truncates `query` to BookRoom's OpenAPI `maxLength: 200`. Throws on a non-OK
- * response; there is no 401 refresh-and-retry, matching the rest of the app.
+ * Truncates `query` to BookRoom's OpenAPI `maxLength: 200`.
  */
 export async function searchLibraryBooks(
   query: string,
@@ -706,30 +778,29 @@ export async function searchLibraryBooks(
     onPage?: (page: ServerBookPage) => void;
   },
 ): Promise<ServerSearchResult | null> {
-  const base = getBaseUrl();
-  const token = await bookroomSession.getValidAccessToken();
-  if (!base || !token) return null;
-
   const boundedQuery = query.slice(0, SERVER_BOOK_SEARCH_MAX_QUERY_LENGTH);
   const pageSize = opts?.pageSize ?? SERVER_BOOK_SEARCH_PAGE_SIZE;
   const maxResults = opts?.maxResults ?? SERVER_BOOK_SEARCH_MAX_RESULTS;
   const items: ServerBook[] = [];
   let total = 0;
   let cursor: string | undefined = opts?.cursor;
+  const seenCursors = new Set<string>();
+  if (cursor) seenCursors.add(cursor);
 
   for (;;) {
     const remaining = maxResults - items.length;
     const limit = Math.max(1, Math.min(pageSize, remaining));
-    let url = `${base}/api/v1/books?q=${encodeURIComponent(boundedQuery)}&limit=${limit}`;
+    let path = `/api/v1/books?q=${encodeURIComponent(boundedQuery)}&limit=${limit}`;
     if (typeof opts?.precision === 'boolean') {
-      url += `&precision=${opts.precision ? 'true' : 'false'}`;
+      path += `&precision=${opts.precision ? 'true' : 'false'}`;
     }
-    if (cursor) url += `&cursor=${encodeURIComponent(cursor)}`;
-    const response = await fetch(url, {
+    if (cursor) path += `&cursor=${encodeURIComponent(cursor)}`;
+    const response = await sendAuthedRequest(path, {
       method: 'GET',
-      headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+      headers: { Accept: 'application/json' },
       signal: opts?.signal,
     });
+    if (!response) return null;
     if (!response.ok) {
       const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
       throw new Error(problem?.detail || response.statusText);
@@ -747,10 +818,31 @@ export async function searchLibraryBooks(
       }
     }
     opts?.onPage?.({ items: pageItems, total, nextCursor: page.nextCursor });
-    if (!page.nextCursor) break;
+    if (
+      !page.nextCursor ||
+      page.items.length === 0 ||
+      page.nextCursor === cursor ||
+      seenCursors.has(page.nextCursor)
+    ) {
+      break;
+    }
+    seenCursors.add(page.nextCursor);
     cursor = page.nextCursor;
   }
   return { items, total, truncated: false, nextCursor: undefined };
+}
+
+export function invalidateServerSyncBookCache(hash?: string): void {
+  if (!hash) {
+    syncBookStatusCache.clear();
+    return;
+  }
+  const suffix = `:${hash}`;
+  for (const key of syncBookStatusCache.keys()) {
+    if (key.endsWith(suffix)) {
+      syncBookStatusCache.delete(key);
+    }
+  }
 }
 
 type ServerSyncBookFetchResult =
@@ -758,32 +850,80 @@ type ServerSyncBookFetchResult =
   | { status: 'not_found' }
   | { status: 'error' };
 
-async function fetchServerSyncBookWithStatus(hash: string): Promise<ServerSyncBookFetchResult> {
-  const token = await bookroomSession.getValidAccessToken();
-  const base = getBaseUrl();
-  if (!base || !token) return { status: 'error' };
-  const apiBase = `${base.replace(/\/+$/, '')}/api`;
-
-  try {
-    const url = `${apiBase}/sync?since=0&type=books&book=${encodeURIComponent(hash)}`;
-    const response = await fetch(url, {
-      method: 'GET',
-      headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
-    });
-    if (!response.ok) return { status: 'error' };
-    const data = (await response.json().catch(() => null)) as { books?: DBBook[] } | null;
-    const row = data?.books?.find((b) => b.book_hash === hash);
-    if (!row) return { status: 'not_found' };
-    const hydrated = transformBookFromDB(row);
-    hydrated.remote = 'bookroom';
-    hydrated.syncedAt = Date.now();
-    if (hydrated.metadata?.language && !hydrated.primaryLanguage) {
-      hydrated.primaryLanguage = getPrimaryLanguage(hydrated.metadata.language);
-    }
-    return { status: 'found', book: hydrated };
-  } catch {
-    return { status: 'error' };
+async function fetchServerSyncBookWithStatus(
+  hash: string,
+  signal?: AbortSignal,
+): Promise<ServerSyncBookFetchResult> {
+  if (signal?.aborted) return { status: 'error' };
+  const cacheKey = `${getCoverAccountScope()}:${hash}`;
+  const cached = syncBookStatusCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.result;
   }
+
+  let promise = syncBookStatusInFlight.get(cacheKey);
+  if (!promise) {
+    promise = (async (): Promise<ServerSyncBookFetchResult> => {
+      try {
+        const response = await sendAuthedRequest(
+          `/api/sync?since=0&type=books&book=${encodeURIComponent(hash)}`,
+          {
+            method: 'GET',
+            headers: { Accept: 'application/json' },
+            signal,
+          },
+        );
+        if (!response || !response.ok) return { status: 'error' };
+        const data = (await response.json().catch(() => null)) as { books?: DBBook[] } | null;
+        if (!data || !Array.isArray(data.books)) return { status: 'error' };
+        const row = data.books.find((b) => b.book_hash === hash);
+        if (!row) {
+          const notFound: ServerSyncBookFetchResult = { status: 'not_found' };
+          syncBookStatusCache.set(cacheKey, {
+            result: notFound,
+            expiresAt: Date.now() + SYNC_BOOK_CACHE_TTL_MS,
+          });
+          return notFound;
+        }
+        const hydrated = transformBookFromDB(row);
+        hydrated.remote = 'bookroom';
+        hydrated.syncedAt = Date.now();
+        if (hydrated.metadata?.language && !hydrated.primaryLanguage) {
+          hydrated.primaryLanguage = getPrimaryLanguage(hydrated.metadata.language);
+        }
+        const found: ServerSyncBookFetchResult = { status: 'found', book: hydrated };
+        syncBookStatusCache.set(cacheKey, {
+          result: found,
+          expiresAt: Date.now() + SYNC_BOOK_CACHE_TTL_MS,
+        });
+        return found;
+      } catch {
+        return { status: 'error' };
+      } finally {
+        if (syncBookStatusInFlight.get(cacheKey) === promise) {
+          syncBookStatusInFlight.delete(cacheKey);
+        }
+      }
+    })();
+    syncBookStatusInFlight.set(cacheKey, promise);
+  }
+
+  if (!signal) return promise;
+  return new Promise<ServerSyncBookFetchResult>((resolve) => {
+    let settled = false;
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      resolve({ status: 'error' });
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    void promise.then((res) => {
+      signal.removeEventListener('abort', onAbort);
+      if (settled) return;
+      settled = true;
+      resolve(res);
+    });
+  });
 }
 
 /**
@@ -793,8 +933,11 @@ async function fetchServerSyncBookWithStatus(hash: string): Promise<ServerSyncBo
  * never overwrite authoritative server fields (coverHash, metadata, status,
  * LWW timestamps).
  */
-export async function fetchServerSyncBook(hash: string): Promise<Book | null> {
-  const result = await fetchServerSyncBookWithStatus(hash);
+export async function fetchServerSyncBook(
+  hash: string,
+  signal?: AbortSignal,
+): Promise<Book | null> {
+  const result = await fetchServerSyncBookWithStatus(hash, signal);
   return result.status === 'found' ? result.book : null;
 }
 
@@ -807,11 +950,14 @@ export async function fetchServerSyncBook(hash: string): Promise<Book | null> {
  * - Confirmed absent on server (ADR 0014 unshelved library book) -> strips
  *   synthetic marker and leaves `syncedAt` undefined so opening/mutating pushes
  *   and materializes the row on BookRoom.
- * - Unreachable server -> keeps `syncedAt` set so offline actions do not blindly
- *   overwrite unknown server data.
+ * - Unreachable server -> keeps `book.syncedAt` unchanged without forging a new timestamp.
  */
-export async function hydrateServerBook(book: Book, priorLocal?: Book): Promise<Book> {
-  const result = await fetchServerSyncBookWithStatus(book.hash);
+export async function hydrateServerBook(
+  book: Book,
+  priorLocal?: Book,
+  signal?: AbortSignal,
+): Promise<Book> {
+  const result = await fetchServerSyncBookWithStatus(book.hash, signal);
   const reviveFloor = Math.max(
     Date.now(),
     (book.updatedAt ?? 0) + 1,
@@ -858,7 +1004,7 @@ export async function hydrateServerBook(book: Book, priorLocal?: Book): Promise<
     ...book,
     remote: 'bookroom',
     deletedAt: undefined,
-    syncedAt: book.syncedAt ?? Date.now(),
+    syncedAt: book.syncedAt,
   };
 }
 

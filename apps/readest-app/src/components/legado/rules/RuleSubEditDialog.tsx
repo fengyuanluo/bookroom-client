@@ -21,13 +21,19 @@ const PRUNE_PREF_PREFIX = 'bookroom:legado:ruleSub:prune:';
 /** "Prune removed disabled sources when syncing" is a per-sync option, remembered locally per subscription. */
 export function readPrunePref(subId: string | undefined): boolean {
   if (!subId || typeof window === 'undefined') return false;
-  return window.localStorage.getItem(PRUNE_PREF_PREFIX + subId) === 'true';
+  try {
+    return window.localStorage.getItem(PRUNE_PREF_PREFIX + subId) === 'true';
+  } catch {
+    return false;
+  }
 }
 
 export function writePrunePref(subId: string, value: boolean): void {
   if (typeof window === 'undefined') return;
-  if (value) window.localStorage.setItem(PRUNE_PREF_PREFIX + subId, 'true');
-  else window.localStorage.removeItem(PRUNE_PREF_PREFIX + subId);
+  try {
+    if (value) window.localStorage.setItem(PRUNE_PREF_PREFIX + subId, 'true');
+    else window.localStorage.removeItem(PRUNE_PREF_PREFIX + subId);
+  } catch {}
 }
 
 interface RuleSubEditDialogProps {

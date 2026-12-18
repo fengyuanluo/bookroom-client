@@ -7,6 +7,7 @@ import {
   tauriDownload,
   webUpload,
   webDownload,
+  INDETERMINATE_PROGRESS,
   ProgressHandler,
   ProgressPayload,
 } from '@/utils/transfer';
@@ -18,20 +19,48 @@ const storageUrl = (route: 'upload' | 'download' | 'delete' | 'list') =>
 
 export const createProgressHandler = (
   totalFiles: number,
-  completedFilesRef: { count: number },
+  completedFilesRef: { count: number; completedBytes?: number; totalBytes?: number },
   onProgress?: ProgressHandler,
 ) => {
   return (progress: ProgressPayload) => {
-    const fileProgress = progress.progress / progress.total;
-    const overallProgress = ((completedFilesRef.count + fileProgress) / totalFiles) * 100;
-
-    if (onProgress) {
+    if (!onProgress) return;
+    const speed = Number.isFinite(progress.transferSpeed) ? progress.transferSpeed : 0;
+    if (
+      !Number.isFinite(progress.total) ||
+      progress.total <= 0 ||
+      !Number.isFinite(totalFiles) ||
+      totalFiles <= 0
+    ) {
       onProgress({
-        progress: overallProgress,
-        total: 100,
-        transferSpeed: progress.transferSpeed,
+        progress: INDETERMINATE_PROGRESS,
+        total: 0,
+        transferSpeed: speed,
       });
+      return;
     }
+
+    const byteTotal = completedFilesRef.totalBytes;
+    const completedBytes = completedFilesRef.completedBytes ?? 0;
+    if (typeof byteTotal === 'number' && Number.isFinite(byteTotal) && byteTotal > 0) {
+      const currentFileBytes = Math.min(Math.max(0, progress.progress), progress.total);
+      onProgress({
+        progress: completedBytes + currentFileBytes,
+        total: byteTotal,
+        transferSpeed: speed,
+      });
+      return;
+    }
+
+    const fileProgress = Math.min(1, Math.max(0, progress.progress / progress.total));
+    const overallProgress = Math.min(
+      100,
+      Math.max(0, ((completedFilesRef.count + fileProgress) / totalFiles) * 100),
+    );
+    onProgress({
+      progress: Number.isFinite(overallProgress) ? overallProgress : 0,
+      total: 100,
+      transferSpeed: speed,
+    });
   };
 };
 
@@ -152,6 +181,7 @@ type DownloadFileParams = {
   singleThreaded?: boolean;
   skipSslVerification?: boolean;
   onProgress?: ProgressHandler;
+  signal?: AbortSignal;
 };
 
 export const downloadFile = async ({
@@ -163,8 +193,14 @@ export const downloadFile = async ({
   singleThreaded,
   skipSslVerification,
   onProgress,
+  signal,
 }: DownloadFileParams) => {
   try {
+    if (signal?.aborted) {
+      const abortErr = new Error('Aborted');
+      abortErr.name = 'AbortError';
+      throw abortErr;
+    }
     let downloadUrl = url;
     if (!downloadUrl) {
       const userId = await getUserID();
@@ -176,6 +212,7 @@ export const downloadFile = async ({
         `${storageUrl('download')}?fileKey=${encodeURIComponent(fileKey)}`,
         {
           method: 'GET',
+          signal,
         },
       );
 
@@ -186,17 +223,35 @@ export const downloadFile = async ({
     if (!downloadUrl) {
       throw new Error('No download URL available');
     }
+    if (signal?.aborted) {
+      const abortErr = new Error('Aborted');
+      abortErr.name = 'AbortError';
+      throw abortErr;
+    }
 
     if (isWebAppPlatform()) {
+      const { writeWebStreamToFile } = await import('@/services/webAppService');
+      if (typeof writeWebStreamToFile === 'function') {
+        const streamed = await writeWebStreamToFile(downloadUrl, dst, onProgress, headers, signal);
+        if (streamed) {
+          return streamed.headers;
+        }
+      }
       const { headers: responseHeaders, blob } = await webDownload(
         downloadUrl,
         onProgress,
         headers,
+        signal,
       );
-      await appService.writeFile(dst, 'None', await blob.arrayBuffer());
+      if (signal?.aborted) {
+        const abortErr = new Error('Aborted');
+        abortErr.name = 'AbortError';
+        throw abortErr;
+      }
+      await appService.writeFile(dst, 'None', blob);
       return responseHeaders;
     } else {
-      return await tauriDownload(
+      const resultHeaders = await tauriDownload(
         downloadUrl,
         dst,
         onProgress,
@@ -205,6 +260,12 @@ export const downloadFile = async ({
         singleThreaded,
         skipSslVerification,
       );
+      if (signal?.aborted) {
+        const abortErr = new Error('Aborted');
+        abortErr.name = 'AbortError';
+        throw abortErr;
+      }
+      return resultHeaders;
     }
   } catch (error) {
     console.error(`File '${dst}' download failed:`, error);

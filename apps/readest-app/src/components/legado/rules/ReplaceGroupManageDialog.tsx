@@ -5,7 +5,7 @@
 // (https://github.com/Luoyacheng/legado-E, GPL-3.0): group list with edit / delete, and an add
 // action that puts every ungrouped rule into the new group.
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { MdAdd } from 'react-icons/md';
 import Dialog from '@/components/Dialog';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -17,6 +17,8 @@ import {
   type LegadoGroupCount,
 } from '@/services/bookroom/discoverApi';
 import { friendlyErrorMessage } from '@/services/bookroom/friendlyError';
+
+const GROUP_DELIMITER_RE = /[,;，；]/;
 
 interface ReplaceGroupManageDialogProps {
   /** Ids of rules without a group; Legado's "Add to Groups" assigns the new group to them. */
@@ -34,37 +36,53 @@ const ReplaceGroupManageDialog: React.FC<ReplaceGroupManageDialogProps> = ({
   onChanged,
 }) => {
   const _ = useTranslation();
+  const tRef = useRef(_);
+  tRef.current = _;
   const [groups, setGroups] = useState<LegadoGroupCount[]>([]);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [prompt, setPrompt] = useState<Prompt | null>(null);
   const [promptValue, setPromptValue] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState<LegadoGroupCount | null>(null);
 
   const load = useCallback(async () => {
     try {
       setGroups(await listReplaceRuleGroups());
+      setError(null);
     } catch (err) {
-      setError(friendlyErrorMessage(_, err));
+      setError(friendlyErrorMessage(tRef.current, err));
     }
-  }, [_]);
+  }, []);
 
   useEffect(() => {
     void load();
   }, [load]);
 
   const mutate = async (op: () => Promise<unknown>) => {
+    setBusy(true);
     setError(null);
     try {
       await op();
       onChanged();
       await load();
     } catch (err) {
-      setError(friendlyErrorMessage(_, err));
+      setError(friendlyErrorMessage(tRef.current, err));
+    } finally {
+      setBusy(false);
     }
   };
 
   const submitPrompt = () => {
     if (!prompt) return;
     const value = promptValue.trim();
+    if (GROUP_DELIMITER_RE.test(value)) {
+      setError(_('Group name cannot contain commas or semicolons'));
+      return;
+    }
+    if (prompt.kind === 'add' && !value) {
+      setError(_('Group name cannot be empty'));
+      return;
+    }
     setPrompt(null);
     if (prompt.kind === 'add') {
       if (value && ungroupedIds.length > 0) {
@@ -82,7 +100,7 @@ const ReplaceGroupManageDialog: React.FC<ReplaceGroupManageDialogProps> = ({
     <Dialog
       isOpen
       onClose={onClose}
-      suspended={prompt !== null}
+      suspended={prompt !== null || confirmDelete !== null}
       title={_('Group management')}
       boxClassName='sm:w-[440px]! sm:max-w-[440px]! sm:h-auto! sm:max-h-[85vh]!'
     >
@@ -91,8 +109,10 @@ const ReplaceGroupManageDialog: React.FC<ReplaceGroupManageDialogProps> = ({
           <button
             type='button'
             className='btn btn-ghost btn-sm'
+            disabled={busy}
             onClick={() => {
               setPromptValue('');
+              setError(null);
               setPrompt({ kind: 'add' });
             }}
           >
@@ -111,8 +131,10 @@ const ReplaceGroupManageDialog: React.FC<ReplaceGroupManageDialogProps> = ({
             <button
               type='button'
               className='btn btn-ghost btn-xs'
+              disabled={busy}
               onClick={() => {
                 setPromptValue(g.name);
+                setError(null);
                 setPrompt({ kind: 'edit', from: g.name });
               }}
             >
@@ -121,7 +143,8 @@ const ReplaceGroupManageDialog: React.FC<ReplaceGroupManageDialogProps> = ({
             <button
               type='button'
               className='btn btn-ghost btn-xs text-error'
-              onClick={() => void mutate(() => removeReplaceRuleGroup(g.name))}
+              disabled={busy}
+              onClick={() => setConfirmDelete(g)}
             >
               {_('Delete')}
             </button>
@@ -157,6 +180,43 @@ const ReplaceGroupManageDialog: React.FC<ReplaceGroupManageDialogProps> = ({
               </button>
               <button type='button' className='btn btn-primary btn-sm' onClick={submitPrompt}>
                 {_('OK')}
+              </button>
+            </div>
+          </div>
+        </Dialog>
+      )}
+      {confirmDelete && (
+        <Dialog
+          isOpen
+          onClose={() => setConfirmDelete(null)}
+          title={_('Warning')}
+          boxClassName='sm:w-[380px]! sm:max-w-[380px]! sm:h-auto!'
+        >
+          <div className='flex flex-col gap-4 pt-2 pb-5 text-sm'>
+            <p>
+              {_('Remove group "{{name}}" from {{count}} rules?', {
+                name: confirmDelete.name,
+                count: confirmDelete.count,
+              })}
+            </p>
+            <div className='flex justify-end gap-2'>
+              <button
+                type='button'
+                className='btn btn-ghost btn-sm'
+                onClick={() => setConfirmDelete(null)}
+              >
+                {_('Cancel')}
+              </button>
+              <button
+                type='button'
+                className='btn btn-error btn-sm'
+                onClick={() => {
+                  const target = confirmDelete.name;
+                  setConfirmDelete(null);
+                  void mutate(() => removeReplaceRuleGroup(target));
+                }}
+              >
+                {_('Delete')}
               </button>
             </div>
           </div>

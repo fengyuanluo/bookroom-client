@@ -28,6 +28,14 @@ import { getInitializedAppService } from '@/services/environment';
 import { transferManager } from '@/services/transferManager';
 import { useLibraryStore } from '@/store/libraryStore';
 import { useSettingsStore } from '@/store/settingsStore';
+import { clearLibrarySwrSnapshots } from '@/app/library/utils/mergeSyncedBooks';
+
+export function isBookRoomSyncedBook(book: { remote?: string }): boolean {
+  return book.remote === 'bookroom';
+}
+
+let cleanupGeneration = 0;
+let cleanupPersistChain: Promise<void> = Promise.resolve();
 
 /**
  * Clear BookRoom-scoped local state when signing out or switching to a
@@ -36,7 +44,9 @@ import { useSettingsStore } from '@/store/settingsStore';
  * account. Non-BookRoom books (local, file-sync, OPDS) are preserved intact.
  */
 export const cleanupBookRoomAccountData = () => {
+  const gen = ++cleanupGeneration;
   clearServerBookCoverCache();
+  clearLibrarySwrSnapshots();
   cryptoSession.lock();
   replicaSyncClient.invalidateReplicaKeysCache();
   clearVerificationSample();
@@ -45,6 +55,7 @@ export const cleanupBookRoomAccountData = () => {
 
   const appService = getInitializedAppService();
 
+  let settingsToPersist: ReturnType<typeof useSettingsStore.getState>['settings'] | null = null;
   const settingsStore = useSettingsStore.getState?.();
   const settings = settingsStore?.settings;
   if (settings) {
@@ -63,24 +74,41 @@ export const cleanupBookRoomAccountData = () => {
       };
       settingsStore.setSettings?.(nextSettings);
       if (appService && nextSettings.version) {
-        void appService.saveSettings(nextSettings).catch((err) => {
-          console.warn('Failed to persist reset sync cursors on account switch:', err);
-        });
+        settingsToPersist = nextSettings;
       }
     }
   }
 
+  let libraryToPersist: ReturnType<typeof useLibraryStore.getState>['library'] | null = null;
   const libraryStore = useLibraryStore.getState?.();
   const library = libraryStore?.library;
-  const isBookRoomSyncedBook = (b: { remote?: string }) => !b.remote || b.remote === 'bookroom';
   if (library?.some(isBookRoomSyncedBook)) {
     const remaining = library.filter((book) => !isBookRoomSyncedBook(book));
     libraryStore.setLibrary(remaining);
     if (appService && libraryStore.libraryLoaded) {
-      void appService.saveLibraryBooks(remaining).catch((err) => {
-        console.warn('Failed to persist library after removing BookRoom books:', err);
-      });
+      libraryToPersist = remaining;
     }
+  }
+
+  if (appService && (settingsToPersist || libraryToPersist)) {
+    cleanupPersistChain = cleanupPersistChain
+      .then(async () => {
+        if (gen !== cleanupGeneration) return;
+        if (settingsToPersist) {
+          await appService.saveSettings(settingsToPersist).catch((err) => {
+            console.warn('Failed to persist reset sync cursors on account switch:', err);
+          });
+        }
+        if (gen !== cleanupGeneration) return;
+        if (libraryToPersist) {
+          const liveLibrary = useLibraryStore.getState?.()?.library;
+          if (liveLibrary?.some(isBookRoomSyncedBook)) return;
+          await appService.saveLibraryBooks(libraryToPersist, { replace: true }).catch((err) => {
+            console.warn('Failed to persist library after removing BookRoom books:', err);
+          });
+        }
+      })
+      .catch(() => {});
   }
 };
 
@@ -130,6 +158,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     const nextUserId = next?.user?.id ?? null;
     if (activeUserIdRef.current && nextUserId && activeUserIdRef.current !== nextUserId) {
       cleanupBookRoomAccountData();
+    } else {
+      cleanupGeneration += 1;
     }
     activeUserIdRef.current = nextUserId;
     setSession(next);

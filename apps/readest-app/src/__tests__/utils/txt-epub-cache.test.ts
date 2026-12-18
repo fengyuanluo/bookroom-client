@@ -89,4 +89,40 @@ describe('TXT -> EPUB persistent cache (A3 Stage 1)', () => {
     expect(storage.entries.has(buildTxtEpubCacheFilename('hash-ver', 1))).toBe(false);
     expect(storage.entries.has(buildTxtEpubCacheFilename('hash-ver', 2))).toBe(true);
   });
+
+  it('isolates cache keys by sourceSize when provided and keeps concurrent persist safe', async () => {
+    expect(buildTxtEpubCacheFilename('h1', 1, 1024)).toBe('txt-epub-v1-s1024-h1.epub');
+    expect(buildTxtEpubCacheFilename('h1', 1)).toBe('txt-epub-v1-h1.epub');
+
+    let resolveWrite!: (v: CachedConvertedTxtEpub | null) => void;
+    const delayedStorage: TxtEpubCacheStorage = {
+      read: vi.fn(async () => null),
+      write: vi.fn(
+        () =>
+          new Promise<CachedConvertedTxtEpub | null>((resolve) => {
+            resolveWrite = resolve;
+          }),
+      ),
+    };
+    const convertFn = vi.fn(
+      async () => new File(['bytes'], 'out.epub', { type: 'application/epub+zip' }),
+    );
+    const p1 = getOrConvertTxtToEpub('h-conc', convertFn, {
+      version: 1,
+      storage: delayedStorage,
+      sourceSize: 2048,
+      awaitPersist: false,
+    });
+    const p2 = getOrConvertTxtToEpub('h-conc', convertFn, {
+      version: 1,
+      storage: delayedStorage,
+      sourceSize: 2048,
+      awaitPersist: false,
+    });
+
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect(convertFn).toHaveBeenCalledTimes(1);
+    expect(r1.file).toBe(r2.file);
+    resolveWrite?.({ file: r1.file, fromCache: true });
+  });
 });

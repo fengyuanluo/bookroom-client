@@ -19,6 +19,8 @@ import { navigateToReader } from '@/utils/nav';
 
 function DiscoverShowContent() {
   const _ = useTranslation();
+  const tRef = useRef(_);
+  tRef.current = _;
   const router = useAppRouter();
   const searchParams = useSearchParams();
   const sourceId = searchParams?.get('source') ?? '';
@@ -26,70 +28,101 @@ function DiscoverShowContent() {
   const title = searchParams?.get('title') || _('Discovery');
 
   const [books, setBooks] = useState<DiscoverMergedWork[]>([]);
+  const booksRef = useRef<DiscoverMergedWork[]>([]);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [appendFailed, setAppendFailed] = useState(false);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const requestSeqRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => () => abortRef.current?.abort(), []);
 
   const loadPage = useCallback(
     async (targetPage: number, append: boolean) => {
+      abortRef.current?.abort();
       if (!sourceId || !exploreUrl) {
         setLoading(false);
         return;
       }
       const seq = ++requestSeqRef.current;
+      const controller = new AbortController();
+      abortRef.current = controller;
       if (append) setLoadingMore(true);
       else setLoading(true);
       setErrorMsg(null);
+      setAppendFailed(false);
       try {
         const res = await fetchDiscoverBooks({
           source: sourceId,
           url: exploreUrl,
           page: targetPage,
+          signal: controller.signal,
         });
-        if (seq !== requestSeqRef.current) return;
+        if (seq !== requestSeqRef.current || controller.signal.aborted) return;
         const incoming = res.items ?? [];
-        setBooks((prev) => {
-          if (!append) return incoming;
-          const seen = new Set(prev.map((b) => b.key));
-          const merged = [...prev];
-          for (const item of incoming) {
-            if (!seen.has(item.key)) {
-              seen.add(item.key);
-              merged.push(item);
-            }
+        const base = append ? booksRef.current : [];
+        const seen = new Set(base.map((b) => b.key));
+        const nextList = [...base];
+        let addedCount = 0;
+        for (const item of incoming) {
+          if (!seen.has(item.key)) {
+            seen.add(item.key);
+            nextList.push(item);
+            addedCount += 1;
           }
-          return merged;
-        });
+        }
+        booksRef.current = nextList;
+        setBooks(nextList);
         setPage(targetPage);
-        setHasMore(Boolean(res.hasMore) && incoming.length > 0);
+        setHasMore(Boolean(res.hasMore) && incoming.length > 0 && (!append || addedCount > 0));
       } catch (err) {
-        if (seq !== requestSeqRef.current) return;
-        setErrorMsg(friendlyErrorMessage(_, err));
-        setHasMore(false);
+        if (
+          seq !== requestSeqRef.current ||
+          controller.signal.aborted ||
+          (err as Error)?.name === 'AbortError'
+        ) {
+          return;
+        }
+        setErrorMsg(friendlyErrorMessage(tRef.current, err));
+        if (append) {
+          setAppendFailed(true);
+        } else {
+          setHasMore(false);
+        }
       } finally {
+        if (abortRef.current === controller) abortRef.current = null;
         if (seq === requestSeqRef.current) {
           setLoading(false);
           setLoadingMore(false);
         }
       }
     },
-    [sourceId, exploreUrl, _],
+    [sourceId, exploreUrl],
   );
 
   useEffect(() => {
+    booksRef.current = [];
     setBooks([]);
     setPage(1);
     setHasMore(false);
+    setAppendFailed(false);
     void loadPage(1, false);
   }, [loadPage]);
 
   useEffect(() => {
     const el = sentinelRef.current;
-    if (!el || !hasMore || loading || loadingMore || typeof IntersectionObserver === 'undefined') {
+    if (
+      !el ||
+      !hasMore ||
+      loading ||
+      loadingMore ||
+      appendFailed ||
+      typeof IntersectionObserver === 'undefined'
+    ) {
       return;
     }
     const observer = new IntersectionObserver(
@@ -102,7 +135,7 @@ function DiscoverShowContent() {
     );
     observer.observe(el);
     return () => observer.disconnect();
-  }, [hasMore, loading, loadingMore, page, loadPage]);
+  }, [hasMore, loading, loadingMore, appendFailed, page, loadPage]);
 
   const handleSelectBook = useCallback(
     (work: DiscoverMergedWork) => {
@@ -121,8 +154,18 @@ function DiscoverShowContent() {
 
       <main className='mx-auto flex w-full max-w-5xl flex-1 flex-col'>
         {errorMsg && (
-          <div className='alert alert-error m-3 py-2 text-sm' role='alert'>
+          <div
+            className='alert alert-error m-3 flex items-center justify-between gap-2 py-2 text-sm'
+            role='alert'
+          >
             <span>{errorMsg}</span>
+            <button
+              type='button'
+              className='btn btn-ghost btn-xs'
+              onClick={() => void loadPage(appendFailed ? page + 1 : 1, appendFailed)}
+            >
+              {_('Retry')}
+            </button>
           </div>
         )}
 

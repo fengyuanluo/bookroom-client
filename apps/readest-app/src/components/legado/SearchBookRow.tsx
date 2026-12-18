@@ -17,14 +17,19 @@ export interface SearchBookRowProps {
   onSelect: (book: DiscoverMergedWork) => void;
 }
 
-/** Split Legado `kind` strings ("玄幻,连载" / "玄幻 连载") into display labels. */
+/** Split Legado `kind` strings ("玄幻,连载" / "玄幻|连载") into deduplicated display labels matching NormalizeKind. */
 export function splitKindLabels(kind: string | undefined): string[] {
   if (!kind) return [];
-  return kind
-    .split(/[,，\s\n]+/)
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .slice(0, 4);
+  const seen = new Set<string>();
+  const labels: string[] = [];
+  for (const part of kind.split(/[,，;；、/|·•\s\n]+/)) {
+    const trimmed = part.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    labels.push(trimmed);
+    if (labels.length >= 4) break;
+  }
+  return labels;
 }
 
 const SearchBookRow: React.FC<SearchBookRowProps> = ({ book, onSelect }) => {

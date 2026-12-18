@@ -41,6 +41,32 @@ const REFRESH_MARGIN_MS = 60_000;
 // Node/browser timers clamp delays above 2^31 - 1 ms (~24.8 days) to 1ms,
 // which would spin-loop refresh requests for long-lived tokens.
 const MAX_TIMEOUT_MS = 0x7fffffff;
+const AUTH_REQUEST_TIMEOUT_MS = 10_000;
+const LOGOUT_REQUEST_TIMEOUT_MS = 2_000;
+const MIN_REFRESH_DELAY_MS = 5_000;
+const REFRESH_BACKOFF_BASE_MS = 15_000;
+const MAX_REFRESH_BACKOFF_MS = 240_000;
+
+export const isLocalHostName = (hostname: string): boolean => {
+  const lower = hostname.trim().toLowerCase();
+  return lower === 'localhost' || lower === '127.0.0.1' || lower === '[::1]' || lower === '::1';
+};
+
+/**
+ * True when an address uses unencrypted `http:` for a non-localhost host.
+ */
+export const isInsecureRemoteHttpUrl = (input: string): boolean => {
+  const trimmed = input.trim();
+  if (!trimmed) return false;
+  try {
+    const normalized = normalizeServerUrl(trimmed);
+    if (!normalized) return false;
+    const parsed = new URL(normalized);
+    return parsed.protocol === 'http:' && !isLocalHostName(parsed.hostname);
+  } catch {
+    return false;
+  }
+};
 
 export class BookRoomAuthError extends Error {
   constructor(
@@ -150,11 +176,33 @@ export const setServerUrl = (url: string) => {
   storage()?.setItem(SERVER_KEY, normalizeServerUrl(url));
 };
 
+const isValidSessionShape = (value: unknown): value is BookRoomSession => {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Partial<BookRoomSession>;
+  if (typeof candidate.accessToken !== 'string' || !candidate.accessToken) return false;
+  if (typeof candidate.refreshToken !== 'string' || !candidate.refreshToken) return false;
+  if (
+    candidate.expiresAt !== undefined &&
+    candidate.expiresAt !== null &&
+    typeof candidate.expiresAt !== 'number'
+  ) {
+    return false;
+  }
+  const user = candidate.user as Partial<BookRoomUser> | undefined;
+  return Boolean(user && typeof user === 'object' && typeof user.id === 'string' && user.id);
+};
+
 export const getSession = (): BookRoomSession | null => {
   const raw = storage()?.getItem(SESSION_KEY);
   if (!raw) return null;
   try {
-    return JSON.parse(raw) as BookRoomSession;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isValidSessionShape(parsed)) {
+      console.warn('Invalid BookRoom session shape in storage; clearing.');
+      storage()?.removeItem(SESSION_KEY);
+      return null;
+    }
+    return parsed;
   } catch {
     console.warn('Corrupted BookRoom session in storage; clearing.');
     storage()?.removeItem(SESSION_KEY);
@@ -167,31 +215,41 @@ const notify = () => {
 };
 
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+let refreshFailureCount = 0;
 // Monotonic generation bumped on login/logout/session clear/cross-tab change so
-// an in-flight refresh can never resurrect a logged-out or superseded session.
+// an in-flight refresh or login can never resurrect a logged-out or superseded session.
 let sessionGeneration = 0;
 
 // Keep the stored access token current while the app runs: proxied URLs (OPDS
 // covers in <img>, catalog fetches) embed it synchronously via
 // `getCurrentAccessToken()`, so nothing else would refresh it in time.
-const scheduleRefresh = (session: BookRoomSession | null) => {
+const scheduleRefresh = (session: BookRoomSession | null, overrideDelayMs?: number) => {
   clearTimeout(refreshTimer);
   refreshTimer = undefined;
   if (!session || typeof window === 'undefined') return;
   if (!Number.isFinite(session.expiresAt)) return;
-  const remaining = session.expiresAt - Date.now() - REFRESH_MARGIN_MS;
+  if (overrideDelayMs !== undefined) {
+    const delay = Math.min(MAX_TIMEOUT_MS, Math.max(MIN_REFRESH_DELAY_MS, overrideDelayMs));
+    refreshTimer = setTimeout(() => void refresh(session), delay);
+    return;
+  }
+  const margin = effectiveRefreshMargin(session);
+  const remaining = session.expiresAt - Date.now() - margin;
   if (remaining > MAX_TIMEOUT_MS) {
     refreshTimer = setTimeout(() => scheduleRefresh(getSession()), MAX_TIMEOUT_MS);
     return;
   }
-  const delay = Math.max(0, remaining);
+  // Never spin at 0ms for short-TTL or just-expired sessions.
+  const delay = remaining > 0 ? remaining : MIN_REFRESH_DELAY_MS;
   refreshTimer = setTimeout(() => void refresh(session), delay);
 };
 
 const saveSession = (session: BookRoomSession | null) => {
   if (session) {
+    refreshFailureCount = 0;
     storage()?.setItem(SESSION_KEY, JSON.stringify(session));
   } else {
+    refreshFailureCount = 0;
     sessionGeneration += 1;
     refreshing = null;
     storage()?.removeItem(SESSION_KEY);
@@ -222,18 +280,34 @@ const isSessionFresh = (session: BookRoomSession): boolean =>
   Number.isFinite(session.expiresAt) &&
   session.expiresAt - Date.now() > effectiveRefreshMargin(session);
 
-const authRequest = async (server: string, path: string, body: unknown): Promise<Response> => {
-  const response = await fetch(`${server}/api/v1/auth/${path}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    credentials: 'same-origin',
-    body: JSON.stringify(body),
-  });
-  if (!response.ok) {
-    const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
-    throw new BookRoomAuthError(problem?.detail || response.statusText, response.status);
+const authRequest = async (
+  server: string,
+  path: string,
+  body: unknown,
+  timeoutMs = AUTH_REQUEST_TIMEOUT_MS,
+): Promise<Response> => {
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    const err = new Error('Authentication request timed out');
+    err.name = 'TimeoutError';
+    controller.abort(err);
+  }, timeoutMs);
+  try {
+    const response = await fetch(`${server}/api/v1/auth/${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
+      throw new BookRoomAuthError(problem?.detail || response.statusText, response.status);
+    }
+    return response;
+  } finally {
+    clearTimeout(timer);
   }
-  return response;
 };
 
 export const login = async (
@@ -243,10 +317,21 @@ export const login = async (
 ): Promise<BookRoomSession> => {
   const server = normalizeServerUrl(serverInput);
   if (!server) throw new BookRoomAuthError('Invalid server URL', 400);
+  if (isInsecureRemoteHttpUrl(server)) {
+    console.warn(`BookRoom login over unencrypted remote HTTP (${server})`);
+  }
+  const startGen = sessionGeneration;
   const previousIdentity =
     accountIdentity(getServerUrl(), getSession()?.user?.id) ?? getLastAccountIdentity();
   const response = await authRequest(server, 'login', { username, password });
-  const session = toSession((await response.json()) as TokenPair);
+  const pair = (await response.json()) as TokenPair;
+  if (startGen !== sessionGeneration) {
+    throw new BookRoomAuthError('Session state changed during login', 409);
+  }
+  const session = toSession(pair);
+  if (!isValidSessionShape(session) || !Number.isFinite(session.expiresAt)) {
+    throw new BookRoomAuthError('Invalid session payload returned by server', 502);
+  }
   const nextIdentity = accountIdentity(server, session.user?.id);
   if (previousIdentity && nextIdentity && previousIdentity !== nextIdentity) {
     runAccountCleanup();
@@ -275,6 +360,9 @@ const refresh = (current: BookRoomSession): Promise<BookRoomSession | null> => {
     .then(async (response) => {
       const session = toSession((await response.json()) as TokenPair);
       if (gen !== sessionGeneration) return null;
+      if (!isValidSessionShape(session) || !Number.isFinite(session.expiresAt)) {
+        return null;
+      }
       saveSession(session);
       return session;
     })
@@ -285,12 +373,24 @@ const refresh = (current: BookRoomSession): Promise<BookRoomSession | null> => {
       // this one just means that tab's pair is the current one.
       if (stored && stored.refreshToken !== current.refreshToken) return stored;
       // A rejected refresh token is final: the session was revoked or expired.
-      // A network failure keeps the session so the next call can try again.
-      if (error instanceof BookRoomAuthError && error.status === 401) {
+      if (error instanceof BookRoomAuthError && (error.status === 401 || error.status === 403)) {
         saveSession(null);
         return null;
       }
-      return stored;
+      // On transient/network failure keep storage intact and schedule exponential backoff,
+      // but never return an already-expired access token as valid.
+      refreshFailureCount += 1;
+      const backoffMs = Math.min(
+        MAX_REFRESH_BACKOFF_MS,
+        REFRESH_BACKOFF_BASE_MS * 2 ** Math.min(refreshFailureCount - 1, 4),
+      );
+      if (stored) {
+        scheduleRefresh(stored, backoffMs);
+        if (Number.isFinite(stored.expiresAt) && stored.expiresAt > Date.now()) {
+          return stored;
+        }
+      }
+      return null;
     })
     .finally(() => {
       if (refreshing === inFlight) refreshing = null;
@@ -337,12 +437,18 @@ export const logout = async () => {
   const session = getSession();
   const server = getServerUrl();
   sessionGeneration += 1;
+  refreshFailureCount = 0;
   refreshing = null;
   saveSession(null);
   setLastAccountIdentity(null);
   runAccountCleanup();
   if (session && server) {
-    await authRequest(server, 'logout', { refreshToken: session.refreshToken }).catch(() => {});
+    await authRequest(
+      server,
+      'logout',
+      { refreshToken: session.refreshToken },
+      LOGOUT_REQUEST_TIMEOUT_MS,
+    ).catch(() => {});
   }
 };
 
@@ -350,11 +456,31 @@ export const changePassword = async (currentPassword: string, newPassword: strin
   const server = getServerUrl();
   const token = await getValidAccessToken();
   if (!server || !token) throw new BookRoomAuthError('Not authenticated', 401);
-  const response = await fetch(`${server}/api/v1/me/password`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ currentPassword, newPassword }),
-  });
+  const sendChange = async (bearer: string) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      const err = new Error('Change password request timed out');
+      err.name = 'TimeoutError';
+      controller.abort(err);
+    }, AUTH_REQUEST_TIMEOUT_MS);
+    try {
+      return await fetch(`${server}/api/v1/me/password`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${bearer}` },
+        body: JSON.stringify({ currentPassword, newPassword }),
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  let response = await sendChange(token);
+  if (response.status === 401 && (await refreshSession(token))) {
+    const nextToken = await getValidAccessToken();
+    if (nextToken && nextToken !== token) {
+      response = await sendChange(nextToken);
+    }
+  }
   if (!response.ok) {
     const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
     throw new BookRoomAuthError(problem?.detail || response.statusText, response.status);

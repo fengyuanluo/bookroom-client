@@ -10,7 +10,15 @@ const mocks = vi.hoisted(() => ({
   upsertBook: vi.fn(async () => {}),
   updateBook: vi.fn(async () => {}),
   isBookAvailable: vi.fn(),
-  downloadBook: vi.fn(async () => {}),
+  downloadBook: vi.fn<
+    (
+      book: Book,
+      onlyCover?: boolean,
+      redownload?: boolean,
+      onProgress?: (p: { progress: number; total: number; transferSpeed: number }) => void,
+      signal?: AbortSignal,
+    ) => Promise<void>
+  >(async () => {}),
   loadSettings: vi.fn(),
 }));
 
@@ -30,7 +38,10 @@ vi.mock('@/store/libraryStore', () => ({
   },
 }));
 
-import { ensureBookRoomBookOnDevice } from '@/services/bookroom/openBook';
+import {
+  abortBookDownloadsForAccount,
+  ensureBookRoomBookOnDevice,
+} from '@/services/bookroom/openBook';
 import { useSettingsStore } from '@/store/settingsStore';
 import type { SystemSettings } from '@/types/settings';
 
@@ -51,6 +62,7 @@ const envConfig = {
 describe('ensureBookRoomBookOnDevice', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    abortBookDownloadsForAccount();
     mocks.getValidAccessToken.mockResolvedValue('token');
     mocks.upsertBook.mockResolvedValue(undefined);
     mocks.updateBook.mockResolvedValue(undefined);
@@ -95,19 +107,29 @@ describe('ensureBookRoomBookOnDevice', () => {
     expect(mocks.downloadBook).not.toHaveBeenCalled();
   });
 
-  it('adopts a freshly imported BookRoom row and downloads its file', async () => {
+  it('adopts a freshly imported BookRoom row, downloads its file, and forwards progress', async () => {
     const remote = makeBook('h-new');
     // Absent before adoption, present (as the upserted row) afterwards.
     mocks.getBookByHash.mockReturnValueOnce(undefined).mockReturnValue(remote);
     mocks.fetchServerSyncBook.mockResolvedValue(remote);
     mocks.isBookAvailable.mockResolvedValue(false);
+    mocks.downloadBook.mockImplementationOnce(async (_b, _oc, _rd, cb) => {
+      cb?.({ progress: 512, total: 1024, transferSpeed: 256 });
+    });
 
     const onProgress = vi.fn();
     const book = await ensureBookRoomBookOnDevice(envConfig, 'h-new', onProgress);
 
     expect(mocks.fetchServerSyncBook).toHaveBeenCalledWith('h-new');
     expect(mocks.upsertBook).toHaveBeenCalledWith(envConfig, remote);
-    expect(mocks.downloadBook).toHaveBeenCalledWith(remote, false, false, onProgress);
+    expect(mocks.downloadBook).toHaveBeenCalledWith(
+      remote,
+      false,
+      false,
+      expect.any(Function),
+      expect.any(AbortSignal),
+    );
+    expect(onProgress).toHaveBeenCalledWith({ progress: 512, total: 1024, transferSpeed: 256 });
     expect(book).toBe(remote);
     expect(book?.downloadedAt).toBeTypeOf('number');
     // The fresh row is now in the library, so the download result updates it.
@@ -122,8 +144,67 @@ describe('ensureBookRoomBookOnDevice', () => {
     await expect(ensureBookRoomBookOnDevice(envConfig, 'h-shelved')).resolves.toBe(book);
     // No server row refetch: the library already carries the authoritative row.
     expect(mocks.fetchServerSyncBook).not.toHaveBeenCalled();
-    expect(mocks.downloadBook).toHaveBeenCalledWith(book, false, false, undefined);
+    expect(mocks.downloadBook).toHaveBeenCalledWith(
+      book,
+      false,
+      false,
+      expect.any(Function),
+      expect.any(AbortSignal),
+    );
     expect(mocks.updateBook).toHaveBeenCalledWith(envConfig, book);
+  });
+
+  it('coalesces concurrent calls for the same hash and fans progress to all subscribers', async () => {
+    const remote = makeBook('h-dup', { remote: 'bookroom', coverHash: 'c1', metaHash: 'm1' });
+    mocks.getBookByHash.mockReturnValue(remote);
+    mocks.isBookAvailable.mockResolvedValue(false);
+
+    let releaseDownload!: () => void;
+    let progressCb:
+      | ((p: { progress: number; total: number; transferSpeed: number }) => void)
+      | undefined;
+    mocks.downloadBook.mockImplementationOnce(async (_b, _oc, _rd, cb) => {
+      progressCb = cb;
+      await new Promise<void>((resolve) => {
+        releaseDownload = resolve;
+      });
+    });
+
+    const p1 = vi.fn();
+    const p2 = vi.fn();
+    const c1 = new AbortController();
+    const req1 = ensureBookRoomBookOnDevice(envConfig, 'h-dup', p1, c1.signal);
+    const req2 = ensureBookRoomBookOnDevice(envConfig, 'h-dup', p2);
+
+    await vi.waitFor(() => expect(progressCb).toBeDefined());
+    progressCb?.({ progress: 100, total: 200, transferSpeed: 50 });
+
+    // Aborting only the first subscriber must NOT cancel the shared download for subscriber 2.
+    c1.abort();
+    await expect(req1).rejects.toMatchObject({ name: 'AbortError' });
+
+    progressCb?.({ progress: 200, total: 200, transferSpeed: 50 });
+    releaseDownload();
+    await expect(req2).resolves.toBe(remote);
+    expect(mocks.downloadBook).toHaveBeenCalledTimes(1);
+    expect(p1).toHaveBeenCalledTimes(1);
+    expect(p2).toHaveBeenCalledTimes(2);
+  });
+
+  it('refreshes stale BookRoom rows missing coverHash/metaHash', async () => {
+    const stale = makeBook('h-stale', { remote: 'bookroom' });
+    const fresh = makeBook('h-stale', {
+      remote: 'bookroom',
+      coverHash: 'cov-new',
+      metaHash: 'meta-new',
+    });
+    mocks.getBookByHash.mockReturnValue(stale);
+    mocks.fetchServerSyncBook.mockResolvedValueOnce(fresh);
+    mocks.isBookAvailable.mockResolvedValue(true);
+
+    await expect(ensureBookRoomBookOnDevice(envConfig, 'h-stale')).resolves.toBe(fresh);
+    expect(mocks.fetchServerSyncBook).toHaveBeenCalledWith('h-stale');
+    expect(mocks.upsertBook).toHaveBeenCalledWith(envConfig, fresh);
   });
 
   it('does not revive a deleted local row from the shelf', async () => {

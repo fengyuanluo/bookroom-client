@@ -6,7 +6,7 @@
 // Groups menu that writes filter keywords into the search box, import local / online, new rule,
 // and a selection bar (delete, enable / disable, to top / bottom, export selected).
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Dialog from '@/components/Dialog';
 import LegadoToolbar from '@/components/legado/LegadoToolbar';
 import ImportPreviewDialog from '@/components/legado/ImportPreviewDialog';
@@ -42,6 +42,8 @@ type RuleWithId = LegadoReplaceRule & { id: string };
 
 export default function ReplaceRulePage() {
   const _ = useTranslation();
+  const tRef = useRef(_);
+  tRef.current = _;
   const router = useAppRouter();
   const { appService } = useEnv();
 
@@ -54,23 +56,33 @@ export default function ReplaceRulePage() {
   const [confirmDelete, setConfirmDelete] = useState<RuleWithId[] | null>(null);
   const [groupManageOpen, setGroupManageOpen] = useState(false);
   const [importMode, setImportMode] = useState<'file' | 'url' | null>(null);
+  const reloadSeqRef = useRef(0);
 
   const reload = useCallback(async () => {
-    try {
-      const [list, groupList] = await Promise.all([listReplaceRules(), listReplaceRuleGroups()]);
-      setRules(
-        list
-          .filter((r): r is RuleWithId => Boolean(r.id))
-          .sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
-      );
-      setGroups(groupList);
+    const seq = ++reloadSeqRef.current;
+    const [rulesRes, groupsRes] = await Promise.allSettled([
+      listReplaceRules(),
+      listReplaceRuleGroups(),
+    ]);
+    if (seq !== reloadSeqRef.current) return;
+    if (rulesRes.status === 'fulfilled') {
+      const nextRules = rulesRes.value
+        .filter((r): r is RuleWithId => Boolean(r.id))
+        .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+      setRules(nextRules);
+      const validIds = new Set(nextRules.map((r) => r.id));
+      setSelected((prev) => new Set([...prev].filter((id) => validIds.has(id))));
       setLoadError(null);
-    } catch (err) {
-      setLoadError(friendlyErrorMessage(_, err));
-    } finally {
-      setLoading(false);
+    } else {
+      const msg = friendlyErrorMessage(tRef.current, rulesRes.reason);
+      setLoadError(msg);
+      eventDispatcher.dispatch('toast', { type: 'error', message: msg });
     }
-  }, [_]);
+    if (groupsRes.status === 'fulfilled') {
+      setGroups(groupsRes.value);
+    }
+    setLoading(false);
+  }, []);
 
   useEffect(() => {
     void reload();
@@ -245,12 +257,17 @@ export default function ReplaceRulePage() {
         />
       </LegadoToolbar>
       <main className='mx-auto w-full max-w-5xl flex-1 overflow-y-auto'>
-        {loading ? (
+        {loading && rules.length === 0 ? (
           <div className='flex justify-center py-10'>
             <span className='loading loading-spinner loading-md' />
           </div>
-        ) : loadError ? (
-          <p className='text-error p-6 text-center text-sm'>{loadError}</p>
+        ) : loadError && rules.length === 0 ? (
+          <div className='flex flex-col items-center gap-3 p-6 text-center text-sm'>
+            <p className='text-error'>{loadError}</p>
+            <button type='button' className='btn btn-sm' onClick={() => void reload()}>
+              {_('Retry')}
+            </button>
+          </div>
         ) : visible.length === 0 ? (
           <div className='flex flex-col items-center gap-3 px-6 py-16 text-center text-sm'>
             <p className='text-base-content/60'>{_('No replacement rules yet.')}</p>

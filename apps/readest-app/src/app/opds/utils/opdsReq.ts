@@ -259,9 +259,18 @@ export const createBasicAuth = (username: string, password: string): string => {
   return `Basic ${encoded}`;
 };
 
+const PROBE_AUTH_CACHE_TTL_MS = 5 * 60_000;
+const PROBE_AUTH_CACHE_MAX = 256;
+const probeAuthBasicCache = new Map<string, { header: string; expiresAt: number }>();
+
+export const clearProbeAuthCache = (): void => {
+  probeAuthBasicCache.clear();
+};
+
 /**
- * Probe URL for authentication requirements using HEAD request
- * Returns auth header if authentication is needed, null otherwise
+ * Probe URL for authentication requirements using HEAD request.
+ * Caches non-Digest (Basic) auth headers per origin+credentials+tls options to avoid
+ * redundant HEAD round-trips during batch downloads.
  */
 export const probeAuth = async (
   url: string,
@@ -286,6 +295,19 @@ export const probeAuth = async (
     return null;
   }
 
+  let originKey = cleanUrl;
+  try {
+    originKey = new URL(cleanUrl).origin;
+  } catch {}
+  const cacheKey = `${originKey}\0${finalUsername}\0${finalPassword}\0${useProxy}\0${allowSelfSignedCert}\0${serializeCustomHeaders(normalizedCustomHeaders)}`;
+  const cached = probeAuthBasicCache.get(cacheKey);
+  if (cached) {
+    if (cached.expiresAt > Date.now()) {
+      return cached.header;
+    }
+    probeAuthBasicCache.delete(cacheKey);
+  }
+
   const proxied = useProxy && needsProxy(cleanUrl);
   const fetchURL = proxied ? getProxiedURL(cleanUrl, false, normalizedCustomHeaders) : cleanUrl;
   const headers: Record<string, string> = withOriginSuppressed({
@@ -297,6 +319,18 @@ export const probeAuth = async (
   // Probe with HEAD request
   const fetch = isTauriAppPlatform() ? tauriFetch : window.fetch;
   const res = await tlsFetch(fetch, fetchURL, { method: 'HEAD', headers }, allowSelfSignedCert);
+
+  const cacheBasicHeader = (header: string) => {
+    if (probeAuthBasicCache.size >= PROBE_AUTH_CACHE_MAX) {
+      const oldest = probeAuthBasicCache.keys().next().value;
+      if (oldest !== undefined) probeAuthBasicCache.delete(oldest);
+    }
+    probeAuthBasicCache.set(cacheKey, {
+      header,
+      expiresAt: Date.now() + PROBE_AUTH_CACHE_TTL_MS,
+    });
+    return header;
+  };
 
   // Check if authentication is required
   if (res.status === 401 || res.status === 403) {
@@ -312,17 +346,17 @@ export const probeAuth = async (
           urlObj.pathname + urlObj.search,
         );
       } else if (wwwAuthenticate.toLowerCase().startsWith('basic')) {
-        return createBasicAuth(finalUsername, finalPassword);
+        return cacheBasicHeader(createBasicAuth(finalUsername, finalPassword));
       }
     } else {
       // Fallback to Basic auth if no WWW-Authenticate header
       // some older Calibre-Web versions behave this way, see issue #2656
-      return createBasicAuth(finalUsername, finalPassword);
+      return cacheBasicHeader(createBasicAuth(finalUsername, finalPassword));
     }
   }
 
   // Komga returns 200 even if requires auth, so we return Basic auth header in this case
-  return createBasicAuth(finalUsername, finalPassword);
+  return cacheBasicHeader(createBasicAuth(finalUsername, finalPassword));
 };
 
 export const probeFilename = async (headers: Record<string, string>) => {

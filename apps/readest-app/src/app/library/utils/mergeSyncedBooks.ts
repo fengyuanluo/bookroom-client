@@ -5,10 +5,27 @@ import {
   pickFresherMetadata,
   pickFresherReadingStatus,
 } from '@/app/library/utils/libraryUtils';
+import { getServerUrl } from '@/services/bookroom/session';
 import { getBookChangedAt, getPrimaryLanguage, pickFresherGroup } from '@/utils/book';
 
 const SWR_SNAPSHOT_PREFIX = 'bookroom:library:swr-snapshot:v1:';
 const SWR_SNAPSHOT_MAX_BOOKS = 400;
+
+function resolveSwrServerScope(serverUrl?: string | null): string {
+  const explicit = serverUrl?.trim();
+  if (explicit) return explicit;
+  const configured = getServerUrl?.();
+  if (configured) return configured;
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return window.location.origin;
+  }
+  return 'local';
+}
+
+function makeSwrSnapshotKey(userId: string, serverUrl?: string | null): string {
+  const serverScope = resolveSwrServerScope(serverUrl);
+  return `${SWR_SNAPSHOT_PREFIX}${encodeURIComponent(serverScope)}:${encodeURIComponent(userId)}`;
+}
 
 /**
  * True for an untouched ADR 0013 cloud-only placeholder (no shelf, no reading
@@ -170,6 +187,12 @@ export function mergeSyncedBooksBatch(
   const mergedExisting: Book[] = orderedExisting.map((oldBook) => {
     const incoming = syncedByHash.get(oldBook.hash);
     if (!incoming) return oldBook;
+    // Preserve non-BookRoom books intact (ADR 0010): only books owned by
+    // BookRoom (`remote === 'bookroom'` or legacy uploaded rows without remote)
+    // may merge incoming BookRoom rows and stamp `remote = 'bookroom'`.
+    const isOldBookRoomOwned =
+      oldBook.remote === 'bookroom' || (!oldBook.remote && Boolean(oldBook.uploadedAt));
+    if (!isOldBookRoomOwned) return oldBook;
 
     const localClock = effectiveBookClock(oldBook);
     const incomingClock = effectiveBookClock(incoming);
@@ -281,10 +304,13 @@ export function mergeSyncedBooksBatch(
  * Lightweight localStorage SWR snapshot for instant first-paint hydration on Web
  * before IndexedDB / network sync completes. Never stores tokens or binary payloads.
  */
-export function readLibrarySwrSnapshot(userId: string | null | undefined): Book[] {
+export function readLibrarySwrSnapshot(
+  userId: string | null | undefined,
+  serverUrl?: string | null,
+): Book[] {
   if (typeof window === 'undefined' || !userId) return [];
   try {
-    const raw = window.localStorage.getItem(`${SWR_SNAPSHOT_PREFIX}${userId}`);
+    const raw = window.localStorage.getItem(makeSwrSnapshotKey(userId, serverUrl));
     if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return [];
@@ -299,6 +325,7 @@ export function readLibrarySwrSnapshot(userId: string | null | undefined): Book[
 export function writeLibrarySwrSnapshot(
   userId: string | null | undefined,
   books: readonly Book[],
+  serverUrl?: string | null,
 ): void {
   if (typeof window === 'undefined' || !userId) return;
   try {
@@ -306,8 +333,26 @@ export function writeLibrarySwrSnapshot(
       .filter((b) => b && b.hash && !b.deletedAt)
       .slice(0, SWR_SNAPSHOT_MAX_BOOKS)
       .map(({ coverImageUrl: _cover, ...rest }) => rest);
-    window.localStorage.setItem(`${SWR_SNAPSHOT_PREFIX}${userId}`, JSON.stringify(live));
+    window.localStorage.setItem(makeSwrSnapshotKey(userId, serverUrl), JSON.stringify(live));
   } catch {
     // Quota exceeded or restricted storage — fail silently; IndexedDB holds authoritative copy.
+  }
+}
+
+export function clearLibrarySwrSnapshots(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const toRemove: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const key = window.localStorage.key(i);
+      if (key && key.startsWith(SWR_SNAPSHOT_PREFIX)) {
+        toRemove.push(key);
+      }
+    }
+    for (const key of toRemove) {
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage access errors during cleanup.
   }
 }

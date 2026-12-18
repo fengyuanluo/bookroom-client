@@ -16,6 +16,9 @@ const mocks = vi.hoisted(() => ({
   fetchDiscoverBookInfo: vi.fn(),
   importDiscoverBook: vi.fn(),
   ensureBookRoomBookOnDevice: vi.fn(),
+  upsertBook: vi.fn<(env: unknown, book: Record<string, unknown>) => Promise<void>>(async () => {}),
+  setLibrary: vi.fn(),
+  getBookByHash: vi.fn(),
 }));
 
 vi.mock('next/navigation', () => ({
@@ -36,9 +39,16 @@ vi.mock('@/store/themeStore', () => ({
     return typeof selector === 'function' ? selector(state) : state;
   },
 }));
-vi.mock('@/store/libraryStore', () => ({
-  useLibraryStore: (selector: (s: { library: unknown[] }) => unknown) => selector({ library: [] }),
-}));
+vi.mock('@/store/libraryStore', () => {
+  const hook = (selector: (s: { library: unknown[] }) => unknown) => selector({ library: [] });
+  hook.getState = () => ({
+    library: [],
+    getBookByHash: mocks.getBookByHash,
+    upsertBook: mocks.upsertBook,
+    setLibrary: mocks.setLibrary,
+  });
+  return { useLibraryStore: hook };
+});
 vi.mock('@/hooks/useTranslation', () => ({
   useTranslation: () => (key: string, opts?: Record<string, string | number>) =>
     opts ? key.replace(/\{\{(\w+)\}\}/g, (_, name: string) => String(opts[name] ?? '')) : key,
@@ -143,5 +153,60 @@ describe('BookRoom import → reader', () => {
     );
     await waitFor(() => expect(routerMocks.push.mock.calls[0]?.[0]).toBe('/reader?ids=fresh-hash'));
     expect(routerMocks.push).not.toHaveBeenCalledWith('/library');
+  });
+
+  it('forwards active-origin metadataHint and immediately upserts res.book into the bookshelf store', async () => {
+    mocks.fetchDiscoverBookInfo.mockResolvedValue(
+      bookInfo({
+        name: 'Server Title',
+        author: 'Server Author',
+        kind: 'Fantasy,Serial',
+        intro: 'Fresh synopsis',
+        inLibrary: false,
+      }),
+    );
+    mocks.importDiscoverBook.mockResolvedValue({
+      hash: 'shelved-hash',
+      workId: 'w-99',
+      format: 'epub',
+      isSerial: true,
+      metaHash: 'meta-99',
+      metadataApplied: true,
+      book: {
+        hash: 'shelved-hash',
+        title: 'Server Title',
+        author: 'Server Author',
+        format: 'EPUB',
+        createdAt: 1000,
+        updatedAt: 2000,
+      },
+    });
+
+    render(<BookDetailPage />);
+    const addBtn = await screen.findByRole('button', { name: 'Add to Bookshelf' });
+    await waitFor(() => expect((addBtn as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(addBtn);
+
+    await waitFor(() => expect(mocks.importDiscoverBook).toHaveBeenCalledTimes(1));
+    expect(mocks.importDiscoverBook.mock.calls[0]?.[0]).toMatchObject({
+      sourceId: 's1',
+      bookUrl: 'https://example.com/book/1',
+      format: 'epub',
+      metadataHint: {
+        name: 'Server Title',
+        author: 'Server Author',
+        kind: 'Fantasy,Serial',
+        intro: 'Fresh synopsis',
+      },
+    });
+    await waitFor(() => expect(mocks.upsertBook).toHaveBeenCalledTimes(1));
+    expect(mocks.upsertBook.mock.calls[0]?.[1]).toMatchObject({
+      hash: 'shelved-hash',
+      title: 'Server Title',
+      author: 'Server Author',
+      remote: 'bookroom',
+      isSerial: true,
+      metaHash: 'meta-99',
+    });
   });
 });

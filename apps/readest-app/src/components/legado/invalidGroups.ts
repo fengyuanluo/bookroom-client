@@ -17,6 +17,8 @@ export const INVALID_GROUP_TOKENS: Record<string, true> = {
   域名失效: true,
 };
 
+const INVALID_GROUP_TOKEN_SET = new Set<string>(Object.keys(INVALID_GROUP_TOKENS));
+
 /** English label used as the translation key; zh-CN maps it back to the Legado token. */
 const INVALID_GROUP_LABELS: Record<string, string> = {
   搜索失效: 'Search failed',
@@ -38,14 +40,14 @@ export function splitSourceGroupTokens(group?: string | null): string[] {
 
 /** Groups a user chose, excluding check-failure tokens. */
 export function visibleSourceGroups(group?: string | null): string[] {
-  return splitSourceGroupTokens(group).filter((token) => !INVALID_GROUP_TOKENS[token]);
+  return splitSourceGroupTokens(group).filter((token) => !INVALID_GROUP_TOKEN_SET.has(token));
 }
 
 export function invalidSourceGroups(group?: string | null): string[] {
-  return splitSourceGroupTokens(group).filter((token) => INVALID_GROUP_TOKENS[token]);
+  return splitSourceGroupTokens(group).filter((token) => INVALID_GROUP_TOKEN_SET.has(token));
 }
 
 export function invalidGroupLabel(_: TranslationFunc, token: string): string {
-  const key = INVALID_GROUP_LABELS[token];
+  const key = Object.hasOwn(INVALID_GROUP_LABELS, token) ? INVALID_GROUP_LABELS[token] : undefined;
   return key ? _(key) : token;
 }

@@ -1,4 +1,7 @@
+import * as bookroomSession from '@/services/bookroom/session';
 import { getAccessToken } from './access';
+
+const DEFAULT_AUTH_FETCH_TIMEOUT_MS = 30_000;
 
 export const fetchWithTimeout = (url: string, options: RequestInit = {}, timeout = 10000) => {
   const controller = new AbortController();
@@ -30,17 +33,38 @@ export const fetchWithTimeout = (url: string, options: RequestInit = {}, timeout
   });
 };
 
-export const fetchWithAuth = async (url: string, options: RequestInit) => {
+export const fetchWithAuth = async (
+  url: string,
+  options: RequestInit = {},
+  timeout = DEFAULT_AUTH_FETCH_TIMEOUT_MS,
+) => {
   const token = await getAccessToken();
   if (!token) {
     throw new Error('Not authenticated');
   }
-  const headers = {
-    ...options.headers,
-    Authorization: `Bearer ${token}`,
-  };
+  const send = (bearer: string) =>
+    fetchWithTimeout(
+      url,
+      {
+        ...options,
+        headers: {
+          ...options.headers,
+          Authorization: `Bearer ${bearer}`,
+        },
+      },
+      timeout,
+    );
 
-  const response = await fetch(url, { ...options, headers });
+  let response = await send(token);
+  if (response.status === 401 && typeof bookroomSession.refreshSession === 'function') {
+    const refreshed = await bookroomSession.refreshSession(token);
+    if (refreshed) {
+      const nextToken = await getAccessToken();
+      if (nextToken && nextToken !== token) {
+        response = await send(nextToken);
+      }
+    }
+  }
 
   if (!response.ok) {
     const errorData = (await response.json().catch(() => null)) as {

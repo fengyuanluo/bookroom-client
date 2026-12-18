@@ -107,11 +107,19 @@ export const recordLibraryPassFailure = (connector: FileSyncBackendKind, error: 
  */
 export const splitLibraryForBackend = (
   library: Book[],
-  _kind: FileSyncBackendKind,
-): { own: Book[]; foreignHashes: Set<string> } => ({
-  own: library,
-  foreignHashes: new Set<string>(),
-});
+  kind: FileSyncBackendKind,
+): { own: Book[]; foreignHashes: Set<string> } => {
+  const own: Book[] = [];
+  const foreignHashes = new Set<string>();
+  for (const book of library) {
+    if (book.remote === kind) {
+      own.push(book);
+    } else if (book.remote) {
+      foreignHashes.add(book.hash);
+    }
+  }
+  return { own, foreignHashes };
+};
 
 /** One backend's library sync. Throws; the caller isolates the failure. */
 const syncOneBackend = async (

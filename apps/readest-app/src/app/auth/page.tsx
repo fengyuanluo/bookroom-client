@@ -14,7 +14,12 @@ import { useEnsureSettingsLoaded } from '@/hooks/useEnsureSettingsLoaded';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useTrafficLightStore } from '@/store/trafficLightStore';
 import { getBaseUrl, isTauriAppPlatform } from '@/services/environment';
-import { BookRoomAuthError, login, normalizeServerUrl } from '@/services/bookroom/session';
+import {
+  BookRoomAuthError,
+  isInsecureRemoteHttpUrl,
+  login,
+  normalizeServerUrl,
+} from '@/services/bookroom/session';
 import { getHorizontalInsetStyle } from '@/utils/insets';
 import WindowButtons from '@/components/WindowButtons';
 
@@ -40,6 +45,7 @@ export default function AuthPage() {
   const [leaving, setLeaving] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
+  const [serverWarning, setServerWarning] = useState('');
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
 
   const headerRef = useRef<HTMLDivElement>(null);
@@ -58,7 +64,20 @@ export default function AuthPage() {
     if (serverInputRef.current && !serverInputRef.current.value && base) {
       serverInputRef.current.value = base;
     }
-  }, []);
+    setServerWarning(
+      base && isInsecureRemoteHttpUrl(base)
+        ? _('Using unencrypted HTTP for a remote server; HTTPS is strongly recommended.')
+        : '',
+    );
+  }, [_]);
+
+  const updateServerWarning = (raw: string) => {
+    setServerWarning(
+      isInsecureRemoteHttpUrl(raw)
+        ? _('Using unencrypted HTTP for a remote server; HTTPS is strongly recommended.')
+        : '',
+    );
+  };
 
   const validateServer = (raw: string): string | undefined => {
     const trimmed = raw.trim();
@@ -194,10 +213,12 @@ export default function AuthPage() {
             onFocus={revealFocusedField}
             aria-invalid={Boolean(fieldErrors.server)}
             aria-describedby={fieldErrors.server ? 'server-error' : undefined}
-            onBlur={(e) =>
-              setFieldErrors((prev) => ({ ...prev, server: validateServer(e.target.value) }))
-            }
+            onBlur={(e) => {
+              setFieldErrors((prev) => ({ ...prev, server: validateServer(e.target.value) }));
+              updateServerWarning(e.target.value);
+            }}
             onChange={(e) => {
+              updateServerWarning(e.target.value);
               if (fieldErrors.server) {
                 setFieldErrors((prev) => ({ ...prev, server: validateServer(e.target.value) }));
               }
@@ -205,13 +226,15 @@ export default function AuthPage() {
             className={clsx(INPUT_CLASS, fieldErrors.server && 'input-error')}
             disabled={loading}
           />
-          <p
-            id='server-error'
-            role={fieldErrors.server ? 'alert' : undefined}
-            className='text-error mt-1 min-h-[1lh] px-1 text-xs'
-          >
-            {fieldErrors.server ?? ''}
-          </p>
+          {fieldErrors.server ? (
+            <p id='server-error' role='alert' className='text-error mt-1 min-h-[1lh] px-1 text-xs'>
+              {fieldErrors.server}
+            </p>
+          ) : serverWarning ? (
+            <p className='text-warning mt-1 min-h-[1lh] px-1 text-xs'>{serverWarning}</p>
+          ) : (
+            <p id='server-error' className='text-error mt-1 min-h-[1lh] px-1 text-xs' />
+          )}
         </div>
         <div className='flex flex-col'>
           <label className='select-none px-1 py-1.5 text-sm font-medium' htmlFor='username'>

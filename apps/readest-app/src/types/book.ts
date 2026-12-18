@@ -120,6 +120,7 @@ export interface Book {
   // The remote this book belongs to; absent means `local`. Device-local: the
   // owning remote stamps it on every row it hands this device.
   remote?: BookRemote;
+  isSerial?: boolean;
   format: BookFormat;
   title: string; // editable title, defaulting to the filename stem for PDFs
   originalFilename?: string; // original import basename, including the extension
