@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import Popup from '@/components/Popup';
+import { Insets } from '@/types/misc';
 import { Position } from '@/utils/sel';
 import { useEnv } from '@/context/EnvContext';
 import { useReaderStore } from '@/store/readerStore';
@@ -36,6 +37,7 @@ interface TranslatorPopupProps {
   trianglePosition: Position;
   popupWidth: number;
   popupHeight: number;
+  safeAreaInsets?: Insets;
   onDismiss?: () => void;
 }
 
@@ -52,6 +54,7 @@ const TranslatorPopup: React.FC<TranslatorPopupProps> = ({
   trianglePosition,
   popupWidth,
   popupHeight,
+  safeAreaInsets,
   onDismiss,
 }) => {
   const _ = useTranslation();
@@ -157,6 +160,7 @@ const TranslatorPopup: React.FC<TranslatorPopupProps> = ({
         trianglePosition={trianglePosition}
         width={popupWidth}
         minHeight={popupHeight}
+        safeAreaInsets={safeAreaInsets}
         maxHeight={720}
         position={position}
         // Tracks are space-separated (`_` in a Tailwind arbitrary value).
