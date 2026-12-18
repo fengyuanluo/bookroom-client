@@ -2960,5 +2960,17 @@
   "Book Language": "Idioma del libro",
   "Notebook Formatting": "Formato del cuaderno",
   "Bulleted List": "Lista con viñetas",
-  "Resume Delay": "Retardo de reanudación"
+  "Resume Delay": "Retardo de reanudación",
+  "System Tray": "Bandeja del sistema",
+  "Show Tray Icon": "Mostrar icono en la bandeja",
+  "Close to Tray": "Cerrar a la bandeja",
+  "Keep running when the main window is closed": "Seguir ejecutándose al cerrar la ventana principal",
+  "Startup": "Arranque",
+  "Launch at Sign-In": "Iniciar al iniciar sesión",
+  "Start in Tray": "Iniciar en la bandeja",
+  "Only when launched at sign-in": "Solo al iniciarse con la sesión",
+  "Could not update the system tray settings": "No se pudo actualizar la configuración de la bandeja del sistema",
+  "Show BookRoom": "Mostrar BookRoom",
+  "Quit BookRoom": "Salir de BookRoom",
+  "Could not load the system tray settings": "No se pudo cargar la configuración de la bandeja del sistema"
 }

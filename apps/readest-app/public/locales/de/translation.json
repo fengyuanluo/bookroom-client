@@ -2882,5 +2882,17 @@
   "Book Language": "Buchsprache",
   "Notebook Formatting": "Notizbuch-Formatierung",
   "Bulleted List": "Aufzählung",
-  "Resume Delay": "Fortsetzungsverzögerung"
+  "Resume Delay": "Fortsetzungsverzögerung",
+  "System Tray": "Infobereich",
+  "Show Tray Icon": "Symbol im Infobereich anzeigen",
+  "Close to Tray": "In den Infobereich schließen",
+  "Keep running when the main window is closed": "Weiterlaufen, wenn das Hauptfenster geschlossen wird",
+  "Startup": "Autostart",
+  "Launch at Sign-In": "Bei Anmeldung starten",
+  "Start in Tray": "Im Infobereich starten",
+  "Only when launched at sign-in": "Nur beim Start bei der Anmeldung",
+  "Could not update the system tray settings": "Infobereich-Einstellungen konnten nicht aktualisiert werden",
+  "Show BookRoom": "BookRoom anzeigen",
+  "Quit BookRoom": "BookRoom beenden",
+  "Could not load the system tray settings": "Infobereich-Einstellungen konnten nicht geladen werden"
 }

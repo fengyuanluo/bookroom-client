@@ -2848,5 +2848,17 @@
   "Book Language": "书籍语言",
   "Notebook Formatting": "笔记本格式",
   "Bulleted List": "项目符号列表",
-  "Resume Delay": "继续延迟"
+  "Resume Delay": "继续延迟",
+  "System Tray": "系统托盘",
+  "Show Tray Icon": "显示托盘图标",
+  "Close to Tray": "关闭时最小化到托盘",
+  "Keep running when the main window is closed": "关闭主窗口后继续运行",
+  "Startup": "启动",
+  "Launch at Sign-In": "登录时启动",
+  "Start in Tray": "启动时最小化到托盘",
+  "Only when launched at sign-in": "仅限登录时自动启动",
+  "Could not update the system tray settings": "无法更新系统托盘设置",
+  "Show BookRoom": "显示 BookRoom",
+  "Quit BookRoom": "退出 BookRoom",
+  "Could not load the system tray settings": "无法加载系统托盘设置"
 }

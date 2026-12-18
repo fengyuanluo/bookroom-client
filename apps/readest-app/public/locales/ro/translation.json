@@ -2960,5 +2960,17 @@
   "Book Language": "Limba cărții",
   "Notebook Formatting": "Formatarea carnetului",
   "Bulleted List": "Listă cu marcatori",
-  "Resume Delay": "Întârziere la reluare"
+  "Resume Delay": "Întârziere la reluare",
+  "System Tray": "Zona de notificare",
+  "Show Tray Icon": "Afișează pictograma în zona de notificare",
+  "Close to Tray": "Închide în zona de notificare",
+  "Keep running when the main window is closed": "Continuă să ruleze după închiderea ferestrei principale",
+  "Startup": "Pornire",
+  "Launch at Sign-In": "Lansează la conectare",
+  "Start in Tray": "Pornește în zona de notificare",
+  "Only when launched at sign-in": "Doar la lansarea la conectare",
+  "Could not update the system tray settings": "Setările zonei de notificare nu au putut fi actualizate",
+  "Show BookRoom": "Afișează BookRoom",
+  "Quit BookRoom": "Ieși din BookRoom",
+  "Could not load the system tray settings": "Setările zonei de notificare nu au putut fi încărcate"
 }

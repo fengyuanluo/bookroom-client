@@ -2882,5 +2882,17 @@
   "Book Language": "Γλώσσα βιβλίου",
   "Notebook Formatting": "Μορφοποίηση σημειωματάριου",
   "Bulleted List": "Λίστα με κουκκίδες",
-  "Resume Delay": "Καθυστέρηση συνέχισης"
+  "Resume Delay": "Καθυστέρηση συνέχισης",
+  "System Tray": "Περιοχή ειδοποιήσεων",
+  "Show Tray Icon": "Εμφάνιση εικονιδίου στην περιοχή ειδοποιήσεων",
+  "Close to Tray": "Κλείσιμο στην περιοχή ειδοποιήσεων",
+  "Keep running when the main window is closed": "Συνέχιση λειτουργίας όταν κλείνει το κύριο παράθυρο",
+  "Startup": "Εκκίνηση",
+  "Launch at Sign-In": "Εκκίνηση κατά τη σύνδεση",
+  "Start in Tray": "Έναρξη στην περιοχή ειδοποιήσεων",
+  "Only when launched at sign-in": "Μόνο κατά την εκκίνηση με τη σύνδεση",
+  "Could not update the system tray settings": "Δεν ήταν δυνατή η ενημέρωση των ρυθμίσεων της περιοχής ειδοποιήσεων",
+  "Show BookRoom": "Εμφάνιση του BookRoom",
+  "Quit BookRoom": "Έξοδος από το BookRoom",
+  "Could not load the system tray settings": "Δεν ήταν δυνατή η φόρτωση των ρυθμίσεων της περιοχής ειδοποιήσεων"
 }

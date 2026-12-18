@@ -3038,5 +3038,17 @@
   "Book Language": "Мова книги",
   "Notebook Formatting": "Форматування нотатника",
   "Bulleted List": "Маркований список",
-  "Resume Delay": "Затримка відновлення"
+  "Resume Delay": "Затримка відновлення",
+  "System Tray": "Системний трей",
+  "Show Tray Icon": "Показувати значок у треї",
+  "Close to Tray": "Закривати в трей",
+  "Keep running when the main window is closed": "Продовжувати роботу після закриття головного вікна",
+  "Startup": "Автозапуск",
+  "Launch at Sign-In": "Запускати під час входу",
+  "Start in Tray": "Запускати в треї",
+  "Only when launched at sign-in": "Лише під час запуску при вході",
+  "Could not update the system tray settings": "Не вдалося оновити налаштування системного трею",
+  "Show BookRoom": "Показати BookRoom",
+  "Quit BookRoom": "Вийти з BookRoom",
+  "Could not load the system tray settings": "Не вдалося завантажити налаштування системного трею"
 }

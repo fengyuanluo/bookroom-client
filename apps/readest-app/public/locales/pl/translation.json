@@ -3038,5 +3038,17 @@
   "Book Language": "Język książki",
   "Notebook Formatting": "Formatowanie notatnika",
   "Bulleted List": "Lista punktowana",
-  "Resume Delay": "Opóźnienie wznowienia"
+  "Resume Delay": "Opóźnienie wznowienia",
+  "System Tray": "Zasobnik systemowy",
+  "Show Tray Icon": "Pokaż ikonę w zasobniku",
+  "Close to Tray": "Zamykaj do zasobnika",
+  "Keep running when the main window is closed": "Działaj dalej po zamknięciu głównego okna",
+  "Startup": "Autostart",
+  "Launch at Sign-In": "Uruchamiaj po zalogowaniu",
+  "Start in Tray": "Uruchamiaj w zasobniku",
+  "Only when launched at sign-in": "Tylko przy uruchomieniu po zalogowaniu",
+  "Could not update the system tray settings": "Nie udało się zaktualizować ustawień zasobnika systemowego",
+  "Show BookRoom": "Pokaż BookRoom",
+  "Quit BookRoom": "Zakończ BookRoom",
+  "Could not load the system tray settings": "Nie udało się wczytać ustawień zasobnika systemowego"
 }

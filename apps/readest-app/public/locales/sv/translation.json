@@ -2882,5 +2882,17 @@
   "Book Language": "Bokens språk",
   "Notebook Formatting": "Formatering av anteckningsbok",
   "Bulleted List": "Punktlista",
-  "Resume Delay": "Återupptagningsfördröjning"
+  "Resume Delay": "Återupptagningsfördröjning",
+  "System Tray": "Systemfältet",
+  "Show Tray Icon": "Visa ikon i systemfältet",
+  "Close to Tray": "Stäng till systemfältet",
+  "Keep running when the main window is closed": "Fortsätt köra när huvudfönstret stängs",
+  "Startup": "Autostart",
+  "Launch at Sign-In": "Starta vid inloggning",
+  "Start in Tray": "Starta i systemfältet",
+  "Only when launched at sign-in": "Endast vid start vid inloggning",
+  "Could not update the system tray settings": "Det gick inte att uppdatera inställningarna för systemfältet",
+  "Show BookRoom": "Visa BookRoom",
+  "Quit BookRoom": "Avsluta BookRoom",
+  "Could not load the system tray settings": "Det gick inte att läsa in inställningarna för systemfältet"
 }

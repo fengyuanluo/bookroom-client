@@ -3194,5 +3194,17 @@
   "Book Language": "لغة الكتاب",
   "Notebook Formatting": "تنسيق دفتر الملاحظات",
   "Bulleted List": "قائمة نقطية",
-  "Resume Delay": "تأخير الاستئناف"
+  "Resume Delay": "تأخير الاستئناف",
+  "System Tray": "علبة النظام",
+  "Show Tray Icon": "إظهار أيقونة العلبة",
+  "Close to Tray": "الإغلاق إلى العلبة",
+  "Keep running when the main window is closed": "متابعة التشغيل عند إغلاق النافذة الرئيسية",
+  "Startup": "بدء التشغيل",
+  "Launch at Sign-In": "التشغيل عند تسجيل الدخول",
+  "Start in Tray": "البدء في العلبة",
+  "Only when launched at sign-in": "فقط عند التشغيل عند تسجيل الدخول",
+  "Could not update the system tray settings": "تعذّر تحديث إعدادات علبة النظام",
+  "Show BookRoom": "إظهار BookRoom",
+  "Quit BookRoom": "إنهاء BookRoom",
+  "Could not load the system tray settings": "تعذّر تحميل إعدادات علبة النظام"
 }

@@ -2804,5 +2804,17 @@
   "Book Language": "本の言語",
   "Notebook Formatting": "ノートの書式",
   "Bulleted List": "箇条書き",
-  "Resume Delay": "再開遅延"
+  "Resume Delay": "再開遅延",
+  "System Tray": "システムトレイ",
+  "Show Tray Icon": "トレイアイコンを表示",
+  "Close to Tray": "閉じるとトレイに格納",
+  "Keep running when the main window is closed": "メインウィンドウを閉じても実行を続ける",
+  "Startup": "スタートアップ",
+  "Launch at Sign-In": "サインイン時に起動",
+  "Start in Tray": "トレイで起動",
+  "Only when launched at sign-in": "サインイン時に起動した場合のみ",
+  "Could not update the system tray settings": "システムトレイの設定を更新できませんでした",
+  "Show BookRoom": "BookRoom を表示",
+  "Quit BookRoom": "BookRoom を終了",
+  "Could not load the system tray settings": "システムトレイの設定を読み込めませんでした"
 }

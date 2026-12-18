@@ -2882,5 +2882,17 @@
   "Book Language": "Taal van het boek",
   "Notebook Formatting": "Opmaak notitieboek",
   "Bulleted List": "Lijst met opsommingstekens",
-  "Resume Delay": "Hervattingsvertraging"
+  "Resume Delay": "Hervattingsvertraging",
+  "System Tray": "Systeemvak",
+  "Show Tray Icon": "Pictogram in systeemvak tonen",
+  "Close to Tray": "Sluiten naar systeemvak",
+  "Keep running when the main window is closed": "Blijven draaien als het hoofdvenster wordt gesloten",
+  "Startup": "Opstarten",
+  "Launch at Sign-In": "Starten bij aanmelden",
+  "Start in Tray": "Starten in systeemvak",
+  "Only when launched at sign-in": "Alleen bij starten na aanmelden",
+  "Could not update the system tray settings": "Kan de instellingen voor het systeemvak niet bijwerken",
+  "Show BookRoom": "BookRoom tonen",
+  "Quit BookRoom": "BookRoom afsluiten",
+  "Could not load the system tray settings": "Kan de instellingen voor het systeemvak niet laden"
 }

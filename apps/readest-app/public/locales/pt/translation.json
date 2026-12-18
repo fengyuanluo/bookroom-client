@@ -2960,5 +2960,17 @@
   "Book Language": "Idioma do livro",
   "Notebook Formatting": "Formatação do caderno",
   "Bulleted List": "Lista com marcadores",
-  "Resume Delay": "Atraso de retoma"
+  "Resume Delay": "Atraso de retoma",
+  "System Tray": "Área de notificação",
+  "Show Tray Icon": "Mostrar ícone na área de notificação",
+  "Close to Tray": "Fechar para a área de notificação",
+  "Keep running when the main window is closed": "Continuar em execução ao fechar a janela principal",
+  "Startup": "Arranque",
+  "Launch at Sign-In": "Iniciar ao iniciar sessão",
+  "Start in Tray": "Iniciar na área de notificação",
+  "Only when launched at sign-in": "Apenas quando iniciado ao iniciar sessão",
+  "Could not update the system tray settings": "Não foi possível atualizar as definições da área de notificação",
+  "Show BookRoom": "Mostrar BookRoom",
+  "Quit BookRoom": "Sair do BookRoom",
+  "Could not load the system tray settings": "Não foi possível carregar as definições da área de notificação"
 }

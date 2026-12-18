@@ -2804,5 +2804,17 @@
   "Book Language": "書籍語言",
   "Notebook Formatting": "筆記本格式",
   "Bulleted List": "項目符號清單",
-  "Resume Delay": "繼續延遲"
+  "Resume Delay": "繼續延遲",
+  "System Tray": "系統匣",
+  "Show Tray Icon": "顯示系統匣圖示",
+  "Close to Tray": "關閉時縮到系統匣",
+  "Keep running when the main window is closed": "關閉主視窗後繼續執行",
+  "Startup": "啟動",
+  "Launch at Sign-In": "登入時啟動",
+  "Start in Tray": "啟動時縮到系統匣",
+  "Only when launched at sign-in": "僅限登入時自動啟動",
+  "Could not update the system tray settings": "無法更新系統匣設定",
+  "Show BookRoom": "顯示 BookRoom",
+  "Quit BookRoom": "結束 BookRoom",
+  "Could not load the system tray settings": "無法載入系統匣設定"
 }

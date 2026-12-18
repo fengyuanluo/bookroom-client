@@ -2882,5 +2882,17 @@
   "Book Language": "Kitap dili",
   "Notebook Formatting": "Defter biçimlendirmesi",
   "Bulleted List": "Madde işaretli liste",
-  "Resume Delay": "Devam gecikmesi"
+  "Resume Delay": "Devam gecikmesi",
+  "System Tray": "Sistem tepsisi",
+  "Show Tray Icon": "Tepsi simgesini göster",
+  "Close to Tray": "Tepsiye kapat",
+  "Keep running when the main window is closed": "Ana pencere kapatıldığında çalışmaya devam et",
+  "Startup": "Başlangıç",
+  "Launch at Sign-In": "Oturum açıldığında başlat",
+  "Start in Tray": "Tepside başlat",
+  "Only when launched at sign-in": "Yalnızca oturum açılışında başlatıldığında",
+  "Could not update the system tray settings": "Sistem tepsisi ayarları güncellenemedi",
+  "Show BookRoom": "BookRoom'i göster",
+  "Quit BookRoom": "BookRoom'ten çık",
+  "Could not load the system tray settings": "Sistem tepsisi ayarları yüklenemedi"
 }

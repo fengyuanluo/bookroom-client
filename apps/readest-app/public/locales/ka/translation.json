@@ -2882,5 +2882,17 @@
   "Book Language": "წიგნის ენა",
   "Notebook Formatting": "რვეულის ფორმატირება",
   "Bulleted List": "მარკირებული სია",
-  "Resume Delay": "გაგრძელების დაყოვნება"
+  "Resume Delay": "გაგრძელების დაყოვნება",
+  "System Tray": "სისტემური უჯრა",
+  "Show Tray Icon": "უჯრაში ხატულის ჩვენება",
+  "Close to Tray": "უჯრაში დახურვა",
+  "Keep running when the main window is closed": "მუშაობის გაგრძელება მთავარი ფანჯრის დახურვისას",
+  "Startup": "გაშვება",
+  "Launch at Sign-In": "გაშვება შესვლისას",
+  "Start in Tray": "უჯრაში დაწყება",
+  "Only when launched at sign-in": "მხოლოდ შესვლისას გაშვებისას",
+  "Could not update the system tray settings": "სისტემური უჯრის პარამეტრების განახლება ვერ მოხერხდა",
+  "Show BookRoom": "BookRoom-ის ჩვენება",
+  "Quit BookRoom": "BookRoom-იდან გასვლა",
+  "Could not load the system tray settings": "სისტემური უჯრის პარამეტრების ჩატვირთვა ვერ მოხერხდა"
 }

@@ -2960,5 +2960,17 @@
   "Book Language": "Langue du livre",
   "Notebook Formatting": "Mise en forme du carnet",
   "Bulleted List": "Liste à puces",
-  "Resume Delay": "Délai de reprise"
+  "Resume Delay": "Délai de reprise",
+  "System Tray": "Zone de notification",
+  "Show Tray Icon": "Afficher l'icône dans la zone de notification",
+  "Close to Tray": "Fermer dans la zone de notification",
+  "Keep running when the main window is closed": "Continuer à s'exécuter après la fermeture de la fenêtre principale",
+  "Startup": "Démarrage",
+  "Launch at Sign-In": "Lancer à l'ouverture de session",
+  "Start in Tray": "Démarrer dans la zone de notification",
+  "Only when launched at sign-in": "Uniquement au lancement à l'ouverture de session",
+  "Could not update the system tray settings": "Impossible de mettre à jour les paramètres de la zone de notification",
+  "Show BookRoom": "Afficher BookRoom",
+  "Quit BookRoom": "Quitter BookRoom",
+  "Could not load the system tray settings": "Impossible de charger les paramètres de la zone de notification"
 }

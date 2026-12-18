@@ -2804,5 +2804,17 @@
   "Book Language": "ภาษาของหนังสือ",
   "Notebook Formatting": "การจัดรูปแบบสมุดบันทึก",
   "Bulleted List": "รายการสัญลักษณ์แสดงหัวข้อย่อย",
-  "Resume Delay": "หน่วงเวลาอ่านต่อ"
+  "Resume Delay": "หน่วงเวลาอ่านต่อ",
+  "System Tray": "ถาดระบบ",
+  "Show Tray Icon": "แสดงไอคอนในถาด",
+  "Close to Tray": "ปิดไปที่ถาด",
+  "Keep running when the main window is closed": "ทำงานต่อเมื่อปิดหน้าต่างหลัก",
+  "Startup": "การเริ่มต้นระบบ",
+  "Launch at Sign-In": "เปิดเมื่อลงชื่อเข้าใช้",
+  "Start in Tray": "เริ่มในถาด",
+  "Only when launched at sign-in": "เฉพาะเมื่อเปิดตอนลงชื่อเข้าใช้",
+  "Could not update the system tray settings": "ไม่สามารถอัปเดตการตั้งค่าถาดระบบ",
+  "Show BookRoom": "แสดง BookRoom",
+  "Quit BookRoom": "ออกจาก BookRoom",
+  "Could not load the system tray settings": "ไม่สามารถโหลดการตั้งค่าถาดระบบ"
 }
