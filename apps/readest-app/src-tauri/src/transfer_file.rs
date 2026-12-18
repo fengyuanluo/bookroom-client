@@ -412,30 +412,21 @@ pub(crate) const READ_TIMEOUT: Duration = Duration::from_secs(30);
 #[cfg(test)]
 pub(crate) const READ_TIMEOUT: Duration = Duration::from_secs(2);
 
-fn build_download_client(relaxed: bool) -> Result<reqwest::Client> {
-    Ok(reqwest::ClientBuilder::new()
+fn download_client_builder() -> reqwest::ClientBuilder {
+    reqwest::ClientBuilder::new()
         .connect_timeout(CONNECT_TIMEOUT)
         .read_timeout(READ_TIMEOUT)
         .redirect(reqwest::redirect::Policy::none())
-        .danger_accept_invalid_certs(relaxed)
-        .danger_accept_invalid_hostnames(relaxed)
-        .build()?)
 }
 
-fn shared_download_client(relaxed: bool) -> Result<&'static reqwest::Client> {
+fn shared_verified_client() -> Result<&'static reqwest::Client> {
     static VERIFIED_CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
-    static RELAXED_CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
-    let slot = if relaxed {
-        &RELAXED_CLIENT
-    } else {
-        &VERIFIED_CLIENT
-    };
-    if let Some(client) = slot.get() {
+    if let Some(client) = VERIFIED_CLIENT.get() {
         return Ok(client);
     }
-    let client = build_download_client(relaxed)?;
-    let _ = slot.set(client);
-    Ok(slot.get().expect("client initialized"))
+    let client = download_client_builder().build()?;
+    let _ = VERIFIED_CLIENT.set(client);
+    Ok(VERIFIED_CLIENT.get().expect("client initialized"))
 }
 
 #[cfg(not(test))]
@@ -499,8 +490,24 @@ async fn download_into_file(
     use tokio::io::AsyncSeekExt;
 
     let relaxed = skip_ssl_verification.unwrap_or(false);
-    let client = shared_download_client(relaxed)?;
-    let verified = relaxed.then(|| shared_download_client(false)).transpose()?;
+    let verified_shared = shared_verified_client()?;
+    static RELAXED_CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    let (client, verified): (&reqwest::Client, Option<&reqwest::Client>) = if relaxed {
+        let relaxed_client = match RELAXED_CLIENT.get() {
+            Some(client) => client,
+            None => {
+                let built = download_client_builder()
+                    .danger_accept_invalid_certs(relaxed)
+                    .danger_accept_invalid_hostnames(relaxed)
+                    .build()?;
+                let _ = RELAXED_CLIENT.set(built);
+                RELAXED_CLIENT.get().expect("relaxed client initialized")
+            }
+        };
+        (relaxed_client, Some(verified_shared))
+    } else {
+        (verified_shared, None)
+    };
     let force_single = single_threaded.unwrap_or(false) || body.is_some();
 
     async fn single_threaded_download(
