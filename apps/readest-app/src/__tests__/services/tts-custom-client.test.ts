@@ -74,4 +74,17 @@ describe('BufferedTTSClient over custom TTS services', () => {
       expect(await client.getVoiceIdFromLang(lang)).toBe('a:onyx');
     }
   });
+  it('sends the text as the book shows it, not escaped for SSML', async () => {
+    const provider = new OpenAICompatibleSpeechProvider(() => [service('a')]);
+    const client = new BufferedTTSClient(provider);
+    await client.init();
+    fetchMock.mockClear();
+    fetchMock.mockImplementationOnce(async () => new Response(new ArrayBuffer(8)));
+    const ssml =
+      '<speak xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="en">' +
+      '<mark name="0"/>Tom &amp; Jerry ran back to the &lt;old&gt; camp.</speak>';
+    for await (const _ of client.speak(ssml, new AbortController().signal, true));
+    const [, init] = fetchMock.mock.calls[0]!;
+    expect(JSON.parse(init.body).input).toBe('Tom & Jerry ran back to the <old> camp.');
+  });
 });
