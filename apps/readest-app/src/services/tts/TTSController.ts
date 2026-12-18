@@ -2849,20 +2849,26 @@ export class TTSController extends EventTarget {
       this.#getHighlighter()(this.#lastSpeakWordRange.cloneRange());
       return;
     }
-    // Word mode during playback: between a sentence's mark and its first word
-    // boundary only the sentence tint shows; re-drawing the full sentence here
-    // is exactly the flash word mode suppresses at setMark. Paused/stopped
-    // states keep the sentence re-draw (navigation UX), and so does a sentence
-    // the voice reported no words for: prepareSpeakWords drew it in full.
+    // Word mode: between a sentence's mark and its first word boundary only the
+    // sentence tint shows; re-drawing the full sentence here is exactly the
+    // flash word mode suppresses at setMark. Paused, it is still all that
+    // marks the sentence (after Next, or a pause before the first word), so a
+    // page turn or a scroll must not swap it for the full highlight, nor keep
+    // one drawn before a switch from sentence mode. Without the tint (e-ink), a
+    // paused sentence is drawn in full, and so is a sentence the voice
+    // reported no words for: prepareSpeakWords drew it so.
     if (
-      this.state === 'playing' &&
+      (this.state === 'playing' || this.sentenceTint) &&
       this.ttsClient.getCapabilities().wordBoundaries &&
       this.#highlightGranularity === 'word'
     ) {
       const range = this.#getTts()?.getLastRange();
       if (range) this.#drawSentenceTint(range);
       const wordless = this.#speakWordBaseRange && !this.#wordHighlightActive;
-      if (!wordless) return;
+      if (!wordless) {
+        this.#getSpeakingContent()?.overlayer?.remove(HIGHLIGHT_KEY);
+        return;
+      }
     }
     const range = this.#getTts()?.getLastRange();
     if (range) this.#getHighlighter()(range.cloneRange());

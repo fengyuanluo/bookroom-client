@@ -1029,6 +1029,51 @@ describe('TTSController', () => {
       expect(addedKeys()).toEqual(['tts-sentence', 'tts-highlight']);
     });
 
+    test('a page move while paused keeps the tint of a sentence with no word sounded', async () => {
+      // Paused after Next (mark only) and paused before the first word (words
+      // known): the tint marks the sentence, and a scroll must not turn it
+      // into a full-strength highlight.
+      for (const words of [null, ['Hello', 'brave', 'world']]) {
+        await armWithSentence(makeSentenceRange());
+        if (words) controller.prepareSpeakWords(words);
+        controller.state = 'paused';
+        getOverlayer().add.mockClear();
+
+        controller.reapplyCurrentHighlight();
+
+        expect(addedKeys()).toEqual(['tts-sentence']);
+      }
+    });
+
+    test('a page move after a switch to word mode leaves only the tint', async () => {
+      // The sentence was drawn in full in sentence mode; word mode marks a
+      // sentence with no word lit by the tint alone, paused or playing.
+      for (const state of ['paused', 'playing'] as const) {
+        controller.setHighlightGranularity('sentence');
+        await armWithSentence(makeSentenceRange());
+        controller.setHighlightGranularity('word');
+        controller.state = state;
+        getOverlayer().add.mockClear();
+        getOverlayer().remove.mockClear();
+
+        controller.reapplyCurrentHighlight();
+
+        expect(addedKeys()).toEqual(['tts-sentence']);
+        expect(getOverlayer().remove).toHaveBeenCalledWith('tts-highlight');
+      }
+    });
+
+    test('a page move while paused on e-ink draws the sentence that has no tint', async () => {
+      controller.sentenceTint = false;
+      await armWithSentence(makeSentenceRange());
+      controller.state = 'paused';
+      getOverlayer().add.mockClear();
+
+      controller.reapplyCurrentHighlight();
+
+      expect(addedKeys()).toEqual(['tts-highlight']);
+    });
+
     test('dispatchSpeakWord emits tts-highlight-word for word-level page following', async () => {
       await armWithSentence(makeSentenceRange());
       controller.prepareSpeakWords(['Hello', 'brave', 'world']);
@@ -3268,10 +3313,13 @@ describe('TTSController', () => {
         'tts-highlight',
       );
 
-      // Paused keeps the sentence re-draw (deliberate navigation UX).
+      // Paused, the tint still marks the sentence.
       controller.state = 'paused';
       controller.reapplyCurrentHighlight();
-      expect(content.overlayer.add).toHaveBeenCalled();
+      expect(content.overlayer.add.mock.calls.map((call) => call[0])).toEqual([
+        'tts-sentence',
+        'tts-sentence',
+      ]);
     });
   });
 });
