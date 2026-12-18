@@ -2803,5 +2803,6 @@
   "This PDF has no text to read": "このPDFには読めるテキストがありません",
   "Book Language": "本の言語",
   "Notebook Formatting": "ノートの書式",
-  "Bulleted List": "箇条書き"
+  "Bulleted List": "箇条書き",
+  "Resume Delay": "再開遅延"
 }
