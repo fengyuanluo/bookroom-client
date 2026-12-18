@@ -57,15 +57,42 @@ describe('resolveCloudSyncGate', () => {
   });
 });
 
-describe('resolveBookSyncGate (single BookRoom remote model)', () => {
-  test('returns all enabled providers', () => {
+describe('resolveBookSyncGate (per-remote routing model)', () => {
+  test('isolates bookroom books to Readest Cloud and excludes file backends', () => {
     const settings = makeSettings({
       readestCloud: { enabled: true },
       webdav: { enabled: true } as never,
     });
     expect(resolveBookSyncGate(settings, { remote: 'bookroom' })).toEqual({
       readest: true,
+      backends: [],
+    });
+  });
+
+  test('isolates file-backend books to their matching enabled backend only', () => {
+    const settings = makeSettings({
+      readestCloud: { enabled: true },
+      webdav: { enabled: true } as never,
+      googleDrive: { enabled: false } as never,
+    });
+    expect(resolveBookSyncGate(settings, { remote: 'webdav' })).toEqual({
+      readest: false,
       backends: ['webdav'],
+    });
+    expect(resolveBookSyncGate(settings, { remote: 'gdrive' })).toEqual({
+      readest: false,
+      backends: [],
+    });
+  });
+
+  test('blocks all remotes for explicit local books', () => {
+    const settings = makeSettings({
+      readestCloud: { enabled: true },
+      webdav: { enabled: true } as never,
+    });
+    expect(resolveBookSyncGate(settings, { remote: 'local' })).toEqual({
+      readest: false,
+      backends: [],
     });
   });
 
@@ -76,17 +103,20 @@ describe('resolveBookSyncGate (single BookRoom remote model)', () => {
 });
 
 describe('syncsBookToBookRoom / hasBookSyncTarget', () => {
-  test('syncs to BookRoom whenever Readest Cloud is enabled', () => {
+  test('syncs to BookRoom only for bookroom or unbound books when Readest Cloud is enabled', () => {
     expect(syncsBookToBookRoom(makeSettings(), { remote: 'bookroom' })).toBe(true);
+    expect(syncsBookToBookRoom(makeSettings(), { remote: 'webdav' })).toBe(false);
+    expect(syncsBookToBookRoom(makeSettings(), { remote: 'local' })).toBe(false);
     expect(syncsBookToBookRoom(makeSettings({ readestCloud: { enabled: false } }), {})).toBe(false);
   });
 
-  test('hasBookSyncTarget is true whenever any cloud or file backend is enabled', () => {
+  test('hasBookSyncTarget respects book remote ownership', () => {
     const settings = makeSettings({
       readestCloud: { enabled: false },
       webdav: { enabled: true } as never,
     });
     expect(hasBookSyncTarget(settings, { remote: 'webdav' })).toBe(true);
+    expect(hasBookSyncTarget(settings, { remote: 'bookroom' })).toBe(false);
     expect(hasBookSyncTarget(makeSettings({ readestCloud: { enabled: false } }), {})).toBe(false);
   });
 });

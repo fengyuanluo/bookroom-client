@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
+import { getBaseUrl } from '@/services/environment';
 import { createCoverQueue, type CoverFetchPriority } from './coverQueue';
-import { getServerUrl, getValidAccessToken } from './session';
+import * as bookroomSession from './session';
 
 const CACHE_NAME = 'bookroom-discover-covers-v1';
 const DEFAULT_MAX_CACHE_ENTRIES = 2000;
@@ -11,6 +12,12 @@ let maxCacheEntries = DEFAULT_MAX_CACHE_ENTRIES;
 interface ActiveObjectUrl {
   objectUrl: string;
   refCount: number;
+}
+
+interface InFlightDiscoverCover {
+  promise: Promise<Blob>;
+  controller: AbortController;
+  subscribers: number;
 }
 
 export interface AcquireDiscoverCoverOptions {
@@ -30,7 +37,7 @@ export interface AcquiredDiscoverCover {
 
 const coverQueue = createCoverQueue(6);
 const activeObjectUrls = new Map<string, ActiveObjectUrl>();
-const inFlight = new Map<string, Promise<Blob>>();
+const inFlight = new Map<string, InFlightDiscoverCover>();
 const pendingCacheOps = new Set<Promise<void>>();
 
 function scheduleCacheOp(task: Promise<void>): void {
@@ -46,9 +53,9 @@ function scheduleCacheOp(task: Promise<void>): void {
 
 function resolveApiOrigin(explicit?: string): string {
   if (explicit !== undefined) return explicit.replace(/\/+$/, '');
-  const stored = getServerUrl();
+  const stored = bookroomSession.getServerUrl?.();
   if (stored) return stored.replace(/\/+$/, '');
-  return '';
+  return (getBaseUrl?.() || '').replace(/\/+$/, '');
 }
 
 export function buildDiscoverCoverProxyUrl(
@@ -161,20 +168,32 @@ export async function acquireDiscoverCover(
     return { key, objectUrl: existing.objectUrl };
   }
 
+  if (signal?.aborted) {
+    const err = new Error('Aborted');
+    err.name = 'AbortError';
+    throw err;
+  }
+
   const proxyUrl = buildDiscoverCoverProxyUrl(sourceId, url, opts.serverUrl);
   const cacheKey = `https://bookroom-cover.local/${encodeURIComponent(sourceId)}/${encodeURIComponent(url)}`;
 
-  let pending = inFlight.get(key);
-  if (!pending) {
-    pending = coverQueue
+  let entry = inFlight.get(key);
+  if (!entry) {
+    const sharedController = new AbortController();
+    const created: InFlightDiscoverCover = {
+      promise: Promise.resolve(new Blob()),
+      controller: sharedController,
+      subscribers: 0,
+    };
+    const promise = coverQueue
       .enqueue(
         sourceId || 'default',
-        signal,
+        sharedController.signal,
         async () => {
           const cached = await readFromCache(cacheKey);
           if (cached) return cached;
 
-          const getToken = opts.getToken ?? getValidAccessToken;
+          const getToken = opts.getToken ?? bookroomSession.getValidAccessToken;
           const token = await getToken();
           const fetchImpl = opts.fetchImpl ?? globalThis.fetch;
           const headers = new Headers();
@@ -184,7 +203,7 @@ export async function acquireDiscoverCover(
           const res = await fetchImpl(proxyUrl, {
             method: 'GET',
             headers,
-            signal,
+            signal: sharedController.signal,
           });
           if (!res.ok) {
             throw new Error(`Cover proxy failed with HTTP ${res.status}`);
@@ -195,7 +214,35 @@ export async function acquireDiscoverCover(
           if (!contentType.startsWith('image/')) {
             throw new Error('cover proxy returned non-image content');
           }
-          const blob = await res.blob();
+          const rawLen = res.headers.get('content-length');
+          const declaredLen = rawLen ? Number.parseInt(rawLen, 10) : NaN;
+          if (Number.isFinite(declaredLen) && declaredLen > MAX_COVER_BYTES) {
+            await res.body?.cancel?.().catch(() => {});
+            throw new Error('cover proxy returned an oversized Content-Length');
+          }
+          let blob: Blob;
+          if (res.body && typeof res.body.getReader === 'function') {
+            const reader = res.body.getReader();
+            const chunks: Uint8Array[] = [];
+            let total = 0;
+            try {
+              while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                total += value.byteLength;
+                if (total > MAX_COVER_BYTES) {
+                  await reader.cancel().catch(() => {});
+                  throw new Error('cover proxy exceeded maximum cover size');
+                }
+                chunks.push(value);
+              }
+            } finally {
+              reader.releaseLock?.();
+            }
+            blob = new Blob(chunks as BlobPart[], { type: contentType });
+          } else {
+            blob = await res.blob();
+          }
           if (blob.size === 0 || blob.size > MAX_COVER_BYTES) {
             throw new Error('cover proxy returned an invalid image size');
           }
@@ -205,12 +252,56 @@ export async function acquireDiscoverCover(
         priority,
       )
       .finally(() => {
-        inFlight.delete(key);
+        if (inFlight.get(key) === created) {
+          inFlight.delete(key);
+        }
       });
-    inFlight.set(key, pending);
+    created.promise = promise;
+    inFlight.set(key, created);
+    entry = created;
   }
 
-  const blob = await pending;
+  entry.subscribers += 1;
+  let blob: Blob;
+  try {
+    if (!signal) {
+      blob = await entry.promise;
+    } else {
+      blob = await new Promise<Blob>((resolve, reject) => {
+        let settled = false;
+        const onAbort = () => {
+          if (settled) return;
+          settled = true;
+          const err = new Error('Aborted');
+          err.name = 'AbortError';
+          reject(err);
+        };
+        signal.addEventListener('abort', onAbort, { once: true });
+        entry.promise.then(
+          (b) => {
+            signal.removeEventListener('abort', onAbort);
+            if (settled) return;
+            settled = true;
+            resolve(b);
+          },
+          (err) => {
+            signal.removeEventListener('abort', onAbort);
+            if (settled) return;
+            settled = true;
+            reject(err);
+          },
+        );
+      });
+    }
+  } finally {
+    entry.subscribers = Math.max(0, entry.subscribers - 1);
+    if (entry.subscribers === 0 && signal?.aborted) {
+      entry.controller.abort();
+      if (inFlight.get(key) === entry) {
+        inFlight.delete(key);
+      }
+    }
+  }
   const after = activeObjectUrls.get(key);
   if (after) {
     after.refCount += 1;
@@ -254,6 +345,9 @@ export async function resetDiscoverCoverLoaderForTests(): Promise<void> {
   for (const entry of activeObjectUrls.values()) {
     URL.revokeObjectURL(entry.objectUrl);
   }
+  for (const entry of inFlight.values()) {
+    entry.controller.abort();
+  }
   activeObjectUrls.clear();
   inFlight.clear();
   pendingCacheOps.clear();
@@ -273,11 +367,15 @@ export function useDiscoverCover(
   const [src, setSrc] = useState<string | null>(null);
 
   useEffect(() => {
+    setSrc(null);
     if (!coverUrl) {
-      setSrc(null);
       return;
     }
-    if (coverUrl.startsWith('data:') || coverUrl.startsWith('blob:') || coverUrl.startsWith('/')) {
+    if (
+      coverUrl.startsWith('data:') ||
+      coverUrl.startsWith('blob:') ||
+      (coverUrl.startsWith('/') && !coverUrl.startsWith('//'))
+    ) {
       setSrc(coverUrl);
       return;
     }

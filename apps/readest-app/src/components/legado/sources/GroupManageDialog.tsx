@@ -4,7 +4,7 @@
 // (https://github.com/Luoyacheng/legado-E, GPL-3.0): every source group with Edit (rename the
 // token on all its sources) and Delete (drop the token only; the sources stay).
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Dialog from '@/components/Dialog';
 import { useTranslation } from '@/hooks/useTranslation';
 import {
@@ -16,6 +16,8 @@ import {
 import { friendlyErrorMessage } from '@/services/bookroom/friendlyError';
 import SourceGroupPromptDialog from './SourceGroupPromptDialog';
 
+const GROUP_DELIMITER_RE = /[,;，；]/;
+
 interface GroupManageDialogProps {
   isOpen: boolean;
   onClose: () => void;
@@ -25,11 +27,14 @@ interface GroupManageDialogProps {
 
 const GroupManageDialog: React.FC<GroupManageDialogProps> = ({ isOpen, onClose, onChanged }) => {
   const _ = useTranslation();
+  const tRef = useRef(_);
+  tRef.current = _;
   const [groups, setGroups] = useState<LegadoGroupCount[]>([]);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<LegadoGroupCount | null>(null);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -37,11 +42,11 @@ const GroupManageDialog: React.FC<GroupManageDialogProps> = ({ isOpen, onClose, 
       setGroups(await listLegadoSourceGroups());
       setError(null);
     } catch (err) {
-      setError(friendlyErrorMessage(_, err));
+      setError(friendlyErrorMessage(tRef.current, err));
     } finally {
       setLoading(false);
     }
-  }, [_]);
+  }, []);
 
   useEffect(() => {
     if (isOpen) void refresh();
@@ -55,16 +60,21 @@ const GroupManageDialog: React.FC<GroupManageDialogProps> = ({ isOpen, onClose, 
       onChanged();
       await refresh();
     } catch (err) {
-      setError(friendlyErrorMessage(_, err));
+      setError(friendlyErrorMessage(tRef.current, err));
     } finally {
       setBusy(false);
     }
   };
 
   const handleRename = (from: string, to: string) => {
+    const trimmed = to.trim();
+    if (!trimmed || GROUP_DELIMITER_RE.test(trimmed)) {
+      setError(_('Group name cannot be empty or contain commas/semicolons'));
+      return;
+    }
     setEditing(null);
-    if (to === from) return;
-    void mutate(() => renameLegadoSourceGroup(from, to));
+    if (trimmed === from) return;
+    void mutate(() => renameLegadoSourceGroup(from, trimmed));
   };
 
   return (
@@ -72,7 +82,7 @@ const GroupManageDialog: React.FC<GroupManageDialogProps> = ({ isOpen, onClose, 
       <Dialog
         isOpen={isOpen}
         onClose={onClose}
-        suspended={editing !== null}
+        suspended={editing !== null || confirmDelete !== null}
         title={_('Group management')}
         boxClassName='sm:w-[480px]! sm:max-w-[480px]! sm:h-auto! sm:max-h-[85vh]!'
       >
@@ -104,7 +114,7 @@ const GroupManageDialog: React.FC<GroupManageDialogProps> = ({ isOpen, onClose, 
                   type='button'
                   className='btn btn-ghost btn-xs text-error eink:text-base-content'
                   disabled={busy}
-                  onClick={() => void mutate(() => removeLegadoSourceGroup(group.name))}
+                  onClick={() => setConfirmDelete(group)}
                 >
                   {_('Delete')}
                 </button>
@@ -121,6 +131,43 @@ const GroupManageDialog: React.FC<GroupManageDialogProps> = ({ isOpen, onClose, 
           onClose={() => setEditing(null)}
           onConfirm={(to) => handleRename(editing, to)}
         />
+      )}
+      {confirmDelete && (
+        <Dialog
+          isOpen
+          onClose={() => setConfirmDelete(null)}
+          title={_('Warning')}
+          boxClassName='sm:w-[380px]! sm:max-w-[380px]! sm:h-auto!'
+        >
+          <div className='flex flex-col gap-4 pt-2 pb-5 text-sm'>
+            <p>
+              {_('Remove group "{{name}}" from {{count}} sources?', {
+                name: confirmDelete.name,
+                count: confirmDelete.count,
+              })}
+            </p>
+            <div className='flex justify-end gap-2'>
+              <button
+                type='button'
+                className='btn btn-ghost btn-sm'
+                onClick={() => setConfirmDelete(null)}
+              >
+                {_('Cancel')}
+              </button>
+              <button
+                type='button'
+                className='btn btn-error btn-sm'
+                onClick={() => {
+                  const target = confirmDelete.name;
+                  setConfirmDelete(null);
+                  void mutate(() => removeLegadoSourceGroup(target));
+                }}
+              >
+                {_('Delete')}
+              </button>
+            </div>
+          </div>
+        </Dialog>
       )}
     </>
   );

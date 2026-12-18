@@ -21,6 +21,76 @@ import { ProgressHandler } from '@/utils/transfer';
 import { CLOUD_BOOKS_SUBDIR, CLOUD_REPLICAS_SUBDIR } from './constants';
 import { isBookFileContentSource, resolveBookContentSource } from './bookContent';
 import { isBookDataFileKey } from '@/utils/bookDataKey';
+import { getBaseUrl } from '@/services/environment';
+import { getServerBookSize, isServerBookCoverKnownAbsent } from '@/services/bookroom/api';
+import * as bookroomSession from '@/services/bookroom/session';
+
+const SINGLE_THREADED_TEXT_FORMATS = new Set(['TXT', 'MD', 'FB2']);
+const SINGLE_THREADED_SIZE_THRESHOLD_BYTES = 8 * 1024 * 1024;
+const COVER_SYNC_CONCURRENCY = 6;
+
+let activeForegroundDownloads = 0;
+const foregroundIdleWaiters: Array<() => void> = [];
+
+const beginForegroundDownload = () => {
+  activeForegroundDownloads += 1;
+};
+
+const endForegroundDownload = () => {
+  activeForegroundDownloads = Math.max(0, activeForegroundDownloads - 1);
+  if (activeForegroundDownloads === 0 && foregroundIdleWaiters.length > 0) {
+    const waiters = foregroundIdleWaiters.splice(0, foregroundIdleWaiters.length);
+    for (const resolve of waiters) resolve();
+  }
+};
+
+const waitForForegroundDownloadsIdle = (): Promise<void> => {
+  if (activeForegroundDownloads === 0) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    foregroundIdleWaiters.push(resolve);
+  });
+};
+
+let coverSyncInFlight = 0;
+const coverSyncQueue: Array<() => void> = [];
+
+const withBoundedCoverSlot = async <T>(task: () => Promise<T>): Promise<T> => {
+  if (activeForegroundDownloads > 0) {
+    await waitForForegroundDownloadsIdle();
+  }
+  if (coverSyncInFlight >= COVER_SYNC_CONCURRENCY) {
+    await new Promise<void>((resolve) => {
+      coverSyncQueue.push(resolve);
+    });
+  }
+  if (activeForegroundDownloads > 0) {
+    await waitForForegroundDownloadsIdle();
+  }
+  coverSyncInFlight += 1;
+  try {
+    return await task();
+  } finally {
+    coverSyncInFlight = Math.max(0, coverSyncInFlight - 1);
+    const next = coverSyncQueue.shift();
+    if (next) next();
+  }
+};
+
+const isAbortError = (error: unknown): boolean =>
+  error instanceof Error &&
+  (error.name === 'AbortError' || error.message.toLowerCase().includes('aborted'));
+
+const makeAbortError = () => {
+  const err = new Error('Aborted');
+  err.name = 'AbortError';
+  return err;
+};
+
+const shouldUseSingleThreadedDownload = (book: Book): boolean => {
+  if (SINGLE_THREADED_TEXT_FORMATS.has(book.format)) return true;
+  const knownSize = getServerBookSize(book);
+  return knownSize !== null && knownSize > 0 && knownSize < SINGLE_THREADED_SIZE_THRESHOLD_BYTES;
+};
 
 // A book's synced data (downloaded TTS packs) sits under its cloud folder by
 // content name, so it is found by listing, not by name. Best-effort.
@@ -270,11 +340,20 @@ export async function downloadCloudFile(
   localBooksDir: string,
   lfp: string,
   cfp: string,
-  onProgress: ProgressHandler,
-): Promise<void> {
+  onProgress?: ProgressHandler,
+  signal?: AbortSignal,
+  singleThreaded?: boolean,
+): Promise<Record<string, string> | undefined> {
   console.log('Downloading file:', cfp, 'to', lfp);
   const dstPath = `${localBooksDir}/${lfp}`;
-  await downloadFile({ appService, cfp, dst: dstPath, onProgress });
+  return await downloadFile({
+    appService,
+    cfp,
+    dst: dstPath,
+    onProgress,
+    signal,
+    singleThreaded,
+  });
 }
 
 export async function downloadBookCovers(
@@ -283,6 +362,7 @@ export async function downloadBookCovers(
   localBooksDir: string,
   books: Book[],
 ): Promise<void> {
+  if (books.length === 0) return;
   const booksLfps = new Map(
     books.map((book) => {
       const lfp = getCoverFilename(book);
@@ -294,33 +374,96 @@ export async function downloadBookCovers(
     cfp: `${CLOUD_BOOKS_SUBDIR}/${getCoverFilename(book)}`,
   }));
   const downloadUrls = await batchGetDownloadUrls(filePaths);
+  const knownDirs = new Set<string>();
+  for (const book of books) {
+    const dir = getDir(book);
+    if (knownDirs.has(dir)) continue;
+    knownDirs.add(dir);
+    if (!(await fs.exists(dir, 'Books'))) {
+      await fs.createDir(dir, 'Books');
+    }
+  }
   await Promise.all(
-    books.map(async (book) => {
-      if (!(await fs.exists(getDir(book), 'Books'))) {
-        await fs.createDir(getDir(book), 'Books');
-      }
-    }),
-  );
-  await Promise.all(
-    downloadUrls.map(async (file) => {
-      try {
-        const dst = `${localBooksDir}/${file.lfp}`;
-        if (!file.downloadUrl) return;
-        await downloadFile({ appService, dst, cfp: file.cfp, url: file.downloadUrl });
-        const book = booksLfps.get(file.lfp);
-        if (book && !book.coverDownloadedAt) {
-          book.coverDownloadedAt = Date.now();
+    downloadUrls.map((file) =>
+      withBoundedCoverSlot(async () => {
+        try {
+          const dst = `${localBooksDir}/${file.lfp}`;
+          if (!file.downloadUrl) return;
+          await downloadFile({
+            appService,
+            dst,
+            cfp: file.cfp,
+            url: file.downloadUrl,
+            singleThreaded: true,
+          });
+          const book = booksLfps.get(file.lfp);
+          if (book && !book.coverDownloadedAt) {
+            book.coverDownloadedAt = Date.now();
+          }
+        } catch (error) {
+          console.log(`Failed to download cover file for book: '${file.lfp}'`, error);
+          // The sync still adopts the new cover hash, so mark the cover as not
+          // downloaded or it is never fetched again (#6816).
+          const book = booksLfps.get(file.lfp);
+          if (book) book.coverDownloadedAt = null;
         }
-      } catch (error) {
-        console.log(`Failed to download cover file for book: '${file.lfp}'`, error);
-        // The sync still adopts the new cover hash, so mark the cover as not
-        // downloaded or it is never fetched again (#6816).
-        const book = booksLfps.get(file.lfp);
-        if (book) book.coverDownloadedAt = null;
-      }
-    }),
+      }),
+    ),
   );
 }
+
+const downloadDirectBookRoomPath = async (
+  appService: AppService,
+  dst: string,
+  cfp: string,
+  path: string,
+  singleThreaded: boolean,
+  onProgress?: ProgressHandler,
+  signal?: AbortSignal,
+): Promise<Record<string, string> | undefined> => {
+  const base = getBaseUrl?.();
+  const token = await bookroomSession.getValidAccessToken?.();
+  if (!base || !token) {
+    throw new Error('BookRoom session unavailable for direct download');
+  }
+  const url = `${base.replace(/\/+$/, '')}${path}`;
+  try {
+    return await downloadFile({
+      appService,
+      dst,
+      cfp,
+      url,
+      headers: { Authorization: `Bearer ${token}` },
+      singleThreaded,
+      onProgress,
+      signal,
+    });
+  } catch (error) {
+    if (isAbortError(error) || signal?.aborted) throw error;
+    const isUnauthorized =
+      error instanceof Error &&
+      (error.message.includes('Unauthorized') || error.message.includes('401'));
+    if (isUnauthorized && typeof bookroomSession.refreshSession === 'function') {
+      const refreshed = await bookroomSession.refreshSession(token);
+      if (refreshed && !signal?.aborted) {
+        const nextToken = await bookroomSession.getValidAccessToken?.();
+        if (nextToken && nextToken !== token) {
+          return await downloadFile({
+            appService,
+            dst,
+            cfp,
+            url,
+            headers: { Authorization: `Bearer ${nextToken}` },
+            singleThreaded,
+            onProgress,
+            signal,
+          });
+        }
+      }
+    }
+    throw error;
+  }
+};
 
 export async function downloadBook(
   appService: AppService,
@@ -330,56 +473,160 @@ export async function downloadBook(
   onlyCover: boolean = false,
   redownload: boolean = false,
   onProgress?: ProgressHandler,
+  signal?: AbortSignal,
 ): Promise<void> {
+  if (signal?.aborted) {
+    throw makeAbortError();
+  }
+
   let bookDownloaded = false;
   let bookCoverDownloaded = false;
   const completedFiles = { count: 0 };
-  let toDownloadFpCount = 0;
-  const needDownCover = !(await fs.exists(getCoverFilename(book), 'Books')) || redownload;
+  const needDownCover =
+    !isServerBookCoverKnownAbsent(book) &&
+    (!(await fs.exists(getCoverFilename(book), 'Books')) || redownload);
   const needDownBook =
     (!onlyCover && !(await fs.exists(getLocalBookFilename(book), 'Books'))) || redownload;
-  if (needDownCover) {
-    toDownloadFpCount++;
-  }
-  if (needDownBook) {
-    toDownloadFpCount++;
-  }
-
-  const handleProgress = createProgressHandler(toDownloadFpCount, completedFiles, onProgress);
+  const progressFilesCount = needDownBook ? 1 : needDownCover && onlyCover ? 1 : 0;
+  const handleProgress = createProgressHandler(
+    Math.max(1, progressFilesCount),
+    completedFiles,
+    onProgress,
+  );
 
   if (!(await fs.exists(getDir(book), 'Books'))) {
     await fs.createDir(getDir(book), 'Books');
   }
 
-  try {
-    if (needDownCover) {
+  const isBookRoomBook = (book.remote ?? 'bookroom') === 'bookroom' || book.remote === 'bookroom';
+
+  if (needDownBook) {
+    beginForegroundDownload();
+    const lfp = getLocalBookFilename(book);
+    const cfp = `${CLOUD_BOOKS_SUBDIR}/${getRemoteBookFilename(book)}`;
+    const dst = `${localBooksDir}/${lfp}`;
+    const singleThreaded = shouldUseSingleThreadedDownload(book);
+    let responseHeaders: Record<string, string> | undefined;
+    try {
+      if (isBookRoomBook && getBaseUrl?.() && (await bookroomSession.getValidAccessToken?.())) {
+        try {
+          responseHeaders = await downloadDirectBookRoomPath(
+            appService,
+            dst,
+            cfp,
+            `/api/v1/books/${encodeURIComponent(book.hash)}/file`,
+            singleThreaded,
+            handleProgress,
+            signal,
+          );
+        } catch (directError) {
+          if (isAbortError(directError) || signal?.aborted) {
+            throw directError;
+          }
+          // Fall back to storage signed URL (e.g., per-user uploaded objects on 404).
+          responseHeaders = await downloadCloudFile(
+            appService,
+            localBooksDir,
+            lfp,
+            cfp,
+            handleProgress,
+            signal,
+            singleThreaded,
+          );
+        }
+      } else {
+        responseHeaders = await downloadCloudFile(
+          appService,
+          localBooksDir,
+          lfp,
+          cfp,
+          handleProgress,
+          signal,
+          singleThreaded,
+        );
+      }
+
+      if (signal?.aborted) {
+        throw makeAbortError();
+      }
+
+      const exists = await fs.exists(dst, 'None');
+      if (!exists) {
+        throw new Error(`Downloaded book file missing at '${dst}'`);
+      }
+      const stat = await fs.stats(dst, 'None').catch(() => null);
+      if (stat && (!stat.isFile || stat.size <= 0)) {
+        await fs.removeFile(dst, 'None').catch(() => {});
+        throw new Error(`Downloaded book file is empty at '${dst}'`);
+      }
+      const contentEncoding =
+        responseHeaders?.['content-encoding'] || responseHeaders?.['Content-Encoding'] || '';
+      const rawLength = responseHeaders?.['content-length'] || responseHeaders?.['Content-Length'];
+      const headerLength = rawLength ? parseInt(rawLength, 10) : NaN;
+      if (
+        stat &&
+        !contentEncoding &&
+        Number.isFinite(headerLength) &&
+        headerLength > 0 &&
+        stat.size !== headerLength
+      ) {
+        await fs.removeFile(dst, 'None').catch(() => {});
+        throw new Error(
+          `Downloaded book file truncated (${stat.size} != ${headerLength}) at '${dst}'`,
+        );
+      }
+      bookDownloaded = true;
+      completedFiles.count++;
+    } catch (error) {
+      if (isAbortError(error) || signal?.aborted) {
+        await fs.removeFile(dst, 'None').catch(() => {});
+      }
+      throw error;
+    } finally {
+      endForegroundDownload();
+    }
+  } else if (!onlyCover && !needDownBook) {
+    const localFullpath = `${localBooksDir}/${getLocalBookFilename(book)}`;
+    bookDownloaded = await fs.exists(localFullpath, 'None');
+  }
+
+  if (bookDownloaded && !signal?.aborted) {
+    book.downloadedAt = Date.now();
+  }
+
+  // Defer cover download after content so missing/404 covers never delay opening.
+  if (needDownCover && !signal?.aborted) {
+    try {
       const lfp = getCoverFilename(book);
       const cfp = `${CLOUD_BOOKS_SUBDIR}/${lfp}`;
-      await downloadCloudFile(appService, localBooksDir, lfp, cfp, handleProgress);
+      const dst = `${localBooksDir}/${lfp}`;
+      const coverProgress = onlyCover ? handleProgress : undefined;
+      if (isBookRoomBook && getBaseUrl?.() && (await bookroomSession.getValidAccessToken?.())) {
+        const qs = book.coverHash ? `?v=${encodeURIComponent(book.coverHash)}` : '';
+        await downloadDirectBookRoomPath(
+          appService,
+          dst,
+          cfp,
+          `/api/v1/books/${encodeURIComponent(book.hash)}/cover${qs}`,
+          true,
+          coverProgress,
+          signal,
+        );
+      } else {
+        await downloadCloudFile(appService, localBooksDir, lfp, cfp, coverProgress, signal, true);
+      }
       bookCoverDownloaded = true;
-    }
-  } catch (error) {
-    // don't throw error here since some books may not have cover images at all
-    console.log(`Failed to download cover file for book: '${book.title}'`, error);
-  } finally {
-    if (needDownCover) {
-      completedFiles.count++;
+    } catch (error) {
+      if (isAbortError(error) || signal?.aborted) throw error;
+      console.log(`Failed to download cover file for book: '${book.title}'`, error);
+    } finally {
+      if (onlyCover) {
+        completedFiles.count++;
+      }
     }
   }
 
-  if (needDownBook) {
-    const lfp = getLocalBookFilename(book);
-    const cfp = `${CLOUD_BOOKS_SUBDIR}/${getRemoteBookFilename(book)}`;
-    await downloadCloudFile(appService, localBooksDir, lfp, cfp, handleProgress);
-    const localFullpath = `${localBooksDir}/${lfp}`;
-    bookDownloaded = await fs.exists(localFullpath, 'None');
-    completedFiles.count++;
-  }
-  // some books may not have cover image, so we need to check if the book is downloaded
-  if (bookDownloaded || (!onlyCover && !needDownBook)) {
-    book.downloadedAt = Date.now();
-  }
-  if ((bookCoverDownloaded || !needDownCover) && !book.coverDownloadedAt) {
+  if ((bookCoverDownloaded || !needDownCover) && !book.coverDownloadedAt && !signal?.aborted) {
     book.coverDownloadedAt = Date.now();
   }
 }

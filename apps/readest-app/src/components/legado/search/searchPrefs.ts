@@ -3,10 +3,18 @@
 // (https://github.com/Luoyacheng/legado-E, GPL-3.0): the precise-search toggle is a persisted
 // preference, and a search scope is either all sources, one source group or one source.
 
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { getBaseUrl } from '@/services/environment';
+import * as bookroomSession from '@/services/bookroom/session';
 import type { DiscoverSourceSummary } from '@/services/bookroom/discoverApi';
 
 const PRECISION_KEY = 'legado-precision-search';
+
+const getPrefsScopeSuffix = (): string => {
+  const uid = bookroomSession.getSession?.()?.user?.id || 'anon';
+  const base = getBaseUrl?.() || 'local';
+  return `:${uid}@${base}`;
+};
 
 /** Legado `AppPattern.splitGroupRegex`. */
 const GROUP_SPLIT_RE = /[,;，；]/;
@@ -30,6 +38,9 @@ export function collectSourceGroups(sources: ReadonlyArray<DiscoverSourceSummary
 
 export function loadPrecisionSearch(): boolean {
   try {
+    const scopedKey = `${PRECISION_KEY}${getPrefsScopeSuffix()}`;
+    const raw = localStorage.getItem(scopedKey);
+    if (raw !== null) return raw === '1';
     return localStorage.getItem(PRECISION_KEY) === '1';
   } catch {
     return false;
@@ -38,16 +49,20 @@ export function loadPrecisionSearch(): boolean {
 
 export function savePrecisionSearch(value: boolean): void {
   try {
-    if (value) localStorage.setItem(PRECISION_KEY, '1');
-    else localStorage.removeItem(PRECISION_KEY);
+    const scopedKey = `${PRECISION_KEY}${getPrefsScopeSuffix()}`;
+    if (value) localStorage.setItem(scopedKey, '1');
+    else localStorage.removeItem(scopedKey);
   } catch {
     /* best effort */
   }
 }
 
-/** Persisted Legado "Precise search" toggle. */
+/** Persisted Legado "Precise search" toggle (post-mount localStorage load avoids SSR hydration mismatch). */
 export function usePrecisionSearch(): [boolean, (value: boolean) => void] {
-  const [precision, setPrecisionState] = useState(loadPrecisionSearch);
+  const [precision, setPrecisionState] = useState(false);
+  useEffect(() => {
+    setPrecisionState(loadPrecisionSearch());
+  }, []);
   const setPrecision = useCallback((value: boolean) => {
     savePrecisionSearch(value);
     setPrecisionState(value);
@@ -76,7 +91,8 @@ const MAX_HISTORY_ITEMS = 30;
 
 export function loadSearchHistory(): string[] {
   try {
-    const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
+    const scopedKey = `${HISTORY_STORAGE_KEY}${getPrefsScopeSuffix()}`;
+    const raw = localStorage.getItem(scopedKey) ?? localStorage.getItem(HISTORY_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -88,7 +104,8 @@ export function loadSearchHistory(): string[] {
 
 export function saveSearchHistory(items: string[]): void {
   try {
-    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(items.slice(0, MAX_HISTORY_ITEMS)));
+    const scopedKey = `${HISTORY_STORAGE_KEY}${getPrefsScopeSuffix()}`;
+    localStorage.setItem(scopedKey, JSON.stringify(items.slice(0, MAX_HISTORY_ITEMS)));
   } catch {
     /* best effort */
   }

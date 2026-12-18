@@ -3,10 +3,16 @@ import { AppService, BaseDir } from '@/types/system';
 import { useTransferStore, TransferItem, ReplicaTransferFile } from '@/store/transferStore';
 import { useSettingsStore } from '@/store/settingsStore';
 import { resolveBookSyncGate, syncsBookToBookRoom } from '@/services/sync/cloudSyncProvider';
+import { abortBookDownloadsForAccount, coalesceBookDownload } from '@/services/bookroom/openBook';
 import { recordFlow } from '@/services/sync/dataFlow/log';
 import { isSyncCategoryEnabled } from '@/services/sync/syncCategories';
 import { TranslationFunc } from '@/hooks/useTranslation';
-import { createProgressThrottle, ProgressHandler, ProgressPayload } from '@/utils/transfer';
+import {
+  createProgressThrottle,
+  ProgressHandler,
+  ProgressPayload,
+  toProgressPercent,
+} from '@/utils/transfer';
 import { eventDispatcher } from '@/utils/event';
 import { formatUploadConflictMessage, isUploadIntegrityConflictError } from '@/utils/uploadErrors';
 import { getTransferMessages } from './transferMessages';
@@ -45,6 +51,7 @@ class TransferManager {
   private transfersUnsub: (() => void) | null = null;
   private quotaFailureCount = 0;
   private quotaToastTimer: ReturnType<typeof setTimeout> | null = null;
+  private accountGeneration = 0;
   private readyResolve: () => void = () => {};
   private readyPromise: Promise<void> = new Promise<void>((resolve) => {
     this.readyResolve = resolve;
@@ -314,6 +321,8 @@ class TransferManager {
    * logout or account switch, while preserving third-party file-sync entries.
    */
   clearBookRoomTransfers(): void {
+    this.accountGeneration += 1;
+    abortBookDownloadsForAccount();
     const store = useTransferStore.getState();
     const idsToRemove: string[] = [];
 
@@ -556,6 +565,7 @@ class TransferManager {
     }
 
     const _ = this._!;
+    const generationAtStart = this.accountGeneration;
     const store = useTransferStore.getState();
     const abortController = new AbortController();
     this.abortControllers.set(transfer.id, abortController);
@@ -564,7 +574,7 @@ class TransferManager {
     store.setActiveCount(store.getActiveTransfers().length + 1);
 
     const progressThrottle = createProgressThrottle((progress) => {
-      const percentage = progress.total > 0 ? (progress.progress / progress.total) * 100 : 0;
+      const percentage = toProgressPercent(progress);
       useTransferStore
         .getState()
         .updateTransferProgress(
@@ -577,7 +587,7 @@ class TransferManager {
     }, PROGRESS_THROTTLE_MS);
 
     const progressHandler = (progress: ProgressPayload) => {
-      if (abortController.signal.aborted) return;
+      if (abortController.signal.aborted || generationAtStart !== this.accountGeneration) return;
       progressThrottle.push(progress);
     };
 
@@ -585,10 +595,15 @@ class TransferManager {
       if (transfer.kind === 'replica') {
         await this.executeReplicaTransfer(transfer, progressHandler, abortController);
       } else {
-        await this.executeBookTransfer(transfer, progressHandler);
+        await this.executeBookTransfer(
+          transfer,
+          progressHandler,
+          abortController,
+          generationAtStart,
+        );
       }
-      // A transfer that cannot stop mid-flight must not report success once cancelled.
-      if (abortController.signal.aborted) return;
+      // A transfer that cannot stop mid-flight must not report success once cancelled or reset.
+      if (abortController.signal.aborted || generationAtStart !== this.accountGeneration) return;
 
       // Land the final progress value that the throttle may still be holding.
       progressThrottle.flush();
@@ -741,6 +756,8 @@ class TransferManager {
   private async executeBookTransfer(
     transfer: TransferItem,
     progressHandler: (p: ProgressPayload) => void,
+    abortController: AbortController,
+    generationAtStart: number,
   ): Promise<void> {
     const _ = this._!;
     const library = this.getLibrary!();
@@ -750,8 +767,12 @@ class TransferManager {
       throw new Error(_('Book not found in library'));
     }
 
+    const isCancelled = () =>
+      abortController.signal.aborted || generationAtStart !== this.accountGeneration;
+
     if (transfer.type === 'upload') {
       await this.appService!.uploadBook(book, progressHandler);
+      if (isCancelled()) return;
       book.uploadedAt = Date.now();
       await this.updateBook!(book);
     } else if (transfer.type === 'download') {
@@ -766,17 +787,28 @@ class TransferManager {
           transfer.id,
         );
       }
+      if (isCancelled()) return;
       if (!downloaded) {
         if (!gate.readest) {
           throw new Error(_('Failed to download book: {{title}}', { title: book.title }));
         }
         useTransferStore.getState().setTransferProvider(transfer.id, 'readest');
-        await this.appService!.downloadBook(book, false, false, progressHandler);
+        await coalesceBookDownload(
+          book.hash,
+          async (sharedSignal, emitProgress) => {
+            await this.appService!.downloadBook(book, false, false, emitProgress, sharedSignal);
+            return book;
+          },
+          progressHandler,
+          abortController.signal,
+        );
       }
-      book.downloadedAt = Date.now();
+      if (isCancelled()) return;
+      book.downloadedAt = book.downloadedAt ?? Date.now();
       await this.updateBook!(book);
     } else if (transfer.type === 'delete') {
       await this.appService!.deleteBook(book, 'cloud');
+      if (isCancelled()) return;
       await this.updateBook!(book);
     }
   }

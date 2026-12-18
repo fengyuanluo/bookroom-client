@@ -24,14 +24,53 @@ const DEFAULT_CONFIG: CheckSourceConfig = {
   checkInfo: true,
   checkCategory: true,
   checkContent: true,
+  mode: 'deep',
 };
+
+const MIN_TIMEOUT_SECONDS = 5;
+const MAX_TIMEOUT_SECONDS = 600;
+
+function clampTimeoutSeconds(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_CONFIG.timeoutSeconds;
+  return Math.min(MAX_TIMEOUT_SECONDS, Math.max(MIN_TIMEOUT_SECONDS, Math.round(value)));
+}
 
 function loadCheckSourceConfig(): CheckSourceConfig {
   if (typeof window === 'undefined') return DEFAULT_CONFIG;
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return DEFAULT_CONFIG;
-    return { ...DEFAULT_CONFIG, ...(JSON.parse(raw) as Partial<CheckSourceConfig>) };
+    const parsed = JSON.parse(raw) as Partial<CheckSourceConfig> | null;
+    if (!parsed || typeof parsed !== 'object') return DEFAULT_CONFIG;
+    return {
+      keyword:
+        typeof parsed.keyword === 'string' && parsed.keyword.trim()
+          ? parsed.keyword
+          : DEFAULT_CONFIG.keyword,
+      timeoutSeconds: clampTimeoutSeconds(parsed.timeoutSeconds),
+      checkDomain:
+        typeof parsed.checkDomain === 'boolean' ? parsed.checkDomain : DEFAULT_CONFIG.checkDomain,
+      checkSearch:
+        typeof parsed.checkSearch === 'boolean' ? parsed.checkSearch : DEFAULT_CONFIG.checkSearch,
+      checkDiscovery:
+        typeof parsed.checkDiscovery === 'boolean'
+          ? parsed.checkDiscovery
+          : DEFAULT_CONFIG.checkDiscovery,
+      checkInfo:
+        typeof parsed.checkInfo === 'boolean' ? parsed.checkInfo : DEFAULT_CONFIG.checkInfo,
+      checkCategory:
+        typeof parsed.checkCategory === 'boolean'
+          ? parsed.checkCategory
+          : DEFAULT_CONFIG.checkCategory,
+      checkContent:
+        typeof parsed.checkContent === 'boolean'
+          ? parsed.checkContent
+          : DEFAULT_CONFIG.checkContent,
+      mode:
+        parsed.mode === 'deep' || parsed.mode === 'quick' || parsed.mode === 'search_only'
+          ? parsed.mode
+          : DEFAULT_CONFIG.mode,
+    };
   } catch {
     return DEFAULT_CONFIG;
   }
@@ -88,17 +127,23 @@ const CheckSourceConfigDialog: React.FC<CheckSourceConfigDialogProps> = ({
     ['checkContent', _('Content'), !config.checkCategory],
   ];
 
-  const timeoutSeconds = Number.parseInt(timeoutText, 10);
-  const valid = Number.isFinite(timeoutSeconds) && timeoutSeconds > 0;
+  const parsedTimeout = Number.parseInt(timeoutText, 10);
+  const valid =
+    Number.isFinite(parsedTimeout) &&
+    parsedTimeout >= MIN_TIMEOUT_SECONDS &&
+    parsedTimeout <= MAX_TIMEOUT_SECONDS;
 
   const handleOk = () => {
     if (!valid) return;
+    const clamped = clampTimeoutSeconds(parsedTimeout);
     const next = {
       ...config,
       keyword: config.keyword.trim() || DEFAULT_CONFIG.keyword,
-      timeoutSeconds,
+      timeoutSeconds: clamped,
     };
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    } catch {}
     setConfig(next);
     onStart(next);
   };

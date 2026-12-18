@@ -67,7 +67,11 @@ export interface FileSystem {
   openFile(path: string, base: BaseDir, filename?: string): Promise<File>;
   copyFile(srcPath: string, srcBase: BaseDir, dstPath: string, dstBase: BaseDir): Promise<void>;
   readFile(path: string, base: BaseDir, mode: 'text' | 'binary'): Promise<string | ArrayBuffer>;
-  writeFile(path: string, base: BaseDir, content: string | ArrayBuffer | File): Promise<void>;
+  writeFile(
+    path: string,
+    base: BaseDir,
+    content: string | ArrayBuffer | Blob | File,
+  ): Promise<void>;
   removeFile(path: string, base: BaseDir): Promise<void>;
   readDir(path: string, base: BaseDir, extensions?: string[]): Promise<FileItem[]>;
   createDir(path: string, base: BaseDir, recursive?: boolean): Promise<void>;
@@ -145,7 +149,11 @@ export interface AppService {
   openFile(path: string, base: BaseDir): Promise<File>;
   copyFile(srcPath: string, srcBase: BaseDir, dstPath: string, dstBase: BaseDir): Promise<void>;
   readFile(path: string, base: BaseDir, mode: 'text' | 'binary'): Promise<string | ArrayBuffer>;
-  writeFile(path: string, base: BaseDir, content: string | ArrayBuffer | File): Promise<void>;
+  writeFile(
+    path: string,
+    base: BaseDir,
+    content: string | ArrayBuffer | Blob | File,
+  ): Promise<void>;
   createDir(path: string, base: BaseDir, recursive?: boolean): Promise<void>;
   deleteFile(path: string, base: BaseDir): Promise<void>;
   deleteDir(path: string, base: BaseDir, recursive?: boolean): Promise<void>;
@@ -213,6 +221,7 @@ export interface AppService {
     onlyCover?: boolean,
     redownload?: boolean,
     onProgress?: ProgressHandler,
+    signal?: AbortSignal,
   ): Promise<void>;
   uploadFileToCloud(
     lfp: string,

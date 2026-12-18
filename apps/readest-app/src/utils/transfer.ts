@@ -132,12 +132,19 @@ export const webDownload = async (
   downloadUrl: string,
   onProgress?: ProgressHandler,
   headers?: Record<string, string>,
+  signal?: AbortSignal,
 ) => {
+  if (signal?.aborted) {
+    const abortErr = new Error('Aborted');
+    abortErr.name = 'AbortError';
+    throw abortErr;
+  }
   // The caller keeps the file, so the service worker shouldn't store a copy.
   const response = await fetch(downloadUrl, {
     method: 'GET',
     headers: headers ? headers : undefined,
     cache: 'no-store',
+    signal,
   });
   if (!response.ok) {
     if (response.status === 401 || response.status === 403) {
@@ -153,26 +160,39 @@ export const webDownload = async (
   // missing length is common in the wild. Fall back to indeterminate
   // progress (total=0) instead of failing the download. UI callers already
   // guard `total === 0` to skip percentage updates.
-  const totalSize = parseInt(contentLength || '0', 10);
+  const parsedLength = parseInt(contentLength || '0', 10);
+  const totalSize = Number.isFinite(parsedLength) && parsedLength > 0 ? parsedLength : 0;
   let receivedSize = 0;
   const reader = response.body!.getReader();
   const chunks: Uint8Array[] = [];
 
   const startTime = Date.now();
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
+  try {
+    while (true) {
+      if (signal?.aborted) {
+        await reader.cancel().catch(() => {});
+        const abortErr = new Error('Aborted');
+        abortErr.name = 'AbortError';
+        throw abortErr;
+      }
+      const { done, value } = await reader.read();
+      if (done) break;
 
-    chunks.push(value);
-    receivedSize += value.length;
+      chunks.push(value);
+      receivedSize += value.length;
 
-    if (onProgress) {
-      onProgress({
-        progress: receivedSize,
-        total: totalSize,
-        transferSpeed: receivedSize / ((Date.now() - startTime) / 1000),
-      });
+      if (onProgress) {
+        const elapsedSec = Math.max(0.001, (Date.now() - startTime) / 1000);
+        onProgress({
+          progress: receivedSize,
+          total: totalSize,
+          transferSpeed: receivedSize / elapsedSec,
+        });
+      }
     }
+  } catch (error) {
+    await reader.cancel().catch(() => {});
+    throw error;
   }
 
   return { headers: responseHeaders, blob: new Blob(chunks as BlobPart[]) };

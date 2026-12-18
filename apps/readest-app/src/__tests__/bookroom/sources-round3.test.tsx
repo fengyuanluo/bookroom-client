@@ -355,6 +355,7 @@ describe('SourcesPage (Legado BookSourceActivity)', () => {
       checkInfo: true,
       checkCategory: true,
       checkContent: true,
+      mode: 'deep',
     });
     expect(await screen.findByText('Search failed')).toBeTruthy();
     await waitFor(() =>

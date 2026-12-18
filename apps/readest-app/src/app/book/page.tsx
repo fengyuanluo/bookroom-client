@@ -28,14 +28,26 @@ import {
   rescrapeWork,
   type DiscoverBookInfo,
   type DiscoverImportProgress,
+  type DiscoverImportResult,
+  type DiscoverMetadataHint,
   type DiscoverOriginHit,
 } from '@/services/bookroom/discoverApi';
+import {
+  clearServerBookCoverCache,
+  fetchServerSyncBook,
+  invalidateServerSyncBookCache,
+} from '@/services/bookroom/api';
 import { useDiscoverCover } from '@/services/bookroom/discoverCoverLoader';
 import { friendlyErrorMessage } from '@/services/bookroom/friendlyError';
-import { ensureBookRoomBookOnDevice } from '@/services/bookroom/openBook';
+import * as bookroomOpenBook from '@/services/bookroom/openBook';
 import { useLibraryStore } from '@/store/libraryStore';
+import { useThemeStore } from '@/store/themeStore';
+import type { Book, BookFormat } from '@/types/book';
+import type { DBBook } from '@/types/records';
+import { getPrimaryLanguage } from '@/utils/book';
 import { eventDispatcher } from '@/utils/event';
 import { navigateToReader } from '@/utils/nav';
+import { transformBookFromDB } from '@/utils/transform';
 
 const IMPORT_STAGE_LABEL: Record<string, string> = {
   book_info: 'Reading book details…',
@@ -53,10 +65,181 @@ function formatBytes(value: number): string {
   return `${scaled >= 10 || index === 0 ? Math.round(scaled) : scaled.toFixed(1)} ${units[index]}`;
 }
 
+function cleanMetaField(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.toLowerCase() === 'unknown') return undefined;
+  return trimmed;
+}
+
+function buildMetadataHint(
+  info: DiscoverBookInfo | null,
+  origin: DiscoverOriginHit | null,
+  handoff: {
+    name?: string;
+    author?: string;
+    kind?: string;
+    intro?: string;
+    coverUrl?: string;
+    lastChapter?: string;
+    wordCount?: string;
+  } | null,
+  originMatchesHandoffPrimary: boolean,
+): DiscoverMetadataHint | undefined {
+  const hint: DiscoverMetadataHint = {
+    name:
+      cleanMetaField(info?.name) ??
+      cleanMetaField(origin?.name) ??
+      (originMatchesHandoffPrimary ? cleanMetaField(handoff?.name) : undefined),
+    author:
+      cleanMetaField(info?.author) ??
+      cleanMetaField(origin?.author) ??
+      (originMatchesHandoffPrimary ? cleanMetaField(handoff?.author) : undefined),
+    kind:
+      cleanMetaField(info?.kind) ??
+      cleanMetaField(origin?.kind) ??
+      (originMatchesHandoffPrimary ? cleanMetaField(handoff?.kind) : undefined),
+    intro:
+      cleanMetaField(info?.intro) ??
+      cleanMetaField(origin?.intro) ??
+      (originMatchesHandoffPrimary ? cleanMetaField(handoff?.intro) : undefined),
+    coverUrl:
+      cleanMetaField(info?.coverUrl) ??
+      cleanMetaField(origin?.coverUrl) ??
+      (originMatchesHandoffPrimary ? cleanMetaField(handoff?.coverUrl) : undefined),
+    lastChapter:
+      cleanMetaField(info?.lastChapter) ??
+      cleanMetaField(origin?.lastChapter) ??
+      (originMatchesHandoffPrimary ? cleanMetaField(handoff?.lastChapter) : undefined),
+    wordCount:
+      cleanMetaField(origin?.wordCount) ??
+      (originMatchesHandoffPrimary ? cleanMetaField(handoff?.wordCount) : undefined),
+  };
+  const entries = Object.entries(hint).filter(([, v]) => v !== undefined);
+  return entries.length > 0 ? (Object.fromEntries(entries) as DiscoverMetadataHint) : undefined;
+}
+
+function parseEpochMs(value: unknown): number | undefined {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) return value;
+  if (typeof value === 'string' && value.trim()) {
+    const parsed = Date.parse(value);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  return undefined;
+}
+
+function normalizeImportedBookPayload(
+  rawInput: NonNullable<DiscoverImportResult['book']> | Record<string, unknown>,
+  res: DiscoverImportResult,
+  fallbackMeta: {
+    title?: string;
+    author?: string;
+    format?: string;
+    prior?: Book;
+  },
+): Book | null {
+  const raw = rawInput as Record<string, unknown>;
+  if (typeof raw['book_hash'] === 'string') {
+    const transformed = transformBookFromDB(raw as unknown as DBBook);
+    transformed.remote = 'bookroom';
+    transformed.isSerial = res.isSerial;
+    transformed.syncedAt = Date.now();
+    if (res.metaHash) transformed.metaHash = res.metaHash;
+    if (transformed.metadata?.language && !transformed.primaryLanguage) {
+      transformed.primaryLanguage = getPrimaryLanguage(transformed.metadata.language);
+    }
+    return {
+      ...fallbackMeta.prior,
+      ...transformed,
+      ...(fallbackMeta.prior?.downloadedAt && (!res.oldHash || res.oldHash === res.hash)
+        ? { downloadedAt: fallbackMeta.prior.downloadedAt }
+        : {}),
+    };
+  }
+  const hash = (typeof raw['hash'] === 'string' && raw['hash']) || res.hash;
+  if (!hash) return null;
+  const now = Date.now();
+  const apiAuthors = Array.isArray(raw['authors'])
+    ? (raw['authors'] as unknown[])
+        .filter((a): a is string => typeof a === 'string' && a.trim().length > 0)
+        .join(', ')
+    : undefined;
+  const apiTags = Array.isArray(raw['tags'])
+    ? (raw['tags'] as unknown[]).filter((t): t is string => typeof t === 'string')
+    : undefined;
+  const resolvedTitle =
+    (typeof raw['title'] === 'string' && raw['title']) ||
+    fallbackMeta.title ||
+    fallbackMeta.prior?.title ||
+    hash;
+  const resolvedAuthor =
+    (typeof raw['author'] === 'string' && raw['author']) ||
+    apiAuthors ||
+    fallbackMeta.author ||
+    fallbackMeta.prior?.author ||
+    '';
+  const language = typeof raw['language'] === 'string' ? raw['language'] : undefined;
+  const extraMetadata = {
+    ...(typeof raw['description'] === 'string' ? { description: raw['description'] } : {}),
+    ...(typeof raw['publisher'] === 'string' ? { publisher: raw['publisher'] } : {}),
+    ...(typeof raw['published'] === 'string' ? { published: raw['published'] } : {}),
+    ...(typeof raw['isbn'] === 'string' ? { identifier: raw['isbn'] } : {}),
+    ...(typeof raw['series'] === 'string' ? { series: raw['series'] } : {}),
+    ...(typeof raw['seriesIndex'] === 'number' ? { seriesIndex: raw['seriesIndex'] } : {}),
+    ...(language ? { language } : {}),
+  };
+  const apiMetadata: Book['metadata'] =
+    fallbackMeta.prior?.metadata || Object.keys(extraMetadata).length > 0
+      ? {
+          title: fallbackMeta.prior?.metadata?.title ?? resolvedTitle,
+          author: fallbackMeta.prior?.metadata?.author ?? resolvedAuthor,
+          language: language ?? fallbackMeta.prior?.metadata?.language ?? '',
+          ...(fallbackMeta.prior?.metadata ?? {}),
+          ...extraMetadata,
+        }
+      : undefined;
+  const createdAt =
+    parseEpochMs(raw['createdAt']) ??
+    parseEpochMs(raw['addedAt']) ??
+    fallbackMeta.prior?.createdAt ??
+    now;
+  const updatedAt = parseEpochMs(raw['updatedAt']) ?? now;
+  const rawFormat =
+    typeof raw['format'] === 'string' && raw['format'] ? raw['format'].toUpperCase() : undefined;
+
+  return {
+    ...(fallbackMeta.prior ?? {}),
+    hash,
+    title: resolvedTitle,
+    author: resolvedAuthor,
+    format: (rawFormat ||
+      fallbackMeta.format?.toUpperCase() ||
+      fallbackMeta.prior?.format ||
+      'EPUB') as BookFormat,
+    createdAt,
+    updatedAt,
+    remote: 'bookroom',
+    isSerial: res.isSerial,
+    coverHash:
+      (typeof raw['coverHash'] === 'string' && raw['coverHash']) || fallbackMeta.prior?.coverHash,
+    metaHash:
+      res.metaHash ||
+      (typeof raw['metaHash'] === 'string' ? raw['metaHash'] : fallbackMeta.prior?.metaHash),
+    tags: apiTags ?? fallbackMeta.prior?.tags,
+    pageCount:
+      typeof raw['pageCount'] === 'number' ? raw['pageCount'] : fallbackMeta.prior?.pageCount,
+    primaryLanguage:
+      (language ? getPrimaryLanguage(language) : undefined) || fallbackMeta.prior?.primaryLanguage,
+    ...(apiMetadata ? { metadata: apiMetadata } : {}),
+    syncedAt: now,
+  };
+}
+
 function BookDetailContent() {
   const _ = useTranslation();
   const router = useAppRouter();
-  const { envConfig } = useEnv();
+  const { envConfig, appService } = useEnv();
+  const { safeAreaInsets } = useThemeStore();
   const searchParams = useSearchParams();
   const paramSource = searchParams?.get('source') ?? '';
   const paramUrl = searchParams?.get('url') ?? '';
@@ -118,6 +301,7 @@ function BookDetailContent() {
   }, [library, paramWork, handoff?.bookHash]);
 
   const [bookInfo, setBookInfo] = useState<DiscoverBookInfo | null>(null);
+  const [loadedOriginKey, setLoadedOriginKey] = useState<string>('');
   const [loading, setLoading] = useState(!isLocalOnly);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [errorInfo, setErrorInfo] = useState<unknown>(null);
@@ -131,26 +315,64 @@ function BookDetailContent() {
   const [importProgress, setImportProgress] = useState<DiscoverImportProgress | null>(null);
   const [confirmRescrape, setConfirmRescrape] = useState(false);
   const importAbortRef = useRef<AbortController | null>(null);
+  const infoAbortRef = useRef<AbortController | null>(null);
+  const infoSeqRef = useRef(0);
   const alertRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => () => importAbortRef.current?.abort(), []);
+  useEffect(
+    () => () => {
+      importAbortRef.current?.abort();
+      infoAbortRef.current?.abort();
+    },
+    [],
+  );
+
+  const activeOriginKey = activeOrigin
+    ? `${activeOrigin.sourceId}:${activeOrigin.bookUrl ?? ''}`
+    : '';
 
   const loadInfo = useCallback(async () => {
+    infoAbortRef.current?.abort();
+    infoAbortRef.current = null;
     if (!activeOrigin?.sourceId || !activeOrigin.bookUrl) {
       setLoading(false);
+      setBookInfo(null);
+      setLoadedOriginKey('');
       return;
     }
+    const seq = ++infoSeqRef.current;
+    const reqKey = `${activeOrigin.sourceId}:${activeOrigin.bookUrl}`;
+    const controller = new AbortController();
+    infoAbortRef.current = controller;
+    setBookInfo(null);
+    setLoadedOriginKey('');
     setLoading(true);
     setErrorMsg(null);
     setErrorInfo(null);
     try {
-      const info = await fetchDiscoverBookInfo(activeOrigin.sourceId, activeOrigin.bookUrl);
+      const info = await fetchDiscoverBookInfo(
+        activeOrigin.sourceId,
+        activeOrigin.bookUrl,
+        controller.signal,
+      );
+      if (seq !== infoSeqRef.current || controller.signal.aborted) return;
       setBookInfo(info);
+      setLoadedOriginKey(reqKey);
     } catch (err) {
+      if (
+        seq !== infoSeqRef.current ||
+        controller.signal.aborted ||
+        (err as Error)?.name === 'AbortError'
+      ) {
+        return;
+      }
       setErrorMsg(friendlyErrorMessage(_, err));
       setErrorInfo(err);
     } finally {
-      setLoading(false);
+      if (infoAbortRef.current === controller) infoAbortRef.current = null;
+      if (seq === infoSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [activeOrigin?.sourceId, activeOrigin?.bookUrl, _]);
 
@@ -165,22 +387,51 @@ function BookDetailContent() {
   );
   const catalogSource = catalogSources.find((s) => s.id === activeOrigin?.sourceId);
 
-  const displayName = bookInfo?.name || handoff?.name || localBook?.title || '';
-  const displayAuthor = bookInfo?.author || handoff?.author || localBook?.author || '';
-  const displayKind = bookInfo?.kind || activeOrigin?.kind || handoff?.kind || '';
+  const matchedBookInfo = loadedOriginKey === activeOriginKey ? bookInfo : null;
+  const primaryRemoteOrigin = carriedOrigins[0] ?? null;
+  const isPrimaryHandoffOrigin =
+    Boolean(activeOrigin) &&
+    (!primaryRemoteOrigin ||
+      (primaryRemoteOrigin.sourceId === activeOrigin?.sourceId &&
+        primaryRemoteOrigin.bookUrl === activeOrigin?.bookUrl));
+
+  const displayName =
+    matchedBookInfo?.name ||
+    activeOrigin?.name ||
+    (isPrimaryHandoffOrigin ? handoff?.name : undefined) ||
+    localBook?.title ||
+    '';
+  const displayAuthor =
+    matchedBookInfo?.author ||
+    activeOrigin?.author ||
+    (isPrimaryHandoffOrigin ? handoff?.author : undefined) ||
+    localBook?.author ||
+    '';
+  const displayKind =
+    matchedBookInfo?.kind ||
+    activeOrigin?.kind ||
+    (isPrimaryHandoffOrigin ? handoff?.kind : undefined) ||
+    '';
   const displayLatest =
-    bookInfo?.lastChapter || activeOrigin?.lastChapter || handoff?.lastChapter || '';
-  const displayIntro = bookInfo?.intro || handoff?.intro || '';
+    matchedBookInfo?.lastChapter ||
+    activeOrigin?.lastChapter ||
+    (isPrimaryHandoffOrigin ? handoff?.lastChapter : undefined) ||
+    '';
+  const displayIntro =
+    matchedBookInfo?.intro ||
+    activeOrigin?.intro ||
+    (isPrimaryHandoffOrigin ? handoff?.intro : undefined) ||
+    '';
   const carriedSourceName =
     activeOrigin?.sourceName && activeOrigin.sourceName !== activeOrigin.sourceId
       ? activeOrigin.sourceName
       : '';
   const displaySourceName =
-    bookInfo?.sourceName ||
+    matchedBookInfo?.sourceName ||
     catalogSource?.name ||
     carriedSourceName ||
     (isLocalOnly ? _('Bookshelf') : _('Unknown source'));
-  const sourceType = bookInfo?.sourceType ?? catalogSource?.sourceType ?? 0;
+  const sourceType = matchedBookInfo?.sourceType ?? catalogSource?.sourceType ?? 0;
   const isFileSource = sourceType === 3;
   const errorCode = errorInfo instanceof DiscoverApiError ? errorInfo.code : undefined;
   const needsSourceLogin =
@@ -189,16 +440,49 @@ function BookDetailContent() {
     errorCode === 'login_required' ||
     errorCode === 'no_available_credential';
 
-  const inLibrary = Boolean(isLocalOnly ? localBook : bookInfo?.inLibrary || handoff?.inLibrary);
-  const bookHash = bookInfo?.bookHash || localBook?.hash || handoff?.bookHash || '';
-  const workId = bookInfo?.workId || handoff?.workId || paramWork || '';
-  const isSerial = Boolean(bookInfo?.isSerial || handoff?.isSerial);
+  const resolvedLibraryHash =
+    matchedBookInfo?.bookHash ||
+    activeOrigin?.bookHash ||
+    (isPrimaryHandoffOrigin ? handoff?.bookHash : undefined) ||
+    '';
+  const matchingLibraryRow = useMemo(() => {
+    if (!resolvedLibraryHash) return null;
+    return library.find((b) => !b.deletedAt && b.hash === resolvedLibraryHash) ?? null;
+  }, [library, resolvedLibraryHash]);
+
+  const inLibrary = Boolean(
+    isLocalOnly
+      ? localBook
+      : matchedBookInfo
+        ? matchedBookInfo.inLibrary || Boolean(matchingLibraryRow)
+        : activeOrigin?.inLibrary ||
+          (isPrimaryHandoffOrigin && handoff?.inLibrary) ||
+          Boolean(matchingLibraryRow),
+  );
+  const bookHash = isLocalOnly ? localBook?.hash || '' : resolvedLibraryHash;
+  const workId = isLocalOnly
+    ? paramWork || handoff?.workId || ''
+    : matchedBookInfo?.workId ||
+      activeOrigin?.workId ||
+      (isPrimaryHandoffOrigin ? handoff?.workId : undefined) ||
+      paramWork ||
+      '';
+  const isSerial = Boolean(
+    matchedBookInfo
+      ? matchedBookInfo.isSerial
+      : isPrimaryHandoffOrigin
+        ? handoff?.isSerial
+        : matchingLibraryRow?.isSerial,
+  );
   // The detail request failed and nothing trustworthy came with the handoff:
   // the bottom actions would act on unknown metadata, so keep them inert.
   const detailUnavailable =
-    !isLocalOnly && !bookInfo && Boolean(errorMsg) && !(inLibrary && bookHash);
+    !isLocalOnly && !matchedBookInfo && Boolean(errorMsg) && !(inLibrary && bookHash);
 
-  const remoteCoverUrl = bookInfo?.coverUrl || activeOrigin?.coverUrl || handoff?.coverUrl;
+  const remoteCoverUrl =
+    matchedBookInfo?.coverUrl ||
+    activeOrigin?.coverUrl ||
+    (isPrimaryHandoffOrigin ? handoff?.coverUrl : undefined);
   const proxiedCover = useDiscoverCover(
     activeOrigin?.sourceId ?? 'library',
     isLocalOnly ? undefined : remoteCoverUrl,
@@ -209,12 +493,74 @@ function BookDetailContent() {
   useEffect(() => setCoverError(false), [coverSrc]);
   const kindLabels = useMemo(() => splitKindLabels(displayKind), [displayKind]);
 
+  const syncImportedBookToStore = useCallback(
+    async (res: DiscoverImportResult) => {
+      const nextHash = res.hash;
+      if (!nextHash) return;
+      invalidateServerSyncBookCache(nextHash);
+      if (res.oldHash && res.oldHash !== nextHash) {
+        invalidateServerSyncBookCache(res.oldHash);
+      }
+
+      const storeState =
+        typeof useLibraryStore.getState === 'function' ? useLibraryStore.getState() : null;
+      if (!storeState) return;
+      const prior =
+        storeState.getBookByHash(nextHash) ??
+        (res.oldHash ? storeState.getBookByHash(res.oldHash) : undefined);
+
+      let bookRow = res.book
+        ? normalizeImportedBookPayload(res.book, res, {
+            title: displayName,
+            author: displayAuthor,
+            format: res.format,
+            prior,
+          })
+        : null;
+      if (!bookRow) {
+        bookRow = await fetchServerSyncBook(nextHash);
+      }
+      if (bookRow) {
+        bookRow.remote = 'bookroom';
+        bookRow.isSerial = res.isSerial;
+        if (res.metaHash && prior?.metaHash && res.metaHash !== prior.metaHash) {
+          clearServerBookCoverCache();
+        }
+        if (res.metaHash) {
+          bookRow.metaHash = res.metaHash;
+        }
+        if (!bookRow.coverImageUrl && appService) {
+          bookRow.coverImageUrl = await appService
+            .generateCoverImageUrl(bookRow)
+            .catch(() => bookRow?.coverImageUrl ?? '');
+        }
+        if (res.oldHash && res.oldHash !== nextHash) {
+          clearServerBookCoverCache();
+          const filtered = storeState.library.filter((b) => b.hash !== res.oldHash);
+          storeState.setLibrary(filtered);
+        }
+        await useLibraryStore.getState().upsertBook(envConfig, bookRow);
+      }
+    },
+    [appService, displayAuthor, displayName, envConfig],
+  );
+
   const performImport = useCallback(
     async (format: 'epub' | 'txt', openAfter: boolean) => {
       if (!activeOrigin?.sourceId || !activeOrigin.bookUrl) return;
+      const originSourceId = activeOrigin.sourceId;
+      const originBookUrl = activeOrigin.bookUrl;
+      const originSnapshot = activeOrigin;
       importAbortRef.current?.abort();
       const controller = new AbortController();
       importAbortRef.current = controller;
+      const originKeySnapshot = `${originSourceId}:${originBookUrl}`;
+      const metadataHint = buildMetadataHint(
+        matchedBookInfo,
+        originSnapshot,
+        handoff,
+        isPrimaryHandoffOrigin,
+      );
       setBusyAction(openAfter ? 'read' : format === 'txt' ? 'txt' : 'import');
       setErrorMsg(null);
       setErrorInfo(null);
@@ -223,9 +569,10 @@ function BookDetailContent() {
       try {
         const res = await importDiscoverBook(
           {
-            sourceId: activeOrigin.sourceId,
-            bookUrl: activeOrigin.bookUrl,
+            sourceId: originSourceId,
+            bookUrl: originBookUrl,
             format,
+            ...(metadataHint ? { metadataHint } : {}),
           },
           {
             onProgress: (p: DiscoverImportProgress) => setImportProgress(p),
@@ -233,6 +580,8 @@ function BookDetailContent() {
           },
         );
         const importedHash = res.hash;
+        await syncImportedBookToStore(res);
+        setLoadedOriginKey(originKeySnapshot);
         setBookInfo((prev) =>
           prev
             ? {
@@ -241,12 +590,42 @@ function BookDetailContent() {
                 bookHash: importedHash,
                 workId: res.workId || prev.workId,
                 format: res.format || format,
-                isSerial: format === 'epub' && !isFileSource,
+                isSerial: res.isSerial ?? (format === 'epub' && !isFileSource),
               }
             : prev,
         );
         if (openAfter && importedHash) {
-          const ready = await ensureBookRoomBookOnDevice(envConfig, importedHash);
+          let unsubProgress: (() => void) | undefined;
+          const onAbort = () => {
+            try {
+              bookroomOpenBook.abortActiveBookDownload?.(importedHash);
+            } catch {}
+          };
+          controller.signal.addEventListener('abort', onAbort, { once: true });
+          try {
+            unsubProgress = bookroomOpenBook.subscribeBookDownloadProgress?.(
+              importedHash,
+              (progress) =>
+                setImportProgress({
+                  stage: 'download',
+                  current: progress.progress,
+                  total: progress.total,
+                  message: '',
+                }),
+            );
+          } catch {}
+          let ready: Book | null = null;
+          try {
+            ready = await bookroomOpenBook.ensureBookRoomBookOnDevice(envConfig, importedHash);
+          } finally {
+            controller.signal.removeEventListener('abort', onAbort);
+            unsubProgress?.();
+          }
+          if (controller.signal.aborted) {
+            const abortErr = new Error('Aborted');
+            abortErr.name = 'AbortError';
+            throw abortErr;
+          }
           if (!ready) {
             const message = _('Unable to open book');
             setErrorMsg(message);
@@ -259,14 +638,34 @@ function BookDetailContent() {
         }
       } catch (err) {
         if (controller.signal.aborted || (err as Error)?.name === 'AbortError') {
-          setNotice(_('Import cancelled'));
+          // Verify actual server state in case import completed just before abort landed.
+          let settledInLibrary = false;
+          try {
+            const latestInfo = await fetchDiscoverBookInfo(
+              originSnapshot.sourceId,
+              originSnapshot.bookUrl ?? '',
+            );
+            if (latestInfo.inLibrary && latestInfo.bookHash) {
+              settledInLibrary = true;
+              setLoadedOriginKey(originKeySnapshot);
+              setBookInfo(latestInfo);
+              const fetched = await fetchServerSyncBook(latestInfo.bookHash);
+              if (fetched && typeof useLibraryStore.getState === 'function') {
+                await useLibraryStore.getState().upsertBook(envConfig, fetched);
+              }
+              setNotice(_('Added to bookshelf'));
+            }
+          } catch {}
+          if (!settledInLibrary) {
+            setNotice(_('Import cancelled'));
+          }
           return;
         }
         const message = friendlyErrorMessage(_, err);
         const code = err instanceof DiscoverApiError ? err.code : undefined;
         setErrorMsg(message);
         setErrorInfo(err);
-        if (code === 'not_found' && bookInfo?.inLibrary) {
+        if (code === 'not_found' && matchedBookInfo?.inLibrary) {
           setNotice(_('Already in library'));
         } else {
           void eventDispatcher.dispatch('toast', { type: 'error', message });
@@ -278,7 +677,17 @@ function BookDetailContent() {
         setImportProgress(null);
       }
     },
-    [activeOrigin, isFileSource, router, _, bookInfo?.inLibrary, envConfig],
+    [
+      activeOrigin,
+      matchedBookInfo,
+      handoff,
+      isPrimaryHandoffOrigin,
+      isFileSource,
+      router,
+      _,
+      envConfig,
+      syncImportedBookToStore,
+    ],
   );
 
   const cancelImport = useCallback(() => {
@@ -293,11 +702,41 @@ function BookDetailContent() {
 
   const handleStartReading = useCallback(async () => {
     if (inLibrary && bookHash) {
+      importAbortRef.current?.abort();
+      const controller = new AbortController();
+      importAbortRef.current = controller;
+      setBusyAction('read');
+      setErrorMsg(null);
+      setErrorInfo(null);
+      setNotice(null);
+      setImportProgress(null);
       // The row can be in the shelf while its file is not yet on this device
       // (it was imported on another client). Fetch it before navigating, or
       // the reader would open on a missing file.
+      let unsubProgress: (() => void) | undefined;
+      const onAbort = () => {
+        try {
+          bookroomOpenBook.abortActiveBookDownload?.(bookHash);
+        } catch {}
+      };
+      controller.signal.addEventListener('abort', onAbort, { once: true });
       try {
-        const ready = await ensureBookRoomBookOnDevice(envConfig, bookHash);
+        try {
+          unsubProgress = bookroomOpenBook.subscribeBookDownloadProgress?.(bookHash, (progress) =>
+            setImportProgress({
+              stage: 'download',
+              current: progress.progress,
+              total: progress.total,
+              message: '',
+            }),
+          );
+        } catch {}
+        const ready = await bookroomOpenBook.ensureBookRoomBookOnDevice(envConfig, bookHash);
+        if (controller.signal.aborted) {
+          const abortErr = new Error('Aborted');
+          abortErr.name = 'AbortError';
+          throw abortErr;
+        }
         if (!ready) {
           const message = _('Unable to open book');
           setErrorMsg(message);
@@ -305,10 +744,20 @@ function BookDetailContent() {
           return;
         }
       } catch (err) {
+        if (controller.signal.aborted || (err as Error)?.name === 'AbortError') {
+          setNotice(_('Download cancelled'));
+          return;
+        }
         const message = friendlyErrorMessage(_, err);
         setErrorMsg(message);
         void eventDispatcher.dispatch('toast', { type: 'error', message });
         return;
+      } finally {
+        controller.signal.removeEventListener('abort', onAbort);
+        unsubProgress?.();
+        if (importAbortRef.current === controller) importAbortRef.current = null;
+        setBusyAction(null);
+        setImportProgress(null);
       }
       navigateToReader(router, [bookHash]);
       return;
@@ -323,6 +772,19 @@ function BookDetailContent() {
     setNotice(null);
     try {
       const res = await checkWorkUpdate(workId);
+      if (res.hash) {
+        invalidateServerSyncBookCache(res.hash);
+        const updatedBook = await fetchServerSyncBook(res.hash);
+        if (updatedBook) {
+          if (res.oldHash && res.oldHash !== res.hash) {
+            clearServerBookCoverCache();
+            useLibraryStore
+              .getState()
+              .setLibrary(useLibraryStore.getState().library.filter((b) => b.hash !== res.oldHash));
+          }
+          await useLibraryStore.getState().upsertBook(envConfig, updatedBook);
+        }
+      }
       setNotice(
         res.addedCount > 0
           ? _('Updated {{count}} new chapters', { count: res.addedCount })
@@ -334,7 +796,7 @@ function BookDetailContent() {
     } finally {
       setBusyAction(null);
     }
-  }, [workId, _, loadInfo]);
+  }, [workId, _, loadInfo, envConfig]);
 
   const handleConfirmRescrape = useCallback(async () => {
     if (!workId) return;
@@ -343,7 +805,8 @@ function BookDetailContent() {
     setErrorMsg(null);
     setNotice(null);
     try {
-      await rescrapeWork(workId);
+      const res = await rescrapeWork(workId);
+      await syncImportedBookToStore(res);
       setNotice(_('Full re-scrape completed'));
       await loadInfo();
     } catch (err) {
@@ -351,7 +814,7 @@ function BookDetailContent() {
     } finally {
       setBusyAction(null);
     }
-  }, [workId, _, loadInfo]);
+  }, [workId, _, loadInfo, syncImportedBookToStore]);
 
   const hasOverflowMenu = !isLocalOnly;
   // Only stage reports that actually count work get a bar; `book_info`, `toc`
@@ -488,17 +951,23 @@ function BookDetailContent() {
             </div>
           )}
 
-          {importProgress && (
+          {(importProgress ||
+            busyAction === 'import' ||
+            busyAction === 'read' ||
+            busyAction === 'txt') && (
             <div className='bg-base-200 flex flex-col gap-1.5 rounded-lg p-3 text-xs'>
               <div className='flex items-center justify-between gap-2'>
                 <span className='flex min-w-0 items-center gap-2'>
                   {!importDeterminate && (
                     <span className='loading loading-spinner loading-xs shrink-0' />
                   )}
-                  <span className='truncate'>{importStageLabel}</span>
+                  <span className='truncate'>
+                    {importStageLabel ||
+                      (busyAction === 'read' ? _('Preparing book...') : _('Importing...'))}
+                  </span>
                 </span>
                 <span className='flex shrink-0 items-center gap-2'>
-                  {importProgress.stage === 'download'
+                  {importProgress?.stage === 'download'
                     ? (importProgress.current > 0 || importProgress.total > 0) && (
                         <span className='tabular-nums'>
                           {importProgress.total > 0
@@ -506,7 +975,8 @@ function BookDetailContent() {
                             : formatBytes(importProgress.current)}
                         </span>
                       )
-                    : importProgress.total > 0 && (
+                    : importProgress &&
+                      importProgress.total > 0 && (
                         <span className='tabular-nums'>
                           {importProgress.current}/{importProgress.total}
                         </span>
@@ -516,7 +986,7 @@ function BookDetailContent() {
                   </button>
                 </span>
               </div>
-              {importDeterminate && (
+              {importDeterminate && importProgress && (
                 <progress
                   className='progress progress-primary w-full'
                   value={importProgress.current}
@@ -568,15 +1038,21 @@ function BookDetailContent() {
       </main>
 
       {/* Bottom sticky bar */}
-      <footer className='border-base-200 bg-base-100 eink:border-base-content fixed inset-x-0 bottom-0 z-20 border-t'>
+      <footer
+        className='border-base-200 bg-base-100 eink:border-base-content fixed inset-x-0 bottom-0 z-20 border-t'
+        style={{
+          paddingBottom: safeAreaInsets?.bottom ? `${safeAreaInsets.bottom}px` : undefined,
+        }}
+      >
         <div className='mx-auto flex max-w-3xl items-center gap-3 px-4 py-3'>
           {isLocalOnly ? (
             <button
               type='button'
               className='btn btn-primary flex-1'
-              disabled={!bookHash}
+              disabled={!bookHash || Boolean(busyAction)}
               onClick={handleStartReading}
             >
+              {busyAction === 'read' && <span className='loading loading-spinner loading-xs' />}
               {_('Start reading')}
             </button>
           ) : (
@@ -645,6 +1121,12 @@ function BookDetailContent() {
                     isCurrent && 'bg-base-200/80 font-semibold',
                   )}
                   onClick={() => {
+                    infoAbortRef.current?.abort();
+                    setBookInfo(null);
+                    setLoadedOriginKey('');
+                    setErrorMsg(null);
+                    setErrorInfo(null);
+                    setNotice(null);
                     setActiveOrigin(origin);
                     setOriginDialogOpen(false);
                     const params = new URLSearchParams({

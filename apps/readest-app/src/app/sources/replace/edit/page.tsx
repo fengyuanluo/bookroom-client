@@ -52,6 +52,8 @@ const NEW_RULE_FORM: FormState = {
 
 function ReplaceEditContent() {
   const _ = useTranslation();
+  const tRef = useRef(_);
+  tRef.current = _;
   const router = useAppRouter();
   const ruleId = useSearchParams()?.get('id') ?? '';
 
@@ -84,15 +86,20 @@ function ReplaceEditContent() {
             timeout: String(existing.timeoutMillisecond ?? DEFAULT_TIMEOUT_MS),
           });
         } else if (ruleId) {
-          setError(_('Not found'));
+          setError(tRef.current('Not found'));
         } else {
           // Legado ReplaceEditActivity.save: a new rule goes after the current last one.
           const maxOrder = rules.reduce((max, r) => Math.max(max, r.order ?? 0), 0);
-          setBase({ id: String(Date.now()), isEnabled: true, order: maxOrder + 1 });
+          const existingIds = new Set(rules.map((r) => r.id));
+          let candidateNum = Date.now();
+          while (existingIds.has(String(candidateNum))) {
+            candidateNum += 1;
+          }
+          setBase({ id: String(candidateNum), isEnabled: true, order: maxOrder + 1 });
         }
       })
       .catch((err) => {
-        if (active) setError(friendlyErrorMessage(_, err));
+        if (active) setError(friendlyErrorMessage(tRef.current, err));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -100,7 +107,7 @@ function ReplaceEditContent() {
     return () => {
       active = false;
     };
-  }, [ruleId, _]);
+  }, [ruleId]);
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -118,6 +125,10 @@ function ReplaceEditContent() {
     setSaving(true);
     setError(null);
     try {
+      const parsedTimeout = Number.parseInt(form.timeout, 10);
+      const clampedTimeout = Number.isFinite(parsedTimeout)
+        ? Math.min(60_000, Math.max(100, parsedTimeout))
+        : DEFAULT_TIMEOUT_MS;
       // The server upserts on PATCH and replaces every field, so send the whole rule.
       await patchReplaceRule(base.id, {
         ...base,
@@ -130,10 +141,12 @@ function ReplaceEditContent() {
         scopeContent: form.scopeContent,
         scope: form.scope,
         excludeScope: form.excludeScope,
-        timeoutMillisecond: Number.parseInt(form.timeout, 10) || DEFAULT_TIMEOUT_MS,
+        timeoutMillisecond: clampedTimeout,
         isEnabled: base.isEnabled ?? true,
       });
-      if (typeof window !== 'undefined' && window.history.length > 1) router.back();
+      const state =
+        typeof window !== 'undefined' ? (window.history.state as { idx?: number } | null) : null;
+      if (typeof state?.idx === 'number' && state.idx > 0) router.back();
       else router.push('/sources/replace');
     } catch (err) {
       setError(friendlyErrorMessage(_, err));

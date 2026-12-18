@@ -5,7 +5,7 @@
 // "basic" tab (name, group, enabled, discovery) plus the source comment as read-only text.
 // Rules, URLs and scripts are not editable or shown.
 
-import { Suspense, useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { MdCheck } from 'react-icons/md';
 import { useSearchParams } from 'next/navigation';
 import LegadoToolbar from '@/components/legado/LegadoToolbar';
@@ -28,10 +28,13 @@ interface SourceForm {
 
 function SourceEditContent() {
   const _ = useTranslation();
+  const tRef = useRef(_);
+  tRef.current = _;
   const router = useAppRouter();
   const sourceId = useSearchParams()?.get('id') ?? '';
 
   const [form, setForm] = useState<SourceForm | null>(null);
+  const [initialForm, setInitialForm] = useState<SourceForm | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -40,7 +43,7 @@ function SourceEditContent() {
   useEffect(() => {
     if (!sourceId) {
       setLoading(false);
-      setError(_('Not found'));
+      setError(tRef.current('Not found'));
       return;
     }
     let alive = true;
@@ -48,45 +51,53 @@ function SourceEditContent() {
     getLegadoSource(sourceId)
       .then((source) => {
         if (!alive) return;
-        setForm({
+        const nextForm: SourceForm = {
           name: source.bookSourceName ?? '',
           group: source.bookSourceGroup ?? '',
           enabled: source.enabled ?? true,
           enabledExplore: source.enabledExplore ?? true,
           comment: source.bookSourceComment ?? '',
-        });
+        };
+        setForm(nextForm);
+        setInitialForm(nextForm);
         setError(null);
       })
       .catch((err: unknown) => {
         if (!alive) return;
         if (err instanceof DiscoverApiError && err.status === 403) setForbidden(true);
-        else setError(friendlyErrorMessage(_, err));
+        else setError(friendlyErrorMessage(tRef.current, err));
       })
       .finally(() => alive && setLoading(false));
     return () => {
       alive = false;
     };
-  }, [sourceId, _]);
+  }, [sourceId]);
 
   const handleSave = useCallback(async () => {
     if (!form || !form.name.trim()) return;
     setSaving(true);
     setError(null);
+    const patch: Record<string, string | boolean> = {};
+    const trimmedName = form.name.trim();
+    const trimmedGroup = form.group.trim();
+    if (!initialForm || trimmedName !== initialForm.name) patch['bookSourceName'] = trimmedName;
+    if (!initialForm || trimmedGroup !== initialForm.group) patch['bookSourceGroup'] = trimmedGroup;
+    if (!initialForm || form.enabled !== initialForm.enabled) patch['enabled'] = form.enabled;
+    if (!initialForm || form.enabledExplore !== initialForm.enabledExplore) {
+      patch['enabledExplore'] = form.enabledExplore;
+    }
     try {
-      await patchLegadoSource(sourceId, {
-        bookSourceName: form.name.trim(),
-        bookSourceGroup: form.group.trim(),
-        enabled: form.enabled,
-        enabledExplore: form.enabledExplore,
-      });
+      if (Object.keys(patch).length > 0) {
+        await patchLegadoSource(sourceId, patch);
+      }
       router.back();
     } catch (err) {
       if (err instanceof DiscoverApiError && err.status === 403) setForbidden(true);
-      else setError(friendlyErrorMessage(_, err));
+      else setError(friendlyErrorMessage(tRef.current, err));
     } finally {
       setSaving(false);
     }
-  }, [form, sourceId, router, _]);
+  }, [form, initialForm, sourceId, router]);
 
   const update = <K extends keyof SourceForm>(key: K, value: SourceForm[K]) =>
     setForm((prev) => (prev ? { ...prev, [key]: value } : prev));

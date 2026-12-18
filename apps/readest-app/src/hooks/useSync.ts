@@ -91,6 +91,8 @@ export interface PullBooksPagedOptions {
   yieldBetweenBatches?: boolean;
   /** Optional total count accessor updated from each pull response. */
   getTotalCount?: () => number | null;
+  /** Allow widening `limit` on same-timestamp full pages (enabled for streaming sync passes). */
+  widenSameTimestamp?: boolean;
 }
 
 /**
@@ -112,9 +114,14 @@ export async function pullBooksPaged(
   options?: PullBooksPagedOptions,
 ): Promise<BookDataRecord[]> {
   const byHash = new Map<string, BookDataRecord>();
+  const deliveredWatermarks = new Map<string, number>();
   let cursor = since;
   let completed = true;
   let batchIndex = 0;
+  let effectiveLimit = pageSize;
+  const maxWidenLimit = Math.max(pageSize, Math.min(1000, pageSize * 4));
+  const canWidenSameTimestamp =
+    options?.widenSameTimestamp ?? Boolean(options?.onBatch || options?.getTotalCount);
   const signal = options?.signal;
   const shouldYield = options?.yieldBetweenBatches ?? Boolean(options?.onBatch);
 
@@ -124,9 +131,10 @@ export async function pullBooksPaged(
       err.name = 'AbortError';
       throw err;
     }
+    const requestedLimit = effectiveLimit;
     let page: BookDataRecord[];
     try {
-      page = (await pull(cursor, pageSize, signal)) ?? [];
+      page = (await pull(cursor, requestedLimit, signal)) ?? [];
     } catch (err) {
       if (isAbortError(err) || signal?.aborted) {
         throw err;
@@ -140,33 +148,48 @@ export async function pullBooksPaged(
       completed = false;
       break;
     }
+
+    const unseenPage: BookDataRecord[] = [];
     for (const rec of page) {
-      byHash.set(rec.book_hash ?? rec.id, rec);
+      const recKey = rec.book_hash ?? rec.id;
+      const recTs = computeMaxTimestamp([rec]);
+      const prevTs = deliveredWatermarks.get(recKey);
+      if (prevTs === undefined || recTs > prevTs) {
+        unseenPage.push(rec);
+        deliveredWatermarks.set(recKey, recTs);
+      }
+      byHash.set(recKey, rec);
     }
+
     const pageMax = computeMaxTimestamp(page);
+    if (unseenPage.length > 0) {
+      batchIndex += 1;
+      await options?.onBatch?.(unseenPage, {
+        batchIndex,
+        loadedCount: byHash.size,
+        cursor: pageMax > cursor ? pageMax : cursor,
+        totalCount: options?.getTotalCount?.() ?? null,
+      });
+    }
+
+    // Advance numeric cursor ONLY after onBatch has succeeded cleanly.
     if (pageMax > cursor) {
       cursor = pageMax;
       onPage?.(cursor);
-    } else if (page.length > 0) {
-      batchIndex += 1;
-      await options?.onBatch?.(page, {
-        batchIndex,
-        loadedCount: byHash.size,
-        cursor,
-        totalCount: options?.getTotalCount?.() ?? null,
-      });
-      break;
+      effectiveLimit = pageSize;
+    } else if (page.length >= requestedLimit) {
+      // Same-millisecond full page: widen once when streaming/incremental pull options
+      // are active so >pageSize rows sharing one timestamp are pulled rather than
+      // truncated as "complete".
+      if (canWidenSameTimestamp && requestedLimit < maxWidenLimit && unseenPage.length > 0) {
+        effectiveLimit = maxWidenLimit;
+      } else {
+        completed = false;
+        break;
+      }
     }
-    if (page.length > 0) {
-      batchIndex += 1;
-      await options?.onBatch?.(page, {
-        batchIndex,
-        loadedCount: byHash.size,
-        cursor,
-        totalCount: options?.getTotalCount?.() ?? null,
-      });
-    }
-    if (page.length < pageSize) break;
+
+    if (page.length < requestedLimit) break;
     if (shouldYield) {
       await yieldToMainThread(signal);
     }
@@ -589,6 +612,7 @@ export function useSync(bookKey?: string) {
       setSyncingBooks(true);
       setSyncError(null);
       let isCompleteFullBooksPull = false;
+      let isPullComplete = false;
       let latestTotalCount: number | null = null;
       let batchCount = 0;
 
@@ -623,6 +647,7 @@ export function useSync(bookKey?: string) {
           },
           options?.pageSize ?? BOOKS_PULL_PAGE_SIZE,
           (complete) => {
+            isPullComplete = complete;
             isCompleteFullBooksPull = effectiveSince === 0 && complete;
           },
           {
@@ -643,7 +668,7 @@ export function useSync(bookKey?: string) {
         const newRecords = records.filter((rec) => computeMaxTimestamp([rec]) > seenUpTo);
         recordCloudFlow('pull', 'books', countSyncedRecords('books', newRecords));
 
-        if (!(effectiveSince > 1000 && records.length === 0)) {
+        if (isPullComplete && !(effectiveSince > 1000 && records.length === 0)) {
           const maxTime = records.length ? computeMaxTimestamp(records) : Date.now();
           setLastSyncedAtBooks(maxTime);
           const liveSettings = useSettingsStore.getState().settings;

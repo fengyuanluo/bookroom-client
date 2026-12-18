@@ -6,7 +6,7 @@
 // (Precise search, Sources management, Multi-group / book source), local search history chips,
 // and the shared SearchResults view (bookshelf matches + streamed remote results).
 
-import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MdSearch } from 'react-icons/md';
 import { useSearchParams } from 'next/navigation';
 import { RiCloseLine, RiDeleteBinLine } from 'react-icons/ri';
@@ -24,8 +24,10 @@ import {
 } from '@/components/legado/search/searchPrefs';
 import { useCatalogSources } from '@/components/legado/search/useCatalogSources';
 import MenuItem from '@/components/MenuItem';
+import { useEnv } from '@/context/EnvContext';
 import { useAppRouter } from '@/hooks/useAppRouter';
 import { useTranslation } from '@/hooks/useTranslation';
+import { ensureBookRoomBookOnDevice } from '@/services/bookroom/openBook';
 import { useLibraryStore } from '@/store/libraryStore';
 import type { Book } from '@/types/book';
 import { navigateToReader } from '@/utils/nav';
@@ -33,6 +35,7 @@ import { navigateToReader } from '@/utils/nav';
 function SearchPageContent() {
   const _ = useTranslation();
   const router = useAppRouter();
+  const { envConfig, appService } = useEnv();
   const searchParams = useSearchParams();
   const initialKey = searchParams?.get('key') ?? '';
   const initialScope = searchParams?.get('scope') ?? '';
@@ -48,6 +51,8 @@ function SearchPageContent() {
   const [scopeDialogOpen, setScopeDialogOpen] = useState(false);
   const [history, setHistory] = useState<string[]>([]);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+  const syncedUrlKeyRef = useRef<string | null>(null);
+  const syncedUrlScopeRef = useRef<string | null>(null);
 
   const { sources } = useCatalogSources(Boolean(scope));
   const scopeLabel = scope ? describeSearchScope(scope, sources).name : '';
@@ -57,21 +62,33 @@ function SearchPageContent() {
   }, []);
 
   useEffect(() => {
+    if (syncedUrlKeyRef.current === initialKey) {
+      syncedUrlKeyRef.current = null;
+      return;
+    }
     setInputValue(initialKey);
-    setSubmittedQuery(initialKey.trim());
-    if (initialKey.trim()) {
+    const trimmed = initialKey.trim();
+    setSubmittedQuery(trimmed);
+    if (trimmed) {
       setImmediateNonce((n) => n + 1);
     }
   }, [initialKey]);
 
   useEffect(() => {
+    if (syncedUrlScopeRef.current === initialScope) {
+      syncedUrlScopeRef.current = null;
+      return;
+    }
     setScope(initialScope);
   }, [initialScope]);
 
   const syncUrl = useCallback(
     (nextKey: string, nextScope: string) => {
+      const cleanKey = nextKey.trim();
+      syncedUrlKeyRef.current = cleanKey;
+      syncedUrlScopeRef.current = nextScope;
       const params = new URLSearchParams();
-      if (nextKey.trim()) params.set('key', nextKey.trim());
+      if (cleanKey) params.set('key', cleanKey);
       if (nextScope) params.set('scope', nextScope);
       const qs = params.toString();
       router.replace(qs ? `/search?${qs}` : '/search');
@@ -105,10 +122,14 @@ function SearchPageContent() {
   );
 
   const handleOpenLocalBook = useCallback(
-    (book: Book) => {
+    async (book: Book) => {
+      if (book.remote === 'bookroom' && appService && !(await appService.isBookAvailable(book))) {
+        const ready = await ensureBookRoomBookOnDevice(envConfig, book.hash).catch(() => null);
+        if (!ready) return;
+      }
       navigateToReader(router, [book.hash]);
     },
-    [router],
+    [appService, envConfig, router],
   );
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -141,6 +162,7 @@ function SearchPageContent() {
             <MdSearch className='text-base-content/50 h-4 w-4 shrink-0' />
             <input
               type='search'
+              enterKeyHint='search'
               value={inputValue}
               onChange={(e) => {
                 const v = e.target.value;
@@ -151,7 +173,7 @@ function SearchPageContent() {
                 }
               }}
               placeholder={_('Search book name/author')}
-              className='min-w-0 flex-1 bg-transparent text-sm outline-hidden'
+              className='min-w-0 flex-1 bg-transparent text-base outline-hidden sm:text-sm'
               aria-label={_('Search book name/author')}
             />
             {inputValue && (
@@ -268,7 +290,7 @@ function SearchPageContent() {
             precision={precision}
             onScopeChange={handleScopeChange}
             onPrecisionChange={setPrecision}
-            onOpenLocalBook={handleOpenLocalBook}
+            onOpenLocalBook={(b) => void handleOpenLocalBook(b)}
           />
         )}
       </main>

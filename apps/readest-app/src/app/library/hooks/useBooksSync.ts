@@ -462,7 +462,12 @@ export const useBooksSync = () => {
         if (refreshedCoverUrl !== undefined) {
           mergedBook.coverImageUrl = refreshedCoverUrl;
         }
-        mergedBook.remote = 'bookroom';
+        const isOldBookRoomOwned =
+          baseOldBook.remote === 'bookroom' ||
+          (!baseOldBook.remote && Boolean(baseOldBook.uploadedAt));
+        if (isOldBookRoomOwned) {
+          mergedBook.remote = 'bookroom';
+        }
         // Status is resolved by its own timestamp, independent of the row's
         // updatedAt (which page-turn progress dominates) — see #4634.
         const status = pickFresherReadingStatus(baseOldBook, matchingBook);

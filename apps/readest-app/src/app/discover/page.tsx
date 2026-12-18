@@ -8,7 +8,7 @@
 // Refresh / Delete).
 
 import clsx from 'clsx';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MdExpandLess, MdExpandMore, MdMoreVert, MdSearch, MdTune } from 'react-icons/md';
 import { RiBookOpenLine, RiCloseLine } from 'react-icons/ri';
 import Dialog from '@/components/Dialog';
@@ -70,6 +70,8 @@ function flexStyleFromKind(kind: ExploreKind): React.CSSProperties {
 
 export default function DiscoverPage() {
   const _ = useTranslation();
+  const tRef = useRef(_);
+  tRef.current = _;
   const router = useAppRouter();
 
   const [sources, setSources] = useState<DiscoverSourceSummary[]>([]);
@@ -89,22 +91,41 @@ export default function DiscoverPage() {
   const [deleteTarget, setDeleteTarget] = useState<DiscoverSourceSummary | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  const catalogSeqRef = useRef(0);
+  const catalogAbortRef = useRef<AbortController | null>(null);
+  const kindsSeqRef = useRef<Map<string, number>>(new Map());
+
+  useEffect(() => () => catalogAbortRef.current?.abort(), []);
+
   const loadCatalog = useCallback(async () => {
+    catalogAbortRef.current?.abort();
+    const seq = ++catalogSeqRef.current;
+    const controller = new AbortController();
+    catalogAbortRef.current = controller;
     setLoading(true);
     setErrorMsg(null);
     try {
-      const res = await fetchDiscoverCatalog();
+      const res = await fetchDiscoverCatalog(controller.signal);
+      if (seq !== catalogSeqRef.current || controller.signal.aborted) return;
       const raw = res.sources ?? [];
       // Pin BookRoom 书库 first while preserving server catalog order for all other sources.
       const lib = raw.find((s) => s.id === LIBRARY_SOURCE_ID);
       const rest = raw.filter((s) => s.id !== LIBRARY_SOURCE_ID);
       setSources(lib ? [lib, ...rest] : rest);
     } catch (err) {
-      setErrorMsg(friendlyErrorMessage(_, err));
+      if (
+        seq !== catalogSeqRef.current ||
+        controller.signal.aborted ||
+        (err as Error)?.name === 'AbortError'
+      ) {
+        return;
+      }
+      setErrorMsg(friendlyErrorMessage(tRef.current, err));
     } finally {
-      setLoading(false);
+      if (catalogAbortRef.current === controller) catalogAbortRef.current = null;
+      if (seq === catalogSeqRef.current) setLoading(false);
     }
-  }, [_]);
+  }, []);
 
   useEffect(() => {
     void loadCatalog();
@@ -128,28 +149,31 @@ export default function DiscoverPage() {
     });
   }, [sources, filterText, selectedGroup]);
 
-  const ensureKindsLoaded = useCallback(
-    async (source: DiscoverSourceSummary, refresh = false) => {
-      if (!refresh && !source.needsKindsLoad && (source.kinds?.length ?? 0) > 0) return;
-      setLoadingKindsId(source.id);
-      setKindsErrorId((cur) => (cur === source.id ? null : cur));
-      setNotice(null);
-      try {
-        const res = await fetchDiscoverSourceKinds(source.id, refresh);
-        setSources((prev) =>
-          prev.map((s) =>
-            s.id === source.id ? { ...s, kinds: res.kinds ?? [], needsKindsLoad: false } : s,
-          ),
-        );
-      } catch (err) {
-        setKindsErrorId(source.id);
-        setNotice(friendlyErrorMessage(_, err));
-      } finally {
+  const ensureKindsLoaded = useCallback(async (source: DiscoverSourceSummary, refresh = false) => {
+    if (!refresh && !source.needsKindsLoad && (source.kinds?.length ?? 0) > 0) return;
+    const nextSeq = (kindsSeqRef.current.get(source.id) ?? 0) + 1;
+    kindsSeqRef.current.set(source.id, nextSeq);
+    setLoadingKindsId(source.id);
+    setKindsErrorId((cur) => (cur === source.id ? null : cur));
+    setNotice(null);
+    try {
+      const res = await fetchDiscoverSourceKinds(source.id, refresh);
+      if (kindsSeqRef.current.get(source.id) !== nextSeq) return;
+      setSources((prev) =>
+        prev.map((s) =>
+          s.id === source.id ? { ...s, kinds: res.kinds ?? [], needsKindsLoad: false } : s,
+        ),
+      );
+    } catch (err) {
+      if (kindsSeqRef.current.get(source.id) !== nextSeq) return;
+      setKindsErrorId(source.id);
+      setNotice(friendlyErrorMessage(tRef.current, err));
+    } finally {
+      if (kindsSeqRef.current.get(source.id) === nextSeq) {
         setLoadingKindsId((cur) => (cur === source.id ? null : cur));
       }
-    },
-    [_],
-  );
+    }
+  }, []);
 
   const handleToggleExpand = useCallback(
     (source: DiscoverSourceSummary) => {
@@ -500,6 +524,7 @@ export default function DiscoverPage() {
       </main>
 
       <SourceLoginDialog
+        key={loginSource?.id ?? 'none'}
         sourceId={loginSource?.id ?? null}
         sourceName={loginSource?.name ?? ''}
         onClose={() => setLoginSource(null)}

@@ -215,7 +215,7 @@ export abstract class BaseAppService implements AppService {
     return await this.fs.readFile(path, base, mode);
   }
 
-  async writeFile(path: string, base: BaseDir, content: string | ArrayBuffer | File) {
+  async writeFile(path: string, base: BaseDir, content: string | ArrayBuffer | Blob | File) {
     return await this.fs.writeFile(path, base, content);
   }
 
@@ -545,8 +545,22 @@ export abstract class BaseAppService implements AppService {
     return CloudSvc.uploadBookCover(this.fs, this.resolveFilePath.bind(this), book, onProgress);
   }
 
-  async downloadCloudFile(lfp: string, cfp: string, onProgress: ProgressHandler) {
-    return CloudSvc.downloadCloudFile(this, this.localBooksDir, lfp, cfp, onProgress);
+  async downloadCloudFile(
+    lfp: string,
+    cfp: string,
+    onProgress: ProgressHandler,
+    signal?: AbortSignal,
+    singleThreaded?: boolean,
+  ) {
+    return CloudSvc.downloadCloudFile(
+      this,
+      this.localBooksDir,
+      lfp,
+      cfp,
+      onProgress,
+      signal,
+      singleThreaded,
+    );
   }
 
   async downloadBookCovers(books: Book[]): Promise<void> {
@@ -558,6 +572,7 @@ export abstract class BaseAppService implements AppService {
     onlyCover = false,
     redownload = false,
     onProgress?: ProgressHandler,
+    signal?: AbortSignal,
   ): Promise<void> {
     return CloudSvc.downloadBook(
       this,
@@ -567,6 +582,7 @@ export abstract class BaseAppService implements AppService {
       onlyCover,
       redownload,
       onProgress,
+      signal,
     );
   }
 

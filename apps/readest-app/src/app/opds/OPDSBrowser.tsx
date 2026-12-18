@@ -6,7 +6,8 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { isOPDSCatalog, getPublication, getFeed, getOpenSearch } from 'foliate-js/opds.js';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { useEnv } from '@/context/EnvContext';
-import { isWebAppPlatform } from '@/services/environment';
+import { isTauriAppPlatform, isWebAppPlatform } from '@/services/environment';
+import * as bookroomSession from '@/services/bookroom/session';
 import { recordFlow } from '@/services/sync/dataFlow/log';
 import { downloadFile } from '@/libs/storage';
 import { Toast } from '@/components/Toast';
@@ -38,6 +39,7 @@ import {
   resolveURL,
 } from './utils/opdsUtils';
 import {
+  clearProbeAuthCache,
   getProxiedURL,
   fetchWithAuth,
   probeAuth,
@@ -103,7 +105,14 @@ interface CachedOPDSFeedState {
 const cachedOPDSFeedStates = new Map<string, CachedOPDSFeedState>();
 const savedMainScrollTops = new Map<string, { sig: string; scrollTop: number }>();
 
-const makeOPDSFeedCacheKey = (catalogId: string, url: string) => `${catalogId}::${url}`;
+const getCurrentOPDSAccountScope = (): string => {
+  const uid = bookroomSession.getSession?.()?.user?.id || 'anon';
+  const srv = bookroomSession.getServerUrl?.() || 'local';
+  return `${uid}@${srv}`;
+};
+
+const makeOPDSFeedCacheKey = (catalogId: string, url: string, authScope = '') =>
+  `${getCurrentOPDSAccountScope()}::${catalogId}::${authScope}::${url}`;
 
 const getCachedOPDSFeedState = (key: string): CachedOPDSFeedState | undefined => {
   const entry = cachedOPDSFeedStates.get(key);
@@ -126,6 +135,35 @@ const setCachedOPDSFeedState = (key: string, entry: CachedOPDSFeedState): void =
 export const clearOPDSFeedCache = (): void => {
   cachedOPDSFeedStates.clear();
   savedMainScrollTops.clear();
+  clearProbeAuthCache();
+};
+
+try {
+  if (typeof bookroomSession.onAccountReset === 'function') {
+    bookroomSession.onAccountReset(() => {
+      clearOPDSFeedCache();
+    });
+  }
+} catch {
+  // Partial unit-test mocks may omit onAccountReset.
+}
+
+const isWebThirdPartyLibrariesDisabled = (): boolean =>
+  isWebAppPlatform() && process.env['NEXT_PUBLIC_ENABLE_UPSTREAM_THIRD_PARTY_LIBRARIES'] !== 'true';
+
+const isValidJsonOPDSFeed = (value: unknown): value is OPDSFeed => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const candidate = value as Record<string, unknown>;
+  const hasMetadata =
+    candidate['metadata'] !== null &&
+    typeof candidate['metadata'] === 'object' &&
+    !Array.isArray(candidate['metadata']);
+  return (
+    hasMetadata ||
+    Array.isArray(candidate['publications']) ||
+    Array.isArray(candidate['navigation']) ||
+    Array.isArray(candidate['groups'])
+  );
 };
 
 const getFeedScrollSignature = (feed?: OPDSFeed): string => {
@@ -141,6 +179,40 @@ const getFeedScrollSignature = (feed?: OPDSFeed): string => {
 };
 
 export default function BrowserPage() {
+  const _ = useTranslation();
+  const router = useRouter();
+  if (isWebThirdPartyLibrariesDisabled()) {
+    return (
+      <div className='bg-base-100 text-base-content flex min-h-dvh flex-col items-center justify-center gap-4 px-6 text-center'>
+        <h1 className='text-lg font-semibold'>{_('OPDS catalog proxy is disabled')}</h1>
+        <p className='text-base-content/70 max-w-md text-sm'>
+          {_(
+            'Third-party library proxies are disabled on this self-hosted BookRoom web deployment. Use Discover to browse and import online books.',
+          )}
+        </p>
+        <div className='flex flex-wrap items-center justify-center gap-2'>
+          <button
+            type='button'
+            className='btn btn-primary btn-sm'
+            onClick={() => router.replace('/discover')}
+          >
+            {_('Go to Discover')}
+          </button>
+          <button
+            type='button'
+            className='btn btn-ghost btn-sm'
+            onClick={() => router.replace('/library')}
+          >
+            {_('Back to Library')}
+          </button>
+        </div>
+      </div>
+    );
+  }
+  return <OPDSBrowserContent />;
+}
+
+function OPDSBrowserContent() {
   const _ = useTranslation();
   const router = useRouter();
   const { appService, envConfig } = useEnv();
@@ -200,6 +272,8 @@ export default function BrowserPage() {
   const certOwnerRef = useRef<SelfSignedCertOption & { url?: string }>({});
   const startURLRef = useRef<string | null | undefined>(undefined);
   const loadingOPDSRef = useRef(false);
+  const opdsLoadControllerRef = useRef<AbortController | null>(null);
+  const opdsLoadSeqRef = useRef(0);
   const loadingMoreRef = useRef(false);
   const loadMoreControllerRef = useRef<AbortController | null>(null);
   const visitedNextUrlsRef = useRef<Set<string>>(new Set());
@@ -280,6 +354,12 @@ export default function BrowserPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const getAuthCacheScope = useCallback(() => {
+    const u = usernameRef.current || '';
+    const hdrKeys = Object.keys(customHeadersRef.current).sort().join(',');
+    return `${u}:${hdrKeys}`;
+  }, []);
+
   const loadOPDS = useCallback(
     async (
       url: string,
@@ -287,7 +367,11 @@ export default function BrowserPage() {
     ) => {
       const { skipHistory = false, isSearch = false, bypassCache = false } = options;
 
-      if (loadingOPDSRef.current) return;
+      opdsLoadControllerRef.current?.abort();
+      const controller = new AbortController();
+      opdsLoadControllerRef.current = controller;
+      const reqSeq = ++opdsLoadSeqRef.current;
+
       loadingOPDSRef.current = true;
       loadMoreControllerRef.current?.abort();
       loadMoreControllerRef.current = null;
@@ -299,7 +383,7 @@ export default function BrowserPage() {
       setLoadMoreError(null);
       setNextExhausted(false);
 
-      const cacheKey = makeOPDSFeedCacheKey(catalogIdRef.current, url);
+      const cacheKey = makeOPDSFeedCacheKey(catalogIdRef.current, url, getAuthCacheScope());
       if (bypassCache || isSearch) {
         cachedOPDSFeedStates.delete(cacheKey);
         savedMainScrollTops.delete(url);
@@ -315,7 +399,10 @@ export default function BrowserPage() {
           if (!skipHistory) {
             addToHistory(url, cached.state, 'feed', null);
           }
-          loadingOPDSRef.current = false;
+          if (opdsLoadControllerRef.current === controller) {
+            opdsLoadControllerRef.current = null;
+            loadingOPDSRef.current = false;
+          }
           return;
         }
       }
@@ -333,10 +420,11 @@ export default function BrowserPage() {
           username,
           password,
           useProxy,
-          {},
+          { signal: controller.signal },
           customHeaders,
           allowsSelfSignedCertAt(certOwnerRef.current, url),
         );
+        if (controller.signal.aborted || reqSeq !== opdsLoadSeqRef.current) return;
 
         if (!res.ok) {
           if (isSearch && res.status === 404) {
@@ -358,14 +446,6 @@ export default function BrowserPage() {
               timeout: 5000,
               type: 'error',
             });
-            setTimeout(() => {
-              // router.back() (not closeOPDSBrowser) so the user can
-              // resume their browser history if the catalog was just
-              // temporarily down. stashOPDSReturnTarget ensures the
-              // deep-link still applies when back lands on /library.
-              stashOPDSReturnTarget(searchParams);
-              router.back();
-            }, 5000);
             throw new Error(errorMessage);
           }
         }
@@ -373,6 +453,7 @@ export default function BrowserPage() {
         const currentStartURL = startURLRef.current || url;
         const responseURL = res.url;
         const text = await res.text();
+        if (controller.signal.aborted || reqSeq !== opdsLoadSeqRef.current) return;
 
         if (looksLikeXMLContent(text)) {
           const doc = parseOPDSXML(text);
@@ -461,19 +542,23 @@ export default function BrowserPage() {
           // link that isn't actually a feed) is neither XML nor JSON. Surface a
           // clear message instead of letting a raw JSON.parse SyntaxError leak
           // into the error view (readest issue #4599).
-          let feed;
+          let parsed: unknown;
           try {
-            feed = JSON.parse(text);
+            parsed = JSON.parse(text);
           } catch {
             throw new Error(_('Content is neither valid XML nor JSON'));
           }
+          if (!isValidJsonOPDSFeed(parsed)) {
+            throw new Error(_('Content is not a valid OPDS 2.0 feed'));
+          }
+          const feed = parsed;
           visitedNextUrlsRef.current = new Set([url, responseURL].filter(Boolean));
           const newState: OPDSState = {
             feed,
             baseURL: responseURL,
             currentURL: url,
             startURL: currentStartURL || responseURL,
-            initialGroupCount: (feed as OPDSFeed).groups?.length ?? 0,
+            initialGroupCount: feed.groups?.length ?? 0,
           };
           setState(newState);
           setViewMode('feed');
@@ -484,14 +569,20 @@ export default function BrowserPage() {
           }
         }
       } catch (e) {
+        if (controller.signal.aborted || reqSeq !== opdsLoadSeqRef.current || isAbortError(e)) {
+          return;
+        }
         console.error(e);
         setError(e as Error);
         setViewMode('error');
       } finally {
-        loadingOPDSRef.current = false;
+        if (opdsLoadControllerRef.current === controller) {
+          opdsLoadControllerRef.current = null;
+          loadingOPDSRef.current = false;
+        }
       }
     },
-    [_, router, quickSearch, addToHistory],
+    [_, router, quickSearch, addToHistory, getAuthCacheScope],
   );
 
   useEffect(() => {
@@ -710,6 +801,15 @@ export default function BrowserPage() {
       if (!appService || !libraryLoaded) return;
       try {
         const url = resolveURL(href, state.baseURL);
+        let parsedUrl: URL;
+        try {
+          parsedUrl = new URL(url);
+        } catch {
+          throw new Error('Invalid OPDS download URL');
+        }
+        if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+          throw new Error(`Unsupported OPDS download URL protocol: ${parsedUrl.protocol}`);
+        }
         const parsed = parseMediaType(type);
         if (parsed?.mediaType === MIME.HTML) {
           if (isWebAppPlatform()) {
@@ -761,8 +861,20 @@ export default function BrowserPage() {
           const probedFilename = await probeFilename(responseHeaders);
           if (probedFilename) {
             const newFilePath = await appService?.resolveFilePath(probedFilename, 'Cache');
-            await appService?.copyFile(dstFilePath, 'None', newFilePath, 'None');
-            await appService?.deleteFile(dstFilePath, 'None');
+            let renamed = false;
+            if (isTauriAppPlatform() && dstFilePath && newFilePath) {
+              try {
+                const { rename } = await import('@tauri-apps/plugin-fs');
+                await rename(dstFilePath, newFilePath);
+                renamed = true;
+              } catch {
+                renamed = false;
+              }
+            }
+            if (!renamed) {
+              await appService?.copyFile(dstFilePath, 'None', newFilePath, 'None');
+              await appService?.deleteFile(dstFilePath, 'None');
+            }
             console.log('Renamed downloaded file to:', newFilePath);
             dstFilePath = newFilePath;
           }
@@ -950,6 +1062,8 @@ export default function BrowserPage() {
 
   useEffect(() => {
     return () => {
+      opdsLoadControllerRef.current?.abort();
+      opdsLoadControllerRef.current = null;
       loadMoreControllerRef.current?.abort();
       loadMoreControllerRef.current = null;
     };
@@ -1047,11 +1161,14 @@ export default function BrowserPage() {
       }
 
       if (current.currentURL) {
-        setCachedOPDSFeedState(makeOPDSFeedCacheKey(catalogIdRef.current, current.currentURL), {
-          state: nextState,
-          visitedNextUrls: Array.from(visitedNextUrlsRef.current),
-          nextExhausted: isExhausted,
-        });
+        setCachedOPDSFeedState(
+          makeOPDSFeedCacheKey(catalogIdRef.current, current.currentURL, getAuthCacheScope()),
+          {
+            state: nextState,
+            visitedNextUrls: Array.from(visitedNextUrlsRef.current),
+            nextExhausted: isExhausted,
+          },
+        );
       }
     } catch (err) {
       if (
@@ -1070,7 +1187,7 @@ export default function BrowserPage() {
         setLoadingMore(false);
       }
     }
-  }, [state.feed, state.baseURL, _]);
+  }, [state.feed, state.baseURL, _, getAuthCacheScope]);
 
   const nextPageHref = getNextPageHref(state.feed);
   const resolvedNextPageUrl = nextPageHref ? resolveURL(nextPageHref, state.baseURL) : '';

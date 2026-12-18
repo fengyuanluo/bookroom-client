@@ -73,6 +73,7 @@ const RuleSubRow: React.FC<RuleSubRowProps> = ({
         </button>
         <button
           type='button'
+          disabled={refreshing}
           className='btn btn-ghost btn-sm btn-circle shrink-0'
           aria-label={_('Edit')}
           title={_('Edit')}
@@ -87,8 +88,20 @@ const RuleSubRow: React.FC<RuleSubRowProps> = ({
           toggleButton={<MdMoreVert className='h-5 w-5' />}
         >
           <Menu className='dropdown-content w-40'>
-            <MenuItem label={_('Edit')} noIcon transient onClick={() => onEdit(sub)} />
-            <MenuItem label={_('Delete')} noIcon transient onClick={() => onDelete(sub)} />
+            <MenuItem
+              label={_('Edit')}
+              noIcon
+              transient
+              disabled={refreshing}
+              onClick={() => onEdit(sub)}
+            />
+            <MenuItem
+              label={_('Delete')}
+              noIcon
+              transient
+              disabled={refreshing}
+              onClick={() => onDelete(sub)}
+            />
           </Menu>
         </Dropdown>
       </div>

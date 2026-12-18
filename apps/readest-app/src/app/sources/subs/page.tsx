@@ -5,7 +5,7 @@
 // subscription list ordered by customOrder, add from the title bar, empty hint, tap a row to
 // import its rules. BookRoom imports server-side, so tapping syncs and summarizes the result.
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MdAdd } from 'react-icons/md';
 import Dialog from '@/components/Dialog';
 import LegadoToolbar from '@/components/legado/LegadoToolbar';
@@ -46,26 +46,35 @@ function refreshSummary(_: TranslationFunc, res: LegadoRuleSubRefreshResponse): 
 
 export default function RuleSubPage() {
   const _ = useTranslation();
+  const tRef = useRef(_);
+  tRef.current = _;
   const router = useAppRouter();
   const [subs, setSubs] = useState<LegadoRuleSub[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [refreshingId, setRefreshingId] = useState<string | null>(null);
+  const [refreshingIds, setRefreshingIds] = useState<Set<string>>(() => new Set());
   const [editing, setEditing] = useState<LegadoRuleSub | null>(null);
   const [deleting, setDeleting] = useState<(LegadoRuleSub & { id: string }) | null>(null);
   const [orphans, setOrphans] = useState<Record<string, string[]>>({});
   const [orphanConfirm, setOrphanConfirm] = useState<{ ids: string[]; subId: string } | null>(null);
+  const reloadSeqRef = useRef(0);
 
   const reload = useCallback(async () => {
+    const seq = ++reloadSeqRef.current;
     try {
-      setSubs(await listRuleSubs());
+      const next = await listRuleSubs();
+      if (seq !== reloadSeqRef.current) return;
+      setSubs(next);
       setLoadError(null);
     } catch (err) {
-      setLoadError(friendlyErrorMessage(_, err));
+      if (seq !== reloadSeqRef.current) return;
+      setLoadError(friendlyErrorMessage(tRef.current, err));
     } finally {
-      setLoading(false);
+      if (seq === reloadSeqRef.current) {
+        setLoading(false);
+      }
     }
-  }, [_]);
+  }, []);
 
   useEffect(() => {
     void reload();
@@ -84,8 +93,8 @@ export default function RuleSubPage() {
   const handleOpen = useCallback(
     async (sub: LegadoRuleSub) => {
       const subId = sub.id;
-      if (!subId) return;
-      setRefreshingId(subId);
+      if (!subId || refreshingIds.has(subId)) return;
+      setRefreshingIds((prev) => new Set(prev).add(subId));
       try {
         const res = await refreshRuleSub(subId, {
           pruneRemoved: readPrunePref(subId),
@@ -99,16 +108,23 @@ export default function RuleSubPage() {
         });
         eventDispatcher.dispatch('toast', {
           type: (res.failed ?? 0) > 0 ? 'warning' : 'success',
-          message: refreshSummary(_, res),
+          message: refreshSummary(tRef.current, res),
         });
       } catch (err) {
-        eventDispatcher.dispatch('toast', { type: 'error', message: friendlyErrorMessage(_, err) });
+        eventDispatcher.dispatch('toast', {
+          type: 'error',
+          message: friendlyErrorMessage(tRef.current, err),
+        });
       } finally {
-        setRefreshingId(null);
+        setRefreshingIds((prev) => {
+          const next = new Set(prev);
+          next.delete(subId);
+          return next;
+        });
         void reload();
       }
     },
-    [_, reload],
+    [refreshingIds, reload],
   );
 
   const handleManageOrphans = useCallback(
@@ -206,7 +222,7 @@ export default function RuleSubPage() {
             <RuleSubRow
               key={sub.id ?? sub.url}
               sub={sub}
-              refreshing={refreshingId !== null && refreshingId === sub.id}
+              refreshing={Boolean(sub.id && refreshingIds.has(sub.id))}
               orphanedCount={sub.id ? (orphans[sub.id]?.length ?? 0) : 0}
               onManageOrphans={handleManageOrphans}
               onRemoveOrphans={handleRemoveOrphans}

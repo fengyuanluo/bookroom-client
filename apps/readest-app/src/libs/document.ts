@@ -735,17 +735,51 @@ export class DocumentLoader {
         return { book: await makeHtmlBook(this.file), format: 'HTML' };
       }
       if (this.isTxt()) {
-        const [{ convertTxtToEpubWithFallback }, { getOrConvertTxtToEpub }] = await Promise.all([
+        const [
+          { convertTxtToEpubWithFallback },
+          { TXT_CONVERTER_VERSION },
+          { deleteCachedConvertedTxtEpub, getOrConvertTxtToEpub, storeConvertedTxtEpub },
+        ] = await Promise.all([
           import('@/utils/txt-worker'),
+          import('@/utils/txt'),
           import('@/utils/txtEpubCache'),
         ]);
         const bookHash = this.bookHash ?? (await partialMD5(this.file));
-        const { file: epubFile, nativeFilePath } = await getOrConvertTxtToEpub(
+        const sourceSize = this.file.size;
+        const {
+          file: epubFile,
+          nativeFilePath,
+          fromCache,
+        } = await getOrConvertTxtToEpub(
           bookHash,
           async () => (await convertTxtToEpubWithFallback({ file: this.file })).file,
+          { version: TXT_CONVERTER_VERSION, sourceSize },
         );
-        const { book } = await new DocumentLoader(epubFile, { nativeFilePath }).open();
-        return { book, format: 'TXT' };
+        try {
+          const { book } = await new DocumentLoader(epubFile, { nativeFilePath }).open();
+          return { book, format: 'TXT' };
+        } catch (cacheError) {
+          if (!fromCache || !bookHash) throw cacheError;
+          // Heal corrupted cached EPUB by evicting and re-converting once from raw TXT.
+          await deleteCachedConvertedTxtEpub(
+            bookHash,
+            TXT_CONVERTER_VERSION,
+            undefined,
+            sourceSize,
+          );
+          const freshFile = (await convertTxtToEpubWithFallback({ file: this.file })).file;
+          const persisted = await storeConvertedTxtEpub(
+            bookHash,
+            freshFile,
+            TXT_CONVERTER_VERSION,
+            undefined,
+            sourceSize,
+          ).catch(() => null);
+          const { book } = await new DocumentLoader(persisted?.file ?? freshFile, {
+            nativeFilePath: persisted?.nativeFilePath,
+          }).open();
+          return { book, format: 'TXT' };
+        }
       }
       if (await this.isZip()) {
         // EPUB-only fast path: ask Rust to pre-read OPF/nav/ncx + sizes.

@@ -260,6 +260,9 @@ export async function ingestFile(
     (opts.forceUpload || settings.syncCategories?.book !== false) &&
     isReadestCloudStorageActive(settings)
   ) {
+    if (!book.remote || book.remote === 'local') {
+      book.remote = 'bookroom';
+    }
     transferManager.queueUpload(book);
   }
 

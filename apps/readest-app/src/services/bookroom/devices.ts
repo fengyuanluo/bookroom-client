@@ -1,8 +1,8 @@
 // Typed client for BookRoom's device keys API (`/api/v1/devices`).
 // Device keys authenticate KOSync (`/kosync`) and OPDS (`/opds`) clients
 // per device so each device can be revoked without rotating the account password.
-import { getBaseUrl } from '@/services/environment';
-import { BookRoomAuthError, getValidAccessToken } from '@/services/bookroom/session';
+import { sendAuthedRequest } from '@/services/bookroom/api';
+import { BookRoomAuthError } from '@/services/bookroom/session';
 
 export interface DeviceKey {
   id: string;
@@ -22,18 +22,22 @@ export interface CreatedDeviceKey {
 }
 
 const requestDevicesApi = async (path: string, init: RequestInit = {}): Promise<Response> => {
-  const base = getBaseUrl();
-  const token = await getValidAccessToken();
-  if (!base || !token) {
+  const headerMap: Record<string, string> = { Accept: 'application/json' };
+  if (init.headers) {
+    new Headers(init.headers).forEach((value, key) => {
+      headerMap[key] = value;
+    });
+  }
+  const method = (init.method?.toUpperCase() || 'GET') as 'GET' | 'POST' | 'PUT' | 'DELETE';
+  const response = await sendAuthedRequest(path, {
+    method,
+    headers: headerMap,
+    body: init.body,
+    signal: init.signal ?? undefined,
+  });
+  if (!response) {
     throw new BookRoomAuthError('Not authenticated', 401);
   }
-  const headers = new Headers(init.headers);
-  headers.set('Accept', 'application/json');
-  headers.set('Authorization', `Bearer ${token}`);
-  const response = await fetch(`${base}${path}`, {
-    ...init,
-    headers,
-  });
   if (!response.ok) {
     const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
     throw new BookRoomAuthError(problem?.detail || response.statusText, response.status);

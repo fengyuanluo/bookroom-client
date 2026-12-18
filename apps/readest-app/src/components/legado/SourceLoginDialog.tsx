@@ -5,7 +5,7 @@
 // a form. Submitting runs the source's login script on the BookRoom server, which stores the
 // resulting cookies/variables on the source; nothing is executed in the browser.
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Dialog from '@/components/Dialog';
 import { useTranslation } from '@/hooks/useTranslation';
 import {
@@ -43,6 +43,20 @@ const FIELD_LABEL_KEYS: Record<string, string> = {
   确定: 'OK',
 };
 
+const isSafeHttpUrl = (raw: string | null | undefined): raw is string => {
+  if (!raw) return false;
+  try {
+    const parsed = new URL(raw.trim());
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+};
+
+const isPasswordRow = (row: LoginRowUI): boolean =>
+  row.type === 'password' ||
+  /密码|口令|password|passwd|secret|passcode/i.test(`${row.name ?? ''} ${row.viewName ?? ''}`);
+
 const SourceLoginDialog: React.FC<SourceLoginDialogProps> = ({ sourceId, sourceName, onClose }) => {
   const _ = useTranslation();
   const [rows, setRows] = useState<LoginRowUI[]>([]);
@@ -51,42 +65,90 @@ const SourceLoginDialog: React.FC<SourceLoginDialogProps> = ({ sourceId, sourceN
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [unsupported, setUnsupported] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [loginUrl, setLoginUrl] = useState<string | null>(null);
+  const activeSourceIdRef = useRef<string | null>(sourceId);
+  activeSourceIdRef.current = sourceId;
+  const translateRef = useRef(_);
+  translateRef.current = _;
 
   useEffect(() => {
-    if (!sourceId) return;
-    let alive = true;
-    setLoading(true);
+    setRows([]);
+    setInfoMap({});
+    setBusy(false);
     setMessage(null);
     setUnsupported(false);
+    setLoadFailed(false);
     setLoginUrl(null);
-    getLegadoLoginUI(sourceId)
+    if (!sourceId) {
+      setLoading(false);
+      return;
+    }
+    let alive = true;
+    const reqSourceId = sourceId;
+    const controller = new AbortController();
+    setLoading(true);
+    getLegadoLoginUI(reqSourceId, controller.signal)
       .then((res) => {
-        if (!alive) return;
+        if (!alive || activeSourceIdRef.current !== reqSourceId) return;
         setRows(res.rows ?? []);
         setInfoMap({ ...(res.infoMap ?? {}) });
         setUnsupported(Boolean(res.unsupported));
+        setLoadFailed(false);
         setLoginUrl(res.loginUrl ?? null);
         if (res.message) setMessage(res.message);
       })
-      .catch((err) => alive && setMessage(friendlyErrorMessage(_, err)))
-      .finally(() => alive && setLoading(false));
+      .catch((err) => {
+        if (
+          !alive ||
+          activeSourceIdRef.current !== reqSourceId ||
+          (err as Error)?.name === 'AbortError'
+        ) {
+          return;
+        }
+        setLoadFailed(true);
+        setRows([]);
+        setInfoMap({});
+        setMessage(friendlyErrorMessage(translateRef.current, err));
+      })
+      .finally(() => {
+        if (alive && activeSourceIdRef.current === reqSourceId) {
+          setLoading(false);
+        }
+      });
     return () => {
       alive = false;
+      controller.abort();
     };
-  }, [sourceId, _]);
+  }, [sourceId]);
 
   const run = async (action = '') => {
-    if (!sourceId) return;
+    const reqSourceId = sourceId;
+    if (!reqSourceId || loadFailed || loading || unsupported) return;
+    const submittedInfo: Record<string, string> = {};
+    for (const row of rows) {
+      if (row.type !== 'button' && row.name && row.default !== undefined) {
+        submittedInfo[row.name] = row.default;
+      }
+    }
+    Object.assign(submittedInfo, infoMap);
     setBusy(true);
     setMessage(null);
     try {
-      const res = await runLegadoLoginAction(sourceId, infoMap, action);
-      setMessage(res.ok ? res.message || _('Login succeeded') : res.message || _('Login failed'));
+      const res = await runLegadoLoginAction(reqSourceId, submittedInfo, action);
+      if (activeSourceIdRef.current !== reqSourceId) return;
+      setMessage(
+        res.ok
+          ? res.message || translateRef.current('Login succeeded')
+          : res.message || translateRef.current('Login failed'),
+      );
     } catch (err) {
-      setMessage(friendlyErrorMessage(_, err));
+      if (activeSourceIdRef.current !== reqSourceId) return;
+      setMessage(friendlyErrorMessage(translateRef.current, err));
     } finally {
-      setBusy(false);
+      if (activeSourceIdRef.current === reqSourceId) {
+        setBusy(false);
+      }
     }
   };
 
@@ -104,6 +166,12 @@ const SourceLoginDialog: React.FC<SourceLoginDialogProps> = ({ sourceId, sourceN
   );
   const captchaFilled = Boolean(captchaRow && (infoMap[captchaRow.name] ?? '').trim());
   const needsCaptcha = Boolean(captchaRow);
+  const submitDisabled =
+    busy || loading || loadFailed || unsupported || (needsCaptcha && !captchaFilled);
+  const safeLoginUrl = useMemo(
+    () => (isSafeHttpUrl(loginUrl) ? loginUrl.trim() : null),
+    [loginUrl],
+  );
 
   return (
     <Dialog
@@ -122,25 +190,28 @@ const SourceLoginDialog: React.FC<SourceLoginDialogProps> = ({ sourceId, sourceN
         {!loading && unsupported && (
           <div className='bg-base-200 flex flex-col gap-2 rounded-lg px-3 py-2 text-sm'>
             <p>{message || _('This source needs a browser login, which is not supported.')}</p>
-            {loginUrl && (
+            {safeLoginUrl ? (
               <a
-                href={loginUrl}
+                href={safeLoginUrl}
                 target='_blank'
-                rel='noreferrer'
+                rel='noreferrer noopener'
                 className='link link-primary text-sm'
               >
                 {_('Open login page')}
               </a>
+            ) : (
+              loginUrl && <span className='text-error text-xs'>{_('Invalid login URL')}</span>
             )}
           </div>
         )}
-        {!loading && !unsupported && needsCaptcha && (
+        {!loading && !unsupported && !loadFailed && needsCaptcha && (
           <div className='bg-warning/10 border-warning/30 rounded-lg border px-3 py-2 text-xs'>
             {_('This source asks for a captcha image; automatic login is not supported.')}
           </div>
         )}
         {!loading &&
           !unsupported &&
+          !loadFailed &&
           rows.map((row, idx) => {
             const value = infoMap[row.name] ?? row.default ?? '';
             const key = `${row.name}-${idx}`;
@@ -149,7 +220,7 @@ const SourceLoginDialog: React.FC<SourceLoginDialogProps> = ({ sourceId, sourceN
                 <button
                   key={key}
                   type='button'
-                  disabled={busy}
+                  disabled={submitDisabled}
                   className='btn btn-outline btn-sm w-full'
                   onClick={() => void run(row.action || row.name)}
                 >
@@ -196,7 +267,7 @@ const SourceLoginDialog: React.FC<SourceLoginDialogProps> = ({ sourceId, sourceN
               <label key={key} className='flex flex-col gap-1 text-sm'>
                 <span>{fieldLabel(row)}</span>
                 <input
-                  type={row.type === 'password' ? 'password' : 'text'}
+                  type={isPasswordRow(row) ? 'password' : 'text'}
                   value={value}
                   autoComplete='off'
                   onChange={(e) => setValue(row.name, e.target.value)}
@@ -213,7 +284,7 @@ const SourceLoginDialog: React.FC<SourceLoginDialogProps> = ({ sourceId, sourceN
           <button
             type='button'
             className='btn btn-primary btn-sm'
-            disabled={busy || loading || unsupported || (needsCaptcha && !captchaFilled)}
+            disabled={submitDisabled}
             onClick={() => void run('')}
           >
             {busy ? <span className='loading loading-spinner loading-xs' /> : _('Login')}

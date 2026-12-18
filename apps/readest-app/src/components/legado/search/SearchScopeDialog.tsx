@@ -5,7 +5,7 @@
 // a Group / Book sources switch, the matching list (sources filterable by name), and
 // All Sources / Cancel / OK buttons. BookRoom scopes are a single group or a single source.
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Dialog from '@/components/Dialog';
 import { useTranslation } from '@/hooks/useTranslation';
 import { describeSearchScope } from './searchPrefs';
@@ -27,17 +27,38 @@ const SearchScopeDialog: React.FC<SearchScopeDialogProps> = ({
   onConfirm,
 }) => {
   const _ = useTranslation();
-  const { sources, groups, loading } = useCatalogSources(isOpen);
+  const { sources, groups, loading, error, reload } = useCatalogSources(isOpen);
   const [tab, setTab] = useState<ScopeTab>('group');
   const [selected, setSelected] = useState('');
   const [filter, setFilter] = useState('');
+  const initializedOpenRef = useRef(false);
+  const resolvedKindRef = useRef(false);
 
   useEffect(() => {
-    if (!isOpen) return;
-    const { kind } = describeSearchScope(scope, sources);
-    setTab(kind === 'source' ? 'source' : 'group');
-    setSelected(scope);
-    setFilter('');
+    if (!isOpen) {
+      initializedOpenRef.current = false;
+      resolvedKindRef.current = false;
+      return;
+    }
+    if (!initializedOpenRef.current) {
+      initializedOpenRef.current = true;
+      const { kind } = describeSearchScope(scope, sources);
+      setTab(kind === 'source' ? 'source' : 'group');
+      setSelected(scope);
+      setFilter('');
+      if (sources.length > 0) {
+        resolvedKindRef.current = true;
+      }
+      return;
+    }
+    // Resolve initial kind once sources arrive without clobbering manual tab switches.
+    if (!resolvedKindRef.current && sources.length > 0) {
+      resolvedKindRef.current = true;
+      const { kind } = describeSearchScope(scope, sources);
+      if (kind === 'source') {
+        setTab('source');
+      }
+    }
   }, [isOpen, scope, sources]);
 
   const visibleSources = useMemo(() => {
@@ -77,17 +98,25 @@ const SearchScopeDialog: React.FC<SearchScopeDialogProps> = ({
         {tab === 'source' && (
           <input
             type='search'
+            enterKeyHint='search'
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             placeholder={_('Search')}
             aria-label={_('Search')}
-            className='input input-sm input-bordered w-full'
+            className='input input-sm input-bordered w-full text-base sm:text-sm'
           />
         )}
         <div className='max-h-[50vh] min-h-24 overflow-y-auto'>
           {loading ? (
             <div className='flex justify-center py-6'>
               <span className='loading loading-spinner loading-sm' />
+            </div>
+          ) : error && options.length === 0 ? (
+            <div className='flex flex-col items-center gap-2 py-6 text-center text-sm'>
+              <span className='text-error'>{_('Failed to load sources')}</span>
+              <button type='button' className='btn btn-ghost btn-xs' onClick={reload}>
+                {_('Retry')}
+              </button>
             </div>
           ) : options.length === 0 ? (
             <p className='text-base-content/55 py-6 text-center text-sm'>{_('Empty')}</p>
@@ -128,6 +157,7 @@ const SearchScopeDialog: React.FC<SearchScopeDialogProps> = ({
           <button
             type='button'
             className='btn btn-primary btn-sm'
+            disabled={loading}
             onClick={() => {
               const valid =
                 tab === 'group'

@@ -39,6 +39,206 @@ const resolvePath = (path: string, base: BaseDir): ResolvedPath => {
 
 const dbName = 'AppFileSystem';
 const dbVersion = 1;
+const OPFS_ROOT_DIR = 'readest-fs';
+
+interface OpfsFileRef {
+  __opfs: true;
+  size: number;
+}
+
+const isOpfsRef = (value: unknown): value is OpfsFileRef =>
+  Boolean(value && typeof value === 'object' && (value as OpfsFileRef).__opfs === true);
+
+const supportsOpfsWritable = (): boolean =>
+  typeof navigator !== 'undefined' &&
+  typeof navigator.storage?.getDirectory === 'function' &&
+  typeof FileSystemFileHandle !== 'undefined' &&
+  typeof FileSystemFileHandle.prototype?.createWritable === 'function';
+
+const normalizeOpfsPathSegments = (fp: string): string[] =>
+  fp
+    .split('/')
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0 && s !== '.' && s !== '..');
+
+async function getOpfsFileHandle(
+  fp: string,
+  create: boolean,
+): Promise<FileSystemFileHandle | null> {
+  if (typeof navigator === 'undefined' || typeof navigator.storage?.getDirectory !== 'function') {
+    return null;
+  }
+  const parts = normalizeOpfsPathSegments(fp);
+  if (parts.length === 0) return null;
+  try {
+    const root = await navigator.storage.getDirectory();
+    let dir = await root.getDirectoryHandle(OPFS_ROOT_DIR, { create });
+    for (let i = 0; i < parts.length - 1; i++) {
+      dir = await dir.getDirectoryHandle(parts[i]!, { create });
+    }
+    return await dir.getFileHandle(parts[parts.length - 1]!, { create });
+  } catch {
+    return null;
+  }
+}
+
+async function readOpfsFile(fp: string): Promise<File | null> {
+  const handle = await getOpfsFileHandle(fp, false);
+  if (!handle) return null;
+  try {
+    return await handle.getFile();
+  } catch {
+    return null;
+  }
+}
+
+async function removeOpfsEntry(fp: string, recursive = false): Promise<void> {
+  if (typeof navigator === 'undefined' || typeof navigator.storage?.getDirectory !== 'function') {
+    return;
+  }
+  const parts = normalizeOpfsPathSegments(fp);
+  if (parts.length === 0) return;
+  try {
+    const root = await navigator.storage.getDirectory();
+    let dir = await root.getDirectoryHandle(OPFS_ROOT_DIR, { create: false });
+    for (let i = 0; i < parts.length - 1; i++) {
+      dir = await dir.getDirectoryHandle(parts[i]!, { create: false });
+    }
+    await dir.removeEntry(parts[parts.length - 1]!, { recursive });
+  } catch {}
+}
+
+/**
+ * Stream a Web download straight into OPFS chunk-by-chunk (bypassing giant JS
+ * Blob / ArrayBuffer buffering), committing an `{ __opfs: true, size }` index
+ * record in IndexedDB only once the stream has completed intact. Returns null
+ * when OPFS streaming writes are unavailable so caller falls back to `webDownload`.
+ */
+export async function writeWebStreamToFile(
+  downloadUrl: string,
+  fp: string,
+  onProgress?: (progress: { progress: number; total: number; transferSpeed: number }) => void,
+  headers?: Record<string, string>,
+  signal?: AbortSignal,
+): Promise<{ headers: Record<string, string> } | null> {
+  if (!supportsOpfsWritable()) return null;
+  if (signal?.aborted) {
+    const err = new Error('Aborted');
+    err.name = 'AbortError';
+    throw err;
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(downloadUrl, {
+      method: 'GET',
+      headers: headers ? headers : undefined,
+      cache: 'no-store',
+      signal,
+    });
+  } catch (err) {
+    throw err;
+  }
+  if (!response.ok) {
+    if (response.status === 401 || response.status === 403) {
+      throw new Error('Unauthorized access');
+    }
+    throw new Error('File download failed');
+  }
+  if (!response.body) return null;
+
+  const responseHeaders = Object.fromEntries(response.headers.entries());
+  const contentLength =
+    response.headers.get('Content-Length') || response.headers.get('X-Content-Length');
+  const parsedLength = parseInt(contentLength || '0', 10);
+  const totalSize = Number.isFinite(parsedLength) && parsedLength > 0 ? parsedLength : 0;
+
+  let writable: FileSystemWritableFileStream;
+  const tmpFp = `${fp}.part-${Date.now()}`;
+  const tmpHandle = await getOpfsFileHandle(tmpFp, true);
+  if (!tmpHandle) return null;
+  try {
+    writable = await tmpHandle.createWritable();
+  } catch {
+    await removeOpfsEntry(tmpFp);
+    return null;
+  }
+
+  let receivedSize = 0;
+  const startTime = Date.now();
+  const reader = response.body.getReader();
+  try {
+    while (true) {
+      if (signal?.aborted) {
+        const abortErr = new Error('Aborted');
+        abortErr.name = 'AbortError';
+        throw abortErr;
+      }
+      const { done, value } = await reader.read();
+      if (done) break;
+      await writable.write(value as BufferSource);
+      receivedSize += value.byteLength;
+      if (onProgress) {
+        const elapsedSec = Math.max(0.001, (Date.now() - startTime) / 1000);
+        onProgress({
+          progress: receivedSize,
+          total: totalSize,
+          transferSpeed: receivedSize / elapsedSec,
+        });
+      }
+    }
+    await writable.close();
+
+    const move = (
+      tmpHandle as FileSystemFileHandle & { move?: (dst: unknown, name?: string) => Promise<void> }
+    ).move;
+    const parts = normalizeOpfsPathSegments(fp);
+    const leafName = parts[parts.length - 1];
+    let committed = false;
+    if (typeof move === 'function' && leafName) {
+      try {
+        const root = await navigator.storage.getDirectory();
+        let dir = await root.getDirectoryHandle(OPFS_ROOT_DIR, { create: true });
+        for (let i = 0; i < parts.length - 1; i++) {
+          dir = await dir.getDirectoryHandle(parts[i]!, { create: true });
+        }
+        await move.call(tmpHandle, dir, leafName);
+        committed = true;
+      } catch {
+        committed = false;
+      }
+    }
+    if (!committed) {
+      const finalHandle = await getOpfsFileHandle(fp, true);
+      if (!finalHandle) throw new Error('Failed to open OPFS destination file');
+      const writtenFile = await tmpHandle.getFile();
+      const dstWritable = await finalHandle.createWritable();
+      try {
+        await writtenFile.stream().pipeTo(dstWritable);
+      } catch (err) {
+        await dstWritable.abort?.().catch(() => {});
+        throw err;
+      }
+      await removeOpfsEntry(tmpFp);
+    }
+
+    const db = await openIndexedDB();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction('files', 'readwrite');
+      const store = tx.objectStore('files');
+      store.put({ path: fp, content: { __opfs: true, size: receivedSize } satisfies OpfsFileRef });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+
+    return { headers: responseHeaders };
+  } catch (error) {
+    await reader.cancel().catch(() => {});
+    await writable.abort?.().catch(() => {});
+    await removeOpfsEntry(tmpFp);
+    throw error;
+  }
+}
 
 async function openIndexedDB(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -86,6 +286,14 @@ const indexedDBFileSystem: FileSystem = {
     if (isValidURL(path)) {
       return await new RemoteFile(path, filename || getURLFilename(path), '', Date.now()).open();
     } else {
+      const { fp } = this.resolvePath(path, base);
+      const opfsFile = await readOpfsFile(fp);
+      if (opfsFile) {
+        return new File([opfsFile], filename || getPathFilename(path), {
+          type: opfsFile.type,
+          lastModified: opfsFile.lastModified,
+        });
+      }
       const content = await this.readFile(path, base, 'binary');
       return new File([content], filename || getPathFilename(path));
     }
@@ -125,6 +333,15 @@ const indexedDBFileSystem: FileSystem = {
       request.onsuccess = async () => {
         if (request.result) {
           const content = request.result.content;
+          if (isOpfsRef(content)) {
+            const opfsFile = await readOpfsFile(fp);
+            if (!opfsFile) {
+              reject(new Error(`File not found: ${fp}`));
+              return;
+            }
+            resolve(mode === 'text' ? await opfsFile.text() : await opfsFile.arrayBuffer());
+            return;
+          }
           if (mode === 'text') {
             if (content instanceof Blob) {
               resolve(await content.text());
@@ -153,13 +370,13 @@ const indexedDBFileSystem: FileSystem = {
       request.onerror = () => reject(request.error);
     });
   },
-  async writeFile(path: string, base: BaseDir, content: string | ArrayBuffer | File) {
+  async writeFile(path: string, base: BaseDir, content: string | ArrayBuffer | Blob | File) {
     const { fp } = this.resolvePath(path, base);
     const db = await openIndexedDB();
 
-    if (content instanceof File) {
-      content = await content.arrayBuffer();
-    }
+    // Store Blobs/Files directly in IndexedDB without an extra arrayBuffer copy,
+    // and remove any prior OPFS shadow file at this path.
+    await removeOpfsEntry(fp);
     return new Promise<void>((resolve, reject) => {
       const transaction = db.transaction('files', 'readwrite');
       const store = transaction.objectStore('files');
@@ -173,6 +390,7 @@ const indexedDBFileSystem: FileSystem = {
   async removeFile(path: string, base: BaseDir) {
     const { fp } = this.resolvePath(path, base);
     const db = await openIndexedDB();
+    await removeOpfsEntry(fp);
 
     return new Promise<void>((resolve, reject) => {
       const transaction = db.transaction('files', 'readwrite');
@@ -190,6 +408,7 @@ const indexedDBFileSystem: FileSystem = {
   async removeDir(path: string, base: BaseDir) {
     const { fp } = this.resolvePath(path, base);
     const db = await openIndexedDB();
+    await removeOpfsEntry(fp, true);
 
     return new Promise<void>((resolve, reject) => {
       const transaction = db.transaction('files', 'readwrite');
@@ -223,14 +442,18 @@ const indexedDBFileSystem: FileSystem = {
       const request = store.getAll(IDBKeyRange.bound(prefix, `${prefix}\uffff`, false, true));
 
       request.onsuccess = () => {
-        const files = request.result as { path: string; content: string | ArrayBuffer | Blob }[];
+        const files = request.result as {
+          path: string;
+          content: string | ArrayBuffer | Blob | OpfsFileRef;
+        }[];
         resolve(
           files
             .filter((file) => file.path.startsWith(prefix))
             .map((file) => ({
               path: file.path.slice(prefix.length),
-              size:
-                file.content instanceof Blob
+              size: isOpfsRef(file.content)
+                ? file.content.size
+                : file.content instanceof Blob
                   ? file.content.size
                   : typeof file.content === 'string'
                     ? file.content.length
@@ -251,9 +474,9 @@ const indexedDBFileSystem: FileSystem = {
     return new Promise<boolean>((resolve, reject) => {
       const transaction = db.transaction('files', 'readonly');
       const store = transaction.objectStore('files');
-      const request = store.get(fp);
+      const request = store.getKey(fp);
 
-      request.onsuccess = () => resolve(!!request.result);
+      request.onsuccess = () => resolve(request.result !== undefined);
       request.onerror = () => reject(request.error);
     });
   },
@@ -270,8 +493,9 @@ const indexedDBFileSystem: FileSystem = {
         const result = request.result;
         if (result) {
           const content = result.content;
-          const size =
-            content instanceof Blob
+          const size = isOpfsRef(content)
+            ? content.size
+            : content instanceof Blob
               ? content.size
               : typeof content === 'string'
                 ? content.length
