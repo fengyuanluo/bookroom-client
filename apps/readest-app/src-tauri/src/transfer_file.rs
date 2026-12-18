@@ -412,7 +412,7 @@ pub(crate) const READ_TIMEOUT: Duration = Duration::from_secs(30);
 #[cfg(test)]
 pub(crate) const READ_TIMEOUT: Duration = Duration::from_secs(2);
 
-fn download_client_builder() -> reqwest::ClientBuilder {
+fn download_client() -> reqwest::ClientBuilder {
     reqwest::ClientBuilder::new()
         .connect_timeout(CONNECT_TIMEOUT)
         .read_timeout(READ_TIMEOUT)
@@ -424,7 +424,7 @@ fn shared_verified_client() -> Result<&'static reqwest::Client> {
     if let Some(client) = VERIFIED_CLIENT.get() {
         return Ok(client);
     }
-    let client = download_client_builder().build()?;
+    let client = download_client().build()?;
     let _ = VERIFIED_CLIENT.set(client);
     Ok(VERIFIED_CLIENT.get().expect("client initialized"))
 }
@@ -485,29 +485,54 @@ async fn download_into_file(
     skip_ssl_verification: Option<bool>,
     on_progress: Channel<ProgressPayload>,
 ) -> Result<HashMap<String, String>> {
+    let relaxed = skip_ssl_verification.unwrap_or(false);
+    let pooled_verified = shared_verified_client()?;
+    if !relaxed {
+        return download_into_file_with_client(
+            pooled_verified,
+            None,
+            url,
+            file,
+            headers,
+            body,
+            single_threaded,
+            on_progress,
+        )
+        .await;
+    }
+
+    let client = download_client()
+        .danger_accept_invalid_certs(relaxed)
+        .danger_accept_invalid_hostnames(relaxed)
+        .build()?;
+    download_into_file_with_client(
+        &client,
+        Some(pooled_verified),
+        url,
+        file,
+        headers,
+        body,
+        single_threaded,
+        on_progress,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn download_into_file_with_client(
+    client: &reqwest::Client,
+    verified: Option<&reqwest::Client>,
+    url: &str,
+    file: File,
+    headers: HashMap<String, String>,
+    body: Option<String>,
+    single_threaded: Option<bool>,
+    on_progress: Channel<ProgressPayload>,
+) -> Result<HashMap<String, String>> {
     use futures::stream;
     use std::cmp::min;
     use tokio::io::AsyncSeekExt;
 
-    let relaxed = skip_ssl_verification.unwrap_or(false);
-    let verified_shared = shared_verified_client()?;
-    static RELAXED_CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
-    let (client, verified): (&reqwest::Client, Option<&reqwest::Client>) = if relaxed {
-        let relaxed_client = match RELAXED_CLIENT.get() {
-            Some(client) => client,
-            None => {
-                let built = download_client_builder()
-                    .danger_accept_invalid_certs(relaxed)
-                    .danger_accept_invalid_hostnames(relaxed)
-                    .build()?;
-                let _ = RELAXED_CLIENT.set(built);
-                RELAXED_CLIENT.get().expect("relaxed client initialized")
-            }
-        };
-        (relaxed_client, Some(verified_shared))
-    } else {
-        (verified_shared, None)
-    };
     let force_single = single_threaded.unwrap_or(false) || body.is_some();
 
     async fn single_threaded_download(
