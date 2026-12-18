@@ -171,14 +171,24 @@ describe('BookRoom import → reader', () => {
       format: 'epub',
       isSerial: true,
       metaHash: 'meta-99',
-      metadataApplied: true,
+      metadataApplied: {
+        source: 'hint',
+        fields: ['name', 'author'],
+        cover: true,
+      },
       book: {
         hash: 'shelved-hash',
         title: 'Server Title',
-        author: 'Server Author',
+        authors: ['Server Author'],
         format: 'EPUB',
-        createdAt: 1000,
-        updatedAt: 2000,
+        size: 1024,
+        tags: [],
+        workType: 'serial',
+        hasCover: false,
+        lockedFields: [],
+        state: 'ready',
+        addedAt: new Date(1000).toISOString(),
+        updatedAt: new Date(2000).toISOString(),
       },
     });
 

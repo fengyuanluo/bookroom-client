@@ -105,7 +105,7 @@ export interface paths {
         get?: never;
         /**
          * Change the current user's password
-         * @description Revokes every refresh token of the user.
+         * @description Revokes every refresh token and device key of the user. Rate-limited per user and IP.
          */
         put: operations["changePassword"];
         post?: never;
@@ -1681,6 +1681,8 @@ export interface components {
         };
         CreateDeviceRequest: {
             name: string;
+            /** @description Step-up confirmation. Required unless the access token was issued within the last 10 minutes (recent password login); a supplied password is always verified. */
+            currentPassword?: string;
         };
         DeviceCreated: {
             device: components["schemas"]["Device"];
@@ -2745,7 +2747,11 @@ export interface components {
             sourceId: string;
             sourceName: string;
             bookUrl?: string;
+            name?: string;
+            author?: string;
             kind?: string;
+            intro?: string;
+            wordCount?: string;
             lastChapter?: string;
             coverUrl?: string;
             inLibrary?: boolean;
@@ -2777,6 +2783,29 @@ export interface components {
             hasMore: boolean;
             items: components["schemas"]["DiscoverWork"][];
         };
+        DiscoverMetadataHint: {
+            name?: string;
+            author?: string;
+            authors?: string[];
+            intro?: string;
+            kind?: string;
+            tags?: string[];
+            /** Format: uri */
+            coverUrl?: string;
+            wordCount?: string;
+            lastChapter?: string;
+            language?: string;
+            published?: string;
+            isbn?: string;
+            publisher?: string;
+        };
+        DiscoverMetadataApplied: {
+            /** @enum {string} */
+            source: "bookInfo" | "hint" | "embedded" | "scrape-queued";
+            fields: string[];
+            cover: boolean;
+            rejected?: string[];
+        };
         DiscoverImportRequest: {
             sourceId: string;
             bookUrl: string;
@@ -2787,16 +2816,20 @@ export interface components {
              */
             format: "epub" | "txt";
             shelf?: string;
+            metadataHint?: components["schemas"]["DiscoverMetadataHint"];
         };
         DiscoverImportResponse: {
             workId: string;
             hash: string;
             oldHash?: string;
             metaHash?: string;
+            /** @description Canonical uppercase book format (EPUB, TXT, PDF, MOBI, AZW3, CBZ, FB2). */
             format: string;
             chapterCount: number;
             addedCount?: number;
             isSerial: boolean;
+            metadataApplied?: components["schemas"]["DiscoverMetadataApplied"];
+            book?: components["schemas"]["Book"];
         };
         SerialCheckUpdateResponse: {
             workId: string;
@@ -3147,6 +3180,18 @@ export interface components {
             checkCategory: boolean;
             /** @default true */
             checkContent: boolean;
+            /** @description Parallel source checks for this batch; clamped to available worker slots. Defaults to BOOKROOM_LEGADO_CHECK_CONCURRENCY. */
+            concurrency?: number;
+            /**
+             * @description deep runs all enabled phases; quick checks Search+Info+Toc only with host circuit breaking; search_only checks Search only.
+             * @default deep
+             * @enum {string}
+             */
+            mode: "deep" | "quick" | "search_only";
+            /** @description Consecutive network failures on one host before skipping later sources on that host as 网站失效 (0 disables; defaults to 3 in quick mode). */
+            hostFailThreshold?: number;
+            /** @description Optional total wall-clock budget for the batch; unscheduled sources are reported in done.remaining with truncated=true. */
+            totalBudgetSeconds?: number;
         };
         LegadoSourceCheckProgress: {
             done: number;
@@ -3169,12 +3214,19 @@ export interface components {
             total: number;
             passed: number;
             failed: number;
+            /** @description True when the batch stopped early due to totalBudgetSeconds or worker-slot cancellation. */
+            truncated?: boolean;
+            /** @description Sources not completed before the batch ended. */
+            remaining?: number;
+            /** @description Check results whose group/respondTime could not be persisted. */
+            failedPersist?: number;
         };
         DiscoverBookInfo: {
             sourceId: string;
             sourceName: string;
             sourceType: number;
             bookUrl: string;
+            /** @description Book title; may be empty if upstream source returned blank name and fallback search found no match. */
             name: string;
             author?: string;
             kind?: string;
@@ -5005,7 +5057,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description SSE import progress stream when requested via Accept: text/event-stream or stream=true. */
+            /** @description SSE import progress stream when requested via Accept: text/event-stream or stream=true. Events: progress, done (DiscoverImportResponse), error ({code, detail, status}). */
             200: {
                 headers: {
                     [name: string]: unknown;

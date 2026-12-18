@@ -119,8 +119,17 @@ function buildMetadataHint(
   return entries.length > 0 ? (Object.fromEntries(entries) as DiscoverMetadataHint) : undefined;
 }
 
+function parseEpochMs(value: unknown): number | undefined {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) return value;
+  if (typeof value === 'string' && value.trim()) {
+    const parsed = Date.parse(value);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  return undefined;
+}
+
 function normalizeImportedBookPayload(
-  raw: Record<string, unknown>,
+  rawInput: NonNullable<DiscoverImportResult['book']> | Record<string, unknown>,
   res: DiscoverImportResult,
   fallbackMeta: {
     title?: string;
@@ -129,6 +138,7 @@ function normalizeImportedBookPayload(
     prior?: Book;
   },
 ): Book | null {
+  const raw = rawInput as Record<string, unknown>;
   if (typeof raw['book_hash'] === 'string') {
     const transformed = transformBookFromDB(raw as unknown as DBBook);
     transformed.remote = 'bookroom';
@@ -149,34 +159,78 @@ function normalizeImportedBookPayload(
   const hash = (typeof raw['hash'] === 'string' && raw['hash']) || res.hash;
   if (!hash) return null;
   const now = Date.now();
+  const apiAuthors = Array.isArray(raw['authors'])
+    ? (raw['authors'] as unknown[])
+        .filter((a): a is string => typeof a === 'string' && a.trim().length > 0)
+        .join(', ')
+    : undefined;
+  const apiTags = Array.isArray(raw['tags'])
+    ? (raw['tags'] as unknown[]).filter((t): t is string => typeof t === 'string')
+    : undefined;
+  const resolvedTitle =
+    (typeof raw['title'] === 'string' && raw['title']) ||
+    fallbackMeta.title ||
+    fallbackMeta.prior?.title ||
+    hash;
+  const resolvedAuthor =
+    (typeof raw['author'] === 'string' && raw['author']) ||
+    apiAuthors ||
+    fallbackMeta.author ||
+    fallbackMeta.prior?.author ||
+    '';
+  const language = typeof raw['language'] === 'string' ? raw['language'] : undefined;
+  const extraMetadata = {
+    ...(typeof raw['description'] === 'string' ? { description: raw['description'] } : {}),
+    ...(typeof raw['publisher'] === 'string' ? { publisher: raw['publisher'] } : {}),
+    ...(typeof raw['published'] === 'string' ? { published: raw['published'] } : {}),
+    ...(typeof raw['isbn'] === 'string' ? { identifier: raw['isbn'] } : {}),
+    ...(typeof raw['series'] === 'string' ? { series: raw['series'] } : {}),
+    ...(typeof raw['seriesIndex'] === 'number' ? { seriesIndex: raw['seriesIndex'] } : {}),
+    ...(language ? { language } : {}),
+  };
+  const apiMetadata: Book['metadata'] =
+    fallbackMeta.prior?.metadata || Object.keys(extraMetadata).length > 0
+      ? {
+          title: fallbackMeta.prior?.metadata?.title ?? resolvedTitle,
+          author: fallbackMeta.prior?.metadata?.author ?? resolvedAuthor,
+          language: language ?? fallbackMeta.prior?.metadata?.language ?? '',
+          ...(fallbackMeta.prior?.metadata ?? {}),
+          ...extraMetadata,
+        }
+      : undefined;
+  const createdAt =
+    parseEpochMs(raw['createdAt']) ??
+    parseEpochMs(raw['addedAt']) ??
+    fallbackMeta.prior?.createdAt ??
+    now;
+  const updatedAt = parseEpochMs(raw['updatedAt']) ?? now;
+  const rawFormat =
+    typeof raw['format'] === 'string' && raw['format'] ? raw['format'].toUpperCase() : undefined;
+
   return {
     ...(fallbackMeta.prior ?? {}),
-    ...(raw as Partial<Book>),
     hash,
-    title:
-      (typeof raw['title'] === 'string' && raw['title']) ||
-      fallbackMeta.title ||
-      fallbackMeta.prior?.title ||
-      hash,
-    author:
-      (typeof raw['author'] === 'string' ? raw['author'] : undefined) ??
-      fallbackMeta.author ??
-      fallbackMeta.prior?.author ??
-      '',
-    format: ((typeof raw['format'] === 'string' && raw['format']) ||
-      fallbackMeta.format ||
+    title: resolvedTitle,
+    author: resolvedAuthor,
+    format: (rawFormat ||
+      fallbackMeta.format?.toUpperCase() ||
       fallbackMeta.prior?.format ||
       'EPUB') as BookFormat,
-    createdAt:
-      (typeof raw['createdAt'] === 'number' && raw['createdAt']) ||
-      fallbackMeta.prior?.createdAt ||
-      now,
-    updatedAt: (typeof raw['updatedAt'] === 'number' && raw['updatedAt']) || now,
+    createdAt,
+    updatedAt,
     remote: 'bookroom',
     isSerial: res.isSerial,
+    coverHash:
+      (typeof raw['coverHash'] === 'string' && raw['coverHash']) || fallbackMeta.prior?.coverHash,
     metaHash:
       res.metaHash ||
       (typeof raw['metaHash'] === 'string' ? raw['metaHash'] : fallbackMeta.prior?.metaHash),
+    tags: apiTags ?? fallbackMeta.prior?.tags,
+    pageCount:
+      typeof raw['pageCount'] === 'number' ? raw['pageCount'] : fallbackMeta.prior?.pageCount,
+    primaryLanguage:
+      (language ? getPrimaryLanguage(language) : undefined) || fallbackMeta.prior?.primaryLanguage,
+    ...(apiMetadata ? { metadata: apiMetadata } : {}),
     syncedAt: now,
   };
 }

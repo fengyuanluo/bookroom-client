@@ -24,6 +24,7 @@ const DEFAULT_CONFIG: CheckSourceConfig = {
   checkInfo: true,
   checkCategory: true,
   checkContent: true,
+  mode: 'deep',
 };
 
 const MIN_TIMEOUT_SECONDS = 5;
@@ -65,6 +66,10 @@ function loadCheckSourceConfig(): CheckSourceConfig {
         typeof parsed.checkContent === 'boolean'
           ? parsed.checkContent
           : DEFAULT_CONFIG.checkContent,
+      mode:
+        parsed.mode === 'deep' || parsed.mode === 'quick' || parsed.mode === 'search_only'
+          ? parsed.mode
+          : DEFAULT_CONFIG.mode,
     };
   } catch {
     return DEFAULT_CONFIG;

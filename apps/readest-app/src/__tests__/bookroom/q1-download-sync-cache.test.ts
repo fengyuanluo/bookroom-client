@@ -264,7 +264,7 @@ describe('Cross-audit Q1/Q2/SSE/Cover/Middleware/Sync regressions', () => {
 
   it('enforces middleware OPTIONS 403 for disallowed origins, Vary: Origin, and server-scoped token cache', async () => {
     const optDenied = await middleware(
-      new NextRequest('https://br.599520.xyz/api/v1/books', {
+      new NextRequest('https://reader.example.com/api/v1/books', {
         method: 'OPTIONS',
         headers: { Origin: 'https://evil.example' },
       }),
@@ -272,8 +272,8 @@ describe('Cross-audit Q1/Q2/SSE/Cover/Middleware/Sync regressions', () => {
     expect(optDenied.status).toBe(403);
 
     const apiRes = await middleware(
-      new NextRequest('https://br.599520.xyz/api/v1/books', {
-        headers: { Origin: 'https://br.599520.xyz' },
+      new NextRequest('https://reader.example.com/api/v1/books', {
+        headers: { Origin: 'https://reader.example.com' },
       }),
     );
     expect(apiRes.headers.get('Vary')).toContain('Origin');

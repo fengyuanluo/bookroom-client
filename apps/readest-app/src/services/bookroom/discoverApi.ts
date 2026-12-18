@@ -1,10 +1,11 @@
 import type {
+  components,
   DiscoverBookInfo,
   DiscoverBooksResponse,
   DiscoverCatalogResponse,
-  DiscoverImportRequest as ContractDiscoverImportRequest,
-  DiscoverImportResponse as ContractDiscoverImportResponse,
-  DiscoverOriginHit as ContractDiscoverOriginHit,
+  DiscoverImportRequest,
+  DiscoverImportResponse,
+  DiscoverOriginHit,
   DiscoverSource,
   DiscoverSourceKindsResponse,
   DiscoverWork,
@@ -52,43 +53,15 @@ import { getBaseUrl } from '@/services/environment';
 import { fetchWithTimeout } from '@/utils/fetch';
 import * as bookroomSession from './session';
 
-// Incremental contract extensions aligned with `remediation_master_plan.md §2.1`
-// until `bookroom/api/openapi.yaml` regenerates `contract.gen.ts`.
-export interface DiscoverMetadataHint {
-  name?: string;
-  author?: string;
-  kind?: string;
-  intro?: string;
-  coverUrl?: string;
-  lastChapter?: string;
-  wordCount?: string;
-}
-
-export type DiscoverOriginHit = ContractDiscoverOriginHit & {
-  name?: string;
-  author?: string;
-  intro?: string;
-  wordCount?: string;
-};
-
-export type DiscoverImportRequest = ContractDiscoverImportRequest & {
-  metadataHint?: DiscoverMetadataHint;
-};
-
-export type DiscoverImportResponse = ContractDiscoverImportResponse & {
-  metadataApplied?: boolean;
-  book?: Record<string, unknown>;
-};
-
 // Re-export OpenAPI-generated types (single source of truth from BookRoom/api/openapi.yaml).
+export type DiscoverMetadataHint = components['schemas']['DiscoverMetadataHint'];
+export type DiscoverMetadataApplied = components['schemas']['DiscoverMetadataApplied'];
 export type FlexChildStyle = LegadoFlexChildStyle;
 export type ExploreKind = LegadoExploreKind;
 export type LoginRowUI = LegadoRowUI;
 export type LoginUIResponse = LegadoLoginUIResult;
 export type DiscoverSourceSummary = DiscoverSource;
-export type DiscoverMergedWork = Omit<DiscoverWork, 'origins'> & {
-  origins: DiscoverOriginHit[];
-};
+export type DiscoverMergedWork = DiscoverWork;
 export type DiscoverImportResult = DiscoverImportResponse;
 export type CheckUpdateResult = SerialCheckUpdateResponse;
 export type LegadoSourceRecord = LegadoBookSource;
@@ -98,6 +71,9 @@ export type {
   DiscoverBookInfo,
   DiscoverBooksResponse,
   DiscoverCatalogResponse,
+  DiscoverImportRequest,
+  DiscoverImportResponse,
+  DiscoverOriginHit,
   DiscoverSourceKindsResponse,
   LegadoGroupCount,
   LegadoImportPreviewRequest,
