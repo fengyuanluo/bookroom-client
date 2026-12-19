@@ -1,7 +1,7 @@
 import { createContext, useContext, type ComponentType, type ReactNode } from 'react';
 import type { Book, BooksGroup } from '@/types/book';
 import type { BookshelfDefinition } from '@/types/bookshelf';
-import { bookshelfItemId } from '@/services/bookshelves/ordering';
+import { bookshelfCellId } from '@/services/bookshelves/ordering';
 
 export const BookshelfDragActiveContext = createContext<string | null>(null);
 
@@ -19,4 +19,4 @@ export const BookshelfDragItemRendererContext = createContext<ComponentType<Drag
 );
 
 export const bookshelfDragId = (shelf: BookshelfDefinition, item: Book | BooksGroup): string =>
-  JSON.stringify([shelf.id, bookshelfItemId(item)]);
+  bookshelfCellId(shelf, item);

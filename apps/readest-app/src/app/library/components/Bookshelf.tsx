@@ -60,6 +60,7 @@ import {
 import { updateBookshelf } from '@/services/bookshelves/persistence';
 import { saveBookshelfGroupChanges } from '@/services/bookshelves/groupChanges';
 import {
+  bookshelfCellId,
   bookshelfItemId,
   bookshelfOrderScope,
   groupDroppedBook,
@@ -82,6 +83,7 @@ import { isTauriAppPlatform } from '@/services/environment';
 import { isLocalSendEnabled } from '@/services/localsend/devicePrefs';
 
 import { useSpatialNavigation } from '../hooks/useSpatialNavigation';
+import { useBookshelfSelectionBox } from '../hooks/useBookshelfSelectionBox';
 import DeleteConfirmAlert from '@/components/DeleteConfirmAlert';
 import Spinner from '@/components/Spinner';
 import ModalPortal from '@/components/ModalPortal';
@@ -543,20 +545,43 @@ const Bookshelf: React.FC<BookshelfProps> = ({
     setCurrentBookshelf(currentShelfBooks);
   }, [currentShelfBooks, setCurrentBookshelf]);
 
+  const liveSections = useRef<ShelfSection[]>(sections);
+  useEffect(() => {
+    liveSections.current = sections;
+  }, [sections]);
+  const selectionAnchor = useRef<{ shelfId: string; itemId: string } | null>(null);
+
   const toggleSelection = useCallback(
-    (id: string, group?: BooksGroup) => {
-      if (group) {
-        // Read the live selection: memoized cards keep the `toggleSelection`
-        // closure from when select mode was entered, so a captured
-        // `selectedBookSet` would replace the selection with a stale snapshot.
-        const selected = useLibraryStore.getState().selectedBooks;
-        const allSelected = group.books.every((book) => selected.has(book.hash));
-        const next = new Set(selected);
-        for (const book of group.books) {
-          if (allSelected) next.delete(book.hash);
-          else next.add(book.hash);
+    (id: string, group?: BooksGroup, extend = false, shelfId?: string) => {
+      // Read the live selection and shelves: memoized cards keep the
+      // `toggleSelection` closure from when select mode was entered, so a
+      // captured `selectedBookSet` would replace the selection with a stale snapshot.
+      const selected = new Set(useLibraryStore.getState().selectedBooks);
+      const itemId = group ? `g:${group.id}` : `b:${id}`;
+      const items = shelfId
+        ? (liveSections.current.find((section) => section.definition.id === shelfId)?.items ?? [])
+        : [];
+      const indexOf = (targetId: string) => items.findIndex((i) => bookshelfItemId(i) === targetId);
+      const anchor = selectionAnchor.current;
+      const from = extend && shelfId && anchor?.shelfId === shelfId ? indexOf(anchor.itemId) : -1;
+      const to = shelfId ? indexOf(itemId) : -1;
+      if (from >= 0 && to >= 0) {
+        for (const ranged of items.slice(Math.min(from, to), Math.max(from, to) + 1)) {
+          for (const book of 'books' in ranged ? ranged.books : [ranged]) {
+            selected.add(book.hash);
+          }
         }
-        setSelectedBooks([...next]);
+        setSelectedBooks([...selected]);
+        return;
+      }
+      if (shelfId) selectionAnchor.current = { shelfId, itemId };
+      if (group) {
+        const allSelected = group.books.every((book) => selected.has(book.hash));
+        for (const book of group.books) {
+          if (allSelected) selected.delete(book.hash);
+          else selected.add(book.hash);
+        }
+        setSelectedBooks([...selected]);
       } else toggleSelectedBook(id);
     },
     [toggleSelectedBook, setSelectedBooks],
@@ -930,6 +955,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
       }
     } else {
       selectAllAppliedRef.current = false;
+      selectionAnchor.current = null;
       setSelectedBooks([]);
       setShowSelectModeActions(false);
     }
@@ -946,6 +972,29 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   // OverlayScrollbars + Virtuoso integration: Virtuoso manages its own
   // scroller; OverlayScrollbars wraps it for overlay scrollbar rendering.
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
+  // Box selection in select mode (#6632) reads the books behind each shelf cell.
+  const cellBooks = useMemo(
+    () =>
+      new Map(
+        isSelectMode
+          ? sections.flatMap(({ definition, items }) =>
+              items.map(
+                (item) =>
+                  [
+                    bookshelfCellId(definition, item),
+                    ('books' in item ? item.books : [item]).map((book) => book.hash),
+                  ] as const,
+              ),
+            )
+          : [],
+      ),
+    [isSelectMode, sections],
+  );
+  const selectionBox = useBookshelfSelectionBox(
+    isSelectMode,
+    scroller,
+    (cellId) => cellBooks.get(cellId) ?? [],
+  );
   const [initialize, osInstance] = useOverlayScrollbars({
     defer: true,
     options: { scrollbars: { autoHide: 'scroll' } },
@@ -1398,7 +1447,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
         // purpose: OS decorates this subtree with its own DOM, and letting
         // React swap children inside it caused NotFoundError crashes on
         // WebKit when a search was cleared.
-        <div className='relative min-h-0 flex-1'>
+        <div className='relative min-h-0 flex-1' onPointerDown={selectionBox.onPointerDown}>
           <BookshelfDragDrop
             sections={sections}
             groupBy={globalGroupBy}
@@ -1425,6 +1474,15 @@ const Bookshelf: React.FC<BookshelfProps> = ({
               onScrollerRef={handleScrollerRef}
             />
           </BookshelfDragDrop>
+          {isSelectMode && (
+            <div
+              ref={selectionBox.boxRef}
+              hidden
+              aria-hidden='true'
+              data-testid='bookshelf-selection-box'
+              className='not-eink:bg-blue-500/15 eink:border-base-content pointer-events-none absolute z-10 rounded-sm border border-blue-500'
+            />
+          )}
         </div>
       )}
       {loading && (
