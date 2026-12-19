@@ -390,7 +390,17 @@ function OPDSBrowserContent() {
 
   const getAuthCacheScope = useCallback(() => {
     const u = usernameRef.current || '';
-    const tokenScope = signInRef.current.accessToken ? 'bearer' : '';
+    const tok = signInRef.current.accessToken;
+    let tokenScope = '';
+    if (tok) {
+      const seed = `${signInRef.current.url ?? ''}|${tok}`;
+      let h = 0x811c9dc5;
+      for (let i = 0; i < seed.length; i++) {
+        h ^= seed.charCodeAt(i);
+        h = Math.imul(h, 0x01000193);
+      }
+      tokenScope = `bearer:${(h >>> 0).toString(16)}`;
+    }
     const hdrKeys = Object.keys(customHeadersRef.current).sort().join(',');
     return `${u}:${tokenScope}:${hdrKeys}`;
   }, []);
@@ -648,6 +658,8 @@ function OPDSBrowserContent() {
       // feed on another origin) lasts for this visit.
       if (catalog?.accessToken) {
         signInRef.current = { url: catalog.url, accessToken: catalog.accessToken };
+      } else {
+        signInRef.current = { url: '' };
       }
       // An ad-hoc URL opened without a saved catalog accepts self-signed
       // certificates; a saved catalog's choice covers its own origin only.

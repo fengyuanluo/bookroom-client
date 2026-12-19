@@ -11,7 +11,7 @@
     "beforeBuildCommand": "pnpm build"
   },
   "app": {
-    "windows": {},
+    "windows": [],
     "security": {
       "capabilities": ["default", "desktop-capability", "mobile-capability", "ios-capability"],
       "csp": {
@@ -36,7 +36,7 @@
             "**/Readest/**/*",
             "/private/var/mobile/Containers/Data/Application/**/*"
           ],
-          "deny": {}
+          "deny": []
         }
       }
     }
@@ -52,7 +52,7 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "resources": {},
+    "resources": [],
     "windows": {
       "webviewInstallMode": {
         "type": "embedBootstrapper"

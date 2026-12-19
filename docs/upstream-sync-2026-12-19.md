@@ -5,7 +5,7 @@
 - **Batches**:
   - **PR1 (#21, merged `34969a58e`)**: 68 commits — Turso 0.8.4 stack, `tauri-plugin-turso` (`3c4be4fd9 -> 1b974a3af`), `localsend` upstream switch, 3 pnpm patches, low-conflict fixes/perf.
   - **PR2 (#23, merged `46289457c`)**: 131 commits — `packages/foliate-js` (`295045add -> bdfac862d`), reader/PDF/annotator/pacer/rsvp/txt (`TXT_CONVERTER_VERSION = 2`), Notebook OverType (`overtype@2.9.0`), TTS, Android (`com.bookroom.reader`), Windows tray (`BookRoom`), KOReader, 34 locales.
-  - **PR3 (this PR)**: 125 commits — high-overlap library/sync/storage/OPDS (`OPDSBrowser.tsx` remap + `FeedView` `selectionScope`), search DB (`SEARCH_INDEX_VERSION = 4`), Track A1–A4 covers/memoization, settings/stats/RTL, retained connectors (`BookOrbit`/`Grimmory`/`Hardcover`), `nix/package.nix` `pnpmDeps.hash` refresh.
+  - **PR3 (this PR)**: 125 upstream commits + 1 fork reconciliation fixup + 1 Nix hash & ledger commit (127 total PR commits) — high-overlap library/sync/storage/OPDS (`OPDSBrowser.tsx` remap + `FeedView` `selectionScope`), search DB (`SEARCH_INDEX_VERSION = 4`), Track A1–A4 covers/memoization, settings/stats/RTL, retained connectors (`BookOrbit`/`Grimmory`/`Hardcover`), `nix/package.nix` `pnpmDeps.hash` refresh.
   - **Skipped**: 91 commits (Readest Cloud AI/credits/relay, sync API throttling, gamepad, audiobookshelf/paired audiobooks, X-Ray overhaul, WordLens new packs, Dropbox/NeoDB/CrossPoint, redundant/incompatible PR #20 overlaps, superseded commits).
 - **Submodule pins**:
   - `packages/foliate-js`: `bdfac862d` (matches `readest/main`)
