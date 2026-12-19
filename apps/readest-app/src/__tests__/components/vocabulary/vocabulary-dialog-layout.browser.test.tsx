@@ -111,7 +111,7 @@ describe('vocabulary window layout', () => {
       return { book: lefts.slice(0, dot).map(side), date: lefts.slice(dot + 1).map(side) };
     };
 
-    fireEvent.click(screen.getByRole('button', { name: /^spice/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /^spice/ }));
     // The list's row and the sentence's source.
     expect(sourceLines()).toHaveLength(2);
     for (const line of sourceLines()) {

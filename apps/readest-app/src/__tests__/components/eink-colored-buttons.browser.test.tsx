@@ -31,7 +31,11 @@ vi.mock('next/navigation', () => ({
 vi.mock('next/image', () => ({ __esModule: true, default: () => null }));
 vi.mock('@/components/Dialog', () => ({ default: () => null }));
 vi.mock('@/components/Link', () => ({ default: () => null }));
-vi.mock('@/utils/version', () => ({ getAppVersion: () => '0.12.26' }));
+vi.mock('@/utils/version', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/utils/version')>()),
+  getAppVersion: () => '0.12.26',
+  getDefaultUpdateChannel: () => 'stable',
+}));
 vi.mock('@/helpers/updater', () => ({
   getAndroidPlatformKey: () => 'android-arm64',
   setLastShownReleaseNotesVersion: vi.fn(),
@@ -72,8 +76,8 @@ afterEach(() => {
 });
 
 const COLORS = ['secondary', 'accent', 'info', 'success', 'warning', 'error'];
-// daisyUI emits only the button colors the app uses; accent and info aren't.
-const USED_COLORS = ['secondary', 'success', 'warning', 'error'];
+// daisyUI emits only the button colors the app uses; accent, info, and success aren't.
+const USED_COLORS = ['secondary', 'warning', 'error'];
 const THEMES = ['default-light', 'default-dark'];
 
 const setMode = (theme: string, eink: boolean) => {

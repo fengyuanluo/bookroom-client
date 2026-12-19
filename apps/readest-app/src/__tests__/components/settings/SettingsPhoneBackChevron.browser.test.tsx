@@ -33,6 +33,9 @@ vi.mock('@/store/settingsStore', () => ({
 }));
 vi.mock('@tauri-apps/plugin-haptics', () => ({ impactFeedback: vi.fn() }));
 vi.mock('@/components/command-palette', () => ({ useCommandPalette: () => ({ open: vi.fn() }) }));
+vi.mock('@/components/command-palette/CommandPaletteProvider', () => ({
+  useCommandPalette: () => ({ open: vi.fn() }),
+}));
 vi.mock('@/components/Dropdown', () => ({ default: () => null }));
 vi.mock('@/components/settings/DialogMenu', () => ({ default: () => null }));
 vi.mock('@/components/settings/FontPanel', () => ({ default: () => <p>Font panel</p> }));

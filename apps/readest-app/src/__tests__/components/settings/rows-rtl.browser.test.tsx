@@ -76,7 +76,8 @@ describe.each([
   it('puts every Integrations row label next to its icon', async () => {
     await renderIn(dir, <IntegrationsPanel />);
     // One of each kind of row: sync provider, sub-page, switch.
-    for (const label of ['WebDAV', 'KOReader', 'Show on Discord']) {
+    // Readwise is always shown; KOReader is gated by NEXT_PUBLIC_ENABLE_UPSTREAM_THIRD_PARTY_LIBRARIES.
+    for (const label of ['WebDAV', 'Readwise', 'Show on Discord']) {
       expect(offset(label), label).toBeLessThan(1);
     }
   });

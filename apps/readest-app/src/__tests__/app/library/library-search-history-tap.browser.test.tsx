@@ -74,10 +74,22 @@ afterEach(() => {
 // fix in Chromium too, where the pressed button takes focus.
 describe('library search history presses', () => {
   it('applies a pressed history item', async () => {
+    let blursBeforeClick = -1;
+    const item = screen.getByRole('button', { name: 'Dune' });
+    item.addEventListener(
+      'click',
+      () => {
+        blursBeforeClick = blurs;
+      },
+      { capture: true },
+    );
     await page.getByRole('button', { name: 'Dune', exact: true }).click();
+    // The press itself must not blur the field before the click lands (#8494).
+    expect(blursBeforeClick).toBe(0);
     expect(apply).toHaveBeenCalledWith('Dune');
     expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('Dune');
-    expect(blurs).toBe(0);
+    // BookRoom intentionally blurs on mobile when applying a history item so results aren't covered by the soft keyboard.
+    expect(blurs).toBe(1);
   });
 
   it('removes a history item with its remove button', async () => {

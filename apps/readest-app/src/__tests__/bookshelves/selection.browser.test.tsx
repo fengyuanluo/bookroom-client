@@ -46,15 +46,21 @@ vi.mock('@/app/library/components/SelectModeActions', () => ({ default: () => nu
 vi.mock('@/app/library/components/BookshelfItem', () => ({
   default: ({
     item,
+    shelfId,
     toggleSelection,
   }: {
     item: Book | BooksGroup;
-    toggleSelection: (id: string, extend?: boolean) => void;
+    shelfId?: string;
+    toggleSelection: (id: string, group?: BooksGroup, extend?: boolean, shelfId?: string) => void;
   }) => (
     <div
       role='button'
       style={{ height: 100 }}
-      onClick={(event) => toggleSelection('hash' in item ? item.hash : item.id, event.shiftKey)}
+      onClick={(event) =>
+        'hash' in item
+          ? toggleSelection(item.hash, undefined, event.shiftKey, shelfId)
+          : toggleSelection(item.id, item, event.shiftKey, shelfId)
+      }
     >
       {'hash' in item ? item.title : item.name}
       {/* Like the list view's group scroll arrows, which keep pointer events to themselves. */}
