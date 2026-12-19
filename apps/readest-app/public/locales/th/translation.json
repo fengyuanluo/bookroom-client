@@ -2815,5 +2815,6 @@
   "Could not update the system tray settings": "ไม่สามารถอัปเดตการตั้งค่าถาดระบบ",
   "Show BookRoom": "แสดง BookRoom",
   "Quit BookRoom": "ออกจาก BookRoom",
-  "Could not load the system tray settings": "ไม่สามารถโหลดการตั้งค่าถาดระบบ"
+  "Could not load the system tray settings": "ไม่สามารถโหลดการตั้งค่าถาดระบบ",
+  "Separator": "เส้นคั่น"
 }

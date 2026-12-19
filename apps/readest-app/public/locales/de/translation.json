@@ -2893,5 +2893,6 @@
   "Could not update the system tray settings": "Infobereich-Einstellungen konnten nicht aktualisiert werden",
   "Show BookRoom": "BookRoom anzeigen",
   "Quit BookRoom": "BookRoom beenden",
-  "Could not load the system tray settings": "Infobereich-Einstellungen konnten nicht geladen werden"
+  "Could not load the system tray settings": "Infobereich-Einstellungen konnten nicht geladen werden",
+  "Separator": "Trennlinie"
 }

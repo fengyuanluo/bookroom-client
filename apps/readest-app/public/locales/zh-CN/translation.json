@@ -2859,5 +2859,6 @@
   "Could not update the system tray settings": "无法更新系统托盘设置",
   "Show BookRoom": "显示 BookRoom",
   "Quit BookRoom": "退出 BookRoom",
-  "Could not load the system tray settings": "无法加载系统托盘设置"
+  "Could not load the system tray settings": "无法加载系统托盘设置",
+  "Separator": "分隔线"
 }

@@ -2893,5 +2893,6 @@
   "Could not update the system tray settings": "به‌روزرسانی تنظیمات سینی سیستم ممکن نشد",
   "Show BookRoom": "نمایش BookRoom",
   "Quit BookRoom": "خروج از BookRoom",
-  "Could not load the system tray settings": "بارگیری تنظیمات سینی سیستم ممکن نشد"
+  "Could not load the system tray settings": "بارگیری تنظیمات سینی سیستم ممکن نشد",
+  "Separator": "جداکننده"
 }

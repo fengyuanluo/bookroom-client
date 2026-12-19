@@ -2893,5 +2893,6 @@
   "Could not update the system tray settings": "சிஸ்டம் ட்ரே அமைப்புகளைப் புதுப்பிக்க முடியவில்லை",
   "Show BookRoom": "BookRoom-ஐக் காட்டு",
   "Quit BookRoom": "BookRoom-இலிருந்து வெளியேறு",
-  "Could not load the system tray settings": "சிஸ்டம் ட்ரே அமைப்புகளை ஏற்ற முடியவில்லை"
+  "Could not load the system tray settings": "சிஸ்டம் ட்ரே அமைப்புகளை ஏற்ற முடியவில்லை",
+  "Separator": "பிரிப்பான்"
 }

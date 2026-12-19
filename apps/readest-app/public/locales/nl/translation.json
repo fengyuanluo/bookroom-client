@@ -2893,5 +2893,6 @@
   "Could not update the system tray settings": "Kan de instellingen voor het systeemvak niet bijwerken",
   "Show BookRoom": "BookRoom tonen",
   "Quit BookRoom": "BookRoom afsluiten",
-  "Could not load the system tray settings": "Kan de instellingen voor het systeemvak niet laden"
+  "Could not load the system tray settings": "Kan de instellingen voor het systeemvak niet laden",
+  "Separator": "Scheidingslijn"
 }

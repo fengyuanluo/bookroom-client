@@ -2893,5 +2893,6 @@
   "Could not update the system tray settings": "सिस्टम ट्रे सेटिंग्स अपडेट नहीं की जा सकीं",
   "Show BookRoom": "BookRoom दिखाएँ",
   "Quit BookRoom": "BookRoom बंद करें",
-  "Could not load the system tray settings": "सिस्टम ट्रे सेटिंग्स लोड नहीं की जा सकीं"
+  "Could not load the system tray settings": "सिस्टम ट्रे सेटिंग्स लोड नहीं की जा सकीं",
+  "Separator": "विभाजक"
 }

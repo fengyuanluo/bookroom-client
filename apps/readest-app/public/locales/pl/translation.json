@@ -3049,5 +3049,6 @@
   "Could not update the system tray settings": "Nie udało się zaktualizować ustawień zasobnika systemowego",
   "Show BookRoom": "Pokaż BookRoom",
   "Quit BookRoom": "Zakończ BookRoom",
-  "Could not load the system tray settings": "Nie udało się wczytać ustawień zasobnika systemowego"
+  "Could not load the system tray settings": "Nie udało się wczytać ustawień zasobnika systemowego",
+  "Separator": "Separator"
 }

@@ -2815,5 +2815,6 @@
   "Could not update the system tray settings": "無法更新系統匣設定",
   "Show BookRoom": "顯示 BookRoom",
   "Quit BookRoom": "結束 BookRoom",
-  "Could not load the system tray settings": "無法載入系統匣設定"
+  "Could not load the system tray settings": "無法載入系統匣設定",
+  "Separator": "分隔線"
 }

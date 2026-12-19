@@ -3049,5 +3049,6 @@
   "Could not update the system tray settings": "Не удалось обновить настройки системного трея",
   "Show BookRoom": "Показать BookRoom",
   "Quit BookRoom": "Выйти из BookRoom",
-  "Could not load the system tray settings": "Не удалось загрузить настройки системного трея"
+  "Could not load the system tray settings": "Не удалось загрузить настройки системного трея",
+  "Separator": "Разделитель"
 }

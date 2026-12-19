@@ -2893,5 +2893,6 @@
   "Could not update the system tray settings": "Δεν ήταν δυνατή η ενημέρωση των ρυθμίσεων της περιοχής ειδοποιήσεων",
   "Show BookRoom": "Εμφάνιση του BookRoom",
   "Quit BookRoom": "Έξοδος από το BookRoom",
-  "Could not load the system tray settings": "Δεν ήταν δυνατή η φόρτωση των ρυθμίσεων της περιοχής ειδοποιήσεων"
+  "Could not load the system tray settings": "Δεν ήταν δυνατή η φόρτωση των ρυθμίσεων της περιοχής ειδοποιήσεων",
+  "Separator": "Διαχωριστικό"
 }

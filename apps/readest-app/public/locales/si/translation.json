@@ -2893,5 +2893,6 @@
   "Could not update the system tray settings": "පද්ධති තැටි සැකසීම් යාවත්කාලීන කළ නොහැකි විය",
   "Show BookRoom": "BookRoom පෙන්වන්න",
   "Quit BookRoom": "BookRoom වෙතින් ඉවත් වන්න",
-  "Could not load the system tray settings": "පද්ධති තැටි සැකසීම් පූරණය කළ නොහැකි විය"
+  "Could not load the system tray settings": "පද්ධති තැටි සැකසීම් පූරණය කළ නොහැකි විය",
+  "Separator": "වෙන්කරණය"
 }

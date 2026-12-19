@@ -2893,5 +2893,6 @@
   "Could not update the system tray settings": "Det gick inte att uppdatera inställningarna för systemfältet",
   "Show BookRoom": "Visa BookRoom",
   "Quit BookRoom": "Avsluta BookRoom",
-  "Could not load the system tray settings": "Det gick inte att läsa in inställningarna för systemfältet"
+  "Could not load the system tray settings": "Det gick inte att läsa in inställningarna för systemfältet",
+  "Separator": "Avgränsare"
 }

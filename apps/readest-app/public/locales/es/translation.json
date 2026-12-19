@@ -2971,5 +2971,6 @@
   "Could not update the system tray settings": "No se pudo actualizar la configuración de la bandeja del sistema",
   "Show BookRoom": "Mostrar BookRoom",
   "Quit BookRoom": "Salir de BookRoom",
-  "Could not load the system tray settings": "No se pudo cargar la configuración de la bandeja del sistema"
+  "Could not load the system tray settings": "No se pudo cargar la configuración de la bandeja del sistema",
+  "Separator": "Separador"
 }

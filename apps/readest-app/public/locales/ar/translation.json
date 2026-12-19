@@ -3205,5 +3205,6 @@
   "Could not update the system tray settings": "تعذّر تحديث إعدادات علبة النظام",
   "Show BookRoom": "إظهار BookRoom",
   "Quit BookRoom": "إنهاء BookRoom",
-  "Could not load the system tray settings": "تعذّر تحميل إعدادات علبة النظام"
+  "Could not load the system tray settings": "تعذّر تحميل إعدادات علبة النظام",
+  "Separator": "فاصل"
 }

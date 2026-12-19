@@ -2815,5 +2815,6 @@
   "Could not update the system tray settings": "Tidak dapat memperbarui pengaturan baki sistem",
   "Show BookRoom": "Tampilkan BookRoom",
   "Quit BookRoom": "Keluar dari BookRoom",
-  "Could not load the system tray settings": "Tidak dapat memuat pengaturan baki sistem"
+  "Could not load the system tray settings": "Tidak dapat memuat pengaturan baki sistem",
+  "Separator": "Pemisah"
 }

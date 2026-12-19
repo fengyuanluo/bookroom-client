@@ -2815,5 +2815,6 @@
   "Could not update the system tray settings": "システムトレイの設定を更新できませんでした",
   "Show BookRoom": "BookRoom を表示",
   "Quit BookRoom": "BookRoom を終了",
-  "Could not load the system tray settings": "システムトレイの設定を読み込めませんでした"
+  "Could not load the system tray settings": "システムトレイの設定を読み込めませんでした",
+  "Separator": "区切り線"
 }

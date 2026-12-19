@@ -2893,5 +2893,6 @@
   "Could not update the system tray settings": "Tizim laganchasi sozlamalarini yangilab boʻlmadi",
   "Show BookRoom": "BookRoomni koʻrsatish",
   "Quit BookRoom": "BookRoomdan chiqish",
-  "Could not load the system tray settings": "Tizim laganchasi sozlamalarini yuklab boʻlmadi"
+  "Could not load the system tray settings": "Tizim laganchasi sozlamalarini yuklab boʻlmadi",
+  "Separator": "Ajratgich"
 }

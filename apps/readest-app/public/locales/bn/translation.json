@@ -2893,5 +2893,6 @@
   "Could not update the system tray settings": "সিস্টেম ট্রে সেটিংস আপডেট করা যায়নি",
   "Show BookRoom": "BookRoom দেখান",
   "Quit BookRoom": "BookRoom থেকে প্রস্থান করুন",
-  "Could not load the system tray settings": "সিস্টেম ট্রে সেটিংস লোড করা যায়নি"
+  "Could not load the system tray settings": "সিস্টেম ট্রে সেটিংস লোড করা যায়নি",
+  "Separator": "বিভাজক"
 }

@@ -2893,5 +2893,6 @@
   "Could not update the system tray settings": "Sistem tepsisi ayarları güncellenemedi",
   "Show BookRoom": "BookRoom'i göster",
   "Quit BookRoom": "BookRoom'ten çık",
-  "Could not load the system tray settings": "Sistem tepsisi ayarları yüklenemedi"
+  "Could not load the system tray settings": "Sistem tepsisi ayarları yüklenemedi",
+  "Separator": "Ayırıcı"
 }

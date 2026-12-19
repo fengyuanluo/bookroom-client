@@ -2893,5 +2893,6 @@
   "Could not update the system tray settings": "სისტემური უჯრის პარამეტრების განახლება ვერ მოხერხდა",
   "Show BookRoom": "BookRoom-ის ჩვენება",
   "Quit BookRoom": "BookRoom-იდან გასვლა",
-  "Could not load the system tray settings": "სისტემური უჯრის პარამეტრების ჩატვირთვა ვერ მოხერხდა"
+  "Could not load the system tray settings": "სისტემური უჯრის პარამეტრების ჩატვირთვა ვერ მოხერხდა",
+  "Separator": "გამყოფი"
 }
