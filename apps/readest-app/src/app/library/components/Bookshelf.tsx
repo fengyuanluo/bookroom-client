@@ -71,7 +71,7 @@ import {
 } from '@/services/bookshelves/ordering';
 import { presentBookshelf } from '@/services/bookshelves/presentation';
 import type { BookshelfDefinition } from '@/types/bookshelf';
-import { resolveBookshelfLayout } from '@/services/bookshelves/definitions';
+import { resolveBookshelfLayout, viewModeLayout } from '@/services/bookshelves/definitions';
 import BookshelfStream, { type ShelfSection } from './BookshelfStream';
 import { eventDispatcher } from '@/utils/event';
 import { getLocalBookFilename } from '@/utils/book';
@@ -398,7 +398,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
             ...defaultShelf,
             name: _('Search results'),
             sort: globalSort,
-            layout: viewMode === 'list' ? 'list' : 'grid',
+            layout: viewModeLayout(viewMode),
           },
           items: [...filteredBooks].sort(
             createBookSorter(
@@ -1217,6 +1217,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
           dragEnabled={!dragDisabled && shelf.sort.by === 'custom'}
           item={item}
           mode={mode}
+          masonry={shelf.layout === 'masonry'}
           coverFit={shelf.coverFit || 'crop'}
           skeuomorphicCovers={shelf.skeuomorphicCovers}
           showPageCount={shelf.showPageCount}
@@ -1276,7 +1277,9 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   const lastShelf = sections.at(-1)?.definition;
   const coverOnly = !!lastShelf?.coverOnly;
   const importTile =
-    !queryTerm && visibleBooks.length > 0 && lastShelf?.layout === 'grid' ? (
+    !queryTerm &&
+    visibleBooks.length > 0 &&
+    (lastShelf?.layout === 'grid' || lastShelf?.layout === 'masonry') ? (
       <div
         className='bookshelf-import-item mx-0 my-2 sm:mx-4 sm:my-4'
         style={
