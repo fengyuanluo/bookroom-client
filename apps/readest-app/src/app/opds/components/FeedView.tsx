@@ -21,6 +21,7 @@ import { IoAdd, IoChevronBack, IoChevronForward, IoFilter } from 'react-icons/io
 import { MdCheckCircle } from 'react-icons/md';
 import { PiSelectionAll } from 'react-icons/pi';
 import { useTranslation } from '@/hooks/useTranslation';
+import { getOPDSLocalizedText } from '@/services/opds/metadata';
 import {
   OPDSFeed,
   OPDSGenericLink,
@@ -101,7 +102,10 @@ function PublicationsGrid({
   const [virtuosoReady, setVirtuosoReady] = useState(false);
   const footerContext = useMemo<FeedFooterContext>(() => ({ footer }), [footer]);
   const entryKeys = useMemo(
-    () => publications.map((pub) => pub.metadata.id ?? pub.metadata.title ?? '').join('\n'),
+    () =>
+      publications
+        .map((pub) => pub.metadata.id ?? getOPDSLocalizedText(pub.metadata.title) ?? '')
+        .join('\n'),
     [publications],
   );
   const [restoreTop] = useState(() => {
@@ -185,7 +189,11 @@ const listEntryKey = (entry: ListEntry) => {
     case 'navigation':
       return `navigation:${entry.item.href}`;
     case 'publication':
-      return entry.publication.metadata.id ?? entry.publication.metadata.title ?? '';
+      return (
+        entry.publication.metadata.id ??
+        getOPDSLocalizedText(entry.publication.metadata.title) ??
+        ''
+      );
   }
 };
 
@@ -380,7 +388,7 @@ export function FeedView({
   const getPubKey = (pub: OPDSPublication) =>
     pub.metadata?.identifier ||
     getBatchDownloadLinks(pub)[0]?.href ||
-    `${pub.metadata?.title ?? ''}:${pub.links?.[0]?.href ?? ''}`;
+    `${getOPDSLocalizedText(pub.metadata?.title) ?? ''}:${pub.links?.[0]?.href ?? ''}`;
 
   const [selection, setSelection] = useState<{ scope: string; keys: Set<string> }>();
   const [showBatchFor, setShowBatchFor] = useState<string>();
