@@ -751,14 +751,33 @@ export async function* searchLibraryBooks(
         const acceptNode = makeAcceptNode(book);
         const tocProgress = await createTOCProgress(bookDoc);
         const totalSections = bookDoc.sections.length;
+        let stored: { sections: Set<number>; nodes: number } = {
+          sections: new Set(),
+          nodes: 0,
+        };
+        const storedSections = new Map<number, SearchIndexSection>();
         if (indexDb) {
           // The opened file's own size, which matches the text indexed even if
           // the file changed again after it was measured above.
-          await beginSearchIndex(indexDb, book.hash, file.size, totalSections, usedNavHash).catch(
-            () => {
-              indexDb = null;
-            },
-          );
+          stored = await beginSearchIndex(
+            indexDb,
+            book.hash,
+            file.size,
+            totalSections,
+            usedNavHash,
+          ).catch(() => {
+            indexDb = null;
+            return { sections: new Set<number>(), nodes: 0 };
+          });
+        }
+        if (indexDb && stored.sections.size) {
+          // Keep indexDb open on read failure so the caller still checkpoints
+          // and closes it; forgetting stored sections makes this run rebuild them.
+          const sections = await loadSearchIndexSections(indexDb, book.hash).catch(() => {
+            stored = { sections: new Set<number>(), nodes: 0 };
+            return [];
+          });
+          for (const section of sections) storedSections.set(section.idx, section);
         }
         let indexComplete = true;
         if (indexDb) {
@@ -771,9 +790,13 @@ export async function* searchLibraryBooks(
             return id == null ? undefined : idToIndex.get(String(id));
           };
           const nodes = buildSearchIndexNodes(doc.toc, resolveSection, totalSections);
-          await writeSearchIndexNodes(indexDb, book.hash, nodes).catch(() => {
-            indexComplete = false;
-          });
+          // Kept nodes come from the same TOC; fewer means the interrupted
+          // build stopped while writing them.
+          if (stored.nodes !== nodes.length) {
+            await writeSearchIndexNodes(indexDb, book.hash, nodes).catch(() => {
+              indexComplete = false;
+            });
+          }
         }
 
         const pendingSections: SearchIndexSection[] = [];
@@ -788,7 +811,13 @@ export async function* searchLibraryBooks(
         try {
           for (const [sectionIndex, section] of bookDoc.sections.entries()) {
             if (signal?.aborted) return;
-            if (typeof section.createDocument === 'function') {
+            let entry: { text: string; label: string; locale: string } | undefined;
+            const storedSection = stored.sections.has(sectionIndex)
+              ? storedSections.get(sectionIndex)
+              : undefined;
+            if (storedSection) {
+              entry = { ...storedSection, locale };
+            } else if (typeof section.createDocument === 'function') {
               const doc = await section.createDocument();
               if (signal?.aborted) return;
               if (doc) {
@@ -797,44 +826,48 @@ export async function* searchLibraryBooks(
                   doc,
                   acceptNode,
                 );
-                const sectionLocale = doc.body?.lang || doc.documentElement?.lang || locale;
-                const label = tocProgress?.getProgress(sectionIndex, null)?.label ?? '';
+                entry = {
+                  text: prepared.text,
+                  label: tocProgress?.getProgress(sectionIndex, null)?.label ?? '',
+                  locale: doc.body?.lang || doc.documentElement?.lang || locale,
+                };
                 if (indexDb) {
-                  pendingSections.push({ idx: sectionIndex, label, text: prepared.text });
+                  pendingSections.push({
+                    idx: sectionIndex,
+                    label: entry.label,
+                    text: entry.text,
+                  });
                   if (pendingSections.length >= INDEX_FLUSH_BATCH_SIZE) {
                     await flushPendingSections();
                   }
                 }
-                const remaining = maxResultsPerBook - bookMatches;
-                if (options.sectionIndex != null && options.sectionIndex !== sectionIndex) {
-                  // Scoped search: this section is only extracted for the index.
-                } else if (remaining <= 0) {
-                  bookTruncated = true;
-                } else {
-                  const outcome = await matchSectionText(
+              }
+            }
+            if (entry) {
+              const remaining = maxResultsPerBook - bookMatches;
+              if (options.sectionIndex != null && options.sectionIndex !== sectionIndex) {
+                // Scoped search: this section is only extracted for the index.
+              } else if (remaining <= 0) {
+                bookTruncated = true;
+              } else {
+                const outcome = await matchSectionText(
+                  book,
+                  sectionIndex,
+                  entry.text,
+                  entry.locale,
+                  remaining,
+                );
+                if (signal?.aborted) return;
+                if (outcome.truncated) bookTruncated = true;
+                if (outcome.matches.length) {
+                  const subitems = toSubitems(config.mode, sectionIndex, entry.text, outcome.matches);
+                  bookMatches += subitems.length;
+                  totalMatches += subitems.length;
+                  yield {
+                    type: 'result',
                     book,
-                    sectionIndex,
-                    prepared.text,
-                    sectionLocale,
-                    remaining,
-                  );
-                  if (signal?.aborted) return;
-                  if (outcome.truncated) bookTruncated = true;
-                  if (outcome.matches.length) {
-                    const subitems = toSubitems(
-                      config.mode,
-                      sectionIndex,
-                      prepared.text,
-                      outcome.matches,
-                    );
-                    bookMatches += subitems.length;
-                    totalMatches += subitems.length;
-                    yield {
-                      type: 'result',
-                      book,
-                      result: { index: sectionIndex, label, subitems },
-                    };
-                  }
+                    result: { index: sectionIndex, label: entry.label, subitems },
+                  };
                 }
               }
             }

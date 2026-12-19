@@ -13,7 +13,7 @@ import { foldValue } from '@/utils/containsSearch';
  * layout changes so stale entries rebuild on the next search.
  */
 export const LIBRARY_SEARCH_DB_PATH = 'library_search.db';
-export const SEARCH_INDEX_VERSION = 3;
+export const SEARCH_INDEX_VERSION = 4;
 
 export const BLOOM_CHUNK_CHARS = 2048;
 export const BLOOM_BYTES_PER_CHUNK = 512;
@@ -24,8 +24,11 @@ export const BLOOM_HASH_COUNT = 3;
 // occurrence under any stricter search config folds into an occurrence in
 // this form, so Bloom + LIKE over the folded needle is a superset prefilter
 // for contains/whole-words. The production matcher on original text remains
-// the final arbiter of matches and offsets.
+// the final arbiter of matches and offsets. Turkish and Azerbaijani lowercase
+// I to ı, which the default locale leaves apart from i, so ı folds to i too
+// (#8393).
 const FOLD_OPTIONS = { matchCase: false, matchDiacritics: false };
+const foldForPrefilter = (value: string) => foldValue(value, FOLD_OPTIONS).replace(/ı/g, 'i');
 
 type IndexAppService = Pick<AppService, 'openDatabase'>;
 
@@ -280,15 +283,43 @@ export const deleteSearchIndexBook = async (
   );
 };
 
+export interface StoredSearchIndex {
+  sections: Set<number>;
+  nodes: number;
+}
+
+// Returns what an earlier build of the same book file, version and TOC stored
+// before it was interrupted (#8114): the build only needs the rest. Anything
+// else starts over.
 export const beginSearchIndex = async (
   db: DatabaseService,
   bookHash: string,
   fileSize: number,
   totalSections: number,
   navHash: string,
-): Promise<void> => {
-  await runSerializedDbWrite(db, () =>
-    runInTransaction(db, async () => {
+): Promise<StoredSearchIndex> => {
+  return runSerializedDbWrite(db, async () => {
+    const meta = await readSearchIndexMeta(db, bookHash);
+    if (
+      meta?.version === SEARCH_INDEX_VERSION &&
+      meta.fileSize === fileSize &&
+      meta.totalSections === totalSections &&
+      meta.navHash === navHash
+    ) {
+      const rows = await db.select<{ idx: number }>(
+        'SELECT idx FROM search_sections WHERE book_hash = ?',
+        [bookHash],
+      );
+      const [nodes] = await db.select<{ count: number }>(
+        'SELECT COUNT(*) AS count FROM search_nodes WHERE book_hash = ?',
+        [bookHash],
+      );
+      return {
+        sections: new Set(rows.map(({ idx }) => idx)),
+        nodes: Number(nodes?.count ?? 0),
+      };
+    }
+    await runInTransaction(db, async () => {
       await db.execute('DELETE FROM search_sections WHERE book_hash = ?', [bookHash]);
       await db.execute('DELETE FROM search_nodes WHERE book_hash = ?', [bookHash]);
       await db.execute('DELETE FROM search_meta WHERE book_hash = ?', [bookHash]);
@@ -296,8 +327,9 @@ export const beginSearchIndex = async (
         'INSERT INTO search_meta (book_hash, updated_at, version, total_sections, complete, nav_hash) VALUES (?, ?, ?, ?, 0, ?)',
         [bookHash, fileSize, SEARCH_INDEX_VERSION, totalSections, navHash],
       );
-    }),
-  );
+    });
+    return { sections: new Set(), nodes: 0 };
+  });
 };
 
 export const writeSearchIndexSectionsBatch = async (
@@ -307,7 +339,7 @@ export const writeSearchIndexSectionsBatch = async (
 ): Promise<void> => {
   if (sections.length === 0) return;
   const prepared = sections.map((section) => {
-    const folded = foldValue(section.text, FOLD_OPTIONS);
+    const folded = foldForPrefilter(section.text);
     const bloom = buildSectionNgramBloom(folded);
     return {
       idx: section.idx,
@@ -498,7 +530,7 @@ export const loadSearchIndexCandidates = async (
   bookHash: string,
   query: string,
 ): Promise<SearchIndexSection[]> => {
-  const folded = foldValue(query, FOLD_OPTIONS);
+  const folded = foldForPrefilter(query);
   if (!folded) return loadSearchIndexSections(db, bookHash);
   const likePattern = `%${escapeLike(folded)}%`;
 
