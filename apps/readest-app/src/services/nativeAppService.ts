@@ -62,7 +62,9 @@ import { useLibraryStore } from '@/store/libraryStore';
 import { BaseAppService } from './appService';
 import {
   buildCoverThumbnailRequests,
+  COVER_THUMBNAIL_CACHE_DIR,
   COVER_THUMBNAIL_READY_EVENT,
+  getCoverThumbnailFilename,
   type CoverThumbnailRequest,
   type CoverThumbnailReadyPayload,
 } from './coverThumbnailService';
@@ -653,6 +655,7 @@ export class NativeAppService extends BaseAppService {
   private execDir?: string = undefined;
   private customRootDir?: string = undefined;
   private coverThumbnailListenerReady?: Promise<void>;
+  private coverThumbnailDir?: string;
   private pendingCoverThumbnailRequests = new Map<string, CoverThumbnailRequest>();
   private coverThumbnailFlushScheduled = false;
 
@@ -792,6 +795,22 @@ export class NativeAppService extends BaseAppService {
     });
   }
 
+  override async loadLibraryBooks(): Promise<Book[]> {
+    const [books, cacheDir] = await Promise.all([
+      super.loadLibraryBooks(),
+      this.fs.getPrefix('Cache'),
+    ]);
+    this.coverThumbnailDir = `${cacheDir}/${COVER_THUMBNAIL_CACHE_DIR}`;
+    return books;
+  }
+
+  // Where the worker writes this cover's thumbnail. Covers try it first, so a
+  // thumbnail from an earlier session shows from the first render without
+  // listing the cache (#8223); a missing one fails to load and is requested.
+  override getCoverThumbnailUrl(book: Book): string | null {
+    if (!this.coverThumbnailDir || !book.coverImageUrl) return null;
+    return convertFileSrc(`${this.coverThumbnailDir}/${getCoverThumbnailFilename(book)}`);
+  }
   private async submitCoverThumbnailRequests(covers: CoverThumbnailRequest[]) {
     if (covers.length === 0) return;
 

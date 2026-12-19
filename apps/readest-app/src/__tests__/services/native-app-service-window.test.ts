@@ -217,6 +217,23 @@ describe('NativeAppService cover optimization', () => {
     }
   }, 15_000);
 
+  test("names each cover's cached thumbnail without listing the cache (#8223)", async () => {
+    const hash = '0123456789abcdef0123456789abcdef';
+    const thumbnailDir = '/tmp/app-cache/cover-thumbnails/v1';
+    invokeMock.mockClear();
+    const service = await loadServiceWithOS('windows');
+    service.localBooksDir = '/tmp/books';
+
+    const [book] = await service.loadLibraryBooks();
+
+    expect(service.getCoverThumbnailUrl(book!)).toBe(`asset://${thumbnailDir}/${hash}-legacy.jpg`);
+    expect(service.getCoverThumbnailUrl({ ...book!, coverHash: 'b'.repeat(32) })).toBe(
+      `asset://${thumbnailDir}/${hash}-${'b'.repeat(32)}.jpg`,
+    );
+    expect(service.getCoverThumbnailUrl({ ...book!, coverImageUrl: null })).toBeNull();
+    // Startup cost doesn't grow with the library: nothing lists the cache.
+    expect(invokeMock).not.toHaveBeenCalledWith('read_dir', expect.anything());
+  });
   test('microbatches distinct covers and retries after an interrupted IPC submission', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     invokeMock.mockClear();

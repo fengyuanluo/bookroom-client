@@ -51,8 +51,13 @@ const BookCover: React.FC<BookCoverProps> = memo<BookCoverProps>(
     const [imageError, setImageError] = useState(false);
     const [failedThumbnailUrl, setFailedThumbnailUrl] = useState<string | null>(null);
     const thumbnail = useLibraryStore((state) => state.coverThumbnails.get(book.hash));
-    const matchingThumbnail =
+    // Reported by the worker this session.
+    const reportedThumbnail =
       thumbnail?.coverHash === (book.coverHash ?? null) ? thumbnail.url : null;
+    // Otherwise the file an earlier session cached for this cover: tried first,
+    // and requested from the worker if it fails to load.
+    const matchingThumbnail =
+      reportedThumbnail ?? getInitializedAppService()?.getCoverThumbnailUrl(book) ?? null;
     const usableThumbnail = matchingThumbnail === failedThumbnailUrl ? null : matchingThumbnail;
     const metadataCoverImageUrl = book.metadata?.coverImageUrl || null;
     const shelfHideCovers = useContext(HideBookCoversContext);
@@ -126,7 +131,7 @@ const BookCover: React.FC<BookCoverProps> = memo<BookCoverProps>(
     };
 
     const handleImageError = () => {
-      if (usableThumbnail && book.coverImageUrl) {
+      if (!metadataCoverImageUrl && usableThumbnail && book.coverImageUrl) {
         setFailedThumbnailUrl(usableThumbnail);
         setImageLoaded(false);
         setImageError(false);
@@ -147,9 +152,10 @@ const BookCover: React.FC<BookCoverProps> = memo<BookCoverProps>(
       setImageError(false);
     }
 
+    // A thumbnail reported after a failed load may sit at the same path, now written.
     useEffect(() => {
       setFailedThumbnailUrl(null);
-    }, [book.hash, book.coverHash]);
+    }, [book.hash, book.coverHash, reportedThumbnail]);
 
     useEffect(() => {
       const element = coverRef.current;
@@ -159,7 +165,7 @@ const BookCover: React.FC<BookCoverProps> = memo<BookCoverProps>(
         hideCovers ||
         !book.coverImageUrl ||
         metadataCoverImageUrl ||
-        matchingThumbnail ||
+        usableThumbnail ||
         !appService?.supportsCoverThumbnailOptimization
       ) {
         return;
@@ -172,7 +178,7 @@ const BookCover: React.FC<BookCoverProps> = memo<BookCoverProps>(
       book.coverHash,
       book.coverImageUrl,
       book.deletedAt,
-      matchingThumbnail,
+      usableThumbnail,
       metadataCoverImageUrl,
       hideCovers,
     ]);
