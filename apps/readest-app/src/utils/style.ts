@@ -1606,7 +1606,10 @@ export const wrapImportantColors = (css: string) =>
       : block.replace(
           /(^|[\s;])color\s*:\s*([^;!]+?)\s*!\s*important/gi,
           (decl: string, before: string, value: string) =>
-            KEPT_COLOR.test(value) || !CSS.supports('color', value)
+            KEPT_COLOR.test(value) ||
+            typeof CSS === 'undefined' ||
+            typeof CSS.supports !== 'function' ||
+            !CSS.supports('color', value)
               ? decl
               : `${before}color: var(--override-text-color, ${value}) !important`,
         ),
