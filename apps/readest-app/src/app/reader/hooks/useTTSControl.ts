@@ -81,6 +81,7 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
   const getProgress = useReaderStore((s) => s.getProgress);
   const getViewSettings = useReaderStore((s) => s.getViewSettings);
   const setViewSettings = useReaderStore((s) => s.setViewSettings);
+  const setTTSLocation = useReaderStore((s) => s.setTTSLocation);
   const setTTSEnabled = useReaderStore((s) => s.setTTSEnabled);
   const { getMergedRules } = useProofreadStore();
 
@@ -518,8 +519,7 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
       // session's saved location — only a committed seek (which fires a
       // non-preview mark) does that.
       if (!preview) {
-        viewSettings.ttsLocation = cfi;
-        setViewSettings(bookKey, viewSettings);
+        setTTSLocation(bookKey, cfi);
         if (isTypingNote()) return;
       }
 
@@ -718,10 +718,7 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
       ttsController.getCurrentPlaybackCfi() ??
       ttsController.getCurrentHighlightCfi() ??
       ttsLocation;
-    if (highlightCfi !== ttsLocation) {
-      viewSettings.ttsLocation = highlightCfi;
-      setViewSettings(bookKey, viewSettings);
-    }
+    if (highlightCfi !== ttsLocation) setTTSLocation(bookKey, highlightCfi);
     // ...and a sentence that straddles a page break keeps its start cfi on the
     // page behind once the view follows the voice, so a recording — which has no
     // word cfi to fall back on — needs the layout asked directly.
