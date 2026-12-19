@@ -110,7 +110,7 @@ export function PublicationView({
       .map((a) =>
         typeof a === 'string'
           ? { name: a, href: undefined as string | undefined }
-          : { name: a?.name, href: getOPDSNavLink(a?.links) },
+          : { name: getOPDSLocalizedText(a?.name), href: getOPDSNavLink(a?.links) },
       )
       .filter((a): a is { name: string; href: string | undefined } => Boolean(a.name))
       .map((a) => ({ ...a, name: formatContributorName(a.name) }));
@@ -514,10 +514,10 @@ export function PublicationView({
                       ? publication.metadata.publisher
                       : Array.isArray(publication.metadata.publisher)
                         ? publication.metadata.publisher
-                            .map((p) => (typeof p === 'string' ? p : p.name))
+                            .map((p) => (typeof p === 'string' ? p : getOPDSLocalizedText(p.name)))
                             .filter(Boolean)
                             .join(', ')
-                        : publication.metadata.publisher.name}
+                        : getOPDSLocalizedText(publication.metadata.publisher.name)}
                   </td>
                 </tr>
               )}
@@ -556,7 +556,9 @@ export function PublicationView({
             <div className='flex flex-wrap gap-2'>
               {publication.metadata.subject.map((subject, index: number) => {
                 const tag =
-                  typeof subject === 'string' ? subject : subject.name || subject.code || _('Tag');
+                  typeof subject === 'string'
+                    ? subject
+                    : getOPDSLocalizedText(subject.name) || subject.code || _('Tag');
                 const href =
                   typeof subject === 'string' ? undefined : getOPDSNavLink(subject.links);
                 const badgeClass = 'badge badge-outline max-w-full gap-1';
