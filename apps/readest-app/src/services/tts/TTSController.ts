@@ -2022,7 +2022,7 @@ export class TTSController extends EventTarget {
         // mark), or else at the next sentence's boundary.
         let sentenceMark: string | undefined;
         let sentenceRange: Range | undefined;
-        let stepAfter: { range?: Range; advance: boolean } | null = null;
+        let stepAfter: { range?: Range; advance: boolean; endedPaused?: boolean } | null = null;
         let preloadedNext = false;
         const preloadNext = () => {
           if (preloadedNext || oneTime || signal.aborted) return;
@@ -2043,7 +2043,9 @@ export class TTSController extends EventTarget {
             return;
           }
           lastCode = code;
-          if (oneTime || this.state !== 'playing') continue;
+          // A system voice plays out a sentence paused near its end.
+          const endedPaused = code === 'end' && (this.state as TTSState) === 'paused';
+          if (oneTime || (this.state !== 'playing' && !endedPaused)) continue;
           // Once this paragraph is audible: stepping through the next ones is
           // synchronous DOM work that would otherwise sit in the pause before it.
           clearTimeout(preloadTimer);
@@ -2051,7 +2053,7 @@ export class TTSController extends EventTarget {
           if (code === 'end') {
             const range = this.#getTts()?.getLastRange();
             if (this.#stopsAfter(range)) {
-              stepAfter = { range, advance: true };
+              stepAfter = { range, advance: true, endedPaused };
               break;
             }
           } else if (code === 'boundary' && mark !== sentenceMark) {
@@ -2064,10 +2066,13 @@ export class TTSController extends EventTarget {
           }
         }
 
+        // The next utterance after one that ended while paused waits for Play.
+        if (lastCode === 'end' && !oneTime && !(await this.#waitForPlayback(signal))) return;
         if (stepAfter) {
           this.#consecutiveSpeakErrors = 0;
           resolve();
-          await this.#afterSentence(stepAfter.range, stepAfter.advance, signal);
+          const { range, advance, endedPaused } = stepAfter;
+          await this.#afterSentence(range, advance, signal, endedPaused);
         } else if (lastCode === 'end' && this.state === 'playing' && !oneTime) {
           this.#consecutiveSpeakErrors = 0;
           resolve();
@@ -2148,9 +2153,15 @@ export class TTSController extends EventTarget {
   // What follows a sentence once a step mode is on: back to A after B,
   // otherwise the next sentence, parked on in sentence-by-sentence mode.
   // `advance` is false when the cursor is already on the next sentence (a mode
-  // switched on mid-paragraph is caught at that sentence's boundary).
-  async #afterSentence(range: Range | undefined, advance: boolean, signal: AbortSignal) {
-    const pause = this.pauseAfterSentence;
+  // switched on mid-paragraph is caught at that sentence's boundary). A sentence
+  // that ended while paused has had its pause.
+  async #afterSentence(
+    range: Range | undefined,
+    advance: boolean,
+    signal: AbortSignal,
+    endedPaused = false,
+  ) {
+    const pause = this.pauseAfterSentence && !endedPaused;
     if (pause) {
       await this.stop();
       this.state = 'forward-paused';
