@@ -2972,5 +2972,7 @@
   "Show BookRoom": "Afișează BookRoom",
   "Quit BookRoom": "Ieși din BookRoom",
   "Could not load the system tray settings": "Setările zonei de notificare nu au putut fi încărcate",
-  "Separator": "Separator"
+  "Separator": "Separator",
+  "Failed to refresh cover": "Nu s-a reîmprospătat coperta",
+  "Refresh Cover": "Actualizează coperta"
 }

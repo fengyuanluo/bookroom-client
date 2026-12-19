@@ -2860,5 +2860,7 @@
   "Show BookRoom": "显示 BookRoom",
   "Quit BookRoom": "退出 BookRoom",
   "Could not load the system tray settings": "无法加载系统托盘设置",
-  "Separator": "分隔线"
+  "Separator": "分隔线",
+  "Failed to refresh cover": "刷新封面失败",
+  "Refresh Cover": "刷新封面"
 }

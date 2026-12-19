@@ -3206,5 +3206,7 @@
   "Show BookRoom": "إظهار BookRoom",
   "Quit BookRoom": "إنهاء BookRoom",
   "Could not load the system tray settings": "تعذّر تحميل إعدادات علبة النظام",
-  "Separator": "فاصل"
+  "Separator": "فاصل",
+  "Failed to refresh cover": "فشل تحديث الغلاف",
+  "Refresh Cover": "تحديث الغلاف"
 }

@@ -3050,5 +3050,7 @@
   "Show BookRoom": "Pokaż BookRoom",
   "Quit BookRoom": "Zakończ BookRoom",
   "Could not load the system tray settings": "Nie udało się wczytać ustawień zasobnika systemowego",
-  "Separator": "Separator"
+  "Separator": "Separator",
+  "Failed to refresh cover": "Nie udało się odświeżyć okładki",
+  "Refresh Cover": "Odśwież okładkę"
 }

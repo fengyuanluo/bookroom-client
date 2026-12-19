@@ -2972,5 +2972,7 @@
   "Show BookRoom": "Mostrar BookRoom",
   "Quit BookRoom": "Sair do BookRoom",
   "Could not load the system tray settings": "Não foi possível carregar as configurações da bandeja do sistema",
-  "Separator": "Separador"
+  "Separator": "Separador",
+  "Failed to refresh cover": "Falha ao atualizar a capa",
+  "Refresh Cover": "Atualizar capa"
 }

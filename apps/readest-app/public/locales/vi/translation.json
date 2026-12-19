@@ -2816,5 +2816,7 @@
   "Show BookRoom": "Hiện BookRoom",
   "Quit BookRoom": "Thoát BookRoom",
   "Could not load the system tray settings": "Không thể tải cài đặt khay hệ thống",
-  "Separator": "Dấu phân cách"
+  "Separator": "Dấu phân cách",
+  "Failed to refresh cover": "Không thể làm mới ảnh bìa",
+  "Refresh Cover": "Làm mới ảnh bìa"
 }

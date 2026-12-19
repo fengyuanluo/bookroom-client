@@ -2816,5 +2816,7 @@
   "Show BookRoom": "แสดง BookRoom",
   "Quit BookRoom": "ออกจาก BookRoom",
   "Could not load the system tray settings": "ไม่สามารถโหลดการตั้งค่าถาดระบบ",
-  "Separator": "เส้นคั่น"
+  "Separator": "เส้นคั่น",
+  "Failed to refresh cover": "รีเฟรชปกล้มเหลว",
+  "Refresh Cover": "รีเฟรชปก"
 }

@@ -2894,5 +2894,7 @@
   "Show BookRoom": "BookRoom দেখান",
   "Quit BookRoom": "BookRoom থেকে প্রস্থান করুন",
   "Could not load the system tray settings": "সিস্টেম ট্রে সেটিংস লোড করা যায়নি",
-  "Separator": "বিভাজক"
+  "Separator": "বিভাজক",
+  "Failed to refresh cover": "মলাট রিফ্রেশ ব্যর্থ",
+  "Refresh Cover": "মলাট রিফ্রেশ"
 }

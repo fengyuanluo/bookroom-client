@@ -2894,5 +2894,7 @@
   "Show BookRoom": "BookRoom megjelenítése",
   "Quit BookRoom": "Kilépés a BookRoomből",
   "Could not load the system tray settings": "Nem sikerült betölteni az értesítési terület beállításait",
-  "Separator": "Elválasztó"
+  "Separator": "Elválasztó",
+  "Failed to refresh cover": "A borító frissítése nem sikerült",
+  "Refresh Cover": "Borító frissítése"
 }

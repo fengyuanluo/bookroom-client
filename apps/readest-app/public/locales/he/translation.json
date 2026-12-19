@@ -2972,5 +2972,7 @@
   "Show BookRoom": "הצגת BookRoom",
   "Quit BookRoom": "יציאה מ-BookRoom",
   "Could not load the system tray settings": "לא ניתן לטעון את הגדרות מגש המערכת",
-  "Separator": "מפריד"
+  "Separator": "מפריד",
+  "Failed to refresh cover": "רענון הכריכה נכשל",
+  "Refresh Cover": "רענון כריכה"
 }

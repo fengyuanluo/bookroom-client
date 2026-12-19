@@ -2894,5 +2894,7 @@
   "Show BookRoom": "BookRoomni koʻrsatish",
   "Quit BookRoom": "BookRoomdan chiqish",
   "Could not load the system tray settings": "Tizim laganchasi sozlamalarini yuklab boʻlmadi",
-  "Separator": "Ajratgich"
+  "Separator": "Ajratgich",
+  "Failed to refresh cover": "Muqovani yangilab boʻlmadi",
+  "Refresh Cover": "Muqovani yangilash"
 }

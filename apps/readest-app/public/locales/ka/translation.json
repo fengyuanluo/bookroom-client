@@ -2894,5 +2894,7 @@
   "Show BookRoom": "BookRoom-ის ჩვენება",
   "Quit BookRoom": "BookRoom-იდან გასვლა",
   "Could not load the system tray settings": "სისტემური უჯრის პარამეტრების ჩატვირთვა ვერ მოხერხდა",
-  "Separator": "გამყოფი"
+  "Separator": "გამყოფი",
+  "Failed to refresh cover": "ყდის განახლება ვერ მოხერხდა",
+  "Refresh Cover": "ყდის განახლება"
 }

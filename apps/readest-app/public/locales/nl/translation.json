@@ -2894,5 +2894,7 @@
   "Show BookRoom": "BookRoom tonen",
   "Quit BookRoom": "BookRoom afsluiten",
   "Could not load the system tray settings": "Kan de instellingen voor het systeemvak niet laden",
-  "Separator": "Scheidingslijn"
+  "Separator": "Scheidingslijn",
+  "Failed to refresh cover": "Omslag vernieuwen mislukt",
+  "Refresh Cover": "Omslag vernieuwen"
 }

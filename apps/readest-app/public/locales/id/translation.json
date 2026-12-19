@@ -2816,5 +2816,7 @@
   "Show BookRoom": "Tampilkan BookRoom",
   "Quit BookRoom": "Keluar dari BookRoom",
   "Could not load the system tray settings": "Tidak dapat memuat pengaturan baki sistem",
-  "Separator": "Pemisah"
+  "Separator": "Pemisah",
+  "Failed to refresh cover": "Gagal memperbarui sampul",
+  "Refresh Cover": "Perbarui Sampul"
 }

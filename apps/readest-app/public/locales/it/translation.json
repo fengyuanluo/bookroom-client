@@ -2972,5 +2972,7 @@
   "Show BookRoom": "Mostra BookRoom",
   "Quit BookRoom": "Esci da BookRoom",
   "Could not load the system tray settings": "Impossibile caricare le impostazioni dell'area di notifica",
-  "Separator": "Separatore"
+  "Separator": "Separatore",
+  "Failed to refresh cover": "Aggiornamento copertina fallito",
+  "Refresh Cover": "Aggiorna copertina"
 }

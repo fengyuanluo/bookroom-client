@@ -2894,5 +2894,7 @@
   "Show BookRoom": "BookRoom anzeigen",
   "Quit BookRoom": "BookRoom beenden",
   "Could not load the system tray settings": "Infobereich-Einstellungen konnten nicht geladen werden",
-  "Separator": "Trennlinie"
+  "Separator": "Trennlinie",
+  "Failed to refresh cover": "Cover-Aktualisierung fehlgeschlagen",
+  "Refresh Cover": "Cover aktualisieren"
 }

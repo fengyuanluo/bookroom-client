@@ -2894,5 +2894,7 @@
   "Show BookRoom": "Εμφάνιση του BookRoom",
   "Quit BookRoom": "Έξοδος από το BookRoom",
   "Could not load the system tray settings": "Δεν ήταν δυνατή η φόρτωση των ρυθμίσεων της περιοχής ειδοποιήσεων",
-  "Separator": "Διαχωριστικό"
+  "Separator": "Διαχωριστικό",
+  "Failed to refresh cover": "Αποτυχία ανανέωσης εξωφύλλου",
+  "Refresh Cover": "Ανανέωση εξωφύλλου"
 }

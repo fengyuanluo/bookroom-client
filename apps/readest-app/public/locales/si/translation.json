@@ -2894,5 +2894,7 @@
   "Show BookRoom": "BookRoom පෙන්වන්න",
   "Quit BookRoom": "BookRoom වෙතින් ඉවත් වන්න",
   "Could not load the system tray settings": "පද්ධති තැටි සැකසීම් පූරණය කළ නොහැකි විය",
-  "Separator": "වෙන්කරණය"
+  "Separator": "වෙන්කරණය",
+  "Failed to refresh cover": "ආවරණය යාවත්කාලීන කිරීම අසාර්ථකයි",
+  "Refresh Cover": "ආවරණය යාවත්කාලීන කරන්න"
 }

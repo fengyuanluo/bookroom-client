@@ -2894,5 +2894,7 @@
   "Show BookRoom": "BookRoom'i göster",
   "Quit BookRoom": "BookRoom'ten çık",
   "Could not load the system tray settings": "Sistem tepsisi ayarları yüklenemedi",
-  "Separator": "Ayırıcı"
+  "Separator": "Ayırıcı",
+  "Failed to refresh cover": "Kapak yenileme başarısız",
+  "Refresh Cover": "Kapağı Yenile"
 }

@@ -3050,5 +3050,7 @@
   "Show BookRoom": "Показати BookRoom",
   "Quit BookRoom": "Вийти з BookRoom",
   "Could not load the system tray settings": "Не вдалося завантажити налаштування системного трею",
-  "Separator": "Роздільник"
+  "Separator": "Роздільник",
+  "Failed to refresh cover": "Не вдалося оновити обкладинку",
+  "Refresh Cover": "Оновити обкладинку"
 }

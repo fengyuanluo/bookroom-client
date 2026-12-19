@@ -2894,5 +2894,7 @@
   "Show BookRoom": "Visa BookRoom",
   "Quit BookRoom": "Avsluta BookRoom",
   "Could not load the system tray settings": "Det gick inte att läsa in inställningarna för systemfältet",
-  "Separator": "Avgränsare"
+  "Separator": "Avgränsare",
+  "Failed to refresh cover": "Kunde inte uppdatera omslaget",
+  "Refresh Cover": "Uppdatera omslag"
 }

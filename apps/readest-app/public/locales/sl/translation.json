@@ -3050,5 +3050,7 @@
   "Show BookRoom": "Pokaži BookRoom",
   "Quit BookRoom": "Zapri BookRoom",
   "Could not load the system tray settings": "Nastavitev sistemske vrstice ni bilo mogoče naložiti",
-  "Separator": "Ločilo"
+  "Separator": "Ločilo",
+  "Failed to refresh cover": "Osveževanje naslovnice ni uspelo",
+  "Refresh Cover": "Osveži naslovnico"
 }

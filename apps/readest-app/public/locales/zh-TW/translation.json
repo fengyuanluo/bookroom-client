@@ -2816,5 +2816,7 @@
   "Show BookRoom": "顯示 BookRoom",
   "Quit BookRoom": "結束 BookRoom",
   "Could not load the system tray settings": "無法載入系統匣設定",
-  "Separator": "分隔線"
+  "Separator": "分隔線",
+  "Failed to refresh cover": "重新整理封面失敗",
+  "Refresh Cover": "重新整理封面"
 }

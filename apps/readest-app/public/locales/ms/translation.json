@@ -2816,5 +2816,7 @@
   "Show BookRoom": "Tunjukkan BookRoom",
   "Quit BookRoom": "Keluar dari BookRoom",
   "Could not load the system tray settings": "Tidak dapat memuatkan tetapan dulang sistem",
-  "Separator": "Pemisah"
+  "Separator": "Pemisah",
+  "Failed to refresh cover": "Gagal memuat semula kulit",
+  "Refresh Cover": "Muat Semula Kulit"
 }

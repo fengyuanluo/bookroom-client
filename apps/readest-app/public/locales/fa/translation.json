@@ -2894,5 +2894,7 @@
   "Show BookRoom": "نمایش BookRoom",
   "Quit BookRoom": "خروج از BookRoom",
   "Could not load the system tray settings": "بارگیری تنظیمات سینی سیستم ممکن نشد",
-  "Separator": "جداکننده"
+  "Separator": "جداکننده",
+  "Failed to refresh cover": "به‌روزرسانی جلد ناموفق",
+  "Refresh Cover": "به‌روزرسانی جلد"
 }
