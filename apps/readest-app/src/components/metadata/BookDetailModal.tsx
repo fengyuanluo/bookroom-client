@@ -14,7 +14,7 @@ import { eventDispatcher } from '@/utils/event';
 import { isWebAppPlatform } from '@/services/environment';
 import DeleteConfirmAlert from '@/components/DeleteConfirmAlert';
 import Dialog from '@/components/Dialog';
-import BookDetailView from './BookDetailView';
+import BookDetailView, { type MetadataValueType } from './BookDetailView';
 import BookDetailEdit from './BookDetailEdit';
 import SourceSelector from './SourceSelector';
 import Spinner from '../Spinner';
@@ -36,7 +36,7 @@ interface BookDetailModalProps {
   ) => void | Promise<void>;
   handleBookOfflineDownload?: (book: Book) => void;
   offlinePremiumLabel?: string;
-  onMetadataValueClick?: (type: 'tag' | 'subject', value: string) => void;
+  onMetadataValueClick?: (type: MetadataValueType, value: string) => void;
 }
 
 // Purge is no longer a standalone menu action — it is an opt-in toggle on the
