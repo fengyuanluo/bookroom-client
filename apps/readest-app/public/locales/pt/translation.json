@@ -2982,5 +2982,10 @@
   "Could not copy annotations": "Não foi possível copiar as anotações",
   "Change Highlight Color": "Alterar cor do destaque",
   "Delete Selected Annotations?": "Excluir as anotações selecionadas?",
-  "Confirm Delete": "Confirmar exclusão"
+  "Confirm Delete": "Confirmar exclusão",
+  "Hide Embedded Translation": "Ocultar tradução incorporada",
+  "Translations in bilingual EPUBs": "Traduções em EPUB bilingues",
+  "Show / Hide Embedded Translation": "Mostrar / ocultar tradução incorporada",
+  "Increase Translation Opacity": "Aumentar opacidade da tradução",
+  "Decrease Translation Opacity": "Diminuir opacidade da tradução"
 }

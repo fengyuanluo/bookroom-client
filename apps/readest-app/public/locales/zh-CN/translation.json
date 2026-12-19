@@ -2870,5 +2870,10 @@
   "Could not copy annotations": "无法复制注释",
   "Change Highlight Color": "更改高亮颜色",
   "Delete Selected Annotations?": "删除所选注释？",
-  "Confirm Delete": "确认删除"
+  "Confirm Delete": "确认删除",
+  "Hide Embedded Translation": "隐藏内嵌译文",
+  "Translations in bilingual EPUBs": "双语 EPUB 中的译文",
+  "Show / Hide Embedded Translation": "显示 / 隐藏内嵌译文",
+  "Increase Translation Opacity": "提高译文不透明度",
+  "Decrease Translation Opacity": "降低译文不透明度"
 }

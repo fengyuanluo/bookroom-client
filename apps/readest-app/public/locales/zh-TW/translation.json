@@ -2826,5 +2826,10 @@
   "Could not copy annotations": "無法複製註解",
   "Change Highlight Color": "變更螢光筆顏色",
   "Delete Selected Annotations?": "刪除所選註解？",
-  "Confirm Delete": "確認刪除"
+  "Confirm Delete": "確認刪除",
+  "Hide Embedded Translation": "隱藏內嵌譯文",
+  "Translations in bilingual EPUBs": "雙語 EPUB 中的譯文",
+  "Show / Hide Embedded Translation": "顯示 / 隱藏內嵌譯文",
+  "Increase Translation Opacity": "提高譯文不透明度",
+  "Decrease Translation Opacity": "降低譯文不透明度"
 }

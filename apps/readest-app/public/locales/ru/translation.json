@@ -3060,5 +3060,10 @@
   "Could not copy annotations": "Не удалось скопировать аннотации",
   "Change Highlight Color": "Изменить цвет выделения",
   "Delete Selected Annotations?": "Удалить выбранные аннотации?",
-  "Confirm Delete": "Подтвердить удаление"
+  "Confirm Delete": "Подтвердить удаление",
+  "Hide Embedded Translation": "Скрыть встроенный перевод",
+  "Translations in bilingual EPUBs": "Переводы в двуязычных EPUB",
+  "Show / Hide Embedded Translation": "Показать / скрыть встроенный перевод",
+  "Increase Translation Opacity": "Увеличить непрозрачность перевода",
+  "Decrease Translation Opacity": "Уменьшить непрозрачность перевода"
 }

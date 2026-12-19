@@ -2826,5 +2826,10 @@
   "Could not copy annotations": "Không thể sao chép chú thích",
   "Change Highlight Color": "Đổi màu đánh dấu",
   "Delete Selected Annotations?": "Xóa các chú thích đã chọn?",
-  "Confirm Delete": "Xác nhận xóa"
+  "Confirm Delete": "Xác nhận xóa",
+  "Hide Embedded Translation": "Ẩn bản dịch nhúng sẵn",
+  "Translations in bilingual EPUBs": "Bản dịch trong EPUB song ngữ",
+  "Show / Hide Embedded Translation": "Hiện / ẩn bản dịch nhúng sẵn",
+  "Increase Translation Opacity": "Tăng độ đục của bản dịch",
+  "Decrease Translation Opacity": "Giảm độ đục của bản dịch"
 }

@@ -2904,5 +2904,10 @@
   "Could not copy annotations": "A megjegyzések másolása nem sikerült",
   "Change Highlight Color": "Kiemelés színének módosítása",
   "Delete Selected Annotations?": "Törlöd a kijelölt megjegyzéseket?",
-  "Confirm Delete": "Törlés megerősítése"
+  "Confirm Delete": "Törlés megerősítése",
+  "Hide Embedded Translation": "Beágyazott fordítás elrejtése",
+  "Translations in bilingual EPUBs": "Kétnyelvű EPUB-ok fordításai",
+  "Show / Hide Embedded Translation": "Beágyazott fordítás megjelenítése / elrejtése",
+  "Increase Translation Opacity": "Fordítás átlátszatlanságának növelése",
+  "Decrease Translation Opacity": "Fordítás átlátszatlanságának csökkentése"
 }

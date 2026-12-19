@@ -2904,5 +2904,10 @@
   "Could not copy annotations": "Det gick inte att kopiera anteckningarna",
   "Change Highlight Color": "Ändra markeringsfärg",
   "Delete Selected Annotations?": "Ta bort valda anteckningar?",
-  "Confirm Delete": "Bekräfta borttagning"
+  "Confirm Delete": "Bekräfta borttagning",
+  "Hide Embedded Translation": "Dölj inbäddad översättning",
+  "Translations in bilingual EPUBs": "Översättningar i tvåspråkiga EPUB-filer",
+  "Show / Hide Embedded Translation": "Visa / dölj inbäddad översättning",
+  "Increase Translation Opacity": "Öka översättningens opacitet",
+  "Decrease Translation Opacity": "Minska översättningens opacitet"
 }

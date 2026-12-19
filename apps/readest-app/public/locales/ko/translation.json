@@ -2826,5 +2826,10 @@
   "Could not copy annotations": "주석을 복사할 수 없습니다",
   "Change Highlight Color": "하이라이트 색상 변경",
   "Delete Selected Annotations?": "선택한 주석을 삭제할까요?",
-  "Confirm Delete": "삭제 확인"
+  "Confirm Delete": "삭제 확인",
+  "Hide Embedded Translation": "포함된 번역 숨기기",
+  "Translations in bilingual EPUBs": "이중 언어 EPUB의 번역",
+  "Show / Hide Embedded Translation": "포함된 번역 표시/숨기기",
+  "Increase Translation Opacity": "번역 불투명도 높이기",
+  "Decrease Translation Opacity": "번역 불투명도 낮추기"
 }

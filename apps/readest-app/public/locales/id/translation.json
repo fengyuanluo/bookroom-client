@@ -2826,5 +2826,10 @@
   "Could not copy annotations": "Tidak dapat menyalin anotasi",
   "Change Highlight Color": "Ubah warna sorotan",
   "Delete Selected Annotations?": "Hapus anotasi yang dipilih?",
-  "Confirm Delete": "Konfirmasi hapus"
+  "Confirm Delete": "Konfirmasi hapus",
+  "Hide Embedded Translation": "Sembunyikan terjemahan tersemat",
+  "Translations in bilingual EPUBs": "Terjemahan dalam EPUB dwibahasa",
+  "Show / Hide Embedded Translation": "Tampilkan / sembunyikan terjemahan tersemat",
+  "Increase Translation Opacity": "Tingkatkan opasitas terjemahan",
+  "Decrease Translation Opacity": "Kurangi opasitas terjemahan"
 }

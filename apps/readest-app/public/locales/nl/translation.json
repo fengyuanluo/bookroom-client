@@ -2904,5 +2904,10 @@
   "Could not copy annotations": "Aantekeningen konden niet worden gekopieerd",
   "Change Highlight Color": "Markeerkleur wijzigen",
   "Delete Selected Annotations?": "Geselecteerde aantekeningen verwijderen?",
-  "Confirm Delete": "Verwijderen bevestigen"
+  "Confirm Delete": "Verwijderen bevestigen",
+  "Hide Embedded Translation": "Ingesloten vertaling verbergen",
+  "Translations in bilingual EPUBs": "Vertalingen in tweetalige EPUB's",
+  "Show / Hide Embedded Translation": "Ingesloten vertaling tonen / verbergen",
+  "Increase Translation Opacity": "Ondoorzichtigheid van vertaling verhogen",
+  "Decrease Translation Opacity": "Ondoorzichtigheid van vertaling verlagen"
 }

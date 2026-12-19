@@ -2826,5 +2826,10 @@
   "Could not copy annotations": "ไม่สามารถคัดลอกคำอธิบายประกอบได้",
   "Change Highlight Color": "เปลี่ยนสีไฮไลต์",
   "Delete Selected Annotations?": "ลบคำอธิบายประกอบที่เลือกหรือไม่",
-  "Confirm Delete": "ยืนยันการลบ"
+  "Confirm Delete": "ยืนยันการลบ",
+  "Hide Embedded Translation": "ซ่อนคำแปลที่ฝังอยู่",
+  "Translations in bilingual EPUBs": "คำแปลใน EPUB สองภาษา",
+  "Show / Hide Embedded Translation": "แสดง / ซ่อนคำแปลที่ฝังอยู่",
+  "Increase Translation Opacity": "เพิ่มความทึบของคำแปล",
+  "Decrease Translation Opacity": "ลดความทึบของคำแปล"
 }

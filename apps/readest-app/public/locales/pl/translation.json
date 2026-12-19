@@ -3060,5 +3060,10 @@
   "Could not copy annotations": "Nie udało się skopiować adnotacji",
   "Change Highlight Color": "Zmień kolor wyróżnienia",
   "Delete Selected Annotations?": "Usunąć zaznaczone adnotacje?",
-  "Confirm Delete": "Potwierdź usunięcie"
+  "Confirm Delete": "Potwierdź usunięcie",
+  "Hide Embedded Translation": "Ukryj osadzone tłumaczenie",
+  "Translations in bilingual EPUBs": "Tłumaczenia w dwujęzycznych EPUB",
+  "Show / Hide Embedded Translation": "Pokaż / ukryj osadzone tłumaczenie",
+  "Increase Translation Opacity": "Zwiększ nieprzezroczystość tłumaczenia",
+  "Decrease Translation Opacity": "Zmniejsz nieprzezroczystość tłumaczenia"
 }

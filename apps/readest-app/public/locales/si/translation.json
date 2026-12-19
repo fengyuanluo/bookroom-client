@@ -2904,5 +2904,10 @@
   "Could not copy annotations": "අනුසටහන් පිටපත් කළ නොහැකි විය",
   "Change Highlight Color": "ඉස්මතු කිරීමේ වර්ණය වෙනස් කරන්න",
   "Delete Selected Annotations?": "තෝරාගත් අනුසටහන් මකන්නද?",
-  "Confirm Delete": "මැකීම තහවුරු කරන්න"
+  "Confirm Delete": "මැකීම තහවුරු කරන්න",
+  "Hide Embedded Translation": "කාවැද්දූ පරිවර්තනය සඟවන්න",
+  "Translations in bilingual EPUBs": "ද්විභාෂා EPUB වල පරිවර්තන",
+  "Show / Hide Embedded Translation": "කාවැද්දූ පරිවර්තනය පෙන්වන්න / සඟවන්න",
+  "Increase Translation Opacity": "පරිවර්තනයේ පාරාන්ධතාව වැඩි කරන්න",
+  "Decrease Translation Opacity": "පරිවර්තනයේ පාරාන්ධතාව අඩු කරන්න"
 }

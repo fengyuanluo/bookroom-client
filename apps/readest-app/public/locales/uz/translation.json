@@ -2904,5 +2904,10 @@
   "Could not copy annotations": "Izohlarni nusxalab boʻlmadi",
   "Change Highlight Color": "Belgilash rangini oʻzgartirish",
   "Delete Selected Annotations?": "Tanlangan izohlar oʻchirilsinmi?",
-  "Confirm Delete": "Oʻchirishni tasdiqlash"
+  "Confirm Delete": "Oʻchirishni tasdiqlash",
+  "Hide Embedded Translation": "Ichki tarjimani yashirish",
+  "Translations in bilingual EPUBs": "Ikki tilli EPUB'lardagi tarjimalar",
+  "Show / Hide Embedded Translation": "Ichki tarjimani ko‘rsatish / yashirish",
+  "Increase Translation Opacity": "Tarjima noshaffofligini oshirish",
+  "Decrease Translation Opacity": "Tarjima noshaffofligini kamaytirish"
 }

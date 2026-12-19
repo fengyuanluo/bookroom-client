@@ -3216,5 +3216,10 @@
   "Could not copy annotations": "تعذّر نسخ التعليقات التوضيحية",
   "Change Highlight Color": "تغيير لون التظليل",
   "Delete Selected Annotations?": "حذف التعليقات التوضيحية المحددة؟",
-  "Confirm Delete": "تأكيد الحذف"
+  "Confirm Delete": "تأكيد الحذف",
+  "Hide Embedded Translation": "إخفاء الترجمة المضمَّنة",
+  "Translations in bilingual EPUBs": "الترجمات في ملفات EPUB ثنائية اللغة",
+  "Show / Hide Embedded Translation": "إظهار / إخفاء الترجمة المضمَّنة",
+  "Increase Translation Opacity": "زيادة عتامة الترجمة",
+  "Decrease Translation Opacity": "تقليل عتامة الترجمة"
 }

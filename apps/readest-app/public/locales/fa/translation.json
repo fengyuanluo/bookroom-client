@@ -2904,5 +2904,10 @@
   "Could not copy annotations": "کپی یادداشت‌ها ممکن نشد",
   "Change Highlight Color": "تغییر رنگ هایلایت",
   "Delete Selected Annotations?": "یادداشت‌های انتخاب‌شده حذف شوند؟",
-  "Confirm Delete": "تأیید حذف"
+  "Confirm Delete": "تأیید حذف",
+  "Hide Embedded Translation": "پنهان کردن ترجمهٔ جاسازی‌شده",
+  "Translations in bilingual EPUBs": "ترجمه‌های درون EPUBهای دوزبانه",
+  "Show / Hide Embedded Translation": "نمایش / پنهان کردن ترجمهٔ جاسازی‌شده",
+  "Increase Translation Opacity": "افزایش کدری ترجمه",
+  "Decrease Translation Opacity": "کاهش کدری ترجمه"
 }

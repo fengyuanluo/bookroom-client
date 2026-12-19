@@ -2904,5 +2904,10 @@
   "Could not copy annotations": "টীকা কপি করা যায়নি",
   "Change Highlight Color": "হাইলাইটের রং পরিবর্তন করুন",
   "Delete Selected Annotations?": "নির্বাচিত টীকা মুছবেন?",
-  "Confirm Delete": "মুছে ফেলা নিশ্চিত করুন"
+  "Confirm Delete": "মুছে ফেলা নিশ্চিত করুন",
+  "Hide Embedded Translation": "এমবেডেড অনুবাদ লুকান",
+  "Translations in bilingual EPUBs": "দ্বিভাষিক EPUB-এর অনুবাদ",
+  "Show / Hide Embedded Translation": "এমবেডেড অনুবাদ দেখান / লুকান",
+  "Increase Translation Opacity": "অনুবাদের অস্বচ্ছতা বাড়ান",
+  "Decrease Translation Opacity": "অনুবাদের অস্বচ্ছতা কমান"
 }

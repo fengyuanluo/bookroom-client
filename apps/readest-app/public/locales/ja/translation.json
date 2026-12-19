@@ -2826,5 +2826,10 @@
   "Could not copy annotations": "注釈をコピーできませんでした",
   "Change Highlight Color": "ハイライトの色を変更",
   "Delete Selected Annotations?": "選択した注釈を削除しますか？",
-  "Confirm Delete": "削除を確認"
+  "Confirm Delete": "削除を確認",
+  "Hide Embedded Translation": "埋め込まれた翻訳を非表示",
+  "Translations in bilingual EPUBs": "対訳 EPUB に含まれる翻訳",
+  "Show / Hide Embedded Translation": "埋め込まれた翻訳の表示／非表示",
+  "Increase Translation Opacity": "翻訳の不透明度を上げる",
+  "Decrease Translation Opacity": "翻訳の不透明度を下げる"
 }

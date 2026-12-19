@@ -2904,5 +2904,10 @@
   "Could not copy annotations": "टिप्पणियाँ कॉपी नहीं की जा सकीं",
   "Change Highlight Color": "हाइलाइट का रंग बदलें",
   "Delete Selected Annotations?": "चुनी गई टिप्पणियाँ हटाएं?",
-  "Confirm Delete": "हटाने की पुष्टि करें"
+  "Confirm Delete": "हटाने की पुष्टि करें",
+  "Hide Embedded Translation": "एम्बेडेड अनुवाद छिपाएँ",
+  "Translations in bilingual EPUBs": "द्विभाषी EPUB में मौजूद अनुवाद",
+  "Show / Hide Embedded Translation": "एम्बेडेड अनुवाद दिखाएँ / छिपाएँ",
+  "Increase Translation Opacity": "अनुवाद की अपारदर्शिता बढ़ाएँ",
+  "Decrease Translation Opacity": "अनुवाद की अपारदर्शिता घटाएँ"
 }

@@ -2982,5 +2982,10 @@
   "Could not copy annotations": "Adnotările nu au putut fi copiate",
   "Change Highlight Color": "Schimbă culoarea evidențierii",
   "Delete Selected Annotations?": "Ștergi adnotările selectate?",
-  "Confirm Delete": "Confirmă ștergerea"
+  "Confirm Delete": "Confirmă ștergerea",
+  "Hide Embedded Translation": "Ascunde traducerea încorporată",
+  "Translations in bilingual EPUBs": "Traduceri din EPUB-uri bilingve",
+  "Show / Hide Embedded Translation": "Afișează / ascunde traducerea încorporată",
+  "Increase Translation Opacity": "Mărește opacitatea traducerii",
+  "Decrease Translation Opacity": "Micșorează opacitatea traducerii"
 }

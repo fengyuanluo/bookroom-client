@@ -2826,5 +2826,10 @@
   "Could not copy annotations": "མཆན་འདྲ་བཤུས་བྱེད་མ་ཐུབ།",
   "Change Highlight Color": "གསལ་འདེབས་ཚོན་མདོག་བསྒྱུར།",
   "Delete Selected Annotations?": "འདེམས་ཟིན་པའི་མཆན་བསུབ་བམ།",
-  "Confirm Delete": "བསུབ་པ་གཏན་འཁེལ།"
+  "Confirm Delete": "བསུབ་པ་གཏན་འཁེལ།",
+  "Hide Embedded Translation": "ནང་འཇུག་ཡིག་སྒྱུར་སྦས་པ།",
+  "Translations in bilingual EPUBs": "སྐད་གཉིས་ཅན་གྱི་ EPUB ནང་གི་ཡིག་སྒྱུར།",
+  "Show / Hide Embedded Translation": "ནང་འཇུག་ཡིག་སྒྱུར་སྟོན་པ། / སྦས་པ།",
+  "Increase Translation Opacity": "ཡིག་སྒྱུར་གྱི་མི་གསལ་ཚད་སྣོན་པ།",
+  "Decrease Translation Opacity": "ཡིག་སྒྱུར་གྱི་མི་གསལ་ཚད་ཉུང་དུ་གཏོང་བ།"
 }

@@ -3060,5 +3060,10 @@
   "Could not copy annotations": "Opomb ni bilo mogoče kopirati",
   "Change Highlight Color": "Spremeni barvo označitve",
   "Delete Selected Annotations?": "Izbrišem izbrane opombe?",
-  "Confirm Delete": "Potrdi brisanje"
+  "Confirm Delete": "Potrdi brisanje",
+  "Hide Embedded Translation": "Skrij vdelani prevod",
+  "Translations in bilingual EPUBs": "Prevodi v dvojezičnih EPUB-ih",
+  "Show / Hide Embedded Translation": "Pokaži / skrij vdelani prevod",
+  "Increase Translation Opacity": "Povečaj neprosojnost prevoda",
+  "Decrease Translation Opacity": "Zmanjšaj neprosojnost prevoda"
 }

@@ -2904,5 +2904,10 @@
   "Could not copy annotations": "சிறுகுறிப்புகளை நகலெடுக்க முடியவில்லை",
   "Change Highlight Color": "தனிப்படுத்தல் நிறத்தை மாற்று",
   "Delete Selected Annotations?": "தேர்ந்தெடுத்த சிறுகுறிப்புகளை நீக்கவா?",
-  "Confirm Delete": "நீக்குவதை உறுதிசெய்"
+  "Confirm Delete": "நீக்குவதை உறுதிசெய்",
+  "Hide Embedded Translation": "உட்பொதிந்த மொழிபெயர்ப்பை மறை",
+  "Translations in bilingual EPUBs": "இருமொழி EPUB-களில் உள்ள மொழிபெயர்ப்புகள்",
+  "Show / Hide Embedded Translation": "உட்பொதிந்த மொழிபெயர்ப்பைக் காட்டு / மறை",
+  "Increase Translation Opacity": "மொழிபெயர்ப்பின் ஒளிபுகாமையை அதிகரி",
+  "Decrease Translation Opacity": "மொழிபெயர்ப்பின் ஒளிபுகாமையைக் குறை"
 }

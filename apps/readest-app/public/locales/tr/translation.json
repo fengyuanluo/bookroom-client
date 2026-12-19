@@ -2904,5 +2904,10 @@
   "Could not copy annotations": "Açıklamalar kopyalanamadı",
   "Change Highlight Color": "Vurgu rengini değiştir",
   "Delete Selected Annotations?": "Seçili açıklamalar silinsin mi?",
-  "Confirm Delete": "Silmeyi onayla"
+  "Confirm Delete": "Silmeyi onayla",
+  "Hide Embedded Translation": "Gömülü çeviriyi gizle",
+  "Translations in bilingual EPUBs": "İki dilli EPUB'lardaki çeviriler",
+  "Show / Hide Embedded Translation": "Gömülü çeviriyi göster / gizle",
+  "Increase Translation Opacity": "Çeviri opaklığını artır",
+  "Decrease Translation Opacity": "Çeviri opaklığını azalt"
 }

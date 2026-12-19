@@ -2982,5 +2982,10 @@
   "Could not copy annotations": "לא ניתן להעתיק את ההערות",
   "Change Highlight Color": "שנה צבע הדגשה",
   "Delete Selected Annotations?": "למחוק את ההערות שנבחרו?",
-  "Confirm Delete": "אשר מחיקה"
+  "Confirm Delete": "אשר מחיקה",
+  "Hide Embedded Translation": "הסתר תרגום מוטמע",
+  "Translations in bilingual EPUBs": "תרגומים בקובצי EPUB דו־לשוניים",
+  "Show / Hide Embedded Translation": "הצג / הסתר תרגום מוטמע",
+  "Increase Translation Opacity": "הגבר את אטימות התרגום",
+  "Decrease Translation Opacity": "הפחת את אטימות התרגום"
 }
