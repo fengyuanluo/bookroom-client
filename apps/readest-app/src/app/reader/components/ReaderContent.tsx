@@ -229,9 +229,12 @@ const ReaderContent: React.FC<{ settings: SystemSettings }> = ({ settings }) => 
   }, [bookKeys, appService?.hasWindow]);
 
   const saveBookConfig = async (bookKey: string) => {
+    const { isPrimary } = getViewState(bookKey) || {};
+    // Answers typed in the book's form fields wait for the reader to pause. A
+    // second pane, which saves nothing here, saves its own as it unmounts.
+    if (isPrimary) await eventDispatcher.dispatch('flush-form-fields', { bookKey });
     const config = getConfig(bookKey);
     const { book } = getBookData(bookKey) || {};
-    const { isPrimary } = getViewState(bookKey) || {};
     if (isPrimary && book && config) {
       const settings = useSettingsStore.getState().settings;
       eventDispatcher.dispatch('sync-book-progress', { bookKey });

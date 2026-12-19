@@ -23,7 +23,9 @@ export type BookFormat =
   // A zip of one Markdown file and its images: a TextPack, or a plain .zip (#8341)
   | 'TEXTBUNDLE'
   | 'HTML';
-export type BookNoteType = 'bookmark' | 'annotation' | 'excerpt' | 'notebook' | 'ink';
+// A `form` note is the answer in one of the book's own form fields (see
+// app/reader/utils/formFields); it is listed nowhere.
+export type BookNoteType = 'bookmark' | 'annotation' | 'excerpt' | 'notebook' | 'ink' | 'form';
 /**
  * The remote a book belongs to (ADR 0010): its shelf membership, file,
  * progress and notes sync only there. `opds:<catalog id>` books were downloaded
