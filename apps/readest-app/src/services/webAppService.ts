@@ -293,28 +293,25 @@ const requestPersistence = async (): Promise<boolean> => {
   return persistRequest;
 };
 
-async function deleteStoredFiles(...keys: (string | IDBKeyRange)[]) {
+async function updateStoredFiles(write: (store: IDBObjectStore) => void) {
   const db = await openIndexedDB();
   return new Promise<void>((resolve, reject) => {
     const transaction = db.transaction('files', 'readwrite');
-    const store = transaction.objectStore('files');
-    for (const key of keys) store.delete(key);
+    write(transaction.objectStore('files'));
     transaction.oncomplete = () => resolve();
     transaction.onabort = () => reject(transaction.error);
+    transaction.onerror = () => reject(transaction.error);
   });
 }
 
-async function writeIndexedDBEntry(fp: string, content: string | ArrayBuffer | Blob | File) {
-  const db = await openIndexedDB();
-  return new Promise<void>((resolve, reject) => {
-    const transaction = db.transaction('files', 'readwrite');
-    const store = transaction.objectStore('files');
-
-    store.put({ path: fp, content });
-
-    transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(transaction.error);
+function deleteStoredFiles(...keys: (string | IDBKeyRange)[]) {
+  return updateStoredFiles((store) => {
+    for (const key of keys) store.delete(key);
   });
+}
+
+function writeIndexedDBEntry(fp: string, content: string | ArrayBuffer | Blob | File) {
+  return updateStoredFiles((store) => store.put({ path: fp, content }));
 }
 
 const indexedDBFileSystem: FileSystem = {
