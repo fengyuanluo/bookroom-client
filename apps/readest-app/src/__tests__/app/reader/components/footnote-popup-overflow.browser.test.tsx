@@ -420,7 +420,7 @@ describe('jump-to-location button placement (#5998)', () => {
 
     const back = popupContainer().querySelector<HTMLButtonElement>('[aria-label="Back"]')!;
     expect(cornerOfPopup(back)).toEqual({ vertical: 'top', horizontal: 'right' });
-    expect(getComputedStyle(back.querySelector('svg')!).rotate).toBe('180deg');
+    expect(getComputedStyle(back.querySelector('svg')!).scale).toBe('-1 1');
     expect(cornerOfPopup()).toEqual({ vertical: 'bottom', horizontal: 'right' });
   });
 
