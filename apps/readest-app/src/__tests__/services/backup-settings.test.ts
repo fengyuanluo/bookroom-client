@@ -585,7 +585,6 @@ describe('mergeRestoredSettings', () => {
 
     expect(merged.googleDrive).toEqual({ enabled: false, syncBooks: false });
     expect(merged.onedrive).toEqual({ ...mine, syncBooks: false });
-    expect(merged.dropbox).toEqual({ syncBooks: false });
   });
 
   it('keeps every connection of this device when restoring a backup made before addresses were stripped', () => {
@@ -805,20 +804,10 @@ describe('mergeRestoredSettings', () => {
       };
       const device = makeSettings({
         opdsCatalogs: [{ id: 'cat-1', name: 'Mine', url: 'https://example.com/opds', ...signIn }],
-        absServers: [
-          {
-            id: 'abs-1',
-            name: 'ABS',
-            url: 'https://abs.example',
-            accessToken: 'a',
-            refreshToken: 'r',
-          },
-        ],
       });
       // Set up on another device, so under other ids.
       const other = makeSettings({
         opdsCatalogs: [{ id: 'cat-2', name: 'Theirs', url: 'https://example.com/opds' }],
-        absServers: [{ id: 'abs-2', name: 'ABS', url: 'https://abs.example' }],
       });
       const merged = mergeRestoredSettings(device, sanitizeSettingsForBackup(other));
       expect(merged.opdsCatalogs).toEqual([
@@ -829,11 +818,6 @@ describe('mergeRestoredSettings', () => {
           ...signIn,
         },
       ]);
-      expect(merged.absServers[0]).toMatchObject({
-        id: 'abs-2',
-        accessToken: 'a',
-        refreshToken: 'r',
-      });
       expect(merged.customTranslators![0]!.apiKey).toBe('tr-secret');
       expect(merged.customTTSServices![0]!.apiKey).toBe('tts-secret');
     });

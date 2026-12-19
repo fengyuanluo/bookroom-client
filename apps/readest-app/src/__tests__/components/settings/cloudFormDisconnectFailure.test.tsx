@@ -26,20 +26,14 @@ vi.mock('@/services/sync/providers/onedrive/onedriveConnect', () => ({
   runOneDriveConnect: vi.fn(),
   runOneDriveDisconnect: vi.fn(async () => Promise.reject(keychainError)),
 }));
-vi.mock('@/services/sync/providers/dropbox/dropboxConnect', () => ({
-  runDropboxConnect: vi.fn(),
-  runDropboxDisconnect: vi.fn(async () => Promise.reject(keychainError)),
-}));
 
 import GoogleDriveForm from '@/components/settings/integrations/GoogleDriveForm';
 import OneDriveForm from '@/components/settings/integrations/OneDriveForm';
-import DropboxForm from '@/components/settings/integrations/DropboxForm';
 
 const connected = {
   version: 1,
   googleDrive: { enabled: true, accountLabel: 'reader@example.com' },
   onedrive: { enabled: true, accountLabel: 'reader@example.com' },
-  dropbox: { enabled: true, accountLabel: 'reader@example.com' },
 } as unknown as SystemSettings;
 
 beforeEach(() => {
@@ -57,7 +51,6 @@ afterEach(() => {
 describe.each([
   { name: 'Google Drive', Form: GoogleDriveForm, key: 'googleDrive' as const },
   { name: 'OneDrive', Form: OneDriveForm, key: 'onedrive' as const },
-  { name: 'Dropbox', Form: DropboxForm, key: 'dropbox' as const },
 ])('$name Disconnect when the keychain keeps the token', ({ Form, key }) => {
   test('stays connected and says the disconnect failed', async () => {
     const dispatch = vi.spyOn(eventDispatcher, 'dispatch');

@@ -300,9 +300,7 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({
           placeholder={_('Start writing about this book…')}
           ariaLabel={_('Notebook')}
           className={
-            preview
-              ? 'hidden'
-              : 'h-full min-h-0 text-start placeholder-shown:[direction:inherit]'
+            preview ? 'hidden' : 'h-full min-h-0 text-start placeholder-shown:[direction:inherit]'
           }
         />
       </div>

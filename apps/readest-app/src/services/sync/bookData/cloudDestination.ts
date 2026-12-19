@@ -3,6 +3,7 @@ import { deleteFile as deleteCloudFile, downloadFile, listAllFiles } from '@/lib
 import type { AppService } from '@/types/system';
 import { isBookDataFileKey } from '@/utils/bookDataKey';
 import type { BookDataDestination } from './types';
+import { UploadHttpError } from '@/utils/uploadErrors';
 
 // Cloud transfers go through a file in the Cache folder: desktop and mobile
 // upload and download from disk, not from memory. File names are content
@@ -79,6 +80,11 @@ export const createReadestCloudDestination = (appService: AppService): BookDataD
         // row so a listing never shows a file with nothing behind it. The
         // outbox file stays: should the row stay too, `list` leaves it out.
         await deleteCloudFile(cfp).catch(() => {});
+        // Terminal integrity conflict (INV-2.1): drop the outbox file too so
+        // it is not retried endlessly; keep it on other failures (#8410).
+        if (err instanceof UploadHttpError && err.status === 409) {
+          await appService.deleteFile(lfp, 'Cache').catch(() => {});
+        }
         throw err;
       }
       await appService.deleteFile(lfp, 'Cache').catch(() => {});

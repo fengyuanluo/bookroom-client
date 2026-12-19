@@ -2,15 +2,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 
-const { generateTextMock, getFromCacheMock, storeInCacheMock, isTauriMock, h } = vi.hoisted(
-  () => ({
-    generateTextMock: vi.fn(),
-    getFromCacheMock: vi.fn(),
-    storeInCacheMock: vi.fn(),
-    isTauriMock: vi.fn(() => false),
-    h: { appService: {} as unknown, destinations: [] as unknown[] },
-  }),
-);
+const { generateTextMock, getFromCacheMock, storeInCacheMock, isTauriMock, h } = vi.hoisted(() => ({
+  generateTextMock: vi.fn(),
+  getFromCacheMock: vi.fn(),
+  storeInCacheMock: vi.fn(),
+  isTauriMock: vi.fn(() => false),
+  h: { appService: {} as unknown, destinations: [] as unknown[] },
+}));
 
 vi.mock('ai', async (importOriginal) => ({
   ...(await importOriginal<typeof import('ai')>()),

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, render, waitFor } from '@testing-library/react';
 import { BookshelfDragDrop } from '@/app/library/components/BookshelfDragDrop';
 import { createBookshelf } from '@/services/bookshelves/definitions';
 import type { BookshelfSort } from '@/types/bookshelf';
@@ -68,13 +68,14 @@ describe('bookshelf touch scrolling (#8490)', () => {
     expect(blocking.size).toBe(0);
   });
 
-  it('keeps it on a custom-order shelf, where long-press drag must stop the scroll', () => {
+  it('keeps it on a custom-order shelf, where long-press drag must stop the scroll', async () => {
     render(shelves('custom'));
-    expect(blocking.size).toBe(1);
+    await waitFor(() => expect(blocking.size).toBe(1), { timeout: 5000 });
   });
 
-  it('removes it once the shelf leaves custom order', () => {
+  it('removes it once the shelf leaves custom order', async () => {
     const { rerender } = render(shelves('custom'));
+    await waitFor(() => expect(blocking.size).toBe(1), { timeout: 5000 });
     rerender(shelves('title'));
     expect(blocking.size).toBe(0);
   });

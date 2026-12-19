@@ -1,6 +1,5 @@
 import { useEffect } from 'react';
 import { useEnv } from '@/context/EnvContext';
-import { useABSServerStore } from '@/store/absServerStore';
 import { useCustomDictionaryStore } from '@/store/customDictionaryStore';
 import { useCustomFontStore } from '@/store/customFontStore';
 import { useCustomOPDSStore } from '@/store/customOPDSStore';
@@ -50,7 +49,6 @@ export const useSettingsSync = () => {
           if (changed('opdsCatalogs')) {
             await useCustomOPDSStore.getState().loadCustomOPDSCatalogs(envConfig);
           }
-          if (changed('absServers')) await useABSServerStore.getState().loadABSServers(envConfig);
           if (changed('customTranslators') || changed('translationPrompts')) {
             await useCustomTranslatorStore.getState().loadCustomTranslators(envConfig);
           }

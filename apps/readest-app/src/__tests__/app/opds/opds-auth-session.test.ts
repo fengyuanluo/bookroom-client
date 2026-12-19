@@ -9,7 +9,7 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock('@tauri-apps/plugin-os', () => ({ type: () => h.os }));
-vi.mock('@/app/auth/utils/nativeAuth', () => ({
+vi.mock('@/services/sync/providers/oauth/nativeAuth', () => ({
   authWithCustomTab: h.authWithCustomTab,
   authWithSafari: h.authWithSafari,
 }));

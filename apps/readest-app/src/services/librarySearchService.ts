@@ -808,7 +808,12 @@ export async function* searchLibraryBooks(
                 if (signal?.aborted) return;
                 if (outcome.truncated) bookTruncated = true;
                 if (outcome.matches.length) {
-                  const subitems = toSubitems(config.mode, sectionIndex, entry.text, outcome.matches);
+                  const subitems = toSubitems(
+                    config.mode,
+                    sectionIndex,
+                    entry.text,
+                    outcome.matches,
+                  );
                   bookMatches += subitems.length;
                   totalMatches += subitems.length;
                   yield {

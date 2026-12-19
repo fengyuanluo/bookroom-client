@@ -37,9 +37,7 @@ const Header = () => {
       searchTarget='books'
       searchConfig={DEFAULT_BOOK_SEARCH_CONFIG}
       onPullLibrary={noop}
-      onImportBooksFromFiles={noop}
       onOpenCatalogManager={noop}
-      onOpenFeeds={noop}
       onToggleSelectMode={noop}
       onSelectAll={noop}
       onDeselectAll={noop}

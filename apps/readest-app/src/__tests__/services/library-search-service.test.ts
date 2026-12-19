@@ -928,7 +928,7 @@ describe('searchLibraryBooks', () => {
     files.set(book.hash, null);
     expect(await search()).toEqual([0, 1]);
 
-    const db = await service.openDatabase('library-search', book.hash + '/search.db', 'Books');
+    const db = await service.openDatabase('library-search', LIBRARY_SEARCH_DB_PATH, 'Books');
     const reads = vi.spyOn(db, 'select');
     vi.mocked(service.openDatabase).mockResolvedValue(db);
     expect(await search(0)).toEqual([0]);

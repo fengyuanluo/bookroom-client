@@ -8,7 +8,6 @@ import {
   MdKeyboardArrowUp,
   MdKeyboardDoubleArrowLeft,
   MdKeyboardDoubleArrowRight,
-  MdMenuBook,
   MdOutlinePause,
   MdPauseCircleFilled,
   MdPlayArrow,

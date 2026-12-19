@@ -233,7 +233,8 @@ const BookItem: React.FC<BookItemProps> = memo(
               'bookitem-main flex justify-center overflow-hidden rounded-sm',
               fitInCell ? 'absolute bottom-0 start-0' : 'relative',
               !fitCoverInGrid && 'aspect-28/41',
-              fitInCell && (fitCoverInGrid && coverAspect! < CELL_ASPECT_RATIO ? 'h-full' : 'w-full'),
+              fitInCell &&
+                (fitCoverInGrid && coverAspect! < CELL_ASPECT_RATIO ? 'h-full' : 'w-full'),
               coverFit === 'crop' && 'shadow-md',
               mode === 'grid' && 'items-end',
               mode === 'list' && 'w-20 shrink-0 items-center',

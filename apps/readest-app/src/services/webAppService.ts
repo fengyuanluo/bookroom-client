@@ -282,7 +282,11 @@ function openIndexedDB(): Promise<IDBDatabase> {
 let persistRequest: Promise<boolean> | null = null;
 /** Whether the site has persistent storage, asking for it when it has not. */
 const requestPersistence = async (): Promise<boolean> => {
-  if (typeof navigator === 'undefined' || !navigator.storage?.persisted || !navigator.storage?.persist) {
+  if (
+    typeof navigator === 'undefined' ||
+    !navigator.storage?.persisted ||
+    !navigator.storage?.persist
+  ) {
     return false;
   }
   if (await navigator.storage.persisted().catch(() => false)) return true;

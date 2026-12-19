@@ -7,7 +7,7 @@
 import { cleanup, render } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { page } from 'vitest/browser';
 
 import '@/styles/globals.css';
 
@@ -40,10 +40,6 @@ vi.mock('@/context/EnvContext', () => ({
   useEnv: () => ({ appService: {}, envConfig: { getAppService: async () => ({}) } }),
 }));
 vi.mock('@/store/settingsStore', () => ({ useSettingsStore: h.useSettingsStore }));
-vi.mock('@/store/absServerStore', async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  useABSServerStore: h.useABSServerStore,
-}));
 vi.mock('@/store/libraryStore', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useLibraryStore: h.useLibraryStore,
@@ -61,7 +57,6 @@ const { default: KOSyncForm } = await import('@/components/settings/integrations
 const { default: ReadwiseForm } = await import('@/components/settings/integrations/ReadwiseForm');
 const { default: S3Form } = await import('@/components/settings/integrations/S3Form');
 const { default: WebDAVForm } = await import('@/components/settings/integrations/WebDAVForm');
-const { default: ABSForm } = await import('@/components/settings/integrations/ABSForm');
 const { default: BookOrbitForm } = await import('@/components/settings/integrations/BookOrbitForm');
 const { BoxedList, SettingsRow, SettingsSelect, SettingsSwitchRow } = await import(
   '@/components/settings/primitives'
@@ -84,7 +79,6 @@ const bookorbitConnected = {
   syncStats: true,
   syncBookStates: true,
 };
-const absServer = { id: 'abs-1', name: 'Home', url: 'http://abs.local:13378' };
 
 const setSettings = (next: Record<string, unknown>) => {
   for (const key of Object.keys(h.settings)) delete h.settings[key];
@@ -136,26 +130,6 @@ const inputViews: [string, number, () => Promise<HTMLElement>][] = [
     async () => {
       setSettings({});
       return render(<WebDAVForm />).container;
-    },
-  ],
-  [
-    'Audiobookshelf add server',
-    3,
-    async () => {
-      setSettings({});
-      return render(<ABSForm onBack={() => {}} />).container;
-    },
-  ],
-  [
-    'Audiobookshelf server',
-    2,
-    async () => {
-      setSettings({});
-      h.absState.servers = [absServer];
-      const view = render(<ABSForm onBack={() => {}} />);
-      await userEvent.click(await view.findByText('Home'));
-      await view.findByText('All Servers');
-      return view.container;
     },
   ],
   [

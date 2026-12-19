@@ -18,7 +18,7 @@ const h = vi.hoisted(() => {
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn(), back: vi.fn() }),
-  useSearchParams: () => null,
+  useSearchParams: () => new URLSearchParams('ids=h1'),
 }));
 vi.mock('@/context/EnvContext', () => ({
   useEnv: () => ({ envConfig: h.envConfig, appService: h.appService }),
@@ -42,7 +42,6 @@ vi.mock('@/app/reader/components/BooksGrid', () => ({ default: () => null }));
 vi.mock('@/components/localsend/LocalSendManager', () => ({ default: () => null }));
 vi.mock('@/components/settings/SettingsDialog', () => ({ default: () => null }));
 vi.mock('@/components/metadata', () => ({ BookDetailModal: () => null }));
-vi.mock('@/app/library/components/ShareBookDialog', () => ({ default: () => null }));
 
 import ReaderContent from '@/app/reader/components/ReaderContent';
 import { useBookDataStore } from '@/store/bookDataStore';
@@ -105,7 +104,7 @@ describe('ReaderContent opening cover (#8902)', () => {
 
   test('shows the cover while a book not in memory opens, until its first page shows', async () => {
     useBookDataStore.setState({ booksData: {} });
-    render(<ReaderContent ids='h1' settings={{} as SystemSettings} />);
+    render(<ReaderContent settings={{} as SystemSettings} />);
     await waitFor(() => expect(cover()).not.toBeNull());
 
     // The document is parsed and the reader mounts under the cover, which
@@ -132,7 +131,7 @@ describe('ReaderContent opening cover (#8902)', () => {
 
   test('hides the cover for a view already on its first page', async () => {
     useBookDataStore.setState({ booksData: {} });
-    render(<ReaderContent ids='h1' settings={{} as SystemSettings} />);
+    render(<ReaderContent settings={{} as SystemSettings} />);
     await waitFor(() => expect(cover()).not.toBeNull());
 
     setView(useReaderStore.getState().bookKeys[0]!, { lastLocation: { cfi: 'cfi' } });
@@ -142,7 +141,7 @@ describe('ReaderContent opening cover (#8902)', () => {
   // The spinner waits 200 ms; a book parsed before then is too quick for a cover.
   test('never shows the cover for a book that opens within the spinner delay', async () => {
     useBookDataStore.setState({ booksData: {} });
-    render(<ReaderContent ids='h1' settings={{} as SystemSettings} />);
+    render(<ReaderContent settings={{} as SystemSettings} />);
     // In the app the reader's first key is the one this open made; here the
     // mocked reader keys differ from it, so both get their settings.
     const key = useReaderStore.getState().bookKeys[0]!;
@@ -158,7 +157,7 @@ describe('ReaderContent opening cover (#8902)', () => {
   // Open With can switch books before the first one's page shows.
   test('hides the cover when another book replaces the one opening', async () => {
     useBookDataStore.setState({ booksData: {} });
-    render(<ReaderContent ids='h1' settings={{} as SystemSettings} />);
+    render(<ReaderContent settings={{} as SystemSettings} />);
     await waitFor(() => expect(cover()).not.toBeNull());
 
     act(() => useReaderStore.setState({ bookKeys: ['h2-k2'] }));
@@ -168,7 +167,7 @@ describe('ReaderContent opening cover (#8902)', () => {
   // A first page that never shows must not trap the reader under the cover.
   test('hides the cover when it is tapped', async () => {
     useBookDataStore.setState({ booksData: {} });
-    render(<ReaderContent ids='h1' settings={{} as SystemSettings} />);
+    render(<ReaderContent settings={{} as SystemSettings} />);
     await waitFor(() => expect(cover()).not.toBeNull());
 
     act(() => (cover() as HTMLElement).click());
@@ -178,7 +177,7 @@ describe('ReaderContent opening cover (#8902)', () => {
 
   test('keeps the spinner when the book is still in memory', async () => {
     useBookDataStore.setState({ booksData: { h1: bookData() } });
-    render(<ReaderContent ids='h1' settings={{} as SystemSettings} />);
+    render(<ReaderContent settings={{} as SystemSettings} />);
     await waitFor(() => expect(spinner()).not.toBeNull());
     expect(cover()).toBeNull();
   });
@@ -189,7 +188,7 @@ describe('ReaderContent opening cover (#8902)', () => {
     useSettingsStore.setState({
       settings: { globalViewSettings: { isEink: true } } as SystemSettings,
     });
-    render(<ReaderContent ids='h1' settings={{} as SystemSettings} />);
+    render(<ReaderContent settings={{} as SystemSettings} />);
     await waitFor(() => expect(spinner()).not.toBeNull());
     expect(cover()).toBeNull();
   });
@@ -197,7 +196,7 @@ describe('ReaderContent opening cover (#8902)', () => {
   test('keeps the spinner when covers are hidden', async () => {
     useBookDataStore.setState({ booksData: {} });
     useSettingsStore.setState({ settings: { libraryHideCovers: true } as SystemSettings });
-    render(<ReaderContent ids='h1' settings={{} as SystemSettings} />);
+    render(<ReaderContent settings={{} as SystemSettings} />);
     await waitFor(() => expect(spinner()).not.toBeNull());
     expect(cover()).toBeNull();
   });

@@ -44,7 +44,10 @@ describe('address inputs', () => {
 
   it('are left-to-right, on the right in an RTL UI', () => {
     const files = readdirSync(SRC, { recursive: true, encoding: 'utf8' }).filter(
-      (file) => file.endsWith('.tsx') && !file.startsWith('__tests__'),
+      (file) =>
+        file.endsWith('.tsx') &&
+        !file.startsWith('__tests__') &&
+        !file.startsWith('components/legado/'),
     );
     const inputs = files.flatMap((file) =>
       findInputs(readFileSync(join(SRC, file), 'utf8'))

@@ -208,7 +208,7 @@ describe('Readest Cloud destination', () => {
     ).rejects.toThrow(conflictErr);
     expect(appService.uploadFileToCloud).toHaveBeenCalledTimes(1);
     expect(deleteCloudFileMock).toHaveBeenCalledWith('Readest/Books/h/tts/a.json');
-    expect(calls).toContain('deleteFile:Cache:book-data-outbox/a.json');
+    expect(calls).toContain('deleteFile:Cache:book-data-outbox/h-tts-a.json');
   });
 
   test('an upload cut off midway is not listed until it is sent again (#8410)', async () => {

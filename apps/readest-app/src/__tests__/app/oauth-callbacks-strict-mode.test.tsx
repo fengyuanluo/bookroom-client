@@ -31,11 +31,6 @@ vi.mock('@/services/sync/providers/gdrive/WebDriveAuth', () => ({
 vi.mock('@/services/sync/providers/onedrive/onedriveAuth', () => ({
   resolveOneDriveAccountLabel: async () => 'reader@example.com',
 }));
-vi.mock('@/services/neodb', () => ({
-  NeoDBClient: class {
-    getMe = async () => ({ username: 'reader' });
-  },
-}));
 vi.mock('@/components/settings/integrations/cloudSync', () => ({
   persistCloudProviderEnabled,
 }));
@@ -43,7 +38,6 @@ vi.mock('@/components/settings/integrations/cloudSync', () => ({
 import { useSettingsStore } from '@/store/settingsStore';
 import GDriveCallback from '@/app/gdrive-callback/page';
 import OneDriveCallback from '@/app/onedrive-callback/page';
-import NeoDBCallback from '@/app/neodb-callback/page';
 
 const pages: { name: string; Page: FC; url: string; stash: Record<string, string> }[] = [
   {
@@ -60,19 +54,6 @@ const pages: { name: string; Page: FC; url: string; stash: Record<string, string
       onedrive_web_oauth_state: 's1',
       onedrive_web_oauth_verifier: 'v1',
       onedrive_web_oauth_return: '/library',
-    },
-  },
-  {
-    name: '/neodb-callback',
-    Page: NeoDBCallback,
-    url: '/neodb-callback?code=c1&state=s1',
-    stash: {
-      neodb_web_oauth_pending: JSON.stringify({
-        server: 'https://neodb.example',
-        client: { clientId: 'id', clientSecret: 'secret' },
-        state: 's1',
-        returnPath: '/library',
-      }),
     },
   },
 ];

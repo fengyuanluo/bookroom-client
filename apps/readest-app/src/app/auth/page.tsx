@@ -204,6 +204,7 @@ export default function AuthPage() {
             name='server'
             type='text'
             inputMode='url'
+            dir='ltr'
             required
             autoCapitalize='off'
             autoCorrect='off'
@@ -223,7 +224,7 @@ export default function AuthPage() {
                 setFieldErrors((prev) => ({ ...prev, server: validateServer(e.target.value) }));
               }
             }}
-            className={clsx(INPUT_CLASS, fieldErrors.server && 'input-error')}
+            className={clsx(INPUT_CLASS, 'rtl:text-right', fieldErrors.server && 'input-error')}
             disabled={loading}
           />
           {fieldErrors.server ? (

@@ -93,13 +93,13 @@ describe('Shift+click in select mode (#6632)', () => {
   it('asks for a range on Shift+click', () => {
     const toggle = renderItem(true);
     click(true);
-    expect(toggle).toHaveBeenCalledExactlyOnceWith('hash-1', true);
+    expect(toggle).toHaveBeenCalledExactlyOnceWith('hash-1', undefined, true, undefined);
   });
 
   it('toggles the one book on a plain click', () => {
     const toggle = renderItem(true);
     click(false);
-    expect(toggle).toHaveBeenCalledExactlyOnceWith('hash-1', false);
+    expect(toggle).toHaveBeenCalledExactlyOnceWith('hash-1', undefined, false, undefined);
   });
 
   it('asks for a range on Shift+Enter', () => {
@@ -109,7 +109,7 @@ describe('Shift+click in select mode (#6632)', () => {
       shiftKey: true,
     });
     act(() => void vi.advanceTimersByTime(300));
-    expect(toggle).toHaveBeenCalledExactlyOnceWith('hash-1', true);
+    expect(toggle).toHaveBeenCalledExactlyOnceWith('hash-1', undefined, true, undefined);
   });
 
   it('toggles on an assistive-technology click after a Shift+Enter', () => {
@@ -120,7 +120,7 @@ describe('Shift+click in select mode (#6632)', () => {
     // A screen reader activates with a bare click: no pointer or key event first.
     fireEvent.click(item);
     act(() => void vi.advanceTimersByTime(300));
-    expect(toggle).toHaveBeenLastCalledWith('hash-1', false);
+    expect(toggle).toHaveBeenLastCalledWith('hash-1', undefined, false, undefined);
   });
 
   it('still opens the book on Shift+click outside select mode', () => {

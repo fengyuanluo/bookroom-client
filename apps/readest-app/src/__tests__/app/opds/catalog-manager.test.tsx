@@ -6,6 +6,7 @@ import * as sortable from '@dnd-kit/sortable';
 import { CatalogManager } from '@/app/opds/components/CatalogManager';
 import { DropdownProvider } from '@/context/DropdownContext';
 import { useCustomOPDSStore } from '@/store/customOPDSStore';
+import { validateOPDSURL } from '@/app/opds/utils/opdsUtils';
 import { useSettingsStore } from '@/store/settingsStore';
 import { eventDispatcher } from '@/utils/event';
 import type { OPDSCatalog } from '@/types/opds';

@@ -1,5 +1,5 @@
 import { type as osType } from '@tauri-apps/plugin-os';
-import { authWithCustomTab, authWithSafari } from '@/app/auth/utils/nativeAuth';
+import { authWithCustomTab, authWithSafari } from '@/services/sync/providers/oauth/nativeAuth';
 import { openDesktopAuthSession } from '@/services/sync/providers/oauth/oauthDesktop';
 import {
   buildOPDSAuthorizeURL,

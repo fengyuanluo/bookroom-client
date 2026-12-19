@@ -404,7 +404,6 @@ describe('createBookGroups', () => {
       ['PDF', 'John Smith, Jane Doe'],
       ['PDF', asCreators(['John Smith, Jane Doe'])],
       ['CBZ', 'John Smith, Jane Doe'],
-      ['ABS', 'John Smith, Jane Doe'],
     ] as const)('should still split a %s author "John Smith, Jane Doe"', (format, creator) => {
       const books = [
         createMockBook({

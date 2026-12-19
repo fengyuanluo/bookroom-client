@@ -9,7 +9,6 @@ import {
   MdKeyboardArrowRight,
   MdKeyboardDoubleArrowLeft,
   MdKeyboardDoubleArrowRight,
-  MdMenuBook,
   MdOutlinePause,
   MdPlayArrow,
   MdOutlineFileDownload,

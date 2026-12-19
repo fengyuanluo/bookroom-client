@@ -144,7 +144,10 @@ const ReaderContent: React.FC<{ settings: SystemSettings }> = ({ settings }) => 
     if (useReaderStore.getState().areBooksOpen(initialIds)) return;
     const initialBookKeys = initialIds.map((id) => `${id}-${uniqueId()}`);
     const [firstId] = initialIds;
-    const firstBook = firstId && !getBookData(firstId)?.bookDoc && getBookByHash(firstId);
+    const firstBook =
+      firstId &&
+      !getBookData(firstId)?.bookDoc &&
+      useLibraryStore.getState().getBookByHash(firstId);
     if (firstBook) setOpening({ key: initialBookKeys[0]!, book: firstBook });
     setBookKeys(initialBookKeys);
     const uniqueIds = new Set<string>();

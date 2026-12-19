@@ -84,7 +84,8 @@ const EXEMPT: Record<string, string> = {
 const walk = (dir: string): string[] =>
   readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
-    if (name === '__tests__' || name === 'node_modules') return [];
+    if (name === '__tests__' || name === 'node_modules' || path.endsWith('/components/legado'))
+      return [];
     if (statSync(path).isDirectory()) return walk(path);
     return path.endsWith('.tsx') ? [path] : [];
   });

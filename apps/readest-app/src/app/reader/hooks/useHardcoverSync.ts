@@ -363,6 +363,7 @@ export const useHardcoverSync = (bookKey: string) => {
         },
       });
     } catch (error) {
+      const { HardcoverAuthError, HardcoverUnmatchedError } = await import('@/services/hardcover');
       console.error('Hardcover progress pull failed:', error);
       const message = error instanceof Error ? error.message : String(error);
       if (!(error instanceof HardcoverUnmatchedError)) {

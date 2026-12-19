@@ -93,7 +93,7 @@ export default function ErrorPage({ error, reset }: ErrorPageProps) {
                 onClick={handleGoBack}
                 className='btn btn-outline eink-bordered flex-1 gap-2'
               >
-                <IoArrowBack aria-hidden='true' className='h-4 w-4' />
+                <IoArrowBack aria-hidden='true' className='h-4 w-4 rtl:-scale-x-100' />
                 {_('Go Back')}
               </button>
 
