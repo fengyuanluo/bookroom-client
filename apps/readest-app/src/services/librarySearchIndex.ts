@@ -44,11 +44,11 @@ export interface SearchIndexMeta {
   navHash: string;
 }
 
-export interface SearchIndexSection {
+export type SearchIndexSection = {
   idx: number;
   label: string;
   text: string;
-}
+};
 
 interface MetaRow extends DatabaseRow {
   updated_at: number;
@@ -518,14 +518,22 @@ const escapeLike = (value: string) => value.replace(/[\\%_]/g, (char) => `\\${ch
 export const loadSearchIndexSections = (
   db: DatabaseService,
   bookHash: string,
+  sectionIndex?: number,
 ): Promise<SearchIndexSection[]> =>
-  db.select<SectionRow>(
-    'SELECT idx, label, text FROM search_sections WHERE book_hash = ? ORDER BY idx',
-    [bookHash],
-  );
+  sectionIndex != null
+    ? db.select<SectionRow>(
+        'SELECT idx, label, text FROM search_sections WHERE book_hash = ? AND idx = ? ORDER BY idx',
+        [bookHash, sectionIndex],
+      )
+    : db.select<SectionRow>(
+        'SELECT idx, label, text FROM search_sections WHERE book_hash = ? ORDER BY idx',
+        [bookHash],
+      );
 
 /**
  * Superset prefilter for contains/whole-words:
+ * - When `sectionIndex` is specified, reads only that single row directly by
+ *   composite PK `(book_hash, idx)` with optional SQL `LIKE` filtering.
  * - For folded queries with length >= 2, runs 4096-bit 2-gram Bloom filtering
  *   over `ngram_bloom` first (zero text/folded body I/O on non-matching sections),
  *   then verifies candidate sections via SQL `LIKE` before exact matching.
@@ -535,10 +543,18 @@ export const loadSearchIndexCandidates = async (
   db: DatabaseService,
   bookHash: string,
   query: string,
+  sectionIndex?: number,
 ): Promise<SearchIndexSection[]> => {
   const folded = foldForPrefilter(query);
-  if (!folded) return loadSearchIndexSections(db, bookHash);
+  if (!folded) return loadSearchIndexSections(db, bookHash, sectionIndex);
   const likePattern = `%${escapeLike(folded)}%`;
+
+  if (sectionIndex != null) {
+    return db.select<SectionRow>(
+      "SELECT idx, label, text FROM search_sections WHERE book_hash = ? AND idx = ? AND COALESCE(folded, text) LIKE ? ESCAPE '\\' ORDER BY idx",
+      [bookHash, sectionIndex, likePattern],
+    );
+  }
 
   if (folded.length < 2) {
     return db.select<SectionRow>(

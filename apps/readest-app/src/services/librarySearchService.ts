@@ -659,12 +659,9 @@ export async function* searchLibraryBooks(
         // session's rebuild may have left behind the file.
         if (options.session && localSize != null) await options.session.refresh(book, localSize);
         const usePrefilter = config.mode === 'contains' || config.mode === 'whole-words';
-        let sections: SearchIndexSection[] = usePrefilter
-          ? await loadSearchIndexCandidates(indexDb, book.hash, query)
-          : await loadSearchIndexSections(indexDb, book.hash);
-        if (options.sectionIndex != null) {
-          sections = sections.filter((section) => section.idx === options.sectionIndex);
-        }
+        const sections: SearchIndexSection[] = usePrefilter
+          ? await loadSearchIndexCandidates(indexDb, book.hash, query, options.sectionIndex)
+          : await loadSearchIndexSections(indexDb, book.hash, options.sectionIndex);
         if (signal?.aborted) return;
         const totalSections = meta!.totalSections;
         for (const section of sections) {
