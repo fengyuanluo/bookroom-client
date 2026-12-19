@@ -124,7 +124,7 @@ pub async fn tts_write_pack<R: Runtime>(
             match rows.first().and_then(|row| row.get("audio")) {
                 Some(JsonValue::Array(bytes)) => bytes
                     .iter()
-                    .map(|byte| byte.as_u64().map(|byte| byte as u8))
+                    .map(|byte| byte.as_u64().and_then(|byte| u8::try_from(byte).ok()))
                     .collect::<Option<Vec<u8>>>()
                     .ok_or_else(|| format!("bad audio for {key}")),
                 _ => Err(format!("no audio for {key}")),

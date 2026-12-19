@@ -23,6 +23,8 @@ function generateId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 }
 
+let activeConversationRequestSeq = 0;
+
 export const useAIChatStore = create<AIChatState>((set, get) => ({
   activeConversationId: null,
   activeConversationBookHash: null,
@@ -49,8 +51,14 @@ export const useAIChatStore = create<AIChatState>((set, get) => ({
   },
 
   setActiveConversation: async (id: string | null) => {
+    const seq = ++activeConversationRequestSeq;
     if (id === null) {
-      set({ activeConversationId: null, activeConversationBookHash: null, messages: [] });
+      set({
+        activeConversationId: null,
+        activeConversationBookHash: null,
+        messages: [],
+        isLoadingHistory: false,
+      });
       return;
     }
     const { conversations, currentBookHash } = get();
@@ -59,6 +67,7 @@ export const useAIChatStore = create<AIChatState>((set, get) => ({
     set({ isLoadingHistory: true });
     try {
       const messages = await aiStore.getMessages(id);
+      if (seq !== activeConversationRequestSeq) return;
       set({
         activeConversationId: id,
         activeConversationBookHash,
@@ -66,6 +75,7 @@ export const useAIChatStore = create<AIChatState>((set, get) => ({
         isLoadingHistory: false,
       });
     } catch {
+      if (seq !== activeConversationRequestSeq) return;
       set({
         activeConversationId: id,
         activeConversationBookHash,
@@ -148,6 +158,12 @@ export const useAIChatStore = create<AIChatState>((set, get) => ({
   },
 
   clearActiveConversation: () => {
-    set({ activeConversationId: null, activeConversationBookHash: null, messages: [] });
+    activeConversationRequestSeq++;
+    set({
+      activeConversationId: null,
+      activeConversationBookHash: null,
+      messages: [],
+      isLoadingHistory: false,
+    });
   },
 }));
