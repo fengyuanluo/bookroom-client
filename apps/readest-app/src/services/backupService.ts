@@ -58,6 +58,7 @@ export const BACKUP_SETTINGS_BLACKLIST = [
   'externalLibraryFolders',
   'autoImportFolders',
   'autoImportFlattenFolders',
+  'autoImportFolderFormats',
   'savedBookCoverForLockScreenPath',
   'obsidian',
   // Per-device identity — restoring causes sync identity / HLC collisions.
