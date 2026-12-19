@@ -52,7 +52,7 @@ const VOICES: Record<string, TTSVoicesGroup[]> = {
       id: 'edge-tts',
       name: 'Edge TTS',
       engine: 'edge-tts',
-      voices: [{ id: 'en-GB-RyanNeural', name: 'Ryan', lang: 'en-GB', gender: 'male' }],
+      voices: [{ id: 'en-GB-OliverNeural', name: 'Oliver', lang: 'en-GB', gender: 'male' }],
     },
   ],
   fr: [
@@ -60,7 +60,7 @@ const VOICES: Record<string, TTSVoicesGroup[]> = {
       id: 'edge-tts',
       name: 'Edge TTS',
       engine: 'edge-tts',
-      voices: [{ id: 'fr-FR-DeniseNeural', name: 'Denise', lang: 'fr-FR', gender: 'female' }],
+      voices: [{ id: 'fr-FR-YvetteNeural', name: 'Yvette', lang: 'fr-FR', gender: 'female' }],
     },
   ],
 };
@@ -126,27 +126,27 @@ describe('TTSVoicesPage', () => {
 
   it("picks a language's default voice without touching the other languages", async () => {
     const { onDefaultChange } = renderPage();
-    fireEvent.click(await screen.findByText('Ryan'));
+    fireEvent.click(await screen.findByText('Oliver'));
     expect(TTSUtils.getDefaultVoice('en')).toEqual({
       engine: 'edge-tts',
-      voiceId: 'en-GB-RyanNeural',
+      voiceId: 'en-GB-OliverNeural',
     });
     expect(onDefaultChange).toHaveBeenCalled();
-    expect(screen.getByText('Ryan').closest('button')!.getAttribute('aria-current')).toBe('true');
+    expect(screen.getByText('Oliver').closest('button')!.getAttribute('aria-current')).toBe('true');
 
     fireEvent.change(screen.getByLabelText('Language'), { target: { value: 'fr' } });
-    fireEvent.click(await screen.findByText('Denise'));
-    expect(TTSUtils.getDefaultVoice('fr')?.voiceId).toBe('fr-FR-DeniseNeural');
-    expect(TTSUtils.getDefaultVoice('en')?.voiceId).toBe('en-GB-RyanNeural');
+    fireEvent.click(await screen.findByText('Yvette'));
+    expect(TTSUtils.getDefaultVoice('fr')?.voiceId).toBe('fr-FR-YvetteNeural');
+    expect(TTSUtils.getDefaultVoice('en')?.voiceId).toBe('en-GB-OliverNeural');
   });
 
   it('from the library, a preview reads a sample in the voice’s own language', async () => {
     renderPage();
-    fireEvent.click(await screen.findByLabelText('Preview Ryan'));
+    fireEvent.click(await screen.findByLabelText('Preview Oliver'));
     await waitFor(() => expect(state.play).toHaveBeenCalled());
     expect(state.play.mock.calls[0]![0]).toMatchObject({
       engine: 'edge-tts',
-      voiceId: 'en-GB-RyanNeural',
+      voiceId: 'en-GB-OliverNeural',
       lang: 'en-GB',
       text: expect.stringMatching(/^Hello!/),
     });

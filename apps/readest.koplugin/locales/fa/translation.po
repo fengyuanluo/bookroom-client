@@ -655,3 +655,12 @@ msgstr "دریافت آمار مطالعه ناموفق بود"
 
 msgid "Reading statistics pulled"
 msgstr "آمار مطالعه دریافت شد"
+
+msgid "Download to"
+msgstr "دانلود در"
+
+msgid "Download folder"
+msgstr "پوشه دانلود"
+
+msgid "Ask each time"
+msgstr "هر بار بپرس"

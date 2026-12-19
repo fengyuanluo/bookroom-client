@@ -655,3 +655,12 @@ msgstr "읽기 통계 가져오기에 실패했습니다"
 
 msgid "Reading statistics pulled"
 msgstr "읽기 통계를 가져왔습니다"
+
+msgid "Download to"
+msgstr "다운로드 위치"
+
+msgid "Download folder"
+msgstr "다운로드 폴더"
+
+msgid "Ask each time"
+msgstr "매번 묻기"

@@ -655,3 +655,12 @@ msgstr "فشل جلب إحصائيات القراءة"
 
 msgid "Reading statistics pulled"
 msgstr "تم جلب إحصائيات القراءة"
+
+msgid "Download to"
+msgstr "التنزيل إلى"
+
+msgid "Download folder"
+msgstr "مجلد التنزيل"
+
+msgid "Ask each time"
+msgstr "السؤال في كل مرة"

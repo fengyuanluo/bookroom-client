@@ -655,3 +655,12 @@ msgstr "வாசிப்பு புள்ளிவிவரங்களை�
 
 msgid "Reading statistics pulled"
 msgstr "வாசிப்பு புள்ளிவிவரங்கள் பெறப்பட்டன"
+
+msgid "Download to"
+msgstr "பதிவிறக்க இடம்"
+
+msgid "Download folder"
+msgstr "பதிவிறக்க கோப்புறை"
+
+msgid "Ask each time"
+msgstr "ஒவ்வொரு முறையும் கேள்"

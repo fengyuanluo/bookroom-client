@@ -655,3 +655,12 @@ msgstr "ཀློག་པའི་གྲངས་ཐོ་ལེན་མ་ཐ
 
 msgid "Reading statistics pulled"
 msgstr "ཀློག་པའི་གྲངས་ཐོ་ལེན་སོང་།"
+
+msgid "Download to"
+msgstr "ཕབ་ལེན་ས་ཆ་"
+
+msgid "Download folder"
+msgstr "ཕབ་ལེན་ཡིག་སྣོད་"
+
+msgid "Ask each time"
+msgstr "ཐེངས་རེར་འདྲི་"

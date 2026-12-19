@@ -655,3 +655,12 @@ msgstr "Az olvasási statisztikák lekérése sikertelen"
 
 msgid "Reading statistics pulled"
 msgstr "Olvasási statisztikák lekérve"
+
+msgid "Download to"
+msgstr "Letöltés helye"
+
+msgid "Download folder"
+msgstr "Letöltési mappa"
+
+msgid "Ask each time"
+msgstr "Rákérdezés minden alkalommal"

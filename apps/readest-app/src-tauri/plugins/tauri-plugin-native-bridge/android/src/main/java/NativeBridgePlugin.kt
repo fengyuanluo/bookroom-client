@@ -447,7 +447,11 @@ class NativeBridgePlugin(private val activity: Activity): Plugin(activity) {
     override fun load(webView: WebView) {
         instance = this
         webViewRef = webView
-        webView.setOnTouchListener { _, event -> nativePaper?.touch(event); false }
+        webView.setOnTouchListener { _, event ->
+            nativePaper?.touch(event)
+            penController.onViewTouch(event)
+            false
+        }
         super.load(webView)
         inputManager = activity.getSystemService(Context.INPUT_SERVICE) as? InputManager
         gamepadConnected = hasConnectedGamepad()
@@ -2741,6 +2745,17 @@ class NativeBridgePlugin(private val activity: Activity): Plugin(activity) {
         var height: Double = 0.0
         var strokeWidth: Double = 1.0
         var strokeColor: String = "#000000"
+        var marker: Boolean = false
+        var erasing: Boolean = false
+        var excludes: List<PenRectArgs> = emptyList()
+    }
+
+    @InvokeArg
+    class PenRectArgs {
+        var left: Double = 0.0
+        var top: Double = 0.0
+        var width: Double = 0.0
+        var height: Double = 0.0
     }
 
     /** Region and stroke width arrive in CSS px; the pen SDK works in view px. */
@@ -2763,8 +2778,20 @@ class NativeBridgePlugin(private val activity: Activity): Plugin(activity) {
                     (args.width * density).toFloat(),
                     (args.height * density).toFloat(),
                 ),
-                (args.strokeWidth * density).toFloat(),
-                color,
+                PenStyle(
+                    widthPx = (args.strokeWidth * density).toFloat(),
+                    color = color,
+                    marker = args.marker,
+                    erasing = args.erasing,
+                    excludes = args.excludes.map {
+                        PenRegion(
+                            (it.left * density).toFloat(),
+                            (it.top * density).toFloat(),
+                            (it.width * density).toFloat(),
+                            (it.height * density).toFloat(),
+                        )
+                    },
+                ),
             ) { points, kind -> emitPenBatch(points, kind, density) }
             invoke.resolve()
         }

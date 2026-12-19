@@ -33,6 +33,7 @@ const h = vi.hoisted(() => ({
     enableAnnotationQuickActions: false,
     annotationQuickAction: '' as string,
     keepSelectionAfterLookup: false,
+    translateTargetLang: '' as string,
   },
   saveConfig: vi.fn(),
   setConfig: vi.fn(),
@@ -73,11 +74,14 @@ const h = vi.hoisted(() => ({
   // An unsigned JWT on the pro plan; null is a signed-out, free reader.
   token: 'eyJhbGciOiJub25lIn0.eyJwbGFuIjoicHJvIn0.sig' as string | null,
   isTextSelected: { current: true },
-  appService: {} as { isIOSApp?: boolean },
+  appService: {} as { isIOSApp?: boolean; isAndroidApp?: boolean },
   onNativeTouch: null as null | ((ev: { type: string; x: number; y: number }) => void),
+  // Whether a selectionchange waits for the finger to lift (#8220).
+  handleSelectionchange: vi.fn(() => false),
+  handleSelectionHandleDrag: vi.fn(),
   // Swapped per test: the fixed-layout branch of `onLoad` used to wire PDF-only
   // listeners, so a regression there is only visible with this on.
-  book: { format: 'EPUB', isFixedLayout: false },
+  book: { format: 'EPUB', isFixedLayout: false, language: 'en' },
   // `onLoad` and friends, captured from the `useFoliateEvents` call so a test can
   // fire a section load and drive the listeners it registers on the section doc.
   foliateHandlers: null as null | Record<string, (event: Event) => void>,
@@ -137,7 +141,11 @@ vi.mock('@/store/bookDataStore', () => {
     setConfig: h.setConfig,
     saveConfig: h.saveConfig,
     getBookData: () => ({
-      book: { format: h.book.format, primaryLanguage: 'en' },
+      book: {
+        format: h.book.format,
+        primaryLanguage: h.book.language,
+        metadata: { language: h.book.language },
+      },
       bookDoc: { metadata: { language: 'en' } },
       isFixedLayout: h.book.isFixedLayout,
     }),
@@ -274,7 +282,8 @@ vi.mock('@/app/reader/hooks/useTextSelector', () => ({
       handlePointerCancel: vi.fn(),
       handlePointerUp: vi.fn(),
       handleDoubleClick: vi.fn(),
-      handleSelectionchange: vi.fn(),
+      handleSelectionchange: h.handleSelectionchange,
+      handleSelectionHandleDrag: h.handleSelectionHandleDrag,
       handleShowPopup: vi.fn(),
       handleUpToPopup: vi.fn(),
       handleContextmenu: vi.fn(),
@@ -347,9 +356,11 @@ vi.mock('@/app/reader/components/annotator/DictionaryPopup', () => ({
     contextOnly,
     xrayOnly,
     onPin,
+    selection,
   }: {
     word: string;
     onDismiss: () => void;
+    selection?: { targetLang?: string };
     position: { point: { y: number } };
     trianglePosition: { point: { x: number; y: number } };
     popupHeight: number;
@@ -362,6 +373,7 @@ vi.mock('@/app/reader/components/annotator/DictionaryPopup', () => ({
       data-kind='popup'
       data-context-only={String(!!contextOnly)}
       data-xray-only={String(!!xrayOnly)}
+      data-target-lang={selection?.targetLang ?? ''}
       data-word={word.trim()}
       data-top={position.point.y}
       data-height={popupHeight}
@@ -456,7 +468,7 @@ beforeEach(() => {
   h.actions = null;
   h.appService = {};
   h.onNativeTouch = null;
-  h.book = { format: 'EPUB', isFixedLayout: false };
+  h.book = { format: 'EPUB', isFixedLayout: false, language: 'en' };
   h.foliateHandlers = null;
   h.config.booknotes = [];
   h.isTextSelected.current = true;
@@ -465,12 +477,14 @@ beforeEach(() => {
   h.systemDictionarySupported = true;
   h.wordMarked = false;
   h.viewSettings.annotationToolbarItems = ['copy'];
+  h.viewSettings.translateTargetLang = '';
   h.contextTranslator = { id: 'llm' };
   h.token = 'eyJhbGciOiJub25lIn0.eyJwbGFuIjoicHJvIn0.sig';
   h.setSelection = null;
   h.viewSettings.enableAnnotationQuickActions = false;
   h.viewSettings.annotationQuickAction = '';
   h.restoreSelectionRange.mockReturnValue(true);
+  h.handleSelectionchange.mockReturnValue(false);
   h.renderer = undefined;
   h.updateBooknotes.mockImplementation(() => h.config);
   h.sidebar.isSideBarPinned = false;
@@ -594,6 +608,26 @@ describe('the Context Dictionary tool (#7497)', () => {
     const button = screen.getByRole('button', { name: 'Context Dictionary' }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
   });
+});
+
+// The context dictionary writes in Translate To; the provider fills in the
+// system language for an empty one.
+test.each([
+  ['de', 'en', 'de'],
+  ['', 'en', ''],
+  ['book', 'de', 'de'],
+  ['book', 'und', ''],
+])('Translate To %j asks the context dictionary about a book in %j in %j (#8262)', async (target, language, asked) => {
+  h.viewSettings.translateTargetLang = target;
+  h.book = { ...h.book, language };
+  h.viewSettings.annotationToolbarItems = ['contextdictionary'];
+  render(<Annotator bookKey='book-1' contentInsets={{ top: 0, right: 0, bottom: 0, left: 0 }} />);
+  await selectText('Welten');
+
+  act(() => {
+    fireEvent.click(screen.getByRole('button', { name: 'Context Dictionary' }));
+  });
+  expect(screen.getByTestId('dictionary-surface').dataset['targetLang']).toBe(asked);
 });
 
 describe('the X-Ray tool', () => {
@@ -890,7 +924,7 @@ describe('a context menu never opens a lookup surface by itself', () => {
     ['a fixed-layout book', true, 'PDF'],
     ['a reflowable book', false, 'EPUB'],
   ])('%s answers a contextmenu with no translator', async (_label, isFixedLayout, format) => {
-    h.book = { format, isFixedLayout };
+    h.book = { ...h.book, format, isFixedLayout };
     render(<Annotator bookKey='book-1' contentInsets={{ top: 0, right: 0, bottom: 0, left: 0 }} />);
     const { doc, paragraph } = await loadSection();
 
@@ -1186,6 +1220,8 @@ describe('the instant dictionary dismisses clean unless told to keep the selecti
     });
     expect(screen.getByTestId('dictionary-surface')).toBeTruthy();
 
+    // The WebView can report the old selection again while the lookup owns it.
+    h.isTextSelected.current = true;
     await act(async () => {
       screen.getByTestId('dictionary-dismiss').click();
     });
@@ -1625,5 +1661,58 @@ describe('the dictionary docked in the Notebook', () => {
     expect(docked()).toMatchObject({ word: 'spice' });
     expect(screen.queryByTestId('dictionary-surface')).toBeNull();
     expect(screen.queryByTestId('annotation-toolbar')).toBeNull();
+  });
+});
+
+// The toolbar covered the text a finger was still selecting (#8220).
+describe('the toolbar while a finger moves the selection', () => {
+  const loadSection = async () => {
+    await act(async () => {
+      h.foliateHandlers?.['onLoad']?.(
+        new CustomEvent('load', { detail: { doc: document, index: 0 } }) as Event,
+      );
+    });
+  };
+
+  test('goes away while a selection change waits for the release', async () => {
+    render(<Annotator bookKey='book-1' contentInsets={{ top: 0, right: 0, bottom: 0, left: 0 }} />);
+    await loadSection();
+    await selectText('serendipity');
+    expect(screen.getByTestId('annotation-toolbar')).toBeTruthy();
+
+    h.handleSelectionchange.mockReturnValue(true);
+    act(() => {
+      document.dispatchEvent(new Event('selectionchange'));
+    });
+
+    expect(screen.queryByTestId('annotation-toolbar')).toBeNull();
+  });
+
+  test('stays for a selection change published at once', async () => {
+    render(<Annotator bookKey='book-1' contentInsets={{ top: 0, right: 0, bottom: 0, left: 0 }} />);
+    await loadSection();
+    await selectText('serendipity');
+
+    act(() => {
+      document.dispatchEvent(new Event('selectionchange'));
+    });
+
+    expect(h.handleSelectionchange).toHaveBeenCalledWith(document, 0);
+    expect(screen.getByTestId('annotation-toolbar')).toBeTruthy();
+  });
+
+  test.each([
+    [true, [[true], [false]]],
+    [false, []],
+  ])('Android app (%s) hands a selection-handle drag to the selector', async (isAndroidApp, calls) => {
+    h.appService = { isAndroidApp };
+    render(<Annotator bookKey='book-1' contentInsets={{ top: 0, right: 0, bottom: 0, left: 0 }} />);
+
+    await act(async () => {
+      await eventDispatcher.dispatch('native-selection-handle-drag', { dragging: true });
+      await eventDispatcher.dispatch('native-selection-handle-drag', { dragging: false });
+    });
+
+    expect(h.handleSelectionHandleDrag.mock.calls).toEqual(calls);
   });
 });

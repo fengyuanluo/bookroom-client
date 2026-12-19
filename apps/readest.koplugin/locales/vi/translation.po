@@ -655,3 +655,12 @@ msgstr "Không thể lấy thống kê đọc"
 
 msgid "Reading statistics pulled"
 msgstr "Đã lấy thống kê đọc"
+
+msgid "Download to"
+msgstr "Tải xuống vào"
+
+msgid "Download folder"
+msgstr "Thư mục tải xuống"
+
+msgid "Ask each time"
+msgstr "Hỏi mỗi lần"

@@ -655,3 +655,12 @@ msgstr "කියවීමේ සංඛ්‍යාලේඛන ලබාගැ�
 
 msgid "Reading statistics pulled"
 msgstr "කියවීමේ සංඛ්‍යාලේඛන ලබා ගන්නා ලදී"
+
+msgid "Download to"
+msgstr "බාගත කරන ස්ථානය"
+
+msgid "Download folder"
+msgstr "බාගත කිරීමේ ෆෝල්ඩරය"
+
+msgid "Ask each time"
+msgstr "සෑම විටම විමසන්න"

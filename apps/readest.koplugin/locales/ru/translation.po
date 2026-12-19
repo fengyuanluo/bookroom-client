@@ -655,3 +655,12 @@ msgstr "Не удалось получить статистику чтения"
 
 msgid "Reading statistics pulled"
 msgstr "Статистика чтения получена"
+
+msgid "Download to"
+msgstr "Загружать в"
+
+msgid "Download folder"
+msgstr "Папка загрузки"
+
+msgid "Ask each time"
+msgstr "Спрашивать каждый раз"

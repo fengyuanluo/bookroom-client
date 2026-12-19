@@ -1214,7 +1214,6 @@ describe('useCapturedTurn scroll-lock gate', () => {
       unmount();
     }
   });
-
   test('turns without an animation while a zoom is previewed', async () => {
     const view = makeView();
     const originalNext = view.next as ReturnType<typeof vi.fn>;

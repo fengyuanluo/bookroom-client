@@ -655,3 +655,12 @@ msgstr "Oʻqish statistikasini olib boʻlmadi"
 
 msgid "Reading statistics pulled"
 msgstr "Oʻqish statistikasi olindi"
+
+msgid "Download to"
+msgstr "Yuklab olish joyi"
+
+msgid "Download folder"
+msgstr "Yuklab olish jildi"
+
+msgid "Ask each time"
+msgstr "Har safar so‘rash"

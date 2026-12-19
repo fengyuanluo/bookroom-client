@@ -655,3 +655,12 @@ msgstr "Det gick inte att hämta lässtatistiken"
 
 msgid "Reading statistics pulled"
 msgstr "Lässtatistik hämtad"
+
+msgid "Download to"
+msgstr "Ladda ner till"
+
+msgid "Download folder"
+msgstr "Nedladdningsmapp"
+
+msgid "Ask each time"
+msgstr "Fråga varje gång"

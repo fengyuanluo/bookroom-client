@@ -655,3 +655,12 @@ msgstr "Échec de la récupération des statistiques de lecture"
 
 msgid "Reading statistics pulled"
 msgstr "Statistiques de lecture récupérées"
+
+msgid "Download to"
+msgstr "Télécharger dans"
+
+msgid "Download folder"
+msgstr "Dossier de téléchargement"
+
+msgid "Ask each time"
+msgstr "Demander à chaque fois"

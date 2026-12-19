@@ -655,3 +655,12 @@ msgstr "משיכת סטטיסטיקות הקריאה נכשלה"
 
 msgid "Reading statistics pulled"
 msgstr "סטטיסטיקות הקריאה נמשכו"
+
+msgid "Download to"
+msgstr "הורדה אל"
+
+msgid "Download folder"
+msgstr "תיקיית הורדה"
+
+msgid "Ask each time"
+msgstr "לשאול בכל פעם"

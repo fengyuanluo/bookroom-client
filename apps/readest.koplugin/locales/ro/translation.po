@@ -655,3 +655,12 @@ msgstr "Obținerea statisticilor de citire a eșuat"
 
 msgid "Reading statistics pulled"
 msgstr "Statistici de citire obținute"
+
+msgid "Download to"
+msgstr "Descarcă în"
+
+msgid "Download folder"
+msgstr "Folder descărcare"
+
+msgid "Ask each time"
+msgstr "Întreabă de fiecare dată"

@@ -169,6 +169,8 @@ export class MediaOverlayClient implements TTSClient {
   #playback = new AbortController();
   #player: NativeNarrationPlayer | null = null;
   #audio: NarrationClock | null = null;
+  // The last multi-track clock whose tracks stream through #player.
+  #nativeTracks: NarrationClock | null = null;
   #audioHref: string | null = null;
   #objectUrl: string | null = null;
   #audioLoad: {
@@ -340,11 +342,13 @@ export class MediaOverlayClient implements TTSClient {
     wanted.throwIfAborted();
     if (tracks?.length) {
       let player: NarrationTrackPlayer;
+      let native = false;
       if (this.#native && this.#player?.supportsStreaming) {
         // Same reasoning as the native branch below: never #releaseAudio here.
         this.#cancelHandover();
         this.#audio?.destroy?.();
         player = nativeTrackPlayer(this.#player, href);
+        native = true;
       } else {
         this.#releaseAudio();
         // A source with a blob loader may still resolve real URLs (BookOrbit
@@ -357,6 +361,7 @@ export class MediaOverlayClient implements TTSClient {
       const clock = new MultiTrackNarrationClock(tracks, player);
       await clock.setRate(this.#rate);
       this.#audio = clock;
+      this.#nativeTracks = native ? clock : null;
       this.#audioHref = href;
       this.#objectUrl = null;
       return clock;
@@ -470,6 +475,7 @@ export class MediaOverlayClient implements TTSClient {
     // element, and the reference is dropped below — silence it here or the
     // recording plays on under the engine that took over.
     this.#audio?.pause();
+    this.#audio?.destroy?.();
     this.#currentPar = null;
     this.#playedPar = null;
     this.#rolledInto = null;
@@ -491,7 +497,7 @@ export class MediaOverlayClient implements TTSClient {
   #parsFor(ssml: string): NarrationPar[] {
     const section = this.#section;
     if (!section) return [];
-    const { marks } = parseSSMLMarks(ssml, this.#lang);
+    const { marks } = parseSSMLMarks(ssml, this.#lang, { keepPunctuationMarks: true });
     const pars: NarrationPar[] = [];
     for (const mark of marks) {
       const par = section.parByMark(mark.name);
@@ -569,6 +575,53 @@ export class MediaOverlayClient implements TTSClient {
 
   #playedPast(audio: NarrationClock, href: string): boolean {
     return audio === this.#player && this.#player.playedPast(href);
+  }
+
+  async getPlaybackCatchUp(
+    ssml: string,
+    signal: AbortSignal,
+  ): Promise<Range | 'past-section' | null> {
+    const player = this.#player;
+    const section = this.#section;
+    if (!player?.queuesNext || this.#audio !== player || !section || this.#loopedBack) {
+      return null;
+    }
+    const first = this.#parsFor(ssml)[0];
+    if (!first) return null;
+    const position = await player.sync().catch(() => null);
+    // A playlist that played out still reports the item it ended on, and the
+    // clock is held at that item's end.
+    if (
+      signal.aborted ||
+      this.#section !== section ||
+      this.#audio !== player ||
+      !position ||
+      (position.index < 0 && position.endedIndex === undefined)
+    ) {
+      return null;
+    }
+    // Read the file and its clock together: another poll may have applied
+    // a newer position by the time this continuation runs.
+    const href = player.href;
+    const time = player.currentTime;
+    if (href === first.audioHref ? time < first.clipEnd : !player.playedPast(first.audioHref)) {
+      return null;
+    }
+    const last = section.pars.at(-1);
+    if (
+      last &&
+      (player.playedPast(last.audioHref) || (href === last.audioHref && time >= last.clipEnd))
+    ) {
+      return 'past-section';
+    }
+    const firstIndex = section.pars.indexOf(first);
+    // Between clips, advance to the upcoming text rather than replaying a
+    // mark whose clip has ended.
+    return (
+      section.pars.find(
+        (par, index) => index > firstIndex && par.audioHref === href && time < par.clipEnd,
+      )?.range ?? null
+    );
   }
 
   async *speak(
@@ -749,6 +802,10 @@ export class MediaOverlayClient implements TTSClient {
   }
 
   async resume(): Promise<boolean> {
+    // A position is queued for the next utterance (a picked line paused while
+    // it loaded): that utterance seeks there and plays. Playing now would sound
+    // where the element was first.
+    if (this.#nextChunkPosition !== null) return true;
     await this.#audio?.play().catch(() => undefined);
     return true;
   }
@@ -838,6 +895,9 @@ export class MediaOverlayClient implements TTSClient {
       textHighlight: this.#source?.textHighlight !== false,
       // The next section's file is queued natively from its opening preload.
       ...(this.#player?.queuesNext ? { preloadsAudio: true } : {}),
+      ...(this.#audio && (this.#audio === this.#player || this.#audio === this.#nativeTracks)
+        ? { nativePlayout: true }
+        : {}),
     };
   }
 

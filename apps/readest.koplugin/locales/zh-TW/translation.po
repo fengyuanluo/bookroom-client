@@ -655,3 +655,12 @@ msgstr "拉取閱讀統計失敗"
 
 msgid "Reading statistics pulled"
 msgstr "閱讀統計已拉取"
+
+msgid "Download to"
+msgstr "下載到"
+
+msgid "Download folder"
+msgstr "下載資料夾"
+
+msgid "Ask each time"
+msgstr "每次詢問"
