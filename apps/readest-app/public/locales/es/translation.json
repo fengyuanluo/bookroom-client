@@ -2995,5 +2995,7 @@
   "Resize Book Details": "Redimensionar detalles del libro",
   "Hide Text Ahead of Highlight": "Ocultar el texto después del resaltado",
   "Gradually reveal text as Read Aloud reaches it": "Muestra el texto poco a poco a medida que la lectura en voz alta lo alcanza",
-  "Failed to disconnect": "Error al desconectar"
+  "Failed to disconnect": "Error al desconectar",
+  "Only on this device": "Solo en este dispositivo",
+  "Only in the cloud": "Solo en la nube"
 }

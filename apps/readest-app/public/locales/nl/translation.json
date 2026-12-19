@@ -2919,5 +2919,7 @@
   "Resize Book Details": "Formaat Boekdetails Aanpassen",
   "Hide Text Ahead of Highlight": "Tekst na de markering verbergen",
   "Gradually reveal text as Read Aloud reaches it": "Toont de tekst geleidelijk naarmate het voorlezen eraan toe komt",
-  "Failed to disconnect": "Verbinding verbreken mislukt"
+  "Failed to disconnect": "Verbinding verbreken mislukt",
+  "Only on this device": "Alleen op dit apparaat",
+  "Only in the cloud": "Alleen in de cloud"
 }

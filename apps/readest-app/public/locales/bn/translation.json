@@ -2919,5 +2919,7 @@
   "Resize Book Details": "বইয়ের বিস্তারিতের আকার পরিবর্তন",
   "Hide Text Ahead of Highlight": "হাইলাইটের পরের লেখা লুকান",
   "Gradually reveal text as Read Aloud reaches it": "জোরে পড়া যেমন এগোয়, লেখা ধীরে ধীরে দেখান",
-  "Failed to disconnect": "সংযোগ বিচ্ছিন্ন করা যায়নি"
+  "Failed to disconnect": "সংযোগ বিচ্ছিন্ন করা যায়নি",
+  "Only on this device": "শুধু এই ডিভাইসে",
+  "Only in the cloud": "শুধু ক্লাউডে"
 }

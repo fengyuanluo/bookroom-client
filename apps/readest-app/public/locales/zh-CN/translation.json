@@ -2887,5 +2887,7 @@
   "Resize Book Details": "调整书籍详情大小",
   "Hide Text Ahead of Highlight": "隐藏高亮之后的文字",
   "Gradually reveal text as Read Aloud reaches it": "朗读到哪里，文字就逐步显示到哪里",
-  "Failed to disconnect": "断开连接失败"
+  "Failed to disconnect": "断开连接失败",
+  "Only on this device": "仅在此设备上",
+  "Only in the cloud": "仅在云端"
 }

@@ -2843,5 +2843,7 @@
   "Resize Book Details": "책 세부 정보 크기 조정",
   "Hide Text Ahead of Highlight": "하이라이트 이후 텍스트 숨기기",
   "Gradually reveal text as Read Aloud reaches it": "소리 내어 읽기가 진행되는 대로 텍스트를 차례로 표시합니다",
-  "Failed to disconnect": "연결 해제 실패"
+  "Failed to disconnect": "연결 해제 실패",
+  "Only on this device": "이 기기에만 있음",
+  "Only in the cloud": "클라우드에만 있음"
 }

@@ -2919,5 +2919,7 @@
   "Resize Book Details": "පොතේ විස්තරවල ප්‍රමාණය වෙනස් කරන්න",
   "Hide Text Ahead of Highlight": "ඉස්මතු කිරීමෙන් පසු ඇති පෙළ සඟවන්න",
   "Gradually reveal text as Read Aloud reaches it": "ශබ්ද නඟා කියවීම ළඟා වන විට පෙළ ක්‍රමයෙන් පෙන්වන්න",
-  "Failed to disconnect": "විසන්ධි කිරීමට අසමත් විය"
+  "Failed to disconnect": "විසන්ධි කිරීමට අසමත් විය",
+  "Only on this device": "මෙම උපාංගයේ පමණි",
+  "Only in the cloud": "වලාකුළේ පමණි"
 }

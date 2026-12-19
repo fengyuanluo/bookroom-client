@@ -2995,5 +2995,7 @@
   "Resize Book Details": "Redimensionează detaliile cărții",
   "Hide Text Ahead of Highlight": "Ascunde textul de după evidențiere",
   "Gradually reveal text as Read Aloud reaches it": "Dezvăluie treptat textul pe măsură ce citirea cu voce tare ajunge la el",
-  "Failed to disconnect": "Nu s-a putut deconecta"
+  "Failed to disconnect": "Nu s-a putut deconecta",
+  "Only on this device": "Doar pe acest dispozitiv",
+  "Only in the cloud": "Doar în cloud"
 }

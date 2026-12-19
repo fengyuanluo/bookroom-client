@@ -21,7 +21,7 @@ import { navigateToLogin } from '@/utils/nav';
 import { syncsBookToBookRoom } from '@/services/sync/cloudSyncProvider';
 import { formatAuthors, formatDescription, formatSeries } from '@/utils/book';
 import { INDETERMINATE_PROGRESS } from '@/utils/transfer';
-import { getBookTags } from '../utils/libraryUtils';
+import { getBookTags, showsReadingProgress } from '../utils/libraryUtils';
 import ReadingProgress from './ReadingProgress';
 import BookCover from '@/components/BookCover';
 
@@ -84,13 +84,42 @@ const BookTransferOverlay: React.FC<{
   );
 };
 
+const BookCloudBadge: React.FC<{
+  book: Book;
+  explicitProgress?: number | null;
+}> = ({ book, explicitProgress }) => {
+  const _ = useTranslation();
+  const { settings } = useSettingsStore();
+  const subscribed = useBookDownloadProgress(explicitProgress === undefined ? book.hash : null);
+  const transferProgress = explicitProgress !== undefined ? explicitProgress : subscribed;
+  if (transferProgress !== null) return null;
+  const isCloudOnly = Boolean(book.uploadedAt && !book.downloadedAt);
+  const hasCloudAction = (!book.uploadedAt && syncsBookToBookRoom(settings, book)) || isCloudOnly;
+  if (!hasCloudAction) return null;
+  return (
+    <span
+      role='img'
+      aria-label={isCloudOnly ? _('Only in the cloud') : _('Only on this device')}
+      title={isCloudOnly ? _('Only in the cloud') : _('Only on this device')}
+      className='book-cloud-badge eink-bordered bg-base-100/90 text-base-content absolute bottom-1 end-1 flex size-5 items-center justify-center rounded-full shadow-sm sm:hidden'
+    >
+      {isCloudOnly ? (
+        <LiaCloudDownloadAltSolid className='size-3.5' />
+      ) : (
+        <LiaCloudUploadAltSolid className='size-3.5' />
+      )}
+    </span>
+  );
+};
+
 const BookTransferActionButton: React.FC<{
   book: Book;
+  mode: LibraryViewModeType;
   explicitProgress?: number | null;
   iconSize15: number;
   handleBookUpload: (book: Book) => void;
   handleBookDownload: (book: Book, options?: { redownload?: boolean; queued?: boolean }) => void;
-}> = ({ book, explicitProgress, iconSize15, handleBookUpload, handleBookDownload }) => {
+}> = ({ book, mode, explicitProgress, iconSize15, handleBookUpload, handleBookDownload }) => {
   const _ = useTranslation();
   const router = useRouter();
   const { user } = useAuth();
@@ -109,7 +138,10 @@ const BookTransferActionButton: React.FC<{
   return (
     <button
       aria-label={!book.uploadedAt ? _('Upload Book') : _('Download Book')}
-      className='show-cloud-button touch-target [.show-detail-button+&]:ms-(--action-gap)'
+      className={clsx(
+        'show-cloud-button touch-target [.show-detail-button+&]:ms-(--action-gap)',
+        mode === 'grid' && 'max-sm:hidden',
+      )}
       onPointerDown={(e) => e.stopPropagation()}
       onClick={() => {
         if (!user) {
@@ -183,6 +215,10 @@ const BookItem: React.FC<BookItemProps> = memo(
         className={clsx(
           'book-item flex',
           mode === 'grid' && 'h-full flex-col justify-end',
+          // On a phone a card's text takes one or two lines, with or without the
+          // row under it. Cards start at the top of their grid row, so covers stay
+          // level and a one-line title reserves no empty second line.
+          mode === 'grid' && 'max-sm:justify-start',
           mode === 'list' && 'min-h-28 flex-row gap-4',
           mode === 'list' ? 'library-list-item' : 'library-grid-item',
           appService?.hasContextMenu ? 'cursor-pointer' : '',
@@ -217,6 +253,9 @@ const BookItem: React.FC<BookItemProps> = memo(
               bookTitle={book.title}
               explicitProgress={transferProgress}
             />
+            {mode === 'grid' && !coverOnly && !isSelectMode && (
+              <BookCloudBadge book={book} explicitProgress={transferProgress} />
+            )}
             {seriesIndex !== undefined && (
               <span className='eink-bordered bg-base-100/90 text-base-content absolute end-1 top-1 rounded-sm px-1 text-[10px] font-semibold leading-4 shadow-sm'>
                 #{seriesIndex}
@@ -257,6 +296,8 @@ const BookItem: React.FC<BookItemProps> = memo(
                 className={clsx(
                   'overflow-hidden text-ellipsis font-semibold [text-align:-webkit-match-parent] [text-align:match-parent]',
                   mode === 'grid' && 'block whitespace-nowrap text-xs',
+                  mode === 'grid' &&
+                    'max-sm:line-clamp-2 max-sm:w-fit max-sm:max-w-full max-sm:whitespace-normal max-sm:[overflow-wrap:anywhere] max-sm:[text-align:start]',
                   mode === 'list' && 'text-base max-sm:[overflow-wrap:anywhere] sm:line-clamp-1',
                 )}
               >
@@ -282,6 +323,11 @@ const BookItem: React.FC<BookItemProps> = memo(
                 book.progress || book.readingStatus || pageCount
                   ? 'justify-between'
                   : 'justify-end',
+                // On a phone the grid row has no buttons, so it shows only when it
+                // has something to say.
+                mode === 'grid' &&
+                  !(book.hasNarration || showsReadingProgress(book, pageCount)) &&
+                  'max-sm:hidden',
               )}
               style={{
                 height: `${iconSize15}px`,
@@ -330,7 +376,10 @@ const BookItem: React.FC<BookItemProps> = memo(
                 {!appService?.isMobile && (
                   <button
                     aria-label={_('Show Book Details')}
-                    className='show-detail-button touch-target sm:opacity-0 sm:group-hover:opacity-100'
+                    className={clsx(
+                      'show-detail-button touch-target sm:opacity-0 sm:group-hover:opacity-100',
+                      mode === 'grid' && 'max-sm:hidden',
+                    )}
                     onPointerDown={(e) => e.stopPropagation()}
                     onClick={() => {
                       showBookDetailsModal(book);
@@ -352,6 +401,7 @@ const BookItem: React.FC<BookItemProps> = memo(
                 )}
                 <BookTransferActionButton
                   book={book}
+                  mode={mode}
                   explicitProgress={transferProgress}
                   iconSize15={iconSize15}
                   handleBookUpload={handleBookUpload}

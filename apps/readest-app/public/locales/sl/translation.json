@@ -3071,5 +3071,7 @@
   "Resize Book Details": "Spremeni velikost podrobnosti o knjigi",
   "Hide Text Ahead of Highlight": "Skrij besedilo za označenim",
   "Gradually reveal text as Read Aloud reaches it": "Postopoma razkriva besedilo, ko ga doseže glasno branje",
-  "Failed to disconnect": "Prekinitev povezave ni uspela"
+  "Failed to disconnect": "Prekinitev povezave ni uspela",
+  "Only on this device": "Samo v tej napravi",
+  "Only in the cloud": "Samo v oblaku"
 }

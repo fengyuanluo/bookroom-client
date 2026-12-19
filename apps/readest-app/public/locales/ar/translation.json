@@ -3223,5 +3223,7 @@
   "Resize Book Details": "تغيير حجم تفاصيل الكتاب",
   "Hide Text Ahead of Highlight": "إخفاء النص الذي يلي التمييز",
   "Gradually reveal text as Read Aloud reaches it": "إظهار النص تدريجيًا كلما وصلت إليه القراءة بصوت عالٍ",
-  "Failed to disconnect": "فشل قطع الاتصال"
+  "Failed to disconnect": "فشل قطع الاتصال",
+  "Only on this device": "على هذا الجهاز فقط",
+  "Only in the cloud": "في السحابة فقط"
 }

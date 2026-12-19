@@ -2919,5 +2919,7 @@
   "Resize Book Details": "Ändra storlek på bokdetaljer",
   "Hide Text Ahead of Highlight": "Dölj texten efter markeringen",
   "Gradually reveal text as Read Aloud reaches it": "Visar texten gradvis i takt med uppläsningen",
-  "Failed to disconnect": "Kunde inte koppla från"
+  "Failed to disconnect": "Kunde inte koppla från",
+  "Only on this device": "Endast på den här enheten",
+  "Only in the cloud": "Endast i molnet"
 }

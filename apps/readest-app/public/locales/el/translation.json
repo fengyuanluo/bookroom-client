@@ -2919,5 +2919,7 @@
   "Resize Book Details": "Αλλαγή μεγέθους λεπτομερειών βιβλίου",
   "Hide Text Ahead of Highlight": "Απόκρυψη κειμένου μετά την επισήμανση",
   "Gradually reveal text as Read Aloud reaches it": "Εμφανίζει σταδιακά το κείμενο καθώς φτάνει σε αυτό η εκφώνηση",
-  "Failed to disconnect": "Αποτυχία αποσύνδεσης"
+  "Failed to disconnect": "Αποτυχία αποσύνδεσης",
+  "Only on this device": "Μόνο σε αυτή τη συσκευή",
+  "Only in the cloud": "Μόνο στο cloud"
 }

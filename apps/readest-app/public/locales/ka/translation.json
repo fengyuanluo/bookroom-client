@@ -2919,5 +2919,7 @@
   "Resize Book Details": "წიგნის დეტალების ზომის შეცვლა",
   "Hide Text Ahead of Highlight": "მარკირების შემდეგი ტექსტის დამალვა",
   "Gradually reveal text as Read Aloud reaches it": "ტექსტი თანდათან ჩნდება, როცა ხმამაღლა კითხვა მას მიაღწევს",
-  "Failed to disconnect": "გათიშვა ვერ მოხერხდა"
+  "Failed to disconnect": "გათიშვა ვერ მოხერხდა",
+  "Only on this device": "მხოლოდ ამ მოწყობილობაზე",
+  "Only in the cloud": "მხოლოდ ღრუბელში"
 }

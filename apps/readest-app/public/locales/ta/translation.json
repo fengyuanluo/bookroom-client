@@ -2919,5 +2919,7 @@
   "Resize Book Details": "புத்தக விவரங்களின் அளவை மாற்றவும்",
   "Hide Text Ahead of Highlight": "சிறப்பித்தலுக்கு அடுத்துள்ள உரையை மறை",
   "Gradually reveal text as Read Aloud reaches it": "உரக்க வாசித்தல் அடையும்போது உரையைப் படிப்படியாகக் காட்டு",
-  "Failed to disconnect": "துண்டிக்க முடியவில்லை"
+  "Failed to disconnect": "துண்டிக்க முடியவில்லை",
+  "Only on this device": "இந்தச் சாதனத்தில் மட்டும்",
+  "Only in the cloud": "மேகக்கணியில் மட்டும்"
 }

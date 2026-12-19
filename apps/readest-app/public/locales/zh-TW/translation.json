@@ -2843,5 +2843,7 @@
   "Resize Book Details": "調整書籍詳情大小",
   "Hide Text Ahead of Highlight": "隱藏高亮之後的文字",
   "Gradually reveal text as Read Aloud reaches it": "朗讀到哪裡，文字就逐步顯示到哪裡",
-  "Failed to disconnect": "斷開連線失敗"
+  "Failed to disconnect": "斷開連線失敗",
+  "Only on this device": "僅在此裝置上",
+  "Only in the cloud": "僅在雲端"
 }

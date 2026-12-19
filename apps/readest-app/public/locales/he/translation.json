@@ -2995,5 +2995,7 @@
   "Resize Book Details": "שנה גודל פרטי ספר",
   "Hide Text Ahead of Highlight": "הסתרת הטקסט שאחרי ההדגשה",
   "Gradually reveal text as Read Aloud reaches it": "חושף את הטקסט בהדרגה ככל שההקראה מגיעה אליו",
-  "Failed to disconnect": "הניתוק נכשל"
+  "Failed to disconnect": "הניתוק נכשל",
+  "Only on this device": "רק במכשיר זה",
+  "Only in the cloud": "רק בענן"
 }

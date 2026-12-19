@@ -2919,5 +2919,7 @@
   "Resize Book Details": "Größe der Buchdetails ändern",
   "Hide Text Ahead of Highlight": "Text nach der Hervorhebung ausblenden",
   "Gradually reveal text as Read Aloud reaches it": "Text schrittweise einblenden, während er vorgelesen wird",
-  "Failed to disconnect": "Trennen fehlgeschlagen"
+  "Failed to disconnect": "Trennen fehlgeschlagen",
+  "Only on this device": "Nur auf diesem Gerät",
+  "Only in the cloud": "Nur in der Cloud"
 }

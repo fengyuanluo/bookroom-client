@@ -2843,5 +2843,7 @@
   "Resize Book Details": "དཔེ་དེབ་ཀྱི་གནས་ཚུལ་རྒྱས་པ་གཅོད་སྒྲིག",
   "Hide Text Ahead of Highlight": "འོག་ཐིག་གི་རྗེས་ཀྱི་ཡི་གེ་སྦས་པ།",
   "Gradually reveal text as Read Aloud reaches it": "སྐད་སྒྲས་ཀློག་པ་སླེབས་པ་ལྟར་ཡི་གེ་རིམ་བཞིན་མངོན་པ།",
-  "Failed to disconnect": "མཐུད་ལམ་གཅོད་མ་ཐུབ།"
+  "Failed to disconnect": "མཐུད་ལམ་གཅོད་མ་ཐུབ།",
+  "Only on this device": "སྒྲིག་ཆས་འདི་ཁོ་ནར།",
+  "Only in the cloud": "སྤྲིན་ཁོ་ནར།"
 }

@@ -2845,5 +2845,7 @@
   "Cover_quoteCard": "表紙",
   "Hide Text Ahead of Highlight": "ハイライト以降のテキストを隠す",
   "Gradually reveal text as Read Aloud reaches it": "読み上げが進むにつれてテキストを表示します",
-  "Failed to disconnect": "切断できませんでした"
+  "Failed to disconnect": "切断できませんでした",
+  "Only on this device": "このデバイスのみ",
+  "Only in the cloud": "クラウドのみ"
 }
