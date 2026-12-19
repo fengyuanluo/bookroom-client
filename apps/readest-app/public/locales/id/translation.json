@@ -2840,5 +2840,7 @@
   "Unpin Book Details": "Batal Pin Detail Buku",
   "Pin Book Details": "Pin Detail Buku",
   "Select a book to see its details": "Pilih buku untuk melihat detailnya",
-  "Resize Book Details": "Ubah Ukuran Detail Buku"
+  "Resize Book Details": "Ubah Ukuran Detail Buku",
+  "Hide Text Ahead of Highlight": "Sembunyikan teks setelah sorotan",
+  "Gradually reveal text as Read Aloud reaches it": "Tampilkan teks secara bertahap saat Baca Nyaring mencapainya"
 }

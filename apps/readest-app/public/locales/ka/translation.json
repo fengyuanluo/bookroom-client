@@ -2916,5 +2916,7 @@
   "Unpin Book Details": "წიგნის დეტალების ჩამაგრების მოხსნა",
   "Pin Book Details": "წიგნის დეტალების ჩამაგრება",
   "Select a book to see its details": "აირჩიეთ წიგნი მისი დეტალების სანახავად",
-  "Resize Book Details": "წიგნის დეტალების ზომის შეცვლა"
+  "Resize Book Details": "წიგნის დეტალების ზომის შეცვლა",
+  "Hide Text Ahead of Highlight": "მარკირების შემდეგი ტექსტის დამალვა",
+  "Gradually reveal text as Read Aloud reaches it": "ტექსტი თანდათან ჩნდება, როცა ხმამაღლა კითხვა მას მიაღწევს"
 }

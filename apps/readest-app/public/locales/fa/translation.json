@@ -2916,5 +2916,7 @@
   "Unpin Book Details": "برداشتن سنجاق جزئیات کتاب",
   "Pin Book Details": "سنجاق کردن جزئیات کتاب",
   "Select a book to see its details": "یک کتاب را انتخاب کنید تا جزئیات آن را ببینید",
-  "Resize Book Details": "تغییر اندازه جزئیات کتاب"
+  "Resize Book Details": "تغییر اندازه جزئیات کتاب",
+  "Hide Text Ahead of Highlight": "پنهان کردن متنِ بعد از هایلایت",
+  "Gradually reveal text as Read Aloud reaches it": "متن را به‌تدریج، هم‌زمان با رسیدن خواندن با صدای بلند به آن، نمایش می‌دهد"
 }

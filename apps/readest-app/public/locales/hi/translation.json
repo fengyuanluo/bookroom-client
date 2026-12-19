@@ -2916,5 +2916,7 @@
   "Unpin Book Details": "पुस्तक विवरण अनपिन करें",
   "Pin Book Details": "पुस्तक विवरण पिन करें",
   "Select a book to see its details": "विवरण देखने के लिए एक पुस्तक चुनें",
-  "Resize Book Details": "पुस्तक विवरण का आकार बदलें"
+  "Resize Book Details": "पुस्तक विवरण का आकार बदलें",
+  "Hide Text Ahead of Highlight": "हाइलाइट से आगे का पाठ छिपाएं",
+  "Gradually reveal text as Read Aloud reaches it": "ज़ोर से पढ़ने के साथ-साथ पाठ धीरे-धीरे दिखाएं"
 }

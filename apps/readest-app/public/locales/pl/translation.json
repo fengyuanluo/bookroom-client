@@ -3068,5 +3068,7 @@
   "Unpin Book Details": "Odczep szczegóły książki",
   "Pin Book Details": "Przypnij szczegóły książki",
   "Select a book to see its details": "Wybierz książkę, aby zobaczyć jej szczegóły",
-  "Resize Book Details": "Zmień rozmiar szczegółów książki"
+  "Resize Book Details": "Zmień rozmiar szczegółów książki",
+  "Hide Text Ahead of Highlight": "Ukryj tekst za wyróżnieniem",
+  "Gradually reveal text as Read Aloud reaches it": "Stopniowo odsłania tekst w miarę czytania na głos"
 }

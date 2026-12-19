@@ -2992,5 +2992,7 @@
   "Unpin Book Details": "Sblocca dettagli libro",
   "Pin Book Details": "Blocca dettagli libro",
   "Select a book to see its details": "Seleziona un libro per vederne i dettagli",
-  "Resize Book Details": "Ridimensiona dettagli libro"
+  "Resize Book Details": "Ridimensiona dettagli libro",
+  "Hide Text Ahead of Highlight": "Nascondi il testo dopo l'evidenziazione",
+  "Gradually reveal text as Read Aloud reaches it": "Mostra gradualmente il testo man mano che la lettura ad alta voce lo raggiunge"
 }

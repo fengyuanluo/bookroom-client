@@ -2916,5 +2916,7 @@
   "Unpin Book Details": "Αποκαθήλωση λεπτομερειών βιβλίου",
   "Pin Book Details": "Καθήλωση λεπτομερειών βιβλίου",
   "Select a book to see its details": "Επιλέξτε ένα βιβλίο για να δείτε τις λεπτομέρειές του",
-  "Resize Book Details": "Αλλαγή μεγέθους λεπτομερειών βιβλίου"
+  "Resize Book Details": "Αλλαγή μεγέθους λεπτομερειών βιβλίου",
+  "Hide Text Ahead of Highlight": "Απόκρυψη κειμένου μετά την επισήμανση",
+  "Gradually reveal text as Read Aloud reaches it": "Εμφανίζει σταδιακά το κείμενο καθώς φτάνει σε αυτό η εκφώνηση"
 }

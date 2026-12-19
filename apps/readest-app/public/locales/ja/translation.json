@@ -2842,5 +2842,7 @@
   "Select a book to see its details": "本を選択すると詳細が表示されます",
   "Resize Book Details": "本の詳細のサイズ変更",
   "Contrast_control": "コントラスト",
-  "Cover_quoteCard": "表紙"
+  "Cover_quoteCard": "表紙",
+  "Hide Text Ahead of Highlight": "ハイライト以降のテキストを隠す",
+  "Gradually reveal text as Read Aloud reaches it": "読み上げが進むにつれてテキストを表示します"
 }

@@ -2916,5 +2916,7 @@
   "Unpin Book Details": "Kitap Detaylarının Sabitlemesini Kaldır",
   "Pin Book Details": "Kitap Detaylarını Sabitle",
   "Select a book to see its details": "Ayrıntılarını görmek için bir kitap seçin",
-  "Resize Book Details": "Kitap Detaylarını Yeniden Boyutlandır"
+  "Resize Book Details": "Kitap Detaylarını Yeniden Boyutlandır",
+  "Hide Text Ahead of Highlight": "Vurgunun ilerisindeki metni gizle",
+  "Gradually reveal text as Read Aloud reaches it": "Sesli okuma ilerledikçe metni kademeli olarak gösterir"
 }

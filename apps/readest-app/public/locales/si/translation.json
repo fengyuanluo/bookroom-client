@@ -2916,5 +2916,7 @@
   "Unpin Book Details": "පොතේ විස්තර ගලවන්න",
   "Pin Book Details": "පොතේ විස්තර අමුණන්න",
   "Select a book to see its details": "විස්තර බැලීමට පොතක් තෝරන්න",
-  "Resize Book Details": "පොතේ විස්තරවල ප්‍රමාණය වෙනස් කරන්න"
+  "Resize Book Details": "පොතේ විස්තරවල ප්‍රමාණය වෙනස් කරන්න",
+  "Hide Text Ahead of Highlight": "ඉස්මතු කිරීමෙන් පසු ඇති පෙළ සඟවන්න",
+  "Gradually reveal text as Read Aloud reaches it": "ශබ්ද නඟා කියවීම ළඟා වන විට පෙළ ක්‍රමයෙන් පෙන්වන්න"
 }

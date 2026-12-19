@@ -68,6 +68,7 @@ const TTSPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset }
   const [ttsSkipInlineAnnotations, setTtsSkipInlineAnnotations] = useState(
     viewSettings.ttsSkipInlineAnnotations ?? false,
   );
+  const ttsHideTextAhead = viewSettings.ttsHideTextAhead ?? false;
   const [ttsHighlightStyle, setTtsHighlightStyle] = useState(
     viewSettings.ttsHighlightOptions.style,
   );
@@ -96,6 +97,7 @@ const TTSPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset }
       >,
       ttsSkipInlineAnnotations: setTtsSkipInlineAnnotations,
     });
+    saveViewSettings(envConfig, bookKey, 'ttsHideTextAhead', false, false, false);
   };
 
   useEffect(() => {
@@ -140,6 +142,10 @@ const TTSPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset }
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ttsSkipInlineAnnotations]);
+
+  const handleHideTextAheadChange = (next: boolean) => {
+    saveViewSettings(envConfig, bookKey, 'ttsHideTextAhead', next, false, false);
+  };
 
   // Every engine's voices, for the Voices page and to name the default here.
   useEffect(() => {
@@ -269,6 +275,8 @@ const TTSPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset }
         onStyleChange={handleTTSStyleChange}
         onColorChange={handleTTSColorChange}
         onCustomColorsChange={handleCustomTtsColorsChange}
+        hideTextAhead={ttsHideTextAhead}
+        onHideTextAheadChange={handleHideTextAheadChange}
         data-setting-id='settings.tts.ttsHighlightStyle'
       />
 

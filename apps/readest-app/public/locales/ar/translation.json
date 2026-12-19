@@ -3220,5 +3220,7 @@
   "Unpin Book Details": "إلغاء تثبيت تفاصيل الكتاب",
   "Pin Book Details": "تثبيت تفاصيل الكتاب",
   "Select a book to see its details": "اختر كتابًا لعرض تفاصيله",
-  "Resize Book Details": "تغيير حجم تفاصيل الكتاب"
+  "Resize Book Details": "تغيير حجم تفاصيل الكتاب",
+  "Hide Text Ahead of Highlight": "إخفاء النص الذي يلي التمييز",
+  "Gradually reveal text as Read Aloud reaches it": "إظهار النص تدريجيًا كلما وصلت إليه القراءة بصوت عالٍ"
 }

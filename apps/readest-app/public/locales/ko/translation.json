@@ -2840,5 +2840,7 @@
   "Unpin Book Details": "책 세부 정보 고정 해제",
   "Pin Book Details": "책 세부 정보 고정",
   "Select a book to see its details": "책을 선택하면 세부 정보가 표시됩니다",
-  "Resize Book Details": "책 세부 정보 크기 조정"
+  "Resize Book Details": "책 세부 정보 크기 조정",
+  "Hide Text Ahead of Highlight": "하이라이트 이후 텍스트 숨기기",
+  "Gradually reveal text as Read Aloud reaches it": "소리 내어 읽기가 진행되는 대로 텍스트를 차례로 표시합니다"
 }

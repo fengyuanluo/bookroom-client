@@ -2916,5 +2916,7 @@
   "Unpin Book Details": "Kitob tafsilotlarini mahkamlashdan boʻshatish",
   "Pin Book Details": "Kitob tafsilotlarini mahkamlash",
   "Select a book to see its details": "Tafsilotlarini koʻrish uchun kitobni tanlang",
-  "Resize Book Details": "Kitob tafsilotlari oʻlchamini oʻzgartirish"
+  "Resize Book Details": "Kitob tafsilotlari oʻlchamini oʻzgartirish",
+  "Hide Text Ahead of Highlight": "Belgilashdan keyingi matnni yashirish",
+  "Gradually reveal text as Read Aloud reaches it": "Ovoz chiqarib oʻqish yetib borgani sari matnni asta-sekin ochadi"
 }
