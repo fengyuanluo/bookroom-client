@@ -295,6 +295,22 @@ const requestPersistence = async (): Promise<boolean> => {
   return persistRequest;
 };
 
+async function readFiles<T>(read: (store: IDBObjectStore) => IDBRequest<T>) {
+  const db = await openIndexedDB();
+  return new Promise<T>((resolve, reject) => {
+    const tx = db.transaction('files');
+    const request = read(tx.objectStore('files'));
+    tx.oncomplete = () => resolve(request.result);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
+function storedFolder(fp: string) {
+  const dir = fp.replace(/\/$/, '');
+  const prefix = `${dir}/`;
+  return { prefix, range: IDBKeyRange.bound(prefix, `${dir}0`, false, true) };
+}
+
 async function updateStoredFiles(write: (store: IDBObjectStore) => void) {
   const db = await openIndexedDB();
   return new Promise<void>((resolve, reject) => {
@@ -501,6 +517,17 @@ const indexedDBFileSystem: FileSystem = {
 
       request.onerror = () => reject(request.error);
     });
+  },
+  async findFileByExtension(path: string, base: BaseDir, extension: string) {
+    // Both IndexedDB files and OPFS files (via OpfsFileRef) are indexed in
+    // `files` by path, so a key-only range scan finds legacy books without
+    // reading any book bytes.
+    const { prefix, range } = storedFolder(this.resolvePath(path, base).fp);
+    const keys = await readFiles((store) => store.getAllKeys(range));
+    const key = keys.find(
+      (entry): entry is string => typeof entry === 'string' && entry.endsWith(extension),
+    );
+    return key?.slice(prefix.length);
   },
   async exists(path: string, base: BaseDir) {
     const { fp } = this.resolvePath(path, base);
