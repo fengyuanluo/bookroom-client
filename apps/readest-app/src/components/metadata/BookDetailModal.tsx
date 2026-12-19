@@ -34,6 +34,8 @@ export interface BookDetailModalProps {
    * Gets the book being edited, which unpinning keeps on screen.
    */
   onTogglePin?: (keep?: Book) => void;
+  /** An edit begins: the library picks its book, so the edit outlasts a change of shelf or window. */
+  onEditMetadata?: (book: Book) => void;
   handleBookDownload?: (book: Book, options?: { redownload?: boolean; queued?: boolean }) => void;
   handleBookUpload?: (book: Book) => void;
   handleBookDelete?: (book: Book) => void;
@@ -68,6 +70,7 @@ const BookDetailModal: React.FC<BookDetailModalProps> = ({
   isPinned = false,
   panel,
   onTogglePin,
+  onEditMetadata,
   handleBookDownload,
   handleBookUpload,
   handleBookDelete,
@@ -175,6 +178,14 @@ const BookDetailModal: React.FC<BookDetailModalProps> = ({
 
   const handleEditMetadata = () => {
     setEditMode(true);
+    onEditMetadata?.(book);
+  };
+
+  // Pinned, the panel stays as a local copy comes or goes: read what Export and Share can use.
+  const refreshFileSize = async () => {
+    if (!isPinned) return;
+    const appService = await envConfig.getAppService();
+    setFileSize(await appService.getBookFileSize(book));
   };
 
   const handleCancelEdit = () => {
@@ -280,11 +291,7 @@ const BookDetailModal: React.FC<BookDetailModalProps> = ({
       handleBookPurge(book);
     } else if (config.handler) {
       await config.handler(book);
-      // A removed local copy takes Export and Share with it.
-      if (isPinned) {
-        const appService = await envConfig.getAppService();
-        setFileSize(await appService.getBookFileSize(book));
-      }
+      await refreshFileSize();
     }
   };
 
@@ -321,7 +328,8 @@ const BookDetailModal: React.FC<BookDetailModalProps> = ({
   const handleRedownload = async () => {
     dismiss();
     if (handleBookDownload) {
-      handleBookDownload(book, { redownload: true, queued: false });
+      await handleBookDownload(book, { redownload: true, queued: false });
+      await refreshFileSize();
     }
   };
 

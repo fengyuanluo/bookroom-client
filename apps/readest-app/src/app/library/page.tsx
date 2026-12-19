@@ -2142,6 +2142,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
         panel={detailsPanel}
         onClose={handleCloseDetailsBook}
         onTogglePin={canPinDetails ? handleToggleDetailsPin : undefined}
+        onEditMetadata={setShowDetailsBook}
         handleBookUpload={
           showDetailsBook && hasBookSyncTarget(settings, showDetailsBook)
             ? handleBookUpload
