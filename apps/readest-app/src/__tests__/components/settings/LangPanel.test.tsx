@@ -23,6 +23,7 @@ const state = vi.hoisted(() => ({
   primaryLanguage: 'fr',
   translationEnabled: false,
   targetLang: 'en',
+  bookUILanguage: '',
   token: null as string | null,
   user: null as { id: string } | null,
   push: vi.fn(),
@@ -82,7 +83,7 @@ vi.mock('@/store/settingsStore', () => {
 vi.mock('@/store/readerStore', () => ({
   useReaderStore: () => ({
     getView: () => null,
-    getViewSettings: () => viewSettings(),
+    getViewSettings: () => ({ ...viewSettings(), uiLanguage: state.bookUILanguage }),
     setViewSettings: state.setViewSettings,
     recreateViewer: vi.fn(),
   }),
@@ -253,5 +254,38 @@ describe('LangPanel — Translate To Book Language (#8262)', () => {
 
     expect(getTargetLangSelect().value).toBe('book');
     expect(getEnableTranslationToggle().disabled).toBe(true);
+  });
+});
+
+describe('LangPanel — UI language', () => {
+  beforeEach(() => {
+    vi.mocked(saveViewSettings).mockClear();
+  });
+
+  afterEach(() => {
+    state.bookUILanguage = '';
+    cleanup();
+  });
+
+  // A book with its own settings kept the UI language picked in it, though the
+  // app always loads the global one. The picker must show and change the app's
+  // language, or picking that language again in the book does nothing.
+  it('shows and changes the app language, not one a book kept', () => {
+    state.bookUILanguage = 'fr';
+
+    render(<LangPanel bookKey='book-1' onRegisterReset={vi.fn()} />);
+
+    const select = screen.getByRole('combobox', { name: 'Language' }) as HTMLSelectElement;
+    expect(select.value).toBe('');
+    fireEvent.change(select, { target: { value: 'fr' } });
+    expect(vi.mocked(saveViewSettings)).toHaveBeenCalledWith(
+      {},
+      'book-1',
+      'uiLanguage',
+      'fr',
+      false,
+      false,
+      true,
+    );
   });
 });
