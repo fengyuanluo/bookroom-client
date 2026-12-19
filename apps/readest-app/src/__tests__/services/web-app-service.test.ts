@@ -79,6 +79,7 @@ vi.mock('@/utils/book', () => ({
 }));
 
 import { WebAppService } from '@/services/webAppService';
+import { loadSettings } from '@/services/settingsService';
 import { isPWA } from '@/services/environment';
 import { getOSPlatform } from '@/utils/misc';
 
@@ -108,6 +109,11 @@ describe('WebAppService', () => {
     vi.spyOn(service.fs, 'readFile').mockResolvedValue(new ArrayBuffer(0));
     const file = await service.fs.openFile(path!, 'None', name);
     expect(file.name).toBe(expected);
+  });
+
+  test('init reads settings once (#8775)', async () => {
+    await service.init();
+    expect(loadSettings).toHaveBeenCalledOnce();
   });
 
   describe('class properties', () => {
