@@ -20,7 +20,12 @@ import { isDialogueHighlightActive } from './dialogueHighlight';
 import { readStoredAmbientIsDarkMode } from './ambientLight';
 import { INLINE_FORMATTING_SELECTOR } from './inlineTags';
 import { getOSPlatform } from './misc';
-import { getDarkMonochromeFilter, WHITE_TRANSPARENCY_FILTER } from './imageBackground';
+import {
+  getDarkMonochromeFilter,
+  INVERTED_TEXT_LIFT_FILTER,
+  mountInvertedTextLiftFilter,
+  WHITE_TRANSPARENCY_FILTER,
+} from './imageBackground';
 import { classifyAndTagStandaloneDiagrams } from './imageClassifier';
 import {
   LINK_HIT_AREA_CLASS,
@@ -366,6 +371,11 @@ const getColorStyles = (
   // Over a background texture, Override Book Color still forces the text
   // colors but fills backgrounds with transparent so the texture shows (#6712).
   const overrideBg = hasBackgroundTexture ? 'transparent' : bg;
+  // A book's own `color: … !important` on a more specific selector beats the
+  // override's element rules below, so a title kept its dim publisher color on
+  // a dark page (#8697). transformStylesheet routes those colors through
+  // --override-text-color, set only here.
+  const overrideBookTextColor = overrideColor && isDarkMode;
   // Tables keep the darker tint they get in dark mode (see `blockquote, table *`).
   const tableBg =
     hasBackgroundTexture || !isDarkMode ? overrideBg : `color-mix(in srgb, ${bg} 80%, #000)`;
@@ -380,7 +390,7 @@ const getColorStyles = (
       --theme-bg-color: ${bg};
       --theme-fg-color: ${fg};
       --theme-primary-color: ${primary};
-      --override-color: ${overrideColor};
+      --override-color: ${overrideColor};${overrideBookTextColor ? `\n      --override-text-color: ${fg};` : ''}
       color-scheme: ${isDarkMode ? 'dark' : 'light'};
     }
     ${texturedFootnote && !overrideColor ? 'html' : 'html, body'} {
@@ -407,6 +417,17 @@ const getColorStyles = (
     pre, span { /* inline code blocks */
       ${overrideColor ? `background-color: ${overrideBg} !important;` : ''}
     }${
+      overrideColor && !hasBackgroundTexture
+        ? `
+    /* A span's background is painted after the text of the line above, so at a
+       line height below the font's height it covers that line's descenders
+       (#8716). A span whose parent the rules above already fill needs none. */
+    :is(section, aside, blockquote, article, nav, header, footer, main, figure,
+    div, p, font, h1, h2, h3, h4, h5, h6, li, span, pre) > span {
+      background-color: transparent !important;
+    }`
+        : ''
+    }${
       overrideColor
         ? `
     /* A book's own cell, row and column colors and background images give
@@ -429,7 +450,7 @@ const getColorStyles = (
         : ''
     }
     a:any-link {
-      ${overrideColor ? `color: ${primary} !important;` : isDarkMode ? `color: lightblue;` : ''}
+      ${overrideColor ? `color: ${primary} !important;${overrideBookTextColor ? ` --override-text-color: ${primary};` : ''}` : isDarkMode ? `color: lightblue;` : ''}
     }${
       overrideColor
         ? `
@@ -580,7 +601,15 @@ const getPageLayoutStyles = (
   zoomLevel: number,
   writingMode: string,
   vertical: boolean,
-) => `
+  useBookLayout: boolean,
+) => {
+  // Under Use Book Layout, a standalone image takes the size the book's CSS
+  // gives it (#7417). Glyph images keep the reset. applyImageStyle adds
+  // `alone-on-line` after it has read the image with the reset in effect.
+  const imgReset = useBookLayout
+    ? 'img:not(:where(.alone-on-line:not(.has-text-siblings, [class*="gaiji"])))'
+    : 'img';
+  return `
   html {
     /* The paginator forces this on the root in paginated mode only; scrolled
        mode needs it too or a long URL runs past the viewport (#7154).
@@ -641,10 +670,10 @@ const getPageLayoutStyles = (
   html.${LINK_TOUCH_HOLD_CLASS} a[href] svg:not([zy-enlarge-src="none"]) image {
     pointer-events: auto !important;
   }
-  svg:where(:not([width])), img:where(:not([width])) {
+  svg:where(:not([width])), ${imgReset}:where(:not([width])) {
     width: auto;
   }
-  svg:where(:not([height])), img:where(:not([height])) {
+  svg:where(:not([height])), ${imgReset}:where(:not([height])) {
     height: auto;
   }
   figure > div:has(img) {
@@ -845,6 +874,7 @@ const getPageLayoutStyles = (
     overflow: unset !important;
   }
 `;
+};
 
 // Paragraph-scoped CSS controlled by the Paragraph section of the Layout
 // panel. Gated by BookStyle.useBookLayout: when true, this chunk is skipped
@@ -1330,6 +1360,7 @@ export const getStyles = (
       1.0,
       viewSettings.writingMode!,
       viewSettings.vertical!,
+      viewSettings.useBookLayout,
     ),
   );
   const paragraphLayoutStyles = viewSettings.useBookLayout
@@ -1558,6 +1589,32 @@ const scaleFontRelativeLengths = (css: string) => {
   return scaled.replace(/READEST_LEN_(\d+)_PLACEHOLDER/g, (_, i: string) => parked[+i]!);
 };
 
+// A book's `color: … !important` reads --override-text-color first, which
+// getStyles sets only while Override Book Color is on in a dark theme (#8697).
+// Unset, the book's own color is the fallback, so only a color the engine
+// parses is wrapped: one it drops stays dropped. A block that pins its
+// background with !important keeps its text color too, as the override can't
+// change that background. A wrapped value is skipped, so a second pass
+// changes nothing.
+const PINNED_BACKGROUND = /(?:^|[\s;])background(?:-color)?\s*:[^;!]*!\s*important/i;
+const KEPT_COLOR =
+  /^(?:inherit|initial|unset|revert|revert-layer|currentcolor|transparent)$|^var\(--override-text-color\b/i;
+export const wrapImportantColors = (css: string) =>
+  css.replace(/[^{}]+/g, (block) =>
+    PINNED_BACKGROUND.test(block)
+      ? block
+      : block.replace(
+          /(^|[\s;])color\s*:\s*([^;!]+?)\s*!\s*important/gi,
+          (decl: string, before: string, value: string) =>
+            KEPT_COLOR.test(value) ||
+            typeof CSS === 'undefined' ||
+            typeof CSS.supports !== 'function' ||
+            !CSS.supports('color', value)
+              ? decl
+              : `${before}color: var(--override-text-color, ${value}) !important`,
+        ),
+  );
+
 // `style` attributes don't pass through transformStylesheet.
 export const transformInlineFonts = (css: string) =>
   scaleFontRelativeLengths(
@@ -1636,22 +1693,38 @@ export const transformStylesheet = (
     });
   }
 
-  // Process duokan-bleed
-  css = css.replace(ruleRegex, (_, selector, block) => {
+  // Process duokan-bleed. A book can follow its bleed rule with geometry tuned
+  // to Duokan's page padding for the same selector (`width: 116% !important;
+  // margin-left: -8% !important`). Being later, that rule won the tie and the
+  // box hung past its column onto the next page, so the bleed's side geometry
+  // is repeated at the end of every later rule for the selector. Its top and
+  // bottom stay the book's: they don't reach another column. An at-rule
+  // opening or closing (`@` or `}` in the captured selector) starts a new
+  // scope, so a bleed under `@media print` never reaches a screen rule.
+  const bleedSides = new Map<string, string>();
+  css = css.replace(ruleRegex, (_, selector: string, block: string) => {
     if (vertical) return selector + block;
+
+    const key = selector.trim();
+    const scopeChanged = /[@}]/.test(selector);
+    if (scopeChanged) bleedSides.clear();
+    if (!/duokan-bleed\s*:/.test(block)) {
+      const sides = bleedSides.get(key);
+      return selector + (sides ? block.replace(/}$/, `;${sides} }`) : block);
+    }
 
     const directions: string[] = [];
     let hasBleed = false;
+    let sides = '';
     for (const dir of ['top', 'bottom', 'left', 'right']) {
       const bleedRegex = new RegExp(`duokan-bleed\\s*:\\s*[^;]*${dir}[^;]*;`);
       const marginRegex = new RegExp(`margin-${dir}\\s*:`);
       if (bleedRegex.test(block) && !marginRegex.test(block)) {
         hasBleed = true;
         directions.push(dir);
-        block = block.replace(
-          /}$/,
-          ` margin-${dir}: calc(-1 * var(--page-margin-${dir})) !important; }`,
-        );
+        const margin = ` margin-${dir}: calc(-1 * var(--page-margin-${dir})) !important;`;
+        block = block.replace(/}$/, `${margin} }`);
+        if (dir === 'left' || dir === 'right') sides += margin;
       }
     }
     if (hasBleed) {
@@ -1665,10 +1738,12 @@ export const transformStylesheet = (
         block = block.replace(/}$/, ' display: flow-root !important; }');
       }
       if (directions.includes('left') && directions.includes('right')) {
-        block = block
-          .replace(/}$/, ' width: calc(var(--full-width) * 1px) !important; }')
-          .replace(/}$/, ' min-width: calc(var(--full-width) * 1px) !important; }')
-          .replace(/}$/, ' max-width: calc(var(--full-width) * 1px) !important; }');
+        const width =
+          ' width: calc(var(--full-width) * 1px) !important;' +
+          ' min-width: calc(var(--full-width) * 1px) !important;' +
+          ' max-width: calc(var(--full-width) * 1px) !important;';
+        block = block.replace(/}$/, `${width} }`);
+        sides += width;
       }
       if (directions.includes('top') && directions.includes('bottom')) {
         block = block
@@ -1676,6 +1751,7 @@ export const transformStylesheet = (
           .replace(/}$/, ' min-height: calc(var(--full-height) * 1px) !important; }')
           .replace(/}$/, ' max-height: calc(var(--full-height) * 1px) !important; }');
       }
+      if (sides && !scopeChanged) bleedSides.set(key, sides);
     }
     return selector + block;
   });
@@ -1911,6 +1987,7 @@ export const transformStylesheet = (
       '$1color: var(--theme-fg-color)',
     )
     .replace(/([\s;])color\s*:\s*rgb\(0,\s*0,\s*0\)/gi, '$1color: var(--theme-fg-color)');
+  css = wrapImportantColors(css);
 
   const { isDarkMode, bg } = getThemeCode();
   if (isDarkMode) {
@@ -2233,13 +2310,20 @@ export const applyImageStyle = (document: Document, isDarkMode = false, isFixedL
       // also inside a calc() (serialized as e.g. `calc(30% - 1px)`).
       const width = img.computedStyleMap?.().get('width');
       const percentSized = !!width && width.toString().includes('%');
-      inlineWithText = (hasTextSiblings || isGaiji) && !percentSized;
+      // A picture the book makes a block or floats is never on the line of
+      // the text beside it in the markup (#8807).
+      const style = win.getComputedStyle(img);
+      const float = style.getPropertyValue('float');
+      const onTextLine =
+        (style.display === '' || style.display.startsWith('inline')) &&
+        (float === '' || float === 'none');
+      inlineWithText = ((hasTextSiblings && onTextLine) || isGaiji) && !percentSized;
       if (inlineWithText) {
         // Only supply Readest's baseline default when the book leaves
         // vertical-align at its initial value; an author-set value (e.g. a CJK
         // glyph-substitution image nudged with `vertical-align: -0.15em`) must
         // win. Empty string covers environments that report unset props as ''.
-        const valign = win.getComputedStyle(img).verticalAlign;
+        const valign = style.verticalAlign;
         keepBaseline = valign === '' || valign === 'baseline';
         // The div block rule keeps to what has-text-siblings meant before #7437
         // widened it: a text node in the parent and no <br>.
@@ -2331,6 +2415,19 @@ export const applyImageStyle = (document: Document, isDarkMode = false, isFixedL
         !node.parentElement?.closest('title, desc, metadata, style, script');
     }
     if (!hasText) images[0]!.classList.add('lone-image');
+  }
+  // A picture page can wrap its image in an svg with preserveAspectRatio="none":
+  // calibre's cover page (a 100%-wide svg whose height the page caps) or a
+  // Duokan full-bleed page (an svg as large as the page tile). "none" stretches
+  // the picture to that box (#8689), so an svg that only wraps a picture draws
+  // it at the picture's own shape. An svg beside text keeps the book's value.
+  const svg = document.body?.querySelector('svg.lone-image[preserveAspectRatio^="none"]');
+  if (!svg || isFixedLayout) return;
+  const drawn = Array.from(svg.children).filter(
+    (el) => !['title', 'desc', 'metadata'].includes(el.localName),
+  );
+  if (drawn.length === 1 && drawn[0]!.localName === 'image') {
+    svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
   }
 };
 
@@ -2461,6 +2558,10 @@ export const applyFixedlayoutStyles = (
   // hue-rotate flips the hues back, so a blue link stays blue
   if (isDarkMode && invertImgColorInDark && !isThemedPDF) {
     imgFilters.push('invert(100%) hue-rotate(180deg)');
+    if (format === 'PDF') {
+      mountInvertedTextLiftFilter(document);
+      imgFilters.push(INVERTED_TEXT_LIFT_FILTER);
+    }
   }
   if (contrast !== 100) imgFilters.push(`contrast(${contrast}%)`);
   const imgFilter = imgFilters.length ? `filter: ${imgFilters.join(' ')};` : '';
@@ -2488,6 +2589,20 @@ export const applyFixedlayoutStyles = (
       ${appRendered ? 'background-color: var(--theme-bg-color);' : ''}
     }
     ${isEink ? getEinkSelectionStyles() : ''}
+    ${
+      format === 'PDF'
+        ? `/* PDF.js sizes the layers in unrotated coordinates. Match the canvas viewport. */
+    :is(.textLayer, .annotationLayer)[data-main-rotation="90"] {
+      transform: rotate(90deg) translateY(-100%);
+    }
+    :is(.textLayer, .annotationLayer)[data-main-rotation="180"] {
+      transform: rotate(180deg) translate(-100%, -100%);
+    }
+    :is(.textLayer, .annotationLayer)[data-main-rotation="270"] {
+      transform: rotate(270deg) translateX(-100%);
+    }`
+        : ''
+    }
     #canvas {
       display: inline-block;
       width: fit-content;

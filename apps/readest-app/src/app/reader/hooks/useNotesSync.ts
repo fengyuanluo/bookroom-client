@@ -9,7 +9,7 @@ import { throttle } from '@/utils/throttle';
 import { getXPointerFromCFI, getCFIFromXPointer, getCFIFromXPointerRange } from '@/utils/xcfi';
 import { getCFIFromCrossPointAnchor, getCrossPointAnchorFromCFI } from '@/utils/crosspointClipping';
 import { getIndexFromCfi } from '@/utils/cfi';
-import { incomingNoteWins, nextBooknoteStamp } from '@/utils/booknoteStamp';
+import { incomingNoteWins, latestChangeAt, nextBooknoteStamp } from '@/utils/booknoteStamp';
 import { removeBookNoteOverlays } from '../utils/annotatorUtil';
 
 export const useNotesSync = (bookKey: string) => {
@@ -234,7 +234,7 @@ export const useNotesSync = (bookKey: string) => {
             }));
             enriched.forEach((note) => {
               if (!pushedAtRef.current.has(note.id)) {
-                pushedAtRef.current.set(note.id, note.updatedAt);
+                pushedAtRef.current.set(note.id, latestChangeAt(note));
               }
             });
             syncNotes(enriched, book?.hash, book?.metaHash, 'both').then((pushed) => {
@@ -289,15 +289,16 @@ export const useNotesSync = (bookKey: string) => {
         if (
           pushedAt !== undefined &&
           !note.deletedAt &&
-          existingNote.updatedAt > pushedAt &&
+          latestChangeAt(existingNote) > pushedAt &&
           incomingNoteWins(existingNote, note)
         ) {
           // Changed here after it was pushed: the reply is the pushed version,
           // which the server stamps with its own clock on insert. Taking it
-          // would undo what was done since, such as strokes drawn while the
-          // first push of a drawing was in flight. Keep ours, stamped after
-          // the reply so the next sync pushes it. A deletion may come from
-          // another device, so it goes through the usual newest-wins rule.
+          // would undo what was done since, such as strokes drawn or a
+          // highlight deleted while the first push was in flight. Keep ours,
+          // stamped after the reply so the next sync pushes it. A pulled
+          // deletion may come from another device, so it goes through the
+          // usual newest-wins rule.
           return withReplyAnchors(
             {
               ...note,
@@ -340,14 +341,14 @@ export const useNotesSync = (bookKey: string) => {
       if (!newNotes.length) return;
       // Convert xpointer-only notes (from KOReader) to CFI
       const convertedNotes = await convertXPointersOnPull(newNotes);
-      const oldNotes = getConfig(bookKey)?.booknotes ?? config.booknotes ?? [];
+      const oldNotes = getConfig(bookKey)?.booknotes ?? [];
       // Pre-index oldNotes and convertedNotes for O(N + M) merge instead of O(N·M) scans.
       const oldNotesById = new Map<string, BookNote>();
       for (const oldNote of oldNotes) {
         oldNotesById.set(oldNote.id, oldNote);
       }
       const convertedIds = new Set<string>();
-      convertedNotes.forEach((note) => {
+      const processedNotes = convertedNotes.map((note) => {
         convertedIds.add(note.id);
         if (note.deletedAt) {
           // Deleted on another device: clear the overlay drawn from the
@@ -360,16 +361,19 @@ export const useNotesSync = (bookKey: string) => {
             // tombstones the duplicate row under its book hash as well.
             note.updatedAt = Date.now();
           }
-        } else if (note.type === 'annotation' && note.cfi) {
-          const index = getIndexFromCfi(note.cfi);
+        }
+        const merged = processNewNote(note, oldNotesById);
+        if (!merged.deletedAt && merged.type === 'annotation' && merged.cfi) {
+          const index = getIndexFromCfi(merged.cfi);
           if (index === view?.renderer.primaryIndex) {
-            view.addAnnotation(note);
+            view.addAnnotation(merged);
           }
         }
+        return merged;
       });
       const mergedNotes = [
         ...oldNotes.filter((oldNote) => !convertedIds.has(oldNote.id)),
-        ...convertedNotes.map((note) => processNewNote(note, oldNotesById)),
+        ...processedNotes,
       ];
       // Answered: later copies of these notes are ordinary changes.
       convertedNotes.forEach((note) => pushedAtRef.current.delete(note.id));
