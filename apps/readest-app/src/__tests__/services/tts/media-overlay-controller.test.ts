@@ -822,14 +822,13 @@ describe('word-timed narration', () => {
   });
 
   const spans = WORDS.map((word, i) => `<span id="w${i}">${word}</span>`);
-  const makeController = async (html = `<p>${spans.join(' ')}</p>`, hideTranslation = false) => {
+  const makeController = async (html = `<p>${spans.join(' ')}</p>`) => {
     const view = makeView([true], [makeDoc(html)]);
     view.book.loadText = vi.fn(
       async () =>
         `<smil xmlns="http://www.w3.org/ns/SMIL"><body>${WORDS.map((_, i) => par(`w${i}`, i, i + 1)).join('')}</body></smil>`,
     );
     const controller = new TTSController(null, view);
-    controller.setSkipEmbeddedTranslation(hideTranslation);
     await controller.init();
     await controller.initViewTTS(0);
     return controller;
@@ -900,15 +899,6 @@ describe('word-timed narration', () => {
     speakWord(controller, 1);
 
     expect(controller.getSpokenSentence()?.text).toBe('The fox ran home.');
-  });
-
-  test('a translation hidden in the book is not part of the sentence', async () => {
-    const controller = await makeController(
-      `<h1>${spans.slice(0, 3).join(' ')}<span class="immersive-translate-target-wrapper"> El zorro</span></h1><p>${spans.slice(3).join(' ')}</p>`,
-      true,
-    );
-
-    expect((await controller.getLyrics())!.lines[0]).toBe('The fox ran');
   });
 
   test('the A-B span marks the transcript lines its clips are in', async () => {

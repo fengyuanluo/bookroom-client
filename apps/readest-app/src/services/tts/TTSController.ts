@@ -731,7 +731,7 @@ export class TTSController extends EventTarget {
     if (this.#usesPairedAudiobook(view.book) && this.#pairedAudiobook) {
       return loadPairedAudiobookSection(view.book, this.#pairedAudiobook, sectionIndex, doc, lang);
     }
-    return loadMediaOverlaySection(view.book, sectionIndex, doc, lang, this.#createNodeFilter());
+    return loadMediaOverlaySection(view.book, sectionIndex, doc, lang, createTTSNodeFilter());
   }
 
   #getPrimaryContent() {

@@ -46,6 +46,7 @@ import {
   isFollowGliding,
   isRendered,
   placesScrolledFollow,
+  showsPagesAround,
 } from '../utils/followRange';
 
 interface UseTTSControlProps {

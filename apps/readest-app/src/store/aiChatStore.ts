@@ -4,6 +4,7 @@ import { aiStore } from '@/services/ai/storage/aiStore';
 
 interface AIChatState {
   activeConversationId: string | null;
+  activeConversationBookHash: string | null;
   conversations: AIConversation[];
   messages: AIMessage[];
   isLoadingHistory: boolean;
@@ -24,6 +25,7 @@ function generateId(): string {
 
 export const useAIChatStore = create<AIChatState>((set, get) => ({
   activeConversationId: null,
+  activeConversationBookHash: null,
   conversations: [],
   messages: [],
   isLoadingHistory: false,
@@ -48,19 +50,28 @@ export const useAIChatStore = create<AIChatState>((set, get) => ({
 
   setActiveConversation: async (id: string | null) => {
     if (id === null) {
-      set({ activeConversationId: null, messages: [] });
+      set({ activeConversationId: null, activeConversationBookHash: null, messages: [] });
       return;
     }
+    const { conversations, currentBookHash } = get();
+    const activeConversationBookHash =
+      conversations.find((c) => c.id === id)?.bookHash ?? currentBookHash;
     set({ isLoadingHistory: true });
     try {
       const messages = await aiStore.getMessages(id);
       set({
         activeConversationId: id,
+        activeConversationBookHash,
         messages,
         isLoadingHistory: false,
       });
     } catch {
-      set({ activeConversationId: id, messages: [], isLoadingHistory: false });
+      set({
+        activeConversationId: id,
+        activeConversationBookHash,
+        messages: [],
+        isLoadingHistory: false,
+      });
     }
   },
 
@@ -79,6 +90,7 @@ export const useAIChatStore = create<AIChatState>((set, get) => ({
     set({
       conversations,
       activeConversationId: id,
+      activeConversationBookHash: bookHash,
       messages: [],
       currentBookHash: bookHash,
     });
@@ -118,7 +130,9 @@ export const useAIChatStore = create<AIChatState>((set, get) => ({
       const conversations = await aiStore.getConversations(currentBookHash);
       set({
         conversations,
-        ...(activeConversationId === id ? { activeConversationId: null, messages: [] } : {}),
+        ...(activeConversationId === id
+          ? { activeConversationId: null, activeConversationBookHash: null, messages: [] }
+          : {}),
       });
     }
   },
@@ -134,6 +148,6 @@ export const useAIChatStore = create<AIChatState>((set, get) => ({
   },
 
   clearActiveConversation: () => {
-    set({ activeConversationId: null, messages: [] });
+    set({ activeConversationId: null, activeConversationBookHash: null, messages: [] });
   },
 }));

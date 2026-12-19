@@ -52,10 +52,7 @@ describe('ElevenLabs in Custom TTS', () => {
     fetchMock.mockReset();
     localStorage.clear();
     current = service();
-    provider = new OpenAICompatibleSpeechProvider(
-      () => [current],
-      async () => true,
-    );
+    provider = new OpenAICompatibleSpeechProvider(() => [current]);
   });
 
   it('lists the voices of the account, by name, for any language', async () => {

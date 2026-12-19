@@ -95,19 +95,23 @@ vi.mock('@/components/Overlay', () => ({ Overlay: () => null }));
 vi.mock('@/hooks/useResponsiveSize', () => ({ useResponsiveSize: (size: number) => size }));
 vi.mock('@/app/reader/components/notebook/NotebookEditor', () => ({ default: () => null }));
 vi.mock('@/app/reader/components/notebook/DictionaryView', () => ({ default: () => null }));
-// Stands in for the AI tab's own state, such as an indexing run in progress.
-vi.mock('@/app/reader/components/notebook/AIAssistant', () => ({
-  default: () => {
+const MockAIAssistant = vi.hoisted(() => {
+  return function MockAIAssistant() {
     const [indexing, setIndexing] = useState(false);
     if (indexing) return <p>Indexing book...</p>;
     return <button onClick={() => setIndexing(true)}>Start Indexing</button>;
-  },
+  };
+});
+// Stands in for the AI tab's own state, such as an indexing run in progress.
+vi.mock('@/app/reader/components/notebook/AIAssistant', () => ({
+  default: MockAIAssistant,
 }));
 vi.mock('@/app/reader/components/notebook/NotebookTabNavigation', () => ({
   default: () => null,
 }));
 vi.mock('next/dynamic', () => ({
-  default: () => () => null,
+  default: (loader: () => unknown) =>
+    String(loader).includes('AIAssistant') ? MockAIAssistant : () => null,
 }));
 
 import Notebook from '@/app/reader/components/notebook/Notebook';

@@ -29,7 +29,9 @@ vi.mock('@/store/bookDataStore', () => ({
   useBookDataStore: { getState: () => ({ getBookData: () => h.bookData }) },
 }));
 vi.mock('@/store/readerStore', () => ({
-  useReaderStore: { getState: () => ({ getViewSettings: () => ({ translateTargetLang: h.targetLang }) }) },
+  useReaderStore: {
+    getState: () => ({ getViewSettings: () => ({ translateTargetLang: h.targetLang }) }),
+  },
 }));
 
 import { migrate } from '@/services/database/migrate';

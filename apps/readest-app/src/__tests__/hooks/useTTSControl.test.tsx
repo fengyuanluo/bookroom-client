@@ -2284,7 +2284,7 @@ describe('useTTSControl handleHighlightMark cross-section navigation', () => {
         };
 
         const toNextSection = async () => {
-          const onSectionChange = vi.mocked(TTSController).mock.calls.at(-1)![4] as (
+          const onSectionChange = vi.mocked(TTSController).mock.calls.at(-1)![3] as (
             index: number,
           ) => Promise<void>;
           await act(async () => {

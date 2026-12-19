@@ -3,7 +3,6 @@ import { Lexer } from 'marked';
 import { MdFormatBold, MdFormatListBulleted, MdFormatUnderlined } from 'react-icons/md';
 import { parseNoteMarkdown } from '../../utils/noteMarkdown';
 import { PiCaretDown, PiNotePencil } from 'react-icons/pi';
-import { getDirFromUILanguage } from '@/utils/rtl';
 import { openExternalUrl } from '@/utils/open';
 import type { TextEditorRef } from '@/components/TextEditor';
 import { useTranslation } from '@/hooks/useTranslation';

@@ -40,10 +40,7 @@ describe('Fish Audio in Custom TTS', () => {
   beforeEach(() => {
     fetchMock.mockReset();
     current = service();
-    provider = new OpenAICompatibleSpeechProvider(
-      () => [current],
-      async () => true,
-    );
+    provider = new OpenAICompatibleSpeechProvider(() => [current]);
   });
 
   it("offers Fish's own voices, not OpenAI's names, when none are typed", async () => {
