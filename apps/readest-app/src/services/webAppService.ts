@@ -256,6 +256,36 @@ async function openIndexedDB(): Promise<IDBDatabase> {
   });
 }
 
+// Imports save several books at once: a request already open is shared.
+let persistRequest: Promise<boolean> | null = null;
+/** Whether the site has persistent storage, asking for it when it has not. */
+const requestPersistence = async (): Promise<boolean> => {
+  if (typeof navigator === 'undefined' || !navigator.storage?.persisted || !navigator.storage?.persist) {
+    return false;
+  }
+  if (await navigator.storage.persisted().catch(() => false)) return true;
+  persistRequest ??= navigator.storage
+    .persist()
+    .catch(() => false)
+    .finally(() => {
+      persistRequest = null;
+    });
+  return persistRequest;
+};
+
+async function writeIndexedDBEntry(fp: string, content: string | ArrayBuffer | Blob | File) {
+  const db = await openIndexedDB();
+  return new Promise<void>((resolve, reject) => {
+    const transaction = db.transaction('files', 'readwrite');
+    const store = transaction.objectStore('files');
+
+    store.put({ path: fp, content });
+
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error);
+  });
+}
+
 const indexedDBFileSystem: FileSystem = {
   resolvePath,
   async getPrefix(base: BaseDir) {
@@ -372,20 +402,19 @@ const indexedDBFileSystem: FileSystem = {
   },
   async writeFile(path: string, base: BaseDir, content: string | ArrayBuffer | Blob | File) {
     const { fp } = this.resolvePath(path, base);
-    const db = await openIndexedDB();
 
     // Store Blobs/Files directly in IndexedDB without an extra arrayBuffer copy,
     // and remove any prior OPFS shadow file at this path.
     await removeOpfsEntry(fp);
-    return new Promise<void>((resolve, reject) => {
-      const transaction = db.transaction('files', 'readwrite');
-      const store = transaction.objectStore('files');
-
-      store.put({ path: fp, content });
-
-      transaction.oncomplete = () => resolve();
-      transaction.onerror = () => reject(transaction.error);
-    });
+    try {
+      await writeIndexedDBEntry(fp, content);
+    } catch (error) {
+      // Firefox holds a site to 10 GB until it has persistent storage: ask for
+      // it when a write runs out of room, and write once more if it is granted.
+      if ((error as DOMException | null)?.name !== 'QuotaExceededError') throw error;
+      if (!(await requestPersistence())) throw error;
+      await writeIndexedDBEntry(fp, content);
+    }
   },
   async removeFile(path: string, base: BaseDir) {
     const { fp } = this.resolvePath(path, base);
