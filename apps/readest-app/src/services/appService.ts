@@ -39,6 +39,8 @@ import * as ImageSvc from './imageService';
 import * as LibrarySvc from './libraryService';
 import * as Settings from './settingsService';
 
+export type SaveFileOptions = Parameters<AppService['saveFile']>[2];
+
 export abstract class BaseAppService implements AppService {
   osPlatform: OsPlatform = getOSPlatform();
   appPlatform: AppPlatform = 'tauri';
@@ -90,12 +92,7 @@ export abstract class BaseAppService implements AppService {
   abstract saveFile(
     filename: string,
     content: string | ArrayBuffer | null,
-    options?: {
-      filePath?: string;
-      mimeType?: string;
-      share?: boolean;
-      sharePosition?: { x: number; y: number; preferredEdge?: 'top' | 'bottom' | 'left' | 'right' };
-    },
+    options?: SaveFileOptions,
   ): Promise<boolean>;
   abstract saveImageToGallery(
     filename: string,
@@ -625,13 +622,7 @@ export abstract class BaseAppService implements AppService {
   }
 
   async exportBook(book: Book): Promise<boolean> {
-    return BookSvc.exportBook(
-      this.fs,
-      book,
-      this.resolveFilePath.bind(this),
-      this.copyFile.bind(this),
-      this.saveFile.bind(this),
-    );
+    return BookSvc.exportBook(this.fs, book, this);
   }
 
   async refreshBookMetadata(book: Book): Promise<boolean> {
