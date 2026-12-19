@@ -434,7 +434,12 @@ export const nativeFileSystem: FileSystem = {
       ? (readTextFile(fp, baseDir ? { baseDir } : undefined) as Promise<string>)
       : ((await readFile(fp, baseDir ? { baseDir } : undefined)).buffer as ArrayBuffer);
   },
-  async writeFile(path: string, base: BaseDir, content: string | ArrayBuffer | Blob | File) {
+  async writeFile(
+    path: string,
+    base: BaseDir,
+    content: string | ArrayBuffer | Blob | File,
+    options?: { atomic?: boolean },
+  ) {
     // NOTE: this could be very slow for large files and might block the UI thread
     // so do not use this for large files
     const { fp, baseDir } = this.resolvePath(path, base);
@@ -447,6 +452,12 @@ export const nativeFileSystem: FileSystem = {
     await ensureDirExists(this, getDirPath(path), base);
 
     if (typeof content === 'string') {
+      if (options?.atomic) {
+        // The plugin truncates the file in place, which a power cut can leave
+        // empty; the command writes a synced temp file and renames it over.
+        const target = await join(await this.getPrefix(base), path);
+        return invoke('write_file_atomic', { path: target, contents: content });
+      }
       return writeTextFile(fp, content, baseDir ? { baseDir } : undefined);
     } else if (content instanceof Blob) {
       // Fast path for NativeFile inputs (e.g. user-picked source on import):

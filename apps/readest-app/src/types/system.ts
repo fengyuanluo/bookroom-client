@@ -67,10 +67,16 @@ export interface FileSystem {
   openFile(path: string, base: BaseDir, filename?: string): Promise<File>;
   copyFile(srcPath: string, srcBase: BaseDir, dstPath: string, dstBase: BaseDir): Promise<void>;
   readFile(path: string, base: BaseDir, mode: 'text' | 'binary'): Promise<string | ArrayBuffer>;
+  /**
+   * `atomic` (text, in the native app) replaces the file through a synced temp
+   * file, so a crash or power cut leaves the old content or the new one, never
+   * an empty file (#8714).
+   */
   writeFile(
     path: string,
     base: BaseDir,
     content: string | ArrayBuffer | Blob | File,
+    options?: { atomic?: boolean },
   ): Promise<void>;
   removeFile(path: string, base: BaseDir): Promise<void>;
   readDir(path: string, base: BaseDir, extensions?: string[]): Promise<FileItem[]>;

@@ -50,6 +50,7 @@ fn main() {
             "set_tray_labels",
             "closes_to_tray",
             "read_dir",
+            "write_file_atomic",
             "write_backup_zip",
             "tts_write_pack",
             "extract_backup_zip",
