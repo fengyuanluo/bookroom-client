@@ -455,10 +455,14 @@ export const useBooksSync = () => {
         const refreshedCoverUrl = coverRefreshHashes.has(oldBook.hash)
           ? await appService?.generateCoverImageUrl(baseOldBook)
           : undefined;
+        // A newer local copy holds a change the cloud row lacks (an upload
+        // that finished while this row's push was in flight): leave it
+        // unsynced so the next push carries it. The pull cursor is server
+        // time and may already be past the change's local stamp.
         const mergedBook =
           matchingBook.updatedAt >= baseOldBook.updatedAt
             ? { ...baseOldBook, ...matchingBook, syncedAt: Date.now() }
-            : { ...matchingBook, ...baseOldBook, syncedAt: Date.now() };
+            : { ...matchingBook, ...baseOldBook, syncedAt: null };
         if (refreshedCoverUrl !== undefined) {
           mergedBook.coverImageUrl = refreshedCoverUrl;
         }
