@@ -63,10 +63,11 @@ import { useBooksSync } from './hooks/useBooksSync';
 import { useLibraryFileSync } from './hooks/useLibraryFileSync';
 import { useBookTransferActions } from './hooks/useBookTransferActions';
 import { useAutoImportFolders } from './hooks/useAutoImportFolders';
+import { isBookDetailsPinned, useCanPinBookDetails } from './hooks/useBookTap';
 import { useBookDataStore } from '@/store/bookDataStore';
 import { useTransferStore } from '@/store/transferStore';
 import { useBackgroundTexture } from '@/hooks/useBackgroundTexture';
-import { getLibraryViewSettings } from '@/helpers/settings';
+import { getLibraryViewSettings, saveSysSettings } from '@/helpers/settings';
 import { useAppUrlIngress } from '@/hooks/useAppUrlIngress';
 import { useOpenWithBooks } from '@/hooks/useOpenWithBooks';
 import { useOpenLaunchLinks } from '@/hooks/useOpenLaunchLinks';
@@ -103,7 +104,8 @@ import ReadingStatsDialog from '@/components/stats/ReadingStatsDialog';
 import { VocabularyDialog } from '@/components/vocabulary/VocabularyDialog';
 import { KeyboardShortcutsHelp } from '@/components/KeyboardShortcutsHelp';
 import LocalSendManager from '@/components/localsend/LocalSendManager';
-import { BookDetailModal, type MetadataValueType } from '@/components/metadata';
+import { BookDetails, BookDetailSidebar, type MetadataValueType } from '@/components/metadata';
+import { getDirFromUILanguage } from '@/utils/rtl';
 import { UpdaterWindow } from '@/components/UpdaterWindow';
 import { CatalogDialog } from './components/OPDSDialog';
 import { MigrateDataWindow } from './components/MigrateDataWindow';
@@ -237,6 +239,8 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
   const { selectFiles } = useFileSelector(appService, _);
   const insets = useThemeStore((s) => s.safeAreaInsets);
   const isRoundedWindow = useThemeStore((s) => s.isRoundedWindow);
+  const systemUIVisible = useThemeStore((s) => s.systemUIVisible);
+  const statusBarHeight = useThemeStore((s) => s.statusBarHeight);
   const clearBookData = useBookDataStore((s) => s.clearBookData);
   const settings = useSettingsStore((s) => s.settings);
   const setSettings = useSettingsStore((s) => s.setSettings);
@@ -329,6 +333,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
   const isInitiating = useRef(false);
 
   const iconSize = useResponsiveSize(18);
+  const canPinDetails = useCanPinBookDetails();
   const viewSettings = settings.globalViewSettings;
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const handleScrollerRef = useCallback((el: HTMLDivElement | null) => {
@@ -1203,6 +1208,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     upsertBook,
   );
   const [showDetailsBook, setShowDetailsBook] = useState<Book | null>(null);
+  const [detailsPanel, setDetailsPanel] = useState<HTMLDivElement | null>(null);
   const handleShowDetailsBook = useCallback((book: Book) => {
     setShowDetailsBook(book);
   }, []);
@@ -1303,7 +1309,8 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     params.set('group', targetGroup.id);
     params.delete('shelf');
     params.delete('q');
-    setShowDetailsBook(null);
+    // Pinned, the details stay beside the books they lead to.
+    if (!isBookDetailsPinned(settings)) setShowDetailsBook(null);
     navigateToLibrary(router, params.toString());
   };
 
@@ -1927,6 +1934,16 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
   }
 
   const showBookshelf = libraryLoaded || libraryBooks.length > 0;
+  const isDetailsPinned = !!settings.libraryBookDetailsPinned && canPinDetails;
+  const handleToggleDetailsPin = (keep?: Book) => {
+    // As the Notebook does: unpinned, the details would float over the shelf.
+    // An edit in progress stays, as the dialog.
+    if (isDetailsPinned) setShowDetailsBook(keep ?? null);
+    saveSysSettings(envConfig, 'libraryBookDetailsPinned', !isDetailsPinned);
+  };
+  const detailsEdge = getDirFromUILanguage() === 'rtl' ? 'left' : 'right';
+  const shelfInset = (edge: 'left' | 'right') =>
+    isDetailsPinned && edge === detailsEdge ? 0 : insets[edge];
   const isBackgroundSyncing = backgroundSync.status === 'syncing';
   const showSyncProgress = isSyncing || isBackgroundSyncing || isPullingLibrary;
   const syncProgressValue =
@@ -1947,12 +1964,17 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
         appService?.hasRoundedWindow && isRoundedWindow && 'window-border rounded-window',
       )}
     >
-      <div
-        className={clsx('top-0 z-40 w-full', isWebPwa ? ['sticky', libraryBgClass] : 'relative')}
-        role='banner'
-        tabIndex={-1}
-        aria-label={_('Library Header')}
-      >
+      <div className='flex min-h-0 grow'>
+        <div className='flex min-h-0 min-w-0 grow flex-col'>
+          <div
+            className={clsx(
+              'top-0 z-40 w-full',
+              isWebPwa ? ['sticky', libraryBgClass] : 'relative',
+            )}
+            role='banner'
+            tabIndex={-1}
+            aria-label={_('Library Header')}
+          >
         <LibraryHeader
           isSelectMode={isSelectMode}
           isSelectAll={isSelectAll}
@@ -2049,8 +2071,8 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
               isDragging && 'drag-over',
             )}
             style={{
-              paddingRight: `${insets.right}px`,
-              paddingLeft: `${insets.left}px`,
+              paddingRight: `${shelfInset('right')}px`,
+              paddingLeft: `${shelfInset('left')}px`,
             }}
           >
             <DropIndicator />
@@ -2086,6 +2108,21 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
           </div>
         </div>
       )}
+        </div>
+        {isDetailsPinned && (
+          <BookDetailSidebar
+            panelRef={setDetailsPanel}
+            style={{
+              // Full height beside the header: clear the status bar as the header does.
+              paddingTop: appService?.hasSafeAreaInset
+                ? `max(${insets.top}px, ${systemUIVisible ? statusBarHeight : 0}px)`
+                : 0,
+              paddingBottom: insets.bottom,
+              [detailsEdge === 'right' ? 'paddingRight' : 'paddingLeft']: insets[detailsEdge],
+            }}
+          />
+        )}
+      </div>
       {importMenuAnchor && (
         <ImportMenuPopup
           anchor={importMenuAnchor}
@@ -2099,27 +2136,27 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
           onOpenCatalogManager={handleShowOPDSDialog}
         />
       )}
-      {showDetailsBook && (
-        <ModalPortal showOverlay={false}>
-          <BookDetailModal
-            isOpen={!!showDetailsBook}
-            book={showDetailsBook}
-            onClose={handleCloseDetailsBook}
-            handleBookUpload={
-              hasBookSyncTarget(settings, showDetailsBook) ? handleBookUpload : undefined
-            }
-            handleBookDownload={handleBookDownload}
-            handleBookDelete={handleBookDelete('both')}
-            handleBookDeleteCloudBackup={
-              getSession()?.user.isAdmin ? handleBookDelete('cloud') : undefined
-            }
-            handleBookDeleteLocalCopy={handleBookDelete('local')}
-            handleBookPurge={handleBookDelete('purge')}
-            handleBookMetadataUpdate={handleUpdateMetadata}
-            onMetadataValueClick={handleMetadataValueClick}
-          />
-        </ModalPortal>
-      )}
+      <BookDetails
+        book={showDetailsBook}
+        isPinned={isDetailsPinned}
+        panel={detailsPanel}
+        onClose={handleCloseDetailsBook}
+        onTogglePin={canPinDetails ? handleToggleDetailsPin : undefined}
+        handleBookUpload={
+          showDetailsBook && hasBookSyncTarget(settings, showDetailsBook)
+            ? handleBookUpload
+            : undefined
+        }
+        handleBookDownload={handleBookDownload}
+        handleBookDelete={handleBookDelete('both')}
+        handleBookDeleteCloudBackup={
+          getSession()?.user.isAdmin ? handleBookDelete('cloud') : undefined
+        }
+        handleBookDeleteLocalCopy={handleBookDelete('local')}
+        handleBookPurge={handleBookDelete('purge')}
+        handleBookMetadataUpdate={handleUpdateMetadata}
+        onMetadataValueClick={handleMetadataValueClick}
+      />
       {isTransferQueueOpen && (
         <ModalPortal>
           <TransferQueuePanel />

@@ -28,6 +28,7 @@ import BookItem from './BookItem';
 import GroupItem from './GroupItem';
 import BookContextMenuPopup, { type BookContextMenuItem } from './BookContextMenuPopup';
 import { useOpenBook } from '../hooks/useOpenBook';
+import { useBookFocus, useBookTap } from '../hooks/useBookTap';
 
 // A native popup blocks Tauri's main thread until the menu is dismissed and
 // holds the webview's resources table lock for that whole time, while
@@ -166,9 +167,11 @@ const BookshelfItem: React.FC<BookshelfItemProps> = memo(
       handleShowDetailsBook(book);
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
+    const tapBook = useBookTap(openBook, showBookDetailsModal);
+    const focusBook = useBookFocus(showBookDetailsModal);
 
     const handleBookClick = useCallback(
-      async (book: Book) => {
+      (book: Book, byKey?: boolean) => {
         if (isSelectMode) {
           toggleSelection(book.hash);
           return;
@@ -177,9 +180,9 @@ const BookshelfItem: React.FC<BookshelfItemProps> = memo(
           showBookDetailsModal(book);
           return;
         }
-        await openBook(book);
+        tapBook(book, byKey);
       },
-      [isSelectMode, isSearchMode, openBook, showBookDetailsModal, toggleSelection],
+      [isSelectMode, isSearchMode, tapBook, showBookDetailsModal, toggleSelection],
     );
 
     const handleGroupClick = useCallback(
@@ -387,7 +390,7 @@ const BookshelfItem: React.FC<BookshelfItemProps> = memo(
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
     const handleOpenItem = useCallback(
-      throttle(() => {
+      throttle((byKey?: boolean) => {
         if (isSelectMode) {
           // Each activation sets Shift for itself; a bare click (assistive tech) has none.
           const extend = extendSelection.current;
@@ -396,7 +399,7 @@ const BookshelfItem: React.FC<BookshelfItemProps> = memo(
           return;
         }
         if ('format' in item) {
-          handleBookClick(item as Book);
+          handleBookClick(item as Book, byKey);
         } else {
           handleGroupClick(item as BooksGroup);
         }
@@ -447,7 +450,7 @@ const BookshelfItem: React.FC<BookshelfItemProps> = memo(
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         extendSelection.current = e.shiftKey;
-        handleOpenItem();
+        handleOpenItem(true);
       }
       if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
         e.preventDefault();
@@ -503,6 +506,9 @@ const BookshelfItem: React.FC<BookshelfItemProps> = memo(
             transition: 'transform 0.2s',
           }}
           onKeyDown={handleKeyDown}
+          onFocus={(e) => {
+            if ('format' in item && !isSelectMode) focusBook(e, item);
+          }}
           {...itemDataAttrs}
           {...handlers}
           onPointerDown={(event) => {

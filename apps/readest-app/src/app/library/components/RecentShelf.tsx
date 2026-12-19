@@ -5,6 +5,7 @@ import { Book } from '@/types/book';
 import { LibraryCoverFitType } from '@/types/settings';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useLongPress } from '@/hooks/useLongPress';
+import { useBookFocus, useBookTap } from '../hooks/useBookTap';
 import BookItem from './BookItem';
 
 /**
@@ -82,11 +83,13 @@ const RecentSlide: React.FC<RecentSlideProps> = memo(
       toggleSelection(book.hash);
     };
 
-    const handleActivate = () => {
+    const tapBook = useBookTap(onOpenBook, showBookDetailsModal);
+    const focusBook = useBookFocus(showBookDetailsModal);
+    const handleActivate = (byKey?: boolean) => {
       if (isSelectMode) {
         handleSelect();
       } else {
-        onOpenBook(book);
+        tapBook(book, byKey);
       }
     };
 
@@ -94,14 +97,14 @@ const RecentSlide: React.FC<RecentSlideProps> = memo(
     // propagation). A swipe-to-scroll moves past useLongPress's moveThreshold and
     // cancels the tap, so horizontal scrolling never opens a book.
     const { pressing, handlers } = useLongPress({
-      onTap: handleActivate,
+      onTap: () => handleActivate(),
       onLongPress: handleSelect,
     });
 
     const handleKeyDown = (e: React.KeyboardEvent) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
-        handleActivate();
+        handleActivate(true);
       }
     };
 
@@ -120,6 +123,9 @@ const RecentSlide: React.FC<RecentSlideProps> = memo(
           aria-label={book.title}
           style={{ transition: 'transform 0.2s' }}
           onKeyDown={handleKeyDown}
+          onFocus={(e) => {
+            if (!isSelectMode) focusBook(e, book);
+          }}
           {...handlers}
         >
           <div className='flex h-full flex-col justify-end'>
