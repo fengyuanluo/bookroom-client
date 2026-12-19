@@ -18,6 +18,7 @@ import {
 } from 'react-icons/md';
 import { PiPencilSimpleLine } from 'react-icons/pi';
 import { RiForward30Line, RiReplay15Line } from 'react-icons/ri';
+import { BookCoverImage } from '@/components/BookCoverImage';
 import { Insets } from '@/types/misc';
 import { useEnv } from '@/context/EnvContext';
 import { useReaderStore } from '@/store/readerStore';
@@ -177,11 +178,6 @@ const TTSMiniPlayer = ({
   const forceMobileLayout = isForcedMobileLayout(appService?.isMobile, isIPhoneDuo);
   const usesMobileBar = forceMobileLayout || window.innerWidth < 640 || window.innerHeight < 640;
 
-  // A book can carry a coverImageUrl that no longer resolves (cover never
-  // extracted, file pruned). Showing the browser's broken-image glyph in the
-  // card is worse than showing no cover at all.
-  const [coverFailed, setCoverFailed] = useState(false);
-
   const [panelTopOffset, setPanelTopOffset] = useState(0);
   useLayoutEffect(() => {
     const cell = document.getElementById(`gridcell-${bookKey}`);
@@ -338,19 +334,7 @@ const TTSMiniPlayer = ({
               aria-label={_('Open Read Aloud player')}
               className='flex min-w-0 flex-1 cursor-pointer items-center gap-2'
             >
-              {book?.coverImageUrl && !coverFailed ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={book.coverImageUrl}
-                  alt=''
-                  className='h-10 w-10 shrink-0 rounded-lg object-cover'
-                  onError={() => setCoverFailed(true)}
-                />
-              ) : (
-                <div className='eink-bordered bg-base-200 text-base-content/40 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg'>
-                  <MdMenuBook size={iconSize20} />
-                </div>
-              )}
+              <BookCoverImage book={book} className='h-10 w-10 shrink-0 rounded-lg object-cover' />
               <div className='flex min-w-0 flex-col'>
                 <span className='truncate text-sm'>{book?.title ?? ''}</span>
                 {(sectionLabel || timeLabel) && (
