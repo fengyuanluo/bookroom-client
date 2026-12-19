@@ -28,6 +28,7 @@ import BookItem from './BookItem';
 import GroupItem from './GroupItem';
 import BookContextMenuPopup, { type BookContextMenuItem } from './BookContextMenuPopup';
 import { useOpenBook } from '../hooks/useOpenBook';
+import { useBookFocus, useBookTap } from '../hooks/useBookTap';
 
 // A native popup blocks Tauri's main thread until the menu is dismissed and
 // holds the webview's resources table lock for that whole time, while
@@ -87,6 +88,8 @@ const releaseMenu = (built: Promise<NativeMenu>) => {
 interface BookshelfItemProps {
   dragEnabled?: boolean;
   mode: LibraryViewModeType;
+  /** Grid tiles in a masonry shelf, sized to each cover's own proportions. */
+  masonry?: boolean;
   item: Book | BooksGroup;
   coverFit: LibraryCoverFitType;
   skeuomorphicCovers?: boolean;
@@ -97,7 +100,8 @@ interface BookshelfItemProps {
   transferProgress?: number | null;
   shelfId?: string;
   setLoading: React.Dispatch<React.SetStateAction<boolean>>;
-  toggleSelection: (hash: string, group?: BooksGroup) => void;
+  /** `extend`: Shift was held, so select up to the last clicked item (#6632). */
+  toggleSelection: (hash: string, group?: BooksGroup, extend?: boolean, shelfId?: string) => void;
   handleGroupBooks: () => void;
   handleBookDownload: (
     book: Book,
@@ -118,6 +122,7 @@ const BookshelfItem: React.FC<BookshelfItemProps> = memo(
   ({
     dragEnabled = false,
     mode,
+    masonry,
     item,
     coverFit,
     skeuomorphicCovers,
@@ -145,6 +150,7 @@ const BookshelfItem: React.FC<BookshelfItemProps> = memo(
     const activeDragId = useBookshelfDragActiveId();
     const itemRef = useRef<HTMLDivElement>(null);
     const pressWasDragged = useRef(false);
+    const extendSelection = useRef(false);
     useEffect(() => {
       if (
         activeDragId &&
@@ -161,9 +167,11 @@ const BookshelfItem: React.FC<BookshelfItemProps> = memo(
       handleShowDetailsBook(book);
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
+    const tapBook = useBookTap(openBook, showBookDetailsModal);
+    const focusBook = useBookFocus(showBookDetailsModal);
 
     const handleBookClick = useCallback(
-      async (book: Book) => {
+      (book: Book, byKey?: boolean) => {
         if (isSelectMode) {
           toggleSelection(book.hash);
           return;
@@ -172,9 +180,9 @@ const BookshelfItem: React.FC<BookshelfItemProps> = memo(
           showBookDetailsModal(book);
           return;
         }
-        await openBook(book);
+        tapBook(book, byKey);
       },
-      [isSelectMode, isSearchMode, openBook, showBookDetailsModal, toggleSelection],
+      [isSelectMode, isSearchMode, tapBook, showBookDetailsModal, toggleSelection],
     );
 
     const handleGroupClick = useCallback(
@@ -367,28 +375,31 @@ const BookshelfItem: React.FC<BookshelfItemProps> = memo(
     }, [item, itemSelected, isSelectMode, settings.localBooksDir, _]);
 
     const handleSelectItem = useCallback(
-      throttle(() => {
+      throttle((extend?: boolean) => {
         if (!isSelectMode) {
           handleSetSelectMode(true);
         }
         if ('format' in item) {
-          toggleSelection((item as Book).hash);
+          toggleSelection((item as Book).hash, undefined, extend, shelfId);
         } else {
-          toggleSelection((item as BooksGroup).id, item as BooksGroup);
+          toggleSelection((item as BooksGroup).id, item as BooksGroup, extend, shelfId);
         }
       }, 100),
-      [isSelectMode, item, handleSetSelectMode, toggleSelection],
+      [isSelectMode, item, shelfId, handleSetSelectMode, toggleSelection],
     );
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
     const handleOpenItem = useCallback(
-      throttle(() => {
+      throttle((byKey?: boolean) => {
         if (isSelectMode) {
-          handleSelectItem();
+          // Each activation sets Shift for itself; a bare click (assistive tech) has none.
+          const extend = extendSelection.current;
+          extendSelection.current = false;
+          handleSelectItem(extend);
           return;
         }
         if ('format' in item) {
-          handleBookClick(item as Book);
+          handleBookClick(item as Book, byKey);
         } else {
           handleGroupClick(item as BooksGroup);
         }
@@ -438,7 +449,8 @@ const BookshelfItem: React.FC<BookshelfItemProps> = memo(
     const handleKeyDown = (e: React.KeyboardEvent) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
-        handleOpenItem();
+        extendSelection.current = e.shiftKey;
+        handleOpenItem(true);
       }
       if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
         e.preventDefault();
@@ -494,6 +506,9 @@ const BookshelfItem: React.FC<BookshelfItemProps> = memo(
             transition: 'transform 0.2s',
           }}
           onKeyDown={handleKeyDown}
+          onFocus={(e) => {
+            if ('format' in item && !isSelectMode) focusBook(e, item);
+          }}
           {...itemDataAttrs}
           {...handlers}
           onPointerDown={(event) => {
@@ -501,6 +516,7 @@ const BookshelfItem: React.FC<BookshelfItemProps> = memo(
             handlers.onPointerDown(event);
           }}
           onPointerUp={(event) => {
+            extendSelection.current = event.shiftKey;
             handlers.onPointerUp(event);
             pressWasDragged.current = false;
           }}
@@ -513,10 +529,18 @@ const BookshelfItem: React.FC<BookshelfItemProps> = memo(
             pressWasDragged.current = false;
           }}
         >
-          <div className='flex h-full flex-col justify-end'>
+          {/* A phone grid starts book cards at the top of their row (BookItem), so
+              a group card starts there too, level with the books beside it. */}
+          <div
+            className={clsx(
+              'flex h-full flex-col justify-end',
+              mode === 'grid' && 'max-sm:justify-start',
+            )}
+          >
             {'format' in item ? (
               <BookItem
                 mode={mode}
+                masonry={masonry}
                 book={item}
                 coverFit={coverFit}
                 skeuomorphicCovers={skeuomorphicCovers}

@@ -24,6 +24,17 @@ vi.mock('next/dynamic', async () => {
     },
   };
 });
+// A Settings search result to open on, and stable store actions (an action that changes on every
+// render would rerun the dialog's effects).
+const store = vi.hoisted(() => ({
+  activeSettingsItemId: null as string | null,
+  actions: {
+    setFontPanelView: vi.fn(),
+    setSettingsDialogOpen: vi.fn(),
+    setActiveSettingsItemId: vi.fn(),
+    setRequestedPanel: vi.fn(),
+  },
+}));
 vi.mock('@/context/EnvContext', () => ({ useEnv: () => ({ appService: env }) }));
 vi.mock('@/hooks/useTranslation', () => ({ useTranslation: () => (text: string) => text }));
 vi.mock('@/hooks/useResponsiveSize', () => ({ useResponsiveSize: (size: number) => size }));
@@ -39,12 +50,7 @@ vi.mock('@/components/command-palette/CommandPaletteProvider', () => ({
 vi.mock('@/components/Dropdown', () => ({ default: () => null }));
 vi.mock('@/components/settings/DialogMenu', () => ({ default: () => null }));
 vi.mock('@/store/settingsStore', () => ({
-  useSettingsStore: () => ({
-    setFontPanelView: vi.fn(),
-    setSettingsDialogOpen: vi.fn(),
-    setActiveSettingsItemId: vi.fn(),
-    setRequestedPanel: vi.fn(),
-  }),
+  useSettingsStore: () => ({ ...store.actions, activeSettingsItemId: store.activeSettingsItemId }),
 }));
 vi.mock('@/components/Dialog', () => ({
   default: ({ children, header }: { children: ReactNode; header: ReactNode }) => (
@@ -65,6 +71,7 @@ vi.mock('@/components/settings/FontPanel', () => ({
   default: () => (
     <div data-testid='content'>
       Settings <input data-testid='input' />
+      <p data-setting-id='settings.font.deep'>Deep</p>
     </div>
   ),
 }));
@@ -97,6 +104,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   resetSettingsScrollPosition();
+  store.activeSettingsItemId = null;
   vi.unstubAllGlobals();
   document.documentElement.removeAttribute('data-eink');
 });
@@ -235,5 +243,29 @@ describe('Settings tab scrolling', () => {
     viewport.scrollTop = 300;
     fireEvent.click(screen.getByTitle('Font'));
     expect(viewport.scrollTop).toBe(0);
+  });
+});
+
+describe('Settings search result', () => {
+  it('scrolls to the item once the deferred scroller can scroll', async () => {
+    store.activeSettingsItemId = 'settings.font.deep';
+    scroller.initialized = false;
+    // Whether the scroller was OverlayScrollbars' viewport at each scrollIntoView: before that it
+    // can't scroll, and the item stays below the fold.
+    const scrolled: boolean[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      const viewport = this.closest('[data-overlayscrollbars-contents]');
+      scrolled.push(!!viewport?.hasAttribute('data-overlayscrollbars-viewport'));
+    };
+    try {
+      render(<SettingsDialog bookKey='' />);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      screen.getByTestId('viewport').setAttribute('data-overlayscrollbars-viewport', '');
+      await waitFor(() => expect(scrolled).toEqual([true]));
+      expect(store.actions.setActiveSettingsItemId).toHaveBeenLastCalledWith(null);
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
   });
 });

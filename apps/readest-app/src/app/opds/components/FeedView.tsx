@@ -18,7 +18,10 @@ import {
   type VirtuosoHandle,
 } from 'react-virtuoso';
 import { IoAdd, IoChevronBack, IoChevronForward, IoFilter } from 'react-icons/io5';
+import { MdCheckCircle } from 'react-icons/md';
+import { PiSelectionAll } from 'react-icons/pi';
 import { useTranslation } from '@/hooks/useTranslation';
+import { getOPDSLocalizedText } from '@/services/opds/metadata';
 import {
   OPDSFeed,
   OPDSGenericLink,
@@ -99,7 +102,10 @@ function PublicationsGrid({
   const [virtuosoReady, setVirtuosoReady] = useState(false);
   const footerContext = useMemo<FeedFooterContext>(() => ({ footer }), [footer]);
   const entryKeys = useMemo(
-    () => publications.map((pub) => pub.metadata.id ?? pub.metadata.title ?? '').join('\n'),
+    () =>
+      publications
+        .map((pub) => pub.metadata.id ?? getOPDSLocalizedText(pub.metadata.title) ?? '')
+        .join('\n'),
     [publications],
   );
   const [restoreTop] = useState(() => {
@@ -183,7 +189,11 @@ const listEntryKey = (entry: ListEntry) => {
     case 'navigation':
       return `navigation:${entry.item.href}`;
     case 'publication':
-      return entry.publication.metadata.id ?? entry.publication.metadata.title ?? '';
+      return (
+        entry.publication.metadata.id ??
+        getOPDSLocalizedText(entry.publication.metadata.title) ??
+        ''
+      );
   }
 };
 
@@ -378,7 +388,7 @@ export function FeedView({
   const getPubKey = (pub: OPDSPublication) =>
     pub.metadata?.identifier ||
     getBatchDownloadLinks(pub)[0]?.href ||
-    `${pub.metadata?.title ?? ''}:${pub.links?.[0]?.href ?? ''}`;
+    `${getOPDSLocalizedText(pub.metadata?.title) ?? ''}:${pub.links?.[0]?.href ?? ''}`;
 
   const [selection, setSelection] = useState<{ scope: string; keys: Set<string> }>();
   const [showBatchFor, setShowBatchFor] = useState<string>();
@@ -518,48 +528,58 @@ export function FeedView({
 
   return (
     <div className={hasVirtualFeed ? 'flex h-full flex-col' : 'flex min-h-full flex-col'}>
-      {/* Header */}
-      <div className='opds-header shrink-0 px-4 py-6'>
-        {feed.metadata?.title && <h1 className='mb-2 text-xl font-bold'>{feed.metadata.title}</h1>}
-        {feed.metadata?.subtitle && (
-          <p className='text-base-content/70 text-sm'>{feed.metadata.subtitle}</p>
-        )}
-      </div>
-
-      {downloadable.size > 0 && (
-        <div className='flex shrink-0 flex-wrap items-center gap-2 px-4 pb-2'>
-          {selected ? (
-            <>
-              <button
-                type='button'
-                className='btn btn-sm btn-ghost'
-                onClick={() => setSelection(undefined)}
+      {/* Header: the selection controls end the title's line, and on a phone
+          the count, Cancel and Download move to a line of their own. */}
+      <div className='opds-header flex shrink-0 flex-wrap items-center gap-x-4 gap-y-3 px-4 pt-6 pb-4'>
+        <div className='min-w-0 flex-1'>
+          {feed.metadata?.title && <h1 className='text-xl font-bold'>{feed.metadata.title}</h1>}
+          {feed.metadata?.subtitle && (
+            <p className='text-base-content/70 mt-1 text-sm'>{feed.metadata.subtitle}</p>
+          )}
+        </div>
+        {downloadable.size > 0 &&
+          (selected ? (
+            <div className='flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto'>
+              {/* A check and a number; the words are the tooltip and what a screen reader says. */}
+              <span
+                role='status'
+                title={_('{{count}} selected', { count: selected.size })}
+                className='text-base-content/70 eink:text-base-content me-auto flex items-center gap-1 text-sm tabular-nums sm:me-2'
               >
-                {_('Cancel')}
-              </button>
-              <button
-                type='button'
-                className='btn btn-sm btn-contrast'
-                onClick={() => setShowBatchFor(selectionScope)}
-                disabled={selected.size === 0}
-              >
-                {_('Download Selected')}
-              </button>
-              <span role='status' className='tabular-nums'>
-                {_('{{count}} selected', { count: selected.size })}
+                <MdCheckCircle aria-hidden='true' className='h-4 w-4' />
+                <span aria-hidden='true'>{selected.size}</span>
+                <span className='sr-only'>{_('{{count}} selected', { count: selected.size })}</span>
               </span>
-            </>
+              {/* Cancel and Download wrap as a pair, so a long count yields first. */}
+              <div className='flex flex-wrap justify-end gap-2'>
+                <button
+                  type='button'
+                  className='btn btn-sm btn-ghost'
+                  onClick={() => setSelection(undefined)}
+                >
+                  {_('Cancel')}
+                </button>
+                <button
+                  type='button'
+                  className='btn btn-sm btn-contrast disabled:opacity-40'
+                  onClick={() => setShowBatchFor(selectionScope)}
+                  disabled={selected.size === 0}
+                >
+                  {_('Download')}
+                </button>
+              </div>
+            </div>
           ) : (
             <button
               type='button'
-              className='btn btn-sm btn-ghost'
+              className='btn btn-sm btn-ghost gap-1.5'
               onClick={() => setSelection({ scope: selectionScope, keys: new Set() })}
             >
-              {_('Select Books')}
+              <PiSelectionAll aria-hidden='true' className='h-4 w-4' />
+              {_('Select')}
             </button>
-          )}
-        </div>
-      )}
+          ))}
+      </div>
       {!!selected?.size && showBatchFor === selectionScope && onDownloadBatch && (
         <BatchDownloadDialog
           publications={[...selected]}
@@ -614,9 +634,11 @@ export function FeedView({
                               }`}
                             >
                               <div className='flex items-center justify-between'>
-                                <span className='truncate'>{link.title || 'Untitled'}</span>
+                                <span className='truncate' dir='auto'>
+                                  {link.title || 'Untitled'}
+                                </span>
                                 {link.properties?.numberOfItems && (
-                                  <span className='ml-2 text-xs opacity-70'>
+                                  <span className='ms-2 text-xs opacity-70'>
                                     {link.properties.numberOfItems}
                                   </span>
                                 )}
@@ -700,7 +722,7 @@ export function FeedView({
                       count={group.navigation.length}
                       defaultRowHeight={80}
                       itemContent={(itemIndex) => (
-                        <div data-carousel-item className='w-64 pr-4'>
+                        <div data-carousel-item className='w-64 pe-4'>
                           <NavigationCard
                             item={group.navigation![itemIndex]!}
                             baseURL={baseURL}
@@ -731,7 +753,7 @@ export function FeedView({
                       defaultRowHeight={250}
                       coverCentered
                       itemContent={(itemIndex) => (
-                        <div data-carousel-item className='w-32 pr-4'>
+                        <div data-carousel-item className='w-32 pe-4'>
                           {renderPublication(
                             group.publications![itemIndex]!,
                             groupIndex,
@@ -767,8 +789,8 @@ export function FeedView({
                 className='btn btn-sm'
                 title={_('First')}
               >
-                <IoChevronBack className='h-4 w-4' />
-                <IoChevronBack className='-ml-3 h-4 w-4' />
+                <IoChevronBack className='h-4 w-4 rtl:-scale-x-100' />
+                <IoChevronBack className='-ms-3 h-4 w-4 rtl:-scale-x-100' />
               </button>
               <button
                 onClick={() => handlePaginationClick(pagination[1])}
@@ -776,7 +798,7 @@ export function FeedView({
                 className='btn btn-sm'
                 title={_('Previous')}
               >
-                <IoChevronBack className='h-4 w-4' />
+                <IoChevronBack className='h-4 w-4 rtl:-scale-x-100' />
                 {_('Previous')}
               </button>
               <button
@@ -786,7 +808,7 @@ export function FeedView({
                 title={_('Next')}
               >
                 {_('Next')}
-                <IoChevronForward className='h-4 w-4' />
+                <IoChevronForward className='h-4 w-4 rtl:-scale-x-100' />
               </button>
               <button
                 onClick={() => handlePaginationClick(pagination[3])}
@@ -794,8 +816,8 @@ export function FeedView({
                 className='btn btn-sm'
                 title={_('Last')}
               >
-                <IoChevronForward className='h-4 w-4' />
-                <IoChevronForward className='-ml-3 h-4 w-4' />
+                <IoChevronForward className='h-4 w-4 rtl:-scale-x-100' />
+                <IoChevronForward className='-ms-3 h-4 w-4 rtl:-scale-x-100' />
               </button>
             </nav>
           )}

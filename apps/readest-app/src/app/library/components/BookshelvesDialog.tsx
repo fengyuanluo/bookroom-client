@@ -23,7 +23,6 @@ import { CSS } from '@dnd-kit/utilities';
 import {
   MdAdd,
   MdArrowBackIosNew,
-  MdArrowForwardIos,
   MdClose,
   MdCollectionsBookmark,
   MdEdit,
@@ -45,14 +44,13 @@ import { useBookshelfDate } from '@/hooks/useBookshelfDate';
 import { useEnsureSettingsLoaded } from '@/hooks/useEnsureSettingsLoaded';
 import { useEnv } from '@/context/EnvContext';
 import { eventDispatcher } from '@/utils/event';
-import { getDirFromUILanguage } from '@/utils/rtl';
 import {
   getGlobalBookshelfSort,
   resolveBookshelfMetadataSort,
   resolveBookshelfSort,
 } from '@/services/bookshelves/sorting';
 import { resolveBookshelfGroupBy } from '@/services/bookshelves/grouping';
-import { ensureLibraryGroupByType } from '../utils/libraryUtils';
+import { ensureLibraryGroupByType, isCalibreGroupBy } from '../utils/libraryUtils';
 import {
   bookshelfName,
   resolveBookshelfLayout,
@@ -512,6 +510,7 @@ export function BookshelvesEditor({
         <BookshelfItem
           item={item}
           mode={mode}
+          masonry={shelf.layout === 'masonry'}
           coverFit={shelf.coverFit || 'crop'}
           skeuomorphicCovers={shelf.skeuomorphicCovers}
           showPageCount={shelf.showPageCount}
@@ -748,10 +747,24 @@ export function BookshelvesEditor({
                     ariaLabel={_('Group by')}
                     value={selectedGroupBy}
                     disabled={useGlobalGrouping}
-                    options={Object.entries(BOOKSHELF_GROUP_LABELS).map(([value, label]) => ({
-                      value,
-                      label: _(label),
-                    }))}
+                    options={[
+                      ...Object.entries(BOOKSHELF_GROUP_LABELS).map(([value, label]) => ({
+                        value,
+                        label: _(label),
+                      })),
+                      // Only shown while inherited: older versions hide a shelf
+                      // whose saved groupBy they don't know.
+                      ...(isCalibreGroupBy(selectedGroupBy)
+                        ? [
+                            {
+                              value: selectedGroupBy,
+                              label:
+                                fields.find((f) => f.id === selectedGroupBy)?.label ??
+                                selectedGroupBy.slice('calibre:'.length),
+                            },
+                          ]
+                        : []),
+                    ]}
                     onChange={(e) =>
                       update({ groupBy: e.target.value as BookshelfDefinition['groupBy'] })
                     }
@@ -1022,7 +1035,6 @@ export default function BookshelvesDialog() {
   // cold shows only built-in shelves and Edit can't find a custom one.
   const settingsHydrated = useEnsureSettingsLoaded();
   const [tabsSlot, setTabsSlot] = useState<HTMLDivElement | null>(null);
-  const [isRtl] = useState(() => getDirFromUILanguage() === 'rtl');
   return (
     <Dialog
       isOpen={open}
@@ -1041,7 +1053,7 @@ export default function BookshelvesDialog() {
             onClick={() => void close()}
             className='btn btn-ghost btn-circle my-1.5 flex h-8 min-h-8 w-8 shrink-0 hover:bg-transparent focus:outline-hidden sm:hidden'
           >
-            {isRtl ? <MdArrowForwardIos size={22} /> : <MdArrowBackIosNew size={22} />}
+            <MdArrowBackIosNew size={22} className='rtl:-scale-x-100' />
           </button>
           <div ref={setTabsSlot} className='contents' />
           <button

@@ -38,14 +38,15 @@ export const showsPagesAround = (view: FoliateView) =>
 // The loaded section the view follows the voice on: the one foliate names as
 // shown, or a page the reader has scrolled past, which can still be on screen:
 // the voice is followed there, not turned back to its top. A page ahead is
-// turned to.
+// turned to, unless Read Aloud has just taken the view there: foliate names the
+// page only once the view has stood still for a moment.
 export const followedContent = <T extends { index?: number }>(
   view: FoliateView,
   contents: T[],
   ttsIndex: number,
 ) =>
   (showsPagesAround(view) &&
-    ttsIndex < view.renderer.primaryIndex &&
+    (ttsIndex < view.renderer.primaryIndex || isFollowGliding(view) || isAtFollowPosition(view)) &&
     contents.find((x) => x.index === ttsIndex)) ||
   contents.find((x) => x.index === view.renderer.primaryIndex) ||
   contents[0];
@@ -76,10 +77,42 @@ export const pagePlacement = (view: FoliateView, range: Range) => {
   };
 };
 
+// Vertical text in a scrolled view scrolls sideways, and foliate counts its
+// start and end from the section's right edge (#8639).
+const scrollsVerticalText = ({ renderer, book }: FoliateView) =>
+  renderer.scrolled && renderer.sideProp === 'width' && book.rendition?.layout !== 'pre-paginated';
+
+// Pages read right to left are laid out from the section's right edge, and
+// foliate counts their start and end from it too (#8655). The paginator sets
+// dir="rtl" on itself only for these pages.
+const pagesRightToLeft = ({ renderer, book }: FoliateView) =>
+  !renderer.scrolled &&
+  renderer.sideProp === 'width' &&
+  book.rendition?.layout !== 'pre-paginated' &&
+  renderer.getAttribute('dir') === 'rtl';
+
+// Where a rect of the text lies along the scroll axis, counted as the renderer
+// counts its start and end, given where the text's page is placed. A rect
+// counts from the left.
+export const spanAlongScroll = (
+  view: FoliateView,
+  rect: { x: number; y: number; width: number; height: number },
+  { offset, scale }: { offset: number; scale: number },
+) => {
+  const { sideProp, viewSize } = view.renderer;
+  if (scrollsVerticalText(view) || pagesRightToLeft(view)) {
+    return { from: viewSize - rect.x - rect.width, to: viewSize - rect.x };
+  }
+  const from = offset + rect[sideProp === 'height' ? 'y' : 'x'] * scale;
+  return { from, to: from + rect[sideProp] * scale };
+};
+
 // The follow glides, easing out as foliate's animated scrolls do, only when
 // page turns animate: Paging Animation on, never on e-ink (the renderer's
 // `animated` attribute), and not when the system asks for reduced motion.
 const SCROLLED_FOLLOW_GLIDE_MS = 250;
+// Past two frames at 60 Hz, or one at 30 Hz.
+const LATE_FRAME_MS = 40;
 const glides = new WeakMap<Renderer, { target: number; stop: () => void }>();
 
 // Whether the view is on its way to the voice: a relocate meanwhile sees it
@@ -143,13 +176,24 @@ const scrollFollowTo = (renderer: Renderer, aim: number, jump: boolean) => {
     if (t < 1) frame = requestAnimationFrame(tick);
     else stop();
   };
-  // A frame moves the glide on by at most two frames at 60 Hz: Read Aloud
-  // prepares the next sentence's audio on the main thread as a sentence
-  // starts, and a glide held up meanwhile picks up where it paused instead of
-  // leaping ahead.
+  // Many glides start with a sentence, whose other work holds up the first
+  // frames. The glide sets off once a frame comes on time, so it doesn't jump
+  // and stall on the way, or after as long as it takes itself.
+  //
+  // A frame moves it on by at most two frames at 60 Hz, the first by one: a
+  // glide held up later picks up where it paused instead of leaping ahead.
+  let waited = 0;
   const tick = (now: number) => {
-    step(Math.min(now - (lastFrame ?? now), 1000 / 30));
+    const ms = now - (lastFrame ?? now);
     lastFrame = now;
+    if (!elapsed && ms > LATE_FRAME_MS) {
+      waited += ms;
+      if (waited < SCROLLED_FOLLOW_GLIDE_MS) {
+        frame = requestAnimationFrame(tick);
+        return;
+      }
+    }
+    step(Math.min(ms, 1000 / (elapsed ? 30 : 60)));
   };
   // Land when the glide would have if frames stop: the page was hidden
   // meanwhile, or a CarPlay-only WebView reports visible without running any.
@@ -158,6 +202,18 @@ const scrollFollowTo = (renderer: Renderer, aim: number, jump: boolean) => {
   }, SCROLLED_FOLLOW_GLIDE_MS + 100);
   frame = requestAnimationFrame(tick);
   glides.set(renderer, { target, stop });
+};
+
+// Glide to the top of a loaded page in the scrolled strip, where foliate's goTo
+// jumps to, or as near as the end of the book lets it.
+export const glideToPage = ({ renderer }: FoliateView, doc: Document) => {
+  const { y } = doc.defaultView!.frameElement!.getBoundingClientRect();
+  const top = renderer.start + y - renderer.getBoundingClientRect().y;
+  scrollFollowTo(
+    renderer,
+    Math.min(top, renderer.viewSize - (renderer.end - renderer.start)),
+    false,
+  );
 };
 
 // Scroll once the text reaches an edge of the view. Measured, not compared
@@ -175,17 +231,28 @@ export const followInScrolledView = (
   jump = false,
 ) => {
   const rect = range.getBoundingClientRect();
-  const { start, end, sideProp } = view.renderer;
+  const { start, end } = view.renderer;
   // Mid-glide, text is judged where the glide leaves the view, as the jump did.
   // Read Aloud's own move ends the glide: text is judged where the view is.
   const glide = jump ? undefined : glides.get(view.renderer);
   const ahead = glide ? glide.target - view.renderer.containerPosition : 0;
-  const { offset, scale, pageEnd } = pagePlacement(view, range);
-  const rangeTop = offset + rect[sideProp === 'height' ? 'y' : 'x'] * scale;
-  const rangeBottom = rangeTop + rect[sideProp === 'height' ? 'height' : 'width'] * scale;
+  const placement = pagePlacement(view, range);
+  const { scale, pageEnd } = placement;
+  const { from: rangeTop, to: rangeBottom } = spanAlongScroll(view, rect, placement);
 
-  const headerScrollOverlap = viewSettings.showHeader ? viewSettings.marginTopPx : 0;
-  const footerScrollOverlap = viewSettings.showFooter ? viewSettings.marginBottomPx : 0;
+  // Vertical text passes under the header's strip at the right edge and the
+  // footer's at the left, each as wide as its margin.
+  const vertical = scrollsVerticalText(view);
+  const headerScrollOverlap = viewSettings.showHeader
+    ? vertical
+      ? viewSettings.marginRightPx
+      : viewSettings.marginTopPx
+    : 0;
+  const footerScrollOverlap = viewSettings.showFooter
+    ? vertical
+      ? viewSettings.marginLeftPx
+      : viewSettings.marginBottomPx
+    : 0;
   // Overlap only applies to fixed-layout scrolling (see viewPagination).
   const scrollingOverlap =
     view.book.rendition?.layout === 'pre-paginated' ? viewSettings.scrollingOverlap : 0;

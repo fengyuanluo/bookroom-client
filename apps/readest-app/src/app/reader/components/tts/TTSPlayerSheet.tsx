@@ -23,6 +23,7 @@ import {
 import { PiPencilSimpleLine } from 'react-icons/pi';
 import { RiForward30Line, RiReplay15Line, RiVoiceAiFill } from 'react-icons/ri';
 import { TbArrowBarToRight } from 'react-icons/tb';
+import { BookCoverImage } from '@/components/BookCoverImage';
 import { TTSVoice, TTSVoicesGroup } from '@/services/tts';
 import { MEDIA_OVERLAY_VOICE_ID } from '@/services/tts/mediaOverlay';
 import type { TTSLoopState } from '@/services/tts/TTSController';
@@ -198,11 +199,6 @@ const TTSPlayerSheet = ({
   const { getViewSettings, setViewSettings } = useReaderStore();
   const progress = useBookProgress(bookKey);
   const viewSettings = getViewSettings(bookKey);
-  // A book can carry a coverImageUrl that no longer resolves (cover never
-  // extracted, file pruned). A broken <img> still occupies its h-32 box, so
-  // drop it from the layout entirely rather than leaving a blank band above
-  // the title.
-  const [coverFailed, setCoverFailed] = useState(false);
   const [view, setView] = useState<SheetView>('main');
   const [voiceGroups, setVoiceGroups] = useState<TTSVoicesGroup[]>([]);
   // The voice view's engine ('' for all of them) and filter text.
@@ -254,7 +250,6 @@ const TTSPlayerSheet = ({
   }, [_, activeSectionIndex, downloads.chapters, progress?.sectionLabel]);
   const isEink = viewSettings?.isEink ?? false;
   const pauseAfterSentence = viewSettings?.ttsPauseAfterSentence ?? false;
-  const coverImage = book?.coverImageUrl && !coverFailed ? book.coverImageUrl : null;
   const resize = usePlayerResize();
   // Storage is best-effort (it throws when the browser blocks it): the size
   // still works for this session, it just isn't remembered.
@@ -504,7 +499,7 @@ const TTSPlayerSheet = ({
           onClick={() => setView('main')}
           className='btn btn-ghost btn-circle z-10 flex h-8 min-h-8 w-8 hover:bg-transparent focus:outline-hidden'
         >
-          <MdArrowBackIosNew size={iconSize24 * 0.8} className='rtl:rotate-180' />
+          <MdArrowBackIosNew size={iconSize24 * 0.8} className='rtl:-scale-x-100' />
         </button>
         <div className='pointer-events-none absolute inset-0 flex items-center justify-center'>
           <span className='line-clamp-1 text-center font-bold'>
@@ -564,19 +559,14 @@ const TTSPlayerSheet = ({
               showLyrics ? 'flex-row items-center gap-3' : 'flex-col items-center gap-4',
             )}
           >
-            {coverImage ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={coverImage}
-                alt=''
-                className={clsx(
-                  'not-eink:shadow-lg eink-bordered w-auto shrink-0 rounded-xl object-cover',
-                  showLyrics ? 'h-12' : 'h-32',
-                )}
-                onError={() => setCoverFailed(true)}
-              />
-            ) : (
-              /* A book with no cover (an imported TXT) keeps the cover's place. */
+            <BookCoverImage
+              book={book}
+              className={clsx(
+                'not-eink:shadow-lg eink-bordered w-auto shrink-0 rounded-xl object-cover',
+                showLyrics ? 'h-12' : 'h-32',
+              )}
+            >
+              {/* A book with no cover (an imported TXT) keeps the cover's place. */}
               <div
                 className={clsx(
                   'eink-bordered bg-base-200 text-base-content/40 flex aspect-[2/3] shrink-0 items-center justify-center rounded-xl',
@@ -585,7 +575,7 @@ const TTSPlayerSheet = ({
               >
                 <MdMenuBook size={showLyrics ? iconSize18 : iconSize32} />
               </div>
-            )}
+            </BookCoverImage>
             <div
               className={clsx(
                 'flex min-w-0 flex-col gap-0.5',
@@ -658,6 +648,7 @@ const TTSPlayerSheet = ({
               leaves it 328 px, so below 360 px the transport closes up instead
               of overhanging. The audiobook transport has room as it is. */}
           <div
+            data-testid='tts-transport-row'
             dir='ltr'
             className={clsx(
               'flex w-full items-center justify-between',
@@ -859,7 +850,7 @@ const TTSPlayerSheet = ({
                   })}
                 </span>
               </div>
-              <MdChevronRight size={iconSize24} className='shrink-0 rtl:rotate-180' />
+              <MdChevronRight size={iconSize24} className='shrink-0 rtl:-scale-x-100' />
             </button>
           )}
         </div>

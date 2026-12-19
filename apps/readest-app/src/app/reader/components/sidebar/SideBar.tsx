@@ -247,7 +247,10 @@ const SideBar = ({}) => {
           'sidebar-container flex min-w-60 select-none flex-col',
           'full-height transition-[padding-top] duration-300',
           viewSettings?.isEink ? 'bg-base-100' : 'bg-base-200',
-          appService?.hasRoundedWindow && 'rounded-window-top-left rounded-window-bottom-left',
+          appService?.hasRoundedWindow &&
+            (uiRtl
+              ? 'rounded-window-top-right rounded-window-bottom-right'
+              : 'rounded-window-top-left rounded-window-bottom-left'),
           isSideBarPinned ? 'z-20' : 'z-[45] shadow-2xl',
           // Physical edge: the rule faces the page whatever the book's `dir`.
           viewSettings?.isEink && clsx('border-base-content', uiRtl ? 'border-l' : 'border-r'),
@@ -338,7 +341,7 @@ const SideBar = ({}) => {
             />
           </div>
           {!isShortWindow && (
-            <div className='border-base-300/50 border-b px-3'>
+            <div className='border-base-300/50 eink:border-base-content border-b px-3'>
               <BookCard book={book} />
             </div>
           )}

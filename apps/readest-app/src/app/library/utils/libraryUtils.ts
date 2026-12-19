@@ -1,5 +1,6 @@
 import { Book, BooksGroup, ReadingStatus } from '@/types/book';
 import {
+  CalibreGroupByType,
   LibraryGroupByType,
   LibrarySecondarySortByType,
   LibrarySortByType,
@@ -17,12 +18,13 @@ import {
   isLastNameFirst,
 } from '@/utils/book';
 import { matchesFieldedQuery, parseFieldedQuery, regexMatcher } from './fieldedQuery';
-import { getBookshelfField, textList } from '@/services/bookshelves/fields';
+import { calibreFieldKind, getBookshelfField, textList } from '@/services/bookshelves/fields';
 import { code6392to6391, normalizedLangCode } from '@/utils/lang';
 import { md5Fingerprint } from '@/utils/md5';
 import type { TranslationFunc } from '@/hooks/useTranslation';
-import { stubTranslation as _ } from '@/utils/misc';
-import { SIZE_PER_LOC, SIZE_PER_TIME_UNIT } from '@/services/constants';
+import { getUserLang, stubTranslation as _ } from '@/utils/misc';
+import { SHOW_UNREAD_STATUS_BADGE, SIZE_PER_LOC, SIZE_PER_TIME_UNIT } from '@/services/constants';
+import type { CalibreCustomColumn } from '@/libs/document';
 
 // Only these pick which view is shown; sort, view and search update it in place.
 const NAVIGATION_PARAMS = ['group', 'shelf', 'groupBy'];
@@ -140,6 +142,9 @@ export const resolveEffectiveSecondarySort = (
   return 'none';
 };
 
+export const isCalibreGroupBy = (groupBy: string): groupBy is CalibreGroupByType =>
+  groupBy.startsWith('calibre:') && groupBy.length > 'calibre:'.length;
+
 /**
  * Safely cast a query parameter to LibraryGroupByType with fallback.
  * Returns the value if valid, otherwise returns the fallback.
@@ -148,7 +153,10 @@ export const ensureLibraryGroupByType = (
   value: string | null | undefined,
   fallback: LibraryGroupByType,
 ): LibraryGroupByType => {
-  if (value && VALID_GROUP_BY_TYPES.includes(value as LibraryGroupByType)) {
+  if (
+    value &&
+    (VALID_GROUP_BY_TYPES.includes(value as LibraryGroupByType) || isCalibreGroupBy(value))
+  ) {
     return value as LibraryGroupByType;
   }
   return fallback;
@@ -295,6 +303,31 @@ export const getBookSubjects = (book: Book): string[] => {
 };
 
 export const getBookTags = (book: Book): string[] => normalizeValues(book.tags ?? []);
+
+// Short text values name groups; long comments, numbers, dates and yes/no don't.
+const isGroupableCalibreColumn = ({ datatype, value }: CalibreCustomColumn) =>
+  datatype !== 'comments' && ['text', 'collection'].includes(calibreFieldKind(datatype, value));
+
+const getCalibreGroupValues = (book: Book, groupBy: CalibreGroupByType): string[] => {
+  const label = groupBy.slice('calibre:'.length);
+  const column = book.metadata?.calibreColumns?.find((c) => c.label === label);
+  return column && isGroupableCalibreColumn(column) ? normalizeValues(textList(column.value)) : [];
+};
+
+/** The library's Calibre columns that books can be grouped by, sorted by name (#8706). */
+export const getCalibreGroupColumns = (
+  books: Book[],
+): { value: CalibreGroupByType; label: string }[] => {
+  const columns = new Map<CalibreGroupByType, string>();
+  for (const book of books) {
+    if (book.deletedAt) continue;
+    for (const column of book.metadata?.calibreColumns ?? [])
+      if (isGroupableCalibreColumn(column)) columns.set(`calibre:${column.label}`, column.name);
+  }
+  return [...columns]
+    .map(([value, label]) => ({ value, label }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+};
 
 export const getLibraryTags = (books: Book[]): string[] =>
   normalizeValues(books.filter((book) => !book.deletedAt).flatMap(getBookTags)).sort((a, b) =>
@@ -468,6 +501,19 @@ export const getProgressPercentage = (book: Book): number | null => {
   return Math.max(0, Math.min(100, percentage));
 };
 
+/**
+ * Whether ReadingProgress shows anything for a book: a page count, the
+ * Finished or On hold badge, the Unread badge when it is on, or a progress
+ * percentage. Follows the same branches as ReadingProgress.
+ */
+export const showsReadingProgress = (book: Book, pageCount?: number): boolean => {
+  if (pageCount) return true;
+  if (book.readingStatus === 'finished' || book.readingStatus === 'abandoned') return true;
+  if (book.readingStatus === 'unread') return SHOW_UNREAD_STATUS_BADGE;
+  const percentage = getProgressPercentage(book);
+  return percentage !== null && !Number.isNaN(percentage);
+};
+
 export const getTimeRemainingMinutes = (
   book: Book,
   medianPageDurationSecs?: number,
@@ -583,11 +629,11 @@ const compareBookByKey = (
       const bTitle = getTitleSortValue(b);
       return compareTitles(aTitle, bTitle, uiLanguage);
     }
-    case LibrarySortByType.Author: {
-      const aAuthors = formatAuthors(a.author, a?.primaryLanguage || 'en', true);
-      const bAuthors = formatAuthors(b.author, b?.primaryLanguage || 'en', true);
-      return aAuthors.localeCompare(bAuthors, uiLanguage || navigator.language);
-    }
+    case LibrarySortByType.Author:
+      return getAuthorSortValue(a).localeCompare(
+        getAuthorSortValue(b),
+        uiLanguage || navigator.language,
+      );
     case LibrarySortByType.Updated:
       return new Date(a.updatedAt).getTime() - new Date(b.updatedAt).getTime();
     case LibrarySortByType.Created:
@@ -758,15 +804,20 @@ export const getBreadcrumbs = (currentPath: string) => {
  * Parse a combined author string into individual author names.
  * Handles common separators like ", ", " & ", " and ", but keeps a name
  * written last name first ("Hale, Tessa") whole in a book of that language.
+ * `onePerson` says each part names one person (see isLastNameFirst).
  */
-export const parseAuthors = (authorString: string, bookLang?: string | string[]): string[] => {
+export const parseAuthors = (
+  authorString: string,
+  bookLang?: string | string[],
+  onePerson = false,
+): string[] => {
   if (!authorString || !authorString.trim()) {
     return [];
   }
 
   const authors = authorString
     .split(/\s*(?:&|\band\b)\s*/i)
-    .flatMap((part) => (isLastNameFirst(part, bookLang) ? [part] : part.split(',')))
+    .flatMap((part) => (isLastNameFirst(part, bookLang, onePerson) ? [part] : part.split(',')))
     .map((author) => author.trim())
     .filter((author) => author.length > 0);
 
@@ -778,19 +829,41 @@ export const parseAuthors = (authorString: string, bookLang?: string | string[])
  * language ("A und B", "A y B"), and parsing that join can't tell a
  * conjunction from a name ("José Ortega y Gasset"), so read the creators
  * while the stored author is still their join, not a user's edit.
+ *
+ * Each of several creators, an EPUB's dc:creator (or the OPDS author that
+ * replaced it) and a MOBI creator record names one person, so its comma is
+ * part of the name ("Le Guin, Ursula Kroeber", #8237). A PDF's Author, a
+ * comic's Writer or an Audiobookshelf author is free text that may list several.
  */
-const getBookAuthors = (book: Book): string[] => {
+export const getBookAuthors = (book: Book): string[] => {
   const creators = book.metadata?.author;
-  if (
-    Array.isArray(creators) &&
-    creators.length > 1 &&
-    formatAuthors(creators, book.primaryLanguage) === book.author
-  ) {
-    return getContributorNames(creators).flatMap((name) =>
-      parseAuthors(name, book.primaryLanguage),
-    );
+  if (!creators || formatAuthors(creators, book.primaryLanguage) !== book.author) {
+    return parseAuthors(book.author, book.primaryLanguage);
   }
-  return parseAuthors(book.author, book.primaryLanguage);
+  const onePerson =
+    (Array.isArray(creators) && creators.length > 1) ||
+    ['EPUB', 'MOBI', 'AZW', 'AZW3'].includes(book.format);
+  return getContributorNames(creators).flatMap((name) =>
+    parseAuthors(name, book.primaryLanguage, onePerson),
+  );
+};
+
+// A sort compares each book many times, and a book can be edited in place.
+const authorSortValues = new WeakMap<Book, { inputs: unknown[]; value: string }>();
+
+/** A book sorts under its first author, last name first: "Pratchett, Terry" (#8585). */
+const getAuthorSortValue = (book: Book): string => {
+  const { author, metadata, primaryLanguage, format } = book;
+  // The UI language picks a creator's name when it has one per script.
+  const uiLang = typeof metadata?.author === 'object' ? getUserLang() : '';
+  const inputs = [author, metadata?.author, primaryLanguage, format, uiLang];
+  const cached = authorSortValues.get(book);
+  if (cached?.inputs.every((input, i) => input === inputs[i])) return cached.value;
+  const first = getBookAuthors(book)[0] ?? '';
+  const lang = book.primaryLanguage || 'en';
+  const value = isLastNameFirst(first, lang, true) ? first : formatAuthors(first, lang, true);
+  authorSortValues.set(book, { inputs, value });
+  return value;
 };
 
 /**
@@ -843,6 +916,10 @@ export const createBookGroups = (
           : [book.readingStatus ?? ('unread' satisfies ReadingStatus)],
       (status) => READING_STATUS_LABELS[status as ReadingStatus] ?? status,
     );
+  }
+
+  if (isCalibreGroupBy(groupBy)) {
+    return createValueGroups(activeBooks, groupBy, (book) => getCalibreGroupValues(book, groupBy));
   }
 
   // 'group' mode is handled separately by generateBookshelfItems
@@ -931,7 +1008,7 @@ const createAuthorGroups = (books: Book[]): (Book | BooksGroup)[] => {
 
 const createValueGroups = (
   books: Book[],
-  namespace: 'tag' | 'subject' | 'status',
+  namespace: 'tag' | 'subject' | 'status' | CalibreGroupByType,
   getValues: (book: Book) => string[],
   /**
    * Maps an internal value to a translation *key*. Supply this only for
@@ -1070,7 +1147,7 @@ export const getBookSortValue = (book: Book, sortBy: LibrarySortByType): number 
       return getTitleSortValue(book);
 
     case LibrarySortByType.Author:
-      return formatAuthors(book.author, book?.primaryLanguage || 'en', true);
+      return getAuthorSortValue(book);
 
     case LibrarySortByType.Updated:
       return book.updatedAt;
@@ -1134,12 +1211,13 @@ export const getGroupSortValue = (
     case LibrarySortByType.Author: {
       if (groupBy === LibraryGroupByType.Author) {
         // Author group: format the group name (single author) with last-name-first
-        return formatAuthors(group.name, 'en', true);
+        return isLastNameFirst(group.name, 'en', true)
+          ? group.name
+          : formatAuthors(group.name, 'en', true);
       }
       if (groupBy === LibraryGroupByType.Series) {
         // Series group: use the first book's author for sorting
-        const firstBook = books[0]!;
-        return formatAuthors(firstBook.author, firstBook.primaryLanguage || 'en', true);
+        return getAuthorSortValue(books[0]!);
       }
       // Custom/other groups: fall back to group name
       return name;

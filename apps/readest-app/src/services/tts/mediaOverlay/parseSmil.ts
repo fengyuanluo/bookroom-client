@@ -111,16 +111,21 @@ const collectPars = (parent: Element, base: string, out: SmilPar[]): void => {
   }
 };
 
+/** A SMIL document, or null when it isn't well-formed XML. */
+export const parseSmilDocument = (xml: string): Document | null => {
+  try {
+    const doc = new DOMParser().parseFromString(xml, 'application/xml');
+    return doc.getElementsByTagName('parsererror').length > 0 ? null : doc;
+  } catch {
+    return null;
+  }
+};
+
 // Ordered narration units for one section. `smilHref` is the SMIL file's zip
 // path, which every href inside it resolves against.
 export const parseSmil = (xml: string, smilHref: string): SmilPar[] => {
-  let doc: Document;
-  try {
-    doc = new DOMParser().parseFromString(xml, 'application/xml');
-  } catch {
-    return [];
-  }
-  if (doc.getElementsByTagName('parsererror').length > 0) return [];
+  const doc = parseSmilDocument(xml);
+  if (!doc) return [];
 
   const root = doc.documentElement;
   if (!root) return [];
@@ -128,4 +133,19 @@ export const parseSmil = (xml: string, smilHref: string): SmilPar[] => {
   const pars: SmilPar[] = [];
   collectPars(childByName(root, 'body') ?? root, smilHref, pars);
   return pars;
+};
+
+// How far into each audio file the SMIL's clips reach, keyed by zip path. Unlike
+// parseSmil it counts every clip, including audio with no text to show, so a
+// file's whole recorded length is covered.
+export const smilAudioEnds = (doc: Document, smilHref: string): Map<string, number> => {
+  const ends = new Map<string, number>();
+  for (const audio of doc.getElementsByTagNameNS('*', 'audio')) {
+    const src = audio.getAttribute('src');
+    const path = src ? resolveHref(src, smilHref)?.path : undefined;
+    const clipEnd = parseSmilClock(audio.getAttribute('clipEnd'));
+    if (!path || clipEnd === undefined) continue;
+    ends.set(path, Math.max(ends.get(path) ?? 0, clipEnd));
+  }
+  return ends;
 };

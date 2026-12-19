@@ -204,6 +204,7 @@ const Notebook: React.FC = () => {
   const viewSettings = getViewSettings(sideBarBookKey);
   if (!bookData?.bookDoc) return null;
   const languageDir = getBookDirFromLanguage(bookData.bookDoc.metadata.language);
+  const panelDir = viewSettings?.rtl && languageDir === 'rtl' ? 'rtl' : 'ltr';
   // The panel takes the book's `dir`, but its screen edge follows the UI: the
   // right, or the left in an RTL UI.
   const uiRtl = getDirFromUILanguage() === 'rtl';
@@ -223,14 +224,17 @@ const Notebook: React.FC = () => {
           uiRtl ? 'left-0' : 'right-0',
           'full-height font-sans text-base font-normal transition-[padding-top] duration-300 sm:text-sm',
           viewSettings?.isEink ? 'bg-base-100' : 'bg-base-200',
-          appService?.hasRoundedWindow && 'rounded-window-top-right rounded-window-bottom-right',
+          appService?.hasRoundedWindow &&
+            (uiRtl
+              ? 'rounded-window-top-left rounded-window-bottom-left'
+              : 'rounded-window-top-right rounded-window-bottom-right'),
           isNotebookPinned ? 'z-20' : 'z-[45] shadow-2xl',
           // Physical edge: the rule faces the page whatever the book's `dir`.
           viewSettings?.isEink && clsx('border-base-content', uiRtl ? 'border-r' : 'border-l'),
         )}
         role='group'
         aria-label={_('Notebook')}
-        dir={viewSettings?.rtl && languageDir === 'rtl' ? 'rtl' : 'ltr'}
+        dir={panelDir}
         style={{
           width: isMobile ? '100%' : notebookWidth,
           maxWidth: isMobile ? '100%' : `${MAX_NOTEBOOK_WIDTH * 100}%`,
@@ -304,7 +308,7 @@ const Notebook: React.FC = () => {
             <AIAssistant key={activeConversationId ?? 'new'} bookKey={sideBarBookKey} />
           </div>
         ) : notebookActiveTab === 'dictionary' ? (
-          <DictionaryView />
+          <DictionaryView dir={panelDir} />
         ) : notebookActiveTab === 'xray' ? (
           <XRayView key={sideBarBookKey} bookKey={sideBarBookKey} />
         ) : (

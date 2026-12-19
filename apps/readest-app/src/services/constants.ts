@@ -70,6 +70,8 @@ export const SUPPORTED_BOOK_EXTS = [
   'pdf',
   'txt',
   'md',
+  // A zipped TextBundle; a plain .zip of Markdown comes in under 'zip'.
+  'textpack',
   'html',
   'htm',
   'mhtml',
@@ -279,6 +281,8 @@ export const DEFAULT_SYSTEM_SETTINGS: Partial<SystemSettings> = {
   librarySkeuomorphicCovers: false,
   libraryHideCovers: false,
   libraryRecentShelfEnabled: false,
+  libraryBookDetailsPinned: false,
+  libraryBookDetailsWidth: 480,
 
   metadataSeriesCollapsed: false,
   metadataOthersCollapsed: false,
@@ -449,6 +453,7 @@ export const DEFAULT_BOOK_STYLE: BookStyle = {
   textIndent: 0,
   fullJustification: true,
   hyphenation: true,
+  removeBlankLines: false,
   theme: 'light',
   backgroundTextureId: 'none',
   backgroundOpacity: 0.6,
@@ -573,6 +578,7 @@ export const DEFAULT_TTS_CONFIG: TTSConfig = {
   ttsPlayerStyle: 'full',
   ttsSkipInlineAnnotations: false,
   ttsPauseAfterSentence: false,
+  ttsHideTextAhead: false,
 };
 
 export const DEFAULT_TRANSLATOR_CONFIG: TranslatorConfig = {
@@ -586,6 +592,8 @@ export const DEFAULT_TRANSLATOR_CONFIG: TranslatorConfig = {
   translationFontStyle: 'normal',
   translationFontSize: 1,
   translationColor: '',
+  translationOpacity: 1,
+  hideEmbeddedTranslation: false,
 };
 
 export const DEFAULT_NOTE_EXPORT_CONFIG: NoteExportConfig = {
@@ -617,6 +625,7 @@ export const DEFAULT_NOTE_EXPORT_CONFIG: NoteExportConfig = {
 export const DEFAULT_ANNOTATOR_CONFIG: AnnotatorConfig = {
   enableAnnotationQuickActions: true,
   annotationQuickAction: null,
+  showInstantDrawButton: true,
   keepSelectionAfterLookup: false,
   annotationToolbarItems: DEFAULT_ANNOTATION_TOOLBAR_ITEMS,
   copyToNotebook: false,
@@ -1050,6 +1059,10 @@ export const ZOOM_STEP = 10;
 export const MAX_FONT_SIZE = 120;
 export const MIN_FONT_SIZE = 8;
 export const FONT_SIZE_STEP = 1;
+
+// Settings > Language > Translated Text > Opacity, and its shortcuts.
+export const MIN_TRANSLATION_OPACITY = 0.1;
+export const TRANSLATION_OPACITY_STEP = 0.1;
 
 export const MAX_CONTRAST = 300;
 export const MIN_CONTRAST = 50;

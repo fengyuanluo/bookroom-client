@@ -23,6 +23,7 @@ import { getLibraryFilename, getLibraryBackupFilename } from '@/utils/book';
 import { getDirPath, getFilename } from '@/utils/path';
 
 import { getOSPlatform } from '@/utils/misc';
+import { broadcastGlobalSettings } from '@/utils/settingsSync';
 import { isStoragePermissionError, requestStoragePermission } from '@/utils/permission';
 import { ProgressHandler } from '@/utils/transfer';
 import { CustomTextureInfo } from '@/styles/textures';
@@ -37,6 +38,8 @@ import * as FontSvc from './fontService';
 import * as ImageSvc from './imageService';
 import * as LibrarySvc from './libraryService';
 import * as Settings from './settingsService';
+
+export type SaveFileOptions = Parameters<AppService['saveFile']>[2];
 
 export abstract class BaseAppService implements AppService {
   osPlatform: OsPlatform = getOSPlatform();
@@ -89,12 +92,7 @@ export abstract class BaseAppService implements AppService {
   abstract saveFile(
     filename: string,
     content: string | ArrayBuffer | null,
-    options?: {
-      filePath?: string;
-      mimeType?: string;
-      share?: boolean;
-      sharePosition?: { x: number; y: number; preferredEdge?: 'top' | 'bottom' | 'left' | 'right' };
-    },
+    options?: SaveFileOptions,
   ): Promise<boolean>;
   abstract saveImageToGallery(
     filename: string,
@@ -294,6 +292,9 @@ export abstract class BaseAppService implements AppService {
 
   async saveSettings(settings: SystemSettings): Promise<void> {
     await Settings.saveSettings(this.fs, settings);
+    // Other windows re-read settings.json, so one that loaded earlier doesn't
+    // write its stale copy back over this save (#4580, #8532).
+    void broadcastGlobalSettings(settings);
   }
 
   getCoverImageUrl = (book: Book): string => BookSvc.getCoverImageUrl(this.coverCtx, book);
@@ -455,6 +456,40 @@ export abstract class BaseAppService implements AppService {
     } catch (err) {
       console.warn('Failed to clear downloaded TTS audio for deleted book', err);
     }
+    // Only purge drops the X-Ray: it costs tokens to make again, so the other
+    // deletes keep it, as they keep the book's progress and notes.
+    if (deleteAction === 'purge') {
+      try {
+        const [{ clearXRay }, { stopXRayUpdate }] = await Promise.all([
+          import('@/services/xray/store'),
+          import('@/services/xray/xrayService'),
+        ]);
+        // A book closed while its X-Ray updates keeps updating; a book key
+        // starts with the book's hash.
+        stopXRayUpdate(book.hash);
+        await clearXRay(this, book.hash);
+      } catch (err) {
+        console.warn('Failed to delete the X-Ray of a purged book', err);
+      }
+      try {
+        const { purgeBookIndexes } = await import('@/services/ai/bookIndexJobs');
+        await purgeBookIndexes(this, book.hash);
+      } catch (err) {
+        console.warn('Failed to delete legacy AI index data for a purged book', err);
+      }
+      try {
+        const { aiStore } = await import('@/services/ai/storage/aiStore');
+        await aiStore.clearBookConversations(book.hash);
+      } catch (err) {
+        console.warn('Failed to delete legacy AI conversations for a purged book', err);
+      }
+      try {
+        const { useAIChatStore } = await import('@/store/aiChatStore');
+        useAIChatStore.getState().clearBook(book.hash);
+      } catch (err) {
+        console.warn('Failed to clear in-memory AI chat state for a purged book', err);
+      }
+    }
   }
 
   async uploadFileToCloud(
@@ -587,17 +622,15 @@ export abstract class BaseAppService implements AppService {
   }
 
   async exportBook(book: Book): Promise<boolean> {
-    return BookSvc.exportBook(
-      this.fs,
-      book,
-      this.resolveFilePath.bind(this),
-      this.copyFile.bind(this),
-      this.saveFile.bind(this),
-    );
+    return BookSvc.exportBook(this.fs, book, this);
   }
 
   async refreshBookMetadata(book: Book): Promise<boolean> {
     return BookSvc.refreshBookMetadata(this.fs, book);
+  }
+
+  async extractBookCover(book: Book): Promise<Blob | null> {
+    return BookSvc.extractBookCover(this.fs, book);
   }
 
   async isBookAvailable(book: Book): Promise<boolean> {
@@ -636,12 +669,20 @@ export abstract class BaseAppService implements AppService {
     return BookSvc.saveBookNav(this.fs, book, nav);
   }
   async loadLibraryBooks(): Promise<Book[]> {
-    return LibrarySvc.loadLibraryBooks(this.fs, this.generateCoverImageUrl.bind(this));
+    // Native cover URLs are paths. Web covers require a file read, so views load them on demand.
+    return LibrarySvc.loadLibraryBooks(
+      this.fs,
+      this.appPlatform === 'web' ? undefined : this.getCoverImageUrl,
+    );
   }
 
   requestCoverThumbnail(_book: Book): void {
     // Native apps override this. Web and Node already load appropriately sized
     // cover sources and do not have the Tauri thumbnail worker.
+  }
+
+  getCoverThumbnailUrl(_book: Book): string | null {
+    return null;
   }
 
   // Prompt for storage permission at most once per session (see saveLibraryBooks).

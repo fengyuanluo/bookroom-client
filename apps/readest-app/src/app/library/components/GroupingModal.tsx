@@ -386,7 +386,7 @@ const GroupingModal: React.FC<GroupingModalProps> = ({
                 )}
                 onClick={() => handleConfirmCreateGroup()}
               >
-                <div className='pr-1 align-bottom text-base text-blue-500 sm:text-sm'>
+                <div className='pe-1 align-bottom text-base text-blue-500 sm:text-sm'>
                   {_('Save')}
                 </div>
               </button>
@@ -401,7 +401,7 @@ const GroupingModal: React.FC<GroupingModalProps> = ({
               onClick={handleNavigateBack}
               className='hover:bg-base-300 flex items-center gap-1 rounded-sm px-2 py-1'
             >
-              <IoMdArrowBack size={iconSize} />
+              <IoMdArrowBack size={iconSize} className='rtl:-scale-x-100' />
             </button>
             <button
               onClick={() => handleNavigateToPath(undefined)}
@@ -413,7 +413,10 @@ const GroupingModal: React.FC<GroupingModalProps> = ({
               const isLast = index === array.length - 1;
               return (
                 <React.Fragment key={index}>
-                  <MdChevronRight size={iconSize} className='text-neutral-content' />
+                  <MdChevronRight
+                    size={iconSize}
+                    className='text-neutral-content rtl:-scale-x-100'
+                  />
                   {isLast ? (
                     <span className='truncate rounded-sm px-2 py-1'>{crumb.name}</span>
                   ) : (
@@ -463,7 +466,7 @@ const GroupingModal: React.FC<GroupingModalProps> = ({
                     onClick={() => handleNavigateToGroup(group)}
                     className='hover:bg-base-300 flex shrink-0 items-center rounded-md px-1'
                   >
-                    <MdChevronRight size={iconSize} />
+                    <MdChevronRight size={iconSize} className='rtl:-scale-x-100' />
                   </button>
                 )}
               </div>

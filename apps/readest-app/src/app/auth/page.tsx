@@ -204,6 +204,7 @@ export default function AuthPage() {
             name='server'
             type='text'
             inputMode='url'
+            dir='ltr'
             required
             autoCapitalize='off'
             autoCorrect='off'
@@ -223,7 +224,7 @@ export default function AuthPage() {
                 setFieldErrors((prev) => ({ ...prev, server: validateServer(e.target.value) }));
               }
             }}
-            className={clsx(INPUT_CLASS, fieldErrors.server && 'input-error')}
+            className={clsx(INPUT_CLASS, 'rtl:text-right', fieldErrors.server && 'input-error')}
             disabled={loading}
           />
           {fieldErrors.server ? (
@@ -399,7 +400,7 @@ export default function AuthPage() {
             onClick={() => void handleGoBack()}
             className='btn btn-ghost focus-visible:ring-base-content/30 h-12 min-h-12 w-12 p-0 transition-colors duration-200 focus-visible:outline-hidden focus-visible:ring-2 sm:h-9 sm:min-h-9 sm:w-9'
           >
-            <IoArrowBack aria-hidden='true' className='text-base-content' />
+            <IoArrowBack aria-hidden='true' className='text-base-content rtl:-scale-x-100' />
           </button>
           {appService?.hasWindowBar && (
             <WindowButtons
@@ -441,7 +442,7 @@ export default function AuthPage() {
             onClick={() => void handleGoBack()}
             className='btn btn-ghost focus-visible:ring-base-content/30 h-11 min-h-11 w-11 p-0 transition-colors duration-200 focus-visible:outline-hidden focus-visible:ring-2 sm:h-9 sm:min-h-9 sm:w-9'
           >
-            <IoArrowBack aria-hidden='true' className='text-base-content' />
+            <IoArrowBack aria-hidden='true' className='text-base-content rtl:-scale-x-100' />
           </button>
         </div>
       ) : (
@@ -452,7 +453,7 @@ export default function AuthPage() {
           onClick={() => void handleGoBack()}
           className='btn btn-ghost bg-base-100/80 focus-visible:ring-base-content/30 fixed start-4 top-4 z-30 h-11 min-h-11 w-11 rounded-lg p-0 backdrop-blur-xs transition-colors duration-200 focus-visible:outline-hidden focus-visible:ring-2 sm:start-6 sm:top-6 sm:h-9 sm:min-h-9 sm:w-9'
         >
-          <IoArrowBack aria-hidden='true' className='text-base-content' />
+          <IoArrowBack aria-hidden='true' className='text-base-content rtl:-scale-x-100' />
         </button>
       )}
       {panel}

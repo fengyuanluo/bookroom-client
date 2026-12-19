@@ -42,6 +42,7 @@ import { getAnnotationOverlayColor } from '../utils/annotatorUtil';
 import {
   followedContent,
   followInScrolledView,
+  glideToPage,
   isAtFollowPosition,
   isFollowGliding,
   isRendered,
@@ -75,12 +76,13 @@ const isTypingNote = () => !!document.activeElement?.hasAttribute('data-note-edi
 export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProps) => {
   const _ = useTranslation();
   const { appService, envConfig } = useEnv();
-  const { isDarkMode } = useThemeStore();
+  const { isDarkMode, themeCode } = useThemeStore();
   const getBookData = useBookDataStore((s) => s.getBookData);
   const getView = useReaderStore((s) => s.getView);
   const getProgress = useReaderStore((s) => s.getProgress);
   const getViewSettings = useReaderStore((s) => s.getViewSettings);
   const setViewSettings = useReaderStore((s) => s.setViewSettings);
+  const setTTSLocation = useReaderStore((s) => s.setTTSLocation);
   const setTTSEnabled = useReaderStore((s) => s.setTTSEnabled);
   const { getMergedRules } = useProofreadStore();
 
@@ -384,6 +386,9 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
         controller.setSkipInlineAnnotations(
           getViewSettings(bookKey)?.ttsSkipInlineAnnotations ?? false,
         );
+        controller.setSkipEmbeddedTranslation(
+          getViewSettings(bookKey)?.hideEmbeddedTranslation ?? false,
+        );
         await controller.attachView(view, {
           bookKey,
           preprocessCallback: preprocessSSMLForTTS,
@@ -518,8 +523,7 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
       // session's saved location — only a committed seek (which fires a
       // non-preview mark) does that.
       if (!preview) {
-        viewSettings.ttsLocation = cfi;
-        setViewSettings(bookKey, viewSettings);
+        setTTSLocation(bookKey, cfi);
         if (isTypingNote()) return;
       }
 
@@ -718,10 +722,7 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
       ttsController.getCurrentPlaybackCfi() ??
       ttsController.getCurrentHighlightCfi() ??
       ttsLocation;
-    if (highlightCfi !== ttsLocation) {
-      viewSettings.ttsLocation = highlightCfi;
-      setViewSettings(bookKey, viewSettings);
-    }
+    if (highlightCfi !== ttsLocation) setTTSLocation(bookKey, highlightCfi);
     // ...and a sentence that straddles a page break keeps its start cfi on the
     // page behind once the view follows the voice, so a recording — which has no
     // word cfi to fall back on — needs the layout asked directly.
@@ -934,6 +935,23 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
       const sections = view?.book.sections;
       if (!sections || sectionIndex < 0 || sectionIndex >= sections.length) return;
       sectionChangingTimestampRef.current = Date.now();
+      // Reading on into the next page of a scrolled strip, which loads pages
+      // screens ahead: glide there, or on from a page with little or nothing to
+      // read that the view is still gliding to. The first words are followed
+      // from where the glide leaves the view, so it is one move.
+      const page = view.renderer.getContents().find((x) => x.index === sectionIndex);
+      const pagesAhead = sectionIndex - view.renderer.primaryIndex;
+      if (
+        page &&
+        showsPagesAround(view) &&
+        (pagesAhead === 1 || (pagesAhead > 1 && isFollowGliding(view))) &&
+        view.renderer.hasAttribute('animated') &&
+        !document.hidden
+      ) {
+        jumpNextFollowRef.current = false;
+        glideToPage(view, page.doc);
+        return;
+      }
       jumpNextFollowRef.current = true;
       const resolved = view.resolveNavigation(sectionIndex);
       // Await so TTSController's `await onSectionChange` doesn't proceed to
@@ -980,6 +998,23 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
     }
   }, [viewSettings?.ttsHighlightGranularity]);
 
+  // The mask is painted in the page's color, which these settings change.
+  useEffect(() => {
+    ttsController?.setHideTextAhead(!!viewSettings?.ttsHideTextAhead, {
+      maskColor: themeCode?.bg,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    ttsController,
+    viewSettings?.ttsHideTextAhead,
+    viewSettings?.overrideColor,
+    viewSettings?.invertImgColorInDark,
+    viewSettings?.applyThemeToPDF,
+    viewSettings?.contrast,
+    themeCode?.bg,
+    isDarkMode,
+  ]);
+
   // Keyed on the controller too, so a new or adopted session picks it up.
   useEffect(() => {
     if (!ttsController) return;
@@ -995,6 +1030,12 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
       viewSettings?.ttsSkipInlineAnnotations ?? false,
     );
   }, [viewSettings?.ttsSkipInlineAnnotations]);
+
+  useEffect(() => {
+    ttsControllerRef.current?.setSkipEmbeddedTranslation(
+      viewSettings?.hideEmbeddedTranslation ?? false,
+    );
+  }, [viewSettings?.hideEmbeddedTranslation]);
 
   // handleStop (defined before handleTTSSpeak/handleTTSStop which reference it)
   const handleStop = useCallback(
@@ -1121,6 +1162,7 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
           handleSectionChange,
         );
         ttsController.setSkipInlineAnnotations(viewSettings.ttsSkipInlineAnnotations ?? false);
+        ttsController.setSkipEmbeddedTranslation(viewSettings.hideEmbeddedTranslation ?? false);
         ttsController.setCustomTTSServices(getEnabledCustomTTSServices);
         // The constructor takes the view directly (attachView, which also binds
         // this, only runs on the background-session reattach path), so set the
@@ -1176,6 +1218,11 @@ export const useTTSControl = ({ bookKey, onRequestHidePanel }: UseTTSControlProp
               )
             : bookData.book.primaryLanguage;
         ttsController.sentenceTint = !viewSettings.isEink;
+        // Registered at mount: read the theme as it is now.
+        const theme = useThemeStore.getState();
+        ttsController.setHideTextAhead(!!viewSettings.ttsHideTextAhead, {
+          maskColor: theme.themeCode?.bg,
+        });
         ttsController.updateHighlightOptions(
           getTTSHighlightOptions(
             viewSettings.ttsHighlightOptions,

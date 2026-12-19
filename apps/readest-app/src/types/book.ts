@@ -7,7 +7,7 @@ import { TTSHighlightGranularity } from '@/services/tts/types';
 import { TTSMediaMetadataMode } from '@/services/tts/types';
 import { TTSPlayerStyle } from '@/services/tts/types';
 import type { AnnotationLinkType } from '@/utils/deeplink';
-import { AnnotationToolType } from './annotator';
+import { AnnotationToolbarItem, AnnotationToolType } from './annotator';
 
 export type BookFormat =
   | 'EPUB'
@@ -20,8 +20,12 @@ export type BookFormat =
   | 'FBZ'
   | 'TXT'
   | 'MD'
+  // A zip of one Markdown file and its images: a TextPack, or a plain .zip (#8341)
+  | 'TEXTBUNDLE'
   | 'HTML';
-export type BookNoteType = 'bookmark' | 'annotation' | 'excerpt' | 'notebook' | 'ink';
+// A `form` note is the answer in one of the book's own form fields (see
+// app/reader/utils/formFields); it is listed nowhere.
+export type BookNoteType = 'bookmark' | 'annotation' | 'excerpt' | 'notebook' | 'ink' | 'form';
 /**
  * The remote a book belongs to (ADR 0010): its shelf membership, file,
  * progress and notes sync only there. `opds:<catalog id>` books were downloaded
@@ -322,6 +326,8 @@ export interface BookStyle {
   textIndent: number;
   fullJustification: boolean;
   hyphenation: boolean;
+  /* Hide runs of <br> and blank paragraphs. Set per book. */
+  removeBlankLines: boolean;
   theme: string;
   backgroundTextureId: string;
   backgroundOpacity: number;
@@ -338,6 +344,8 @@ export interface BookStyle {
   dialogueHighlightWeight: 'normal' | 'slightly-heavier' | 'bold';
   userStylesheet: string;
   userUIStylesheet: string;
+  // When a book's own stylesheets were last applied: the clock they sync on (#8245).
+  userStylesheetsUpdatedAt?: number;
 
   overrideFont: boolean;
   overrideLayout: boolean;
@@ -473,6 +481,8 @@ export interface TTSConfig {
   ttsSkipInlineAnnotations: boolean;
   // Sentence-by-sentence Read Aloud: pause after every sentence (#5233).
   ttsPauseAfterSentence: boolean;
+  // Progressive reveal: mask unread text ahead of the active highlight.
+  ttsHideTextAhead: boolean;
 }
 
 export interface TranslatorConfig {
@@ -491,6 +501,10 @@ export interface TranslatorConfig {
   translationFontSize: number;
   /** Translated text color as a hex string; '' follows the book. */
   translationColor: string;
+  /** Translated text opacity, from MIN_TRANSLATION_OPACITY to 1. */
+  translationOpacity: number;
+  /** Hide the translations a bilingual book carries (Immersive Translate exports). */
+  hideEmbeddedTranslation: boolean;
 }
 
 export type TranslationFont = '' | 'serif' | 'sans-serif' | 'monospace';
@@ -533,10 +547,14 @@ export interface NoteExportConfig {
 export interface AnnotatorConfig {
   enableAnnotationQuickActions: boolean;
   annotationQuickAction: AnnotationToolType | null;
+  // The Instant Draw button in the reader's header. Like the rest of
+  // viewSettings it stays on this device, so a pen tablet can keep it while a
+  // phone turns it off (#8675).
+  showInstantDrawButton: boolean;
   // Hand the word back selected, with the toolbar, when an instant dictionary
   // lookup closes (#6213). Off: closing it returns straight to reading (#6454).
   keepSelectionAfterLookup: boolean;
-  annotationToolbarItems: AnnotationToolType[];
+  annotationToolbarItems: AnnotationToolbarItem[];
   copyToNotebook: boolean;
   // Copy puts the book, chapter and page after the passage (#7926).
   copyWithCitation: boolean;

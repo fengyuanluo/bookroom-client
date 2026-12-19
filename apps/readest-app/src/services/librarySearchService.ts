@@ -17,7 +17,7 @@ import { findNearbyMatches } from '@/utils/nearbySearch';
 import { createRejectFilter } from '@/utils/node';
 import {
   compileSearchRegex,
-  filterWholeWordMatches,
+  wholeWordMatches,
   findRegexMatches,
   stripSoftHyphens,
 } from '@/utils/textSearch';
@@ -119,63 +119,42 @@ const DEFAULT_CONFIG: LibrarySearchConfig = {
 };
 
 const CONTEXT_LENGTH = 50;
-const CONTEXT_SCAN_CHUNK = 2048;
+const CONTEXT_SCAN_CHUNK = 64;
 const MAX_BOOK_SEARCH_RESULTS = 500;
 const normalizeWhitespace = (value: string) => value.replace(/\s+/g, ' ');
 
-const contextStart = (value: string) => {
-  let end = Math.min(CONTEXT_LENGTH, value.length);
-  const last = value.charCodeAt(end - 1);
-  const next = value.charCodeAt(end);
-  if (last >= 0xd800 && last <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) end--;
-  return value.slice(0, end);
-};
-
-const contextEnd = (value: string) => {
-  let start = Math.max(0, value.length - CONTEXT_LENGTH);
-  const first = value.charCodeAt(start);
-  const previous = value.charCodeAt(start - 1);
-  if (first >= 0xdc00 && first <= 0xdfff && previous >= 0xd800 && previous <= 0xdbff) start++;
-  return value.slice(start);
+// V8 already copies slices shorter than 13 code units. For longer ones,
+// join two nonempty parts so the excerpt doesn't keep the chapter alive.
+const copyText = (source: string, nearby = false) => {
+  const value = nearby ? normalizeWhitespace(source) : source;
+  return value.length < 13 ? value : [value[0], value.slice(1)].join('');
 };
 
 const makeContext = (text: string, offset: number, direction: 'before' | 'after') => {
-  if (direction === 'before') {
-    let cursor = offset;
-    let normalized = '';
-    while (cursor > 0 && normalized.trimStart().length < CONTEXT_LENGTH) {
-      let start = Math.max(0, cursor - CONTEXT_SCAN_CHUNK);
-      const first = text.charCodeAt(start);
-      const previous = text.charCodeAt(start - 1);
-      if (
-        start > 0 &&
-        first >= 0xdc00 &&
-        first <= 0xdfff &&
-        previous >= 0xd800 &&
-        previous <= 0xdbff
-      ) {
-        start--;
-      }
-      normalized = normalizeWhitespace(text.slice(start, cursor) + normalized);
-      cursor = start;
-    }
-    const value = normalized.trimStart();
-    return `${cursor > 0 || value.length >= CONTEXT_LENGTH ? '…' : ''}${contextEnd(value)}`;
-  }
+  const before = direction === 'before';
   let cursor = offset;
   let normalized = '';
-  while (cursor < text.length && normalized.trimEnd().length < CONTEXT_LENGTH) {
-    let end = Math.min(text.length, cursor + CONTEXT_SCAN_CHUNK);
-    const last = text.charCodeAt(end - 1);
-    const next = text.charCodeAt(end);
-    if (end < text.length && last >= 0xd800 && last <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) {
-      end++;
+  // Keep a spare code unit so the final cut can spot a surrogate pair
+  // even if it spans two chunks. Leave space at the join until then.
+  while (before ? cursor > 0 : cursor < text.length) {
+    if (before) {
+      const start = Math.max(0, cursor - CONTEXT_SCAN_CHUNK);
+      normalized = normalizeWhitespace(text.slice(start, cursor) + normalized);
+      cursor = start;
+    } else {
+      const end = cursor + CONTEXT_SCAN_CHUNK;
+      normalized = normalizeWhitespace(normalized + text.slice(cursor, end));
+      cursor = end;
     }
-    normalized = normalizeWhitespace(normalized + text.slice(cursor, end));
-    cursor = end;
+    if (normalized.length > CONTEXT_LENGTH + 1) break;
   }
-  const value = normalized.trimEnd();
-  return `${contextStart(value)}${cursor < text.length || value.length >= CONTEXT_LENGTH ? '…' : ''}`;
+  const value = before ? normalized.trimStart() : normalized.trimEnd();
+  if (value.length < CONTEXT_LENGTH) return copyText(value);
+
+  const cut = before ? value.length - CONTEXT_LENGTH : CONTEXT_LENGTH;
+  const splitsPair = (value.codePointAt(cut - 1) ?? 0) > 0xffff;
+  const length = splitsPair ? CONTEXT_LENGTH - 1 : CONTEXT_LENGTH;
+  return (before ? ['…', value.slice(-length)] : [value.slice(0, length), '…']).join('');
 };
 
 const findNodeOffset = (cumulative: number[], offset: number, bias: 'left' | 'right') => {
@@ -190,37 +169,6 @@ const findNodeOffset = (cumulative: number[], offset: number, bias: 'left' | 'ri
     while (low > 0 && cumulative[low] === offset) low--;
   }
   return { index: low, offset: offset - cumulative[low]! };
-};
-
-const makeExcerpt = (text: string, start: number, end: number): SearchExcerpt => {
-  return {
-    pre: makeContext(text, start, 'before'),
-    match: text.slice(start, end),
-    post: makeContext(text, end, 'after'),
-  };
-};
-
-const makeFuzzyExcerpt = (
-  text: string,
-  start: number,
-  end: number,
-  runs: Array<{ start: number; end: number }>,
-): SearchExcerpt => {
-  const segments: NonNullable<SearchExcerpt['segments']> = [];
-  let cursor = start;
-  for (const run of runs) {
-    if (run.start > cursor) {
-      segments.push({ text: text.slice(cursor, run.start), emphasized: false });
-    }
-    segments.push({ text: text.slice(run.start, run.end), emphasized: true });
-    cursor = run.end;
-  }
-  return {
-    pre: makeContext(text, start, 'before'),
-    match: text.slice(start, end),
-    post: makeContext(text, end, 'after'),
-    segments,
-  };
 };
 
 // foliate's text-walker reads NodeFilter at module scope, which only exists
@@ -447,23 +395,33 @@ const toSubitems = (
   text: string,
   matches: LibrarySearchWorkerMatch[],
 ): LibrarySearchMatch[] =>
-  matches.map((match) => {
-    const locator: SearchResultLocator = {
-      section: sectionIndex,
-      start: match.start,
-      end: match.end,
-      ...(match.runs.length ? { runs: match.runs } : {}),
+  matches.map(({ start, end, runs }) => {
+    const nearby = mode === 'nearby-words';
+    const locator: SearchResultLocator = { section: sectionIndex, start, end };
+    let segments: SearchExcerpt['segments'];
+    if (runs.length) {
+      locator.runs = runs;
+      const parts: NonNullable<SearchExcerpt['segments']> = [];
+      let cursor = start;
+      // Nearby terms can overlap. Keep both highlight ranges but emit each character once.
+      const append = (until: number, emphasized: boolean) => {
+        if (until <= cursor) return;
+        parts.push({ text: copyText(text.slice(cursor, until), nearby), emphasized });
+        cursor = until;
+      };
+      for (const run of runs) {
+        append(run.start, false);
+        append(run.end, true);
+      }
+      segments = parts;
+      locator.end = Math.max(end, cursor);
+    }
+    const excerpt: SearchExcerpt = {
+      pre: makeContext(text, start, 'before'),
+      match: copyText(text.slice(start, locator.end), nearby),
+      post: makeContext(text, locator.end, 'after'),
     };
-    if (!match.runs.length) {
-      return { locator, excerpt: makeExcerpt(text, match.start, match.end) };
-    }
-    const excerpt = makeFuzzyExcerpt(text, match.start, match.end, match.runs);
-    if (mode === 'nearby-words' && excerpt.segments) {
-      excerpt.match = normalizeWhitespace(excerpt.match);
-      excerpt.segments = excerpt.segments
-        .map((segment) => ({ ...segment, text: normalizeWhitespace(segment.text) }))
-        .filter(({ text: segmentText }) => segmentText.length > 0);
-    }
+    if (segments) excerpt.segments = segments;
     return { locator, excerpt };
   });
 
@@ -581,24 +539,17 @@ export async function* searchLibraryBooks(
       return { matches, truncated: Boolean(state.truncated) };
     }
 
-    let spans: Array<{ start: number; end: number }>;
-    if (config.mode === 'regex') {
-      spans = findRegexMatches(text, searchRegex!, limit);
-    } else {
-      spans = [];
-      for (const match of findContainsMatches(text, query, config, locale)) {
-        spans.push(match);
-        // Whole-words filters after collection, so don't stop at the raw cap.
-        if (config.mode !== 'whole-words' && spans.length >= limit) break;
-      }
-      if (config.mode === 'whole-words') {
-        spans = filterWholeWordMatches(text, spans, locale).slice(0, limit);
-      }
+    let spans = searchRegex
+      ? findRegexMatches(text, searchRegex, limit).values()
+      : findContainsMatches(text, query, config, locale);
+    if (config.mode === 'whole-words') spans = wholeWordMatches(text, spans, locale);
+
+    const matches: LibrarySearchWorkerMatch[] = [];
+    for (const { start, end } of spans) {
+      matches.push({ start, end, runs: [] });
+      if (matches.length >= limit) break;
     }
-    return {
-      matches: spans.map(({ start, end }) => ({ start, end, runs: [] })),
-      truncated: spans.length >= limit,
-    };
+    return { matches, truncated: matches.length >= limit };
   };
 
   const yieldSlice = async () => {
@@ -659,12 +610,9 @@ export async function* searchLibraryBooks(
         // session's rebuild may have left behind the file.
         if (options.session && localSize != null) await options.session.refresh(book, localSize);
         const usePrefilter = config.mode === 'contains' || config.mode === 'whole-words';
-        let sections: SearchIndexSection[] = usePrefilter
-          ? await loadSearchIndexCandidates(indexDb, book.hash, query)
-          : await loadSearchIndexSections(indexDb, book.hash);
-        if (options.sectionIndex != null) {
-          sections = sections.filter((section) => section.idx === options.sectionIndex);
-        }
+        const sections: SearchIndexSection[] = usePrefilter
+          ? await loadSearchIndexCandidates(indexDb, book.hash, query, options.sectionIndex)
+          : await loadSearchIndexSections(indexDb, book.hash, options.sectionIndex);
         if (signal?.aborted) return;
         const totalSections = meta!.totalSections;
         for (const section of sections) {
@@ -751,14 +699,33 @@ export async function* searchLibraryBooks(
         const acceptNode = makeAcceptNode(book);
         const tocProgress = await createTOCProgress(bookDoc);
         const totalSections = bookDoc.sections.length;
+        let stored: { sections: Set<number>; nodes: number } = {
+          sections: new Set(),
+          nodes: 0,
+        };
+        const storedSections = new Map<number, SearchIndexSection>();
         if (indexDb) {
           // The opened file's own size, which matches the text indexed even if
           // the file changed again after it was measured above.
-          await beginSearchIndex(indexDb, book.hash, file.size, totalSections, usedNavHash).catch(
-            () => {
-              indexDb = null;
-            },
-          );
+          stored = await beginSearchIndex(
+            indexDb,
+            book.hash,
+            file.size,
+            totalSections,
+            usedNavHash,
+          ).catch(() => {
+            indexDb = null;
+            return { sections: new Set<number>(), nodes: 0 };
+          });
+        }
+        if (indexDb && stored.sections.size) {
+          // Keep indexDb open on read failure so the caller still checkpoints
+          // and closes it; forgetting stored sections makes this run rebuild them.
+          const sections = await loadSearchIndexSections(indexDb, book.hash).catch(() => {
+            stored = { sections: new Set<number>(), nodes: 0 };
+            return [];
+          });
+          for (const section of sections) storedSections.set(section.idx, section);
         }
         let indexComplete = true;
         if (indexDb) {
@@ -771,9 +738,13 @@ export async function* searchLibraryBooks(
             return id == null ? undefined : idToIndex.get(String(id));
           };
           const nodes = buildSearchIndexNodes(doc.toc, resolveSection, totalSections);
-          await writeSearchIndexNodes(indexDb, book.hash, nodes).catch(() => {
-            indexComplete = false;
-          });
+          // Kept nodes come from the same TOC; fewer means the interrupted
+          // build stopped while writing them.
+          if (stored.nodes !== nodes.length) {
+            await writeSearchIndexNodes(indexDb, book.hash, nodes).catch(() => {
+              indexComplete = false;
+            });
+          }
         }
 
         const pendingSections: SearchIndexSection[] = [];
@@ -788,7 +759,13 @@ export async function* searchLibraryBooks(
         try {
           for (const [sectionIndex, section] of bookDoc.sections.entries()) {
             if (signal?.aborted) return;
-            if (typeof section.createDocument === 'function') {
+            let entry: { text: string; label: string; locale: string } | undefined;
+            const storedSection = stored.sections.has(sectionIndex)
+              ? storedSections.get(sectionIndex)
+              : undefined;
+            if (storedSection) {
+              entry = { ...storedSection, locale };
+            } else if (typeof section.createDocument === 'function') {
               const doc = await section.createDocument();
               if (signal?.aborted) return;
               if (doc) {
@@ -797,44 +774,53 @@ export async function* searchLibraryBooks(
                   doc,
                   acceptNode,
                 );
-                const sectionLocale = doc.body?.lang || doc.documentElement?.lang || locale;
-                const label = tocProgress?.getProgress(sectionIndex, null)?.label ?? '';
+                entry = {
+                  text: prepared.text,
+                  label: tocProgress?.getProgress(sectionIndex, null)?.label ?? '',
+                  locale: doc.body?.lang || doc.documentElement?.lang || locale,
+                };
                 if (indexDb) {
-                  pendingSections.push({ idx: sectionIndex, label, text: prepared.text });
+                  pendingSections.push({
+                    idx: sectionIndex,
+                    label: entry.label,
+                    text: entry.text,
+                  });
                   if (pendingSections.length >= INDEX_FLUSH_BATCH_SIZE) {
                     await flushPendingSections();
                   }
                 }
-                const remaining = maxResultsPerBook - bookMatches;
-                if (options.sectionIndex != null && options.sectionIndex !== sectionIndex) {
-                  // Scoped search: this section is only extracted for the index.
-                } else if (remaining <= 0) {
-                  bookTruncated = true;
-                } else {
-                  const outcome = await matchSectionText(
-                    book,
+              }
+            }
+            if (entry) {
+              const remaining = maxResultsPerBook - bookMatches;
+              if (options.sectionIndex != null && options.sectionIndex !== sectionIndex) {
+                // Scoped search: this section is only extracted for the index.
+              } else if (remaining <= 0) {
+                bookTruncated = true;
+              } else {
+                const outcome = await matchSectionText(
+                  book,
+                  sectionIndex,
+                  entry.text,
+                  entry.locale,
+                  remaining,
+                );
+                if (signal?.aborted) return;
+                if (outcome.truncated) bookTruncated = true;
+                if (outcome.matches.length) {
+                  const subitems = toSubitems(
+                    config.mode,
                     sectionIndex,
-                    prepared.text,
-                    sectionLocale,
-                    remaining,
+                    entry.text,
+                    outcome.matches,
                   );
-                  if (signal?.aborted) return;
-                  if (outcome.truncated) bookTruncated = true;
-                  if (outcome.matches.length) {
-                    const subitems = toSubitems(
-                      config.mode,
-                      sectionIndex,
-                      prepared.text,
-                      outcome.matches,
-                    );
-                    bookMatches += subitems.length;
-                    totalMatches += subitems.length;
-                    yield {
-                      type: 'result',
-                      book,
-                      result: { index: sectionIndex, label, subitems },
-                    };
-                  }
+                  bookMatches += subitems.length;
+                  totalMatches += subitems.length;
+                  yield {
+                    type: 'result',
+                    book,
+                    result: { index: sectionIndex, label: entry.label, subitems },
+                  };
                 }
               }
             }

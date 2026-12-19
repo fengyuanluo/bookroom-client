@@ -124,7 +124,7 @@ const readingConnectors = ({ settings, envConfig }: ConnectorContext): FlowConne
     connectors.push({
       id: 'hardcover',
       title: _('Hardcover'),
-      sources: [],
+      sources: ['progress'],
       sinks: ['progress', 'notes'],
       check: async () => {
         const mapStore = new HardcoverSyncMapStore(await envConfig.getAppService());
@@ -199,9 +199,10 @@ const cloudConnectors = ({ settings, signedIn }: ConnectorContext): FlowConnecto
       },
     });
   }
-  // Web Google Drive can't run once its token is gone, but it's still set up.
+  // Only iCloud is left out where it can't run. The others are still set up when
+  // their web token is gone, and their check says so.
   const backends = getActiveFileSyncBackends(settings).filter(
-    (kind) => kind === 'gdrive' || canBackendRun(kind),
+    (kind) => kind !== 'icloud' || canBackendRun(kind),
   );
   for (const kind of backends) {
     const slice = settings[settingsKeyForBackend(kind)];

@@ -1,5 +1,6 @@
 import { FileSystem, BaseDir, AppPlatform, ResolvedPath, FileItem } from '@/types/system';
 import { DatabaseOpts, DatabaseService } from '@/types/database';
+import type { Book } from '@/types/book';
 import { SchemaType } from '@/services/database/migrate';
 import { getOSPlatform, isValidURL } from '@/utils/misc';
 import { isSafariBrowser } from '@/utils/ua';
@@ -7,7 +8,8 @@ import { getPathFilename, getURLFilename } from '@/utils/path';
 import { RemoteFile } from '@/utils/file';
 import { detectViewTransitionGroup, detectViewTransitionsAPI } from '@/utils/viewTransition';
 import { isPWA } from './environment';
-import { BaseAppService } from './appService';
+import { openBookExport } from './bookService';
+import { BaseAppService, type SaveFileOptions } from './appService';
 import {
   DATA_SUBDIR,
   LOCAL_BOOKS_SUBDIR,
@@ -240,8 +242,12 @@ export async function writeWebStreamToFile(
   }
 }
 
-async function openIndexedDB(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+// Share the pending open too: a shelf requests many covers in the same turn.
+let connection: Promise<IDBDatabase> | undefined;
+
+function openIndexedDB(): Promise<IDBDatabase> {
+  if (connection) return connection;
+  const opening = new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(dbName, dbVersion);
 
     request.onupgradeneeded = () => {
@@ -251,9 +257,83 @@ async function openIndexedDB(): Promise<IDBDatabase> {
       }
     };
 
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      const db = request.result;
+      const release = () => {
+        if (connection === opening) connection = undefined;
+      };
+      db.onclose = release;
+      db.onversionchange = () => {
+        release();
+        db.close();
+      };
+      resolve(db);
+    };
     request.onerror = () => reject(request.error);
   });
+  connection = opening;
+  opening.catch(() => {
+    if (connection === opening) connection = undefined;
+  });
+  return opening;
+}
+
+// Imports save several books at once: a request already open is shared.
+let persistRequest: Promise<boolean> | null = null;
+/** Whether the site has persistent storage, asking for it when it has not. */
+const requestPersistence = async (): Promise<boolean> => {
+  if (
+    typeof navigator === 'undefined' ||
+    !navigator.storage?.persisted ||
+    !navigator.storage?.persist
+  ) {
+    return false;
+  }
+  if (await navigator.storage.persisted().catch(() => false)) return true;
+  persistRequest ??= navigator.storage
+    .persist()
+    .catch(() => false)
+    .finally(() => {
+      persistRequest = null;
+    });
+  return persistRequest;
+};
+
+async function readFiles<T>(read: (store: IDBObjectStore) => IDBRequest<T>) {
+  const db = await openIndexedDB();
+  return new Promise<T>((resolve, reject) => {
+    const tx = db.transaction('files');
+    const request = read(tx.objectStore('files'));
+    tx.oncomplete = () => resolve(request.result);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
+function storedFolder(fp: string) {
+  const dir = fp.replace(/\/$/, '');
+  const prefix = `${dir}/`;
+  return { prefix, range: IDBKeyRange.bound(prefix, `${dir}0`, false, true) };
+}
+
+async function updateStoredFiles(write: (store: IDBObjectStore) => void) {
+  const db = await openIndexedDB();
+  return new Promise<void>((resolve, reject) => {
+    const transaction = db.transaction('files', 'readwrite');
+    write(transaction.objectStore('files'));
+    transaction.oncomplete = () => resolve();
+    transaction.onabort = () => reject(transaction.error);
+    transaction.onerror = () => reject(transaction.error);
+  });
+}
+
+function deleteStoredFiles(...keys: (string | IDBKeyRange)[]) {
+  return updateStoredFiles((store) => {
+    for (const key of keys) store.delete(key);
+  });
+}
+
+function writeIndexedDBEntry(fp: string, content: string | ArrayBuffer | Blob | File) {
+  return updateStoredFiles((store) => store.put({ path: fp, content }));
 }
 
 const indexedDBFileSystem: FileSystem = {
@@ -372,61 +452,36 @@ const indexedDBFileSystem: FileSystem = {
   },
   async writeFile(path: string, base: BaseDir, content: string | ArrayBuffer | Blob | File) {
     const { fp } = this.resolvePath(path, base);
-    const db = await openIndexedDB();
 
     // Store Blobs/Files directly in IndexedDB without an extra arrayBuffer copy,
     // and remove any prior OPFS shadow file at this path.
     await removeOpfsEntry(fp);
-    return new Promise<void>((resolve, reject) => {
-      const transaction = db.transaction('files', 'readwrite');
-      const store = transaction.objectStore('files');
-
-      store.put({ path: fp, content });
-
-      transaction.oncomplete = () => resolve();
-      transaction.onerror = () => reject(transaction.error);
-    });
+    try {
+      await writeIndexedDBEntry(fp, content);
+    } catch (error) {
+      // Firefox holds a site to 10 GB until it has persistent storage: ask for
+      // it when a write runs out of room, and write once more if it is granted.
+      if ((error as DOMException | null)?.name !== 'QuotaExceededError') throw error;
+      if (!(await requestPersistence())) throw error;
+      await writeIndexedDBEntry(fp, content);
+    }
   },
   async removeFile(path: string, base: BaseDir) {
     const { fp } = this.resolvePath(path, base);
-    const db = await openIndexedDB();
     await removeOpfsEntry(fp);
-
-    return new Promise<void>((resolve, reject) => {
-      const transaction = db.transaction('files', 'readwrite');
-      const store = transaction.objectStore('files');
-
-      store.delete(fp);
-
-      transaction.oncomplete = () => resolve();
-      transaction.onerror = () => reject(transaction.error);
-    });
+    return deleteStoredFiles(fp);
   },
   async createDir(path: string, base: BaseDir) {
     return await this.writeFile(path, base, '');
   },
   async removeDir(path: string, base: BaseDir) {
     const { fp } = this.resolvePath(path, base);
-    const db = await openIndexedDB();
     await removeOpfsEntry(fp, true);
-
-    return new Promise<void>((resolve, reject) => {
-      const transaction = db.transaction('files', 'readwrite');
-      const store = transaction.objectStore('files');
-      const request = store.getAll();
-
-      request.onsuccess = () => {
-        const files = request.result as { path: string }[];
-        files.forEach((file) => {
-          if (file.path.startsWith(fp)) {
-            store.delete(file.path);
-          }
-        });
-      };
-
-      transaction.oncomplete = () => resolve();
-      transaction.onerror = () => reject(transaction.error);
-    });
+    if (!fp) return deleteStoredFiles(IDBKeyRange.lowerBound(''));
+    const dir = fp.replace(/\/$/, '');
+    // Delete the marker and its descendants without reading any book bytes.
+    // '0' immediately follows '/' in key order, so a sibling like book0 survives.
+    return deleteStoredFiles(fp, IDBKeyRange.bound(`${dir}/`, `${dir}0`, false, true));
   },
   async readDir(path: string, base: BaseDir) {
     const { fp } = this.resolvePath(path, base);
@@ -466,6 +521,17 @@ const indexedDBFileSystem: FileSystem = {
 
       request.onerror = () => reject(request.error);
     });
+  },
+  async findFileByExtension(path: string, base: BaseDir, extension: string) {
+    // Both IndexedDB files and OPFS files (via OpfsFileRef) are indexed in
+    // `files` by path, so a key-only range scan finds legacy books without
+    // reading any book bytes.
+    const { prefix, range } = storedFolder(this.resolvePath(path, base).fp);
+    const keys = await readFiles((store) => store.getAllKeys(range));
+    const key = keys.find(
+      (entry): entry is string => typeof entry === 'string' && entry.endsWith(extension),
+    );
+    return key?.slice(prefix.length);
   },
   async exists(path: string, base: BaseDir) {
     const { fp } = this.resolvePath(path, base);
@@ -530,14 +596,8 @@ export class WebAppService extends BaseAppService {
   override hasSafeAreaInset = isPWA();
 
   override async init() {
-    await this.loadSettings();
-    await this.prepareBooksDir();
-    await this.runMigrations();
-  }
-
-  override async runMigrations() {
+    const settings = await this.loadSettings();
     try {
-      const settings = await this.loadSettings();
       const lastMigrationVersion = settings.migrationVersion || 0;
 
       await super.runMigrations(lastMigrationVersion, settings);
@@ -569,17 +629,17 @@ export class WebAppService extends BaseAppService {
     throw new Error('selectFiles is not supported in browser');
   }
 
+  override async exportBook(book: Book) {
+    const { source, file, filename, mimeType } = await openBookExport(this.fs, book);
+    // RemoteFile fetches its contents on demand. A local File is already a Blob.
+    const content = source.kind === 'url' ? await file.arrayBuffer() : file;
+    return this.saveFile(filename, content, { mimeType });
+  }
+
   async saveFile(
     filename: string,
-    content: string | ArrayBuffer | null,
-    options?: {
-      filePath?: string;
-      mimeType?: string;
-      share?: boolean;
-      // Web ignores `sharePosition` — `navigator.share()` anchors itself
-      // natively to the calling element on Safari / iOS.
-      sharePosition?: { x: number; y: number; preferredEdge?: 'top' | 'bottom' | 'left' | 'right' };
-    },
+    content: string | ArrayBuffer | File | null,
+    options?: SaveFileOptions,
   ): Promise<boolean> {
     const mimeType = options?.mimeType || 'application/octet-stream';
     // Web has no filesystem path to read from, so `null` content (only the

@@ -16,6 +16,8 @@ import type { AnkiProfileSettings } from '@/services/vocabulary/types';
 
 export type ThemeType = 'light' | 'dark' | 'auto';
 export type LibraryViewModeType = 'grid' | 'list';
+/** Masonry lays grid tiles out at each cover's own height (#8264). */
+export type LibraryLayoutType = LibraryViewModeType | 'masonry';
 export const LibrarySortByType = {
   Custom: 'custom',
   Title: 'title',
@@ -64,7 +66,12 @@ export const LibraryGroupByType = {
   Status: 'status',
 } as const;
 
-export type LibraryGroupByType = (typeof LibraryGroupByType)[keyof typeof LibraryGroupByType];
+/** Groups by a Calibre custom column, named by its lookup name without the `#` (#8706). */
+export type CalibreGroupByType = `calibre:${string}`;
+
+export type LibraryGroupByType =
+  | (typeof LibraryGroupByType)[keyof typeof LibraryGroupByType]
+  | CalibreGroupByType;
 
 export type KOSyncChecksumMethod = 'binary' | 'filename';
 export type KOSyncFilenameFormat = 'original' | 'author-title' | 'title-author';
@@ -539,6 +546,15 @@ export interface SystemSettings {
    * {@link autoImportFolders}.
    */
   autoImportFlattenFolders?: string[];
+  /**
+   * The file formats (lower-case extensions) ticked when each of
+   * {@link autoImportFolders} was imported, keyed by the folder's path as
+   * stored there. Auto-import picks up only these formats; a folder watched
+   * before this map existed has no entry and picks up every supported book
+   * format. Device-local, and excluded from cloud settings backups alongside
+   * {@link autoImportFolders}.
+   */
+  autoImportFolderFormats?: Record<string, string[]>;
 
   keepLogin: boolean;
   alwaysOnTop: boolean;
@@ -571,7 +587,7 @@ export interface SystemSettings {
   savedBookCoverForLockScreenPath: string;
   discordRichPresenceEnabled: boolean;
   bookshelves?: BookshelfState;
-  libraryViewMode: LibraryViewModeType;
+  libraryViewMode: LibraryLayoutType;
   librarySortBy: LibrarySortByType;
   /**
    * Custom order picked in the View menu. Kept out of `librarySortBy`, which
@@ -609,6 +625,13 @@ export interface SystemSettings {
   libraryHideCovers: boolean;
   /** Show the recently-read carousel at the top of the library (issue #3797). */
   libraryRecentShelfEnabled: boolean;
+  /**
+   * Book Details sits pinned beside the library shelf: a tap shows a book
+   * there and a double tap opens it (#7908). Ignored on a window under 840px.
+   */
+  libraryBookDetailsPinned: boolean;
+  /** Width of the pinned Book Details beside the shelf, in px. */
+  libraryBookDetailsWidth: number;
   /**
    * Library page background texture, configured independently from the reader
    * background (issue #4743). When any of these is undefined the library

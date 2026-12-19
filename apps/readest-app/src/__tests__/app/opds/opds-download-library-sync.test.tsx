@@ -54,7 +54,7 @@ vi.mock('@/context/EnvContext', () => ({
 vi.mock('@/context/AuthContext', () => ({ useAuth: () => ({ user: null }) }));
 vi.mock('@/hooks/useTranslation', () => ({ useTranslation: () => (s: string) => s }));
 vi.mock('@/hooks/useTheme', () => ({ useTheme: () => {} }));
-vi.mock('@/hooks/useTransferQueue', () => ({ useTransferQueue: () => {} }));
+vi.mock('@/hooks/useTransferQueue', () => ({ useTransferManager: () => {} }));
 vi.mock('@/hooks/useKeyDownActions', () => ({ useKeyDownActions: () => {} }));
 vi.mock('@/hooks/useQuotaStats', () => ({ useQuotaStats: () => ({ userProfilePlan: 'pro' }) }));
 vi.mock('@/store/themeStore', () => ({
@@ -212,6 +212,39 @@ describe('OPDS batch download', () => {
       'Catalog a',
       'Catalog c',
     ]);
+  });
+
+  it('names a failed language-map title in the interface language', async () => {
+    h.feed = true;
+    vi.mocked(downloadFile).mockClear().mockRejectedValueOnce(new Error('missing'));
+    localStorage.setItem('i18nextLng', 'ja-JP');
+    try {
+      render(<BrowserPage />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      const items = [
+        {
+          publication: {
+            metadata: { title: { en: 'Book title', ja: '巻の題名' } },
+            links: [],
+            images: [],
+          },
+          link: {
+            href: 'map.epub',
+            type: 'application/epub+zip',
+            rel: ['http://opds-spec.org/acquisition'],
+          },
+        },
+      ];
+      let failed: string[] = [];
+      await act(async () => {
+        failed = await h.onDownloadBatch!(items, vi.fn());
+      });
+      expect(failed).toEqual(['巻の題名']);
+    } finally {
+      localStorage.removeItem('i18nextLng');
+    }
   });
 });
 

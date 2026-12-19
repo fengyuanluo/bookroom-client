@@ -60,6 +60,7 @@ vi.mock('@/app/reader/utils/annotatorUtil', () => ({
 }));
 vi.mock('@/utils/style', () => ({
   applyLinkHitArea: () => {},
+  applyTranslationStyle: () => {},
   keepTextAlignment: () => {},
   getBaseFontFamily: () => 'serif',
   getBaseFontSize: () => 16,
@@ -141,7 +142,6 @@ const openToolbarOver = (rect: DOMRect) => {
   render(
     <AnnotationPopup
       bookKey='book-1'
-      dir='ltr'
       isVertical={false}
       buttons={[
         {

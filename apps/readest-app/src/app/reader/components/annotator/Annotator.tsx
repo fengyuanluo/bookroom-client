@@ -51,6 +51,7 @@ import { useTextSelector } from '../../hooks/useTextSelector';
 import { useXRayAutoUpdate } from '../../hooks/useXRayAutoUpdate';
 import { useXRayNames } from '../../hooks/useXRayNames';
 import { useSaveBooknoteNoteText } from '../../hooks/useSaveBooknoteNoteText';
+import KOSyncConflictResolver from '../KOSyncResolver';
 import { placeToolbar, Point, Position, Rect, TextSelection } from '@/utils/sel';
 import {
   getPopupPosition,
@@ -83,6 +84,7 @@ import { DEFAULT_NOTE_EXPORT_CONFIG } from '@/services/constants';
 import { canShareText, shareSelectedText } from '@/utils/share';
 import {
   getToolbarToolTypes,
+  getToolbarGroupStarts,
   getToolbarGrid,
   shouldShowHighlightOptions,
   supportsProofread,
@@ -166,6 +168,7 @@ const isSameRange = (a: Range, b: Range) =>
 // A page turn writes the book's progress and location. What follows them, drawing the shown page's
 // annotations, the BookOrbit and Grimmory notes passes and the Hardcover and Pagebound position
 // pushes, lives here, so a turn re-renders this and not the annotator with its popups and toolbars.
+// It also asks before a Hardcover pull moves the reader.
 const PositionFollowers: React.FC<{
   bookKey: string;
   annotationIndex: AnnotationIndex;
@@ -177,7 +180,7 @@ const PositionFollowers: React.FC<{
   useXRayNames(bookKey, getView(bookKey), progress?.location, contentEpoch);
   useBookOrbitNotesSync(bookKey);
   useGrimmoryNotesSync(bookKey);
-  useHardcoverSync(bookKey);
+  const { pullPrompt, resolvePull } = useHardcoverSync(bookKey);
   usePageboundSync(bookKey);
 
   useEffect(() => {
@@ -214,7 +217,14 @@ const PositionFollowers: React.FC<{
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [progress, annotationIndex, contentEpoch]);
 
-  return null;
+  return pullPrompt ? (
+    <KOSyncConflictResolver
+      details={pullPrompt}
+      onResolveWithLocal={() => resolvePull(false)}
+      onResolveWithRemote={() => resolvePull(true)}
+      onClose={() => resolvePull(false)}
+    />
+  ) : null;
 };
 
 // Below `sm` (or short landscape) the note editor and the dictionary are bottom
@@ -446,7 +456,13 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
   const globalToggleActive = !!currentAnnotation?.global;
   const annotPopupMaxWidth = Math.min(useResponsiveSize(300), maxWidth);
   const annotPopupToolSize = useResponsiveSize(44);
+  const annotPopupSeparatorSize = useResponsiveSize(12);
   const toolbarToolTypes = getToolbarToolTypes(
+    viewSettings.annotationToolbarItems,
+    canShare,
+    isSystemDictionarySupported(),
+  );
+  const toolbarGroupStarts = getToolbarGroupStarts(
     viewSettings.annotationToolbarItems,
     canShare,
     isSystemDictionarySupported(),
@@ -467,11 +483,15 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
   const toolbarGrid = showsNotes
     ? { rows: 1, columns: 0 }
     : getToolbarGrid(toolbarToolTypes.length, annotPopupMaxWidth);
+  // One row gives each separator a slot of its own; wrapped rows draw it on
+  // the grid line between two tools.
+  const toolbarSeparatorsWidth =
+    toolbarGrid.rows > 1 ? 0 : toolbarGroupStarts.size * annotPopupSeparatorSize;
   const annotPopupWidth = showsNotes
     ? annotPopupMaxWidth
     : Math.min(
         Math.max(
-          Math.max(toolbarGrid.columns, 1) * annotPopupToolSize,
+          Math.max(toolbarGrid.columns, 1) * annotPopupToolSize + toolbarSeparatorsWidth,
           highlightOptionsAvailable ? highlightOptionsMinWidth : 0,
         ),
         annotPopupMaxWidth,
@@ -1772,7 +1792,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
       id: existing?.id ?? uniqueId(),
       type: 'excerpt',
       cfi,
-      note: '',
+      note: existing?.note ?? '',
       text: selection.text,
       page: selection.page,
       createdAt: existing?.createdAt ?? now,
@@ -2856,7 +2876,9 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
 
     const config = getConfig(bookKey)!;
     const { booknotes: allNotes = [] } = config;
-    const booknotes = allNotes.filter((note) => note.type !== 'notebook' && !note.deletedAt);
+    const booknotes = allNotes.filter(
+      (note) => note.type !== 'notebook' && note.type !== 'form' && !note.deletedAt,
+    );
     if (booknotes.length === 0) {
       eventDispatcher.dispatch('toast', {
         type: 'info',
@@ -3078,7 +3100,10 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
   };
 
   const toolButtons = toolbarToolTypes
-    .map(buildToolButton)
+    .map((type) => {
+      const button = buildToolButton(type);
+      return button && { ...button, separatorBefore: toolbarGroupStarts.has(type) };
+    })
     .filter((button): button is NonNullable<typeof button> => button !== null);
 
   // The lookup popups never deselect (handleDictionary / handleTranslation /
@@ -3223,7 +3248,6 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
           noteEditorInPopup) && (
           <AnnotationPopup
             bookKey={bookKey}
-            dir={viewSettings.rtl ? 'rtl' : 'ltr'}
             isVertical={viewSettings.vertical}
             buttons={toolButtons}
             notes={annotationNotes}

@@ -1,6 +1,6 @@
 # BookRoom Reader — Readest 硬分叉
 
-BookRoom 的官方客户端。基线：`upstream` = github.com/readest/readest，`main`（`4a2a7b43b`，含 `v0.12.26` 及后续提交）。设计依据在 BookRoom 仓库 `docs/adr/0009`（硬分叉）、`0010`（多远程隔离）、`0011`（TXT 原样存储）、`0013`（书库投影）与 `docs/compatibility.md`（服务端契约）。
+BookRoom 的官方客户端。基线：`upstream` = github.com/readest/readest，`main`（`4a2a7b43b`，含 `v0.12.26` 及后续提交）。2026-12-19 已完成 `4a2a7b43b..d3c889f1c`（415 提交）的分类筛选 cherry-pick（PR1 #21 / PR2 #23 / PR3，共合入或移植 324 个提交、跳过 91 个；`packages/foliate-js` 推进至 `bdfac862d`，`tauri-plugin-turso` 推进至 `1b974a3af`，`TXT_CONVERTER_VERSION = 2`，`SEARCH_INDEX_VERSION = 4`），完整账本见 [`docs/upstream-sync-2026-12-19.md`](docs/upstream-sync-2026-12-19.md)。设计依据在 BookRoom 仓库 `docs/adr/0009`（硬分叉）、`0010`（多远程隔离）、`0011`（TXT 原样存储）、`0013`（书库投影）与 `docs/compatibility.md`（服务端契约）。
 
 ## 改动清单
 

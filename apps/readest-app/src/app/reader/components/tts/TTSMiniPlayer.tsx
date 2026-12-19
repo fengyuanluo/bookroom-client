@@ -18,6 +18,7 @@ import {
 } from 'react-icons/md';
 import { PiPencilSimpleLine } from 'react-icons/pi';
 import { RiForward30Line, RiReplay15Line } from 'react-icons/ri';
+import { BookCoverImage } from '@/components/BookCoverImage';
 import { Insets } from '@/types/misc';
 import { useEnv } from '@/context/EnvContext';
 import { useReaderStore } from '@/store/readerStore';
@@ -152,7 +153,8 @@ const TTSMiniPlayer = ({
   const _ = useTranslation();
   const { appService } = useEnv();
   const isIPhoneDuo = useThemeStore((s) => s.isIPhoneDuo);
-  const { hoveredBookKey, setHoveredBookKey, getViewSettings, bottomBarTab } = useReaderStore();
+  const { hoveredBookKey, setHoveredBookKey, getViewSettings, bottomBarTab, paragraphBar } =
+    useReaderStore();
   const progress = useBookProgress(bookKey);
   const playback = usePlaybackInfo({ bookKey, isEink, onGetPlaybackInfo });
   const timerLabel = useCountdownLabel(timeoutTimestamp);
@@ -162,7 +164,8 @@ const TTSMiniPlayer = ({
   const iconSize28 = useResponsiveSize(28);
   const iconSize40 = useResponsiveSize(40);
 
-  const book = useBookData(bookKey)?.book;
+  const bookData = useBookData(bookKey);
+  const book = bookData?.book;
   const sectionLabel = progress?.sectionLabel;
 
   // Stack above whatever occupies the bottom edge: the bottom bar (or its
@@ -174,11 +177,6 @@ const TTSMiniPlayer = ({
   const safeAreaMargin = appService?.hasSafeAreaInset ? gridInsets.bottom * 0.33 : 0;
   const forceMobileLayout = isForcedMobileLayout(appService?.isMobile, isIPhoneDuo);
   const usesMobileBar = forceMobileLayout || window.innerWidth < 640 || window.innerHeight < 640;
-
-  // A book can carry a coverImageUrl that no longer resolves (cover never
-  // extracted, file pruned). Showing the browser's broken-image glyph in the
-  // card is worse than showing no cover at all.
-  const [coverFailed, setCoverFailed] = useState(false);
 
   const [panelTopOffset, setPanelTopOffset] = useState(0);
   useLayoutEffect(() => {
@@ -213,8 +211,16 @@ const TTSMiniPlayer = ({
     return () => observer.disconnect();
   }, [barVisible, bottomBarTab, bookKey, safeAreaMargin]);
 
+  const paragraphBarOffset =
+    paragraphBar?.bookKey === bookKey ? Math.max(0, paragraphBar.height - safeAreaMargin) : 0;
   const bottomOffset = viewSettings
-    ? getTTSMiniPlayerBottomOffset(viewSettings, { barVisible, usesMobileBar, panelTopOffset })
+    ? getTTSMiniPlayerBottomOffset(viewSettings, {
+        barVisible,
+        usesMobileBar,
+        panelTopOffset,
+        paragraphBarOffset,
+        isFixedLayout: bookData?.isFixedLayout,
+      })
     : 16;
   const playerStyle = viewSettings?.ttsPlayerStyle ?? 'full';
 
@@ -264,7 +270,11 @@ const TTSMiniPlayer = ({
       role='status'
       aria-label={`${_('Reading aloud')}: ${book?.title ?? ''}`}
       className={clsx(
-        'absolute z-40 inset-x-4 sm:inset-x-0 sm:mx-auto sm:w-full sm:max-w-md',
+        // The Paragraph Mode overlay covers the window, sidebar included, and
+        // centers its paragraph and bar there (#4474); center the card on the
+        // window too, not on the book cell a pinned sidebar pushes aside.
+        viewSettings?.paragraphMode?.enabled ? 'fixed' : 'absolute',
+        'z-40 inset-x-4 sm:inset-x-0 sm:mx-auto sm:w-full sm:max-w-md',
         'transition-[bottom,opacity] duration-300',
         visible ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0',
       )}
@@ -324,19 +334,11 @@ const TTSMiniPlayer = ({
               aria-label={_('Open Read Aloud player')}
               className='flex min-w-0 flex-1 cursor-pointer items-center gap-2'
             >
-              {book?.coverImageUrl && !coverFailed ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={book.coverImageUrl}
-                  alt=''
-                  className='h-10 w-10 shrink-0 rounded-lg object-cover'
-                  onError={() => setCoverFailed(true)}
-                />
-              ) : (
+              <BookCoverImage book={book} className='h-10 w-10 shrink-0 rounded-lg object-cover'>
                 <div className='eink-bordered bg-base-200 text-base-content/40 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg'>
                   <MdMenuBook size={iconSize20} />
                 </div>
-              )}
+              </BookCoverImage>
               <div className='flex min-w-0 flex-col'>
                 <span className='truncate text-sm'>{book?.title ?? ''}</span>
                 {(sectionLabel || timeLabel) && (

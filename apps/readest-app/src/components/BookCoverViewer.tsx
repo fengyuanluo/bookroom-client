@@ -1,3 +1,4 @@
+import { readWebCover } from '@/services/webBookCovers';
 import React, { useState } from 'react';
 import { Book } from '@/types/book';
 import { Insets } from '@/types/misc';
@@ -42,21 +43,22 @@ export const useBookCoverViewer = (book: Book) => {
   const openCoverViewer = async () => {
     // The full-resolution cover, not the downscaled library thumbnail that
     // <BookCover> may be painting in its place.
-    let coverUrl = hideCovers ? null : book.metadata?.coverImageUrl || book.coverImageUrl;
-    if (!coverUrl && !hideCovers && hasServerBookCover(book)) {
-      const sourceId = getBookRuntimeSourceId(book);
-      coverUrl = getCachedServerBookCoverUrl(book.hash, sourceId, book.coverHash ?? undefined, 0);
-      if (!coverUrl) {
-        coverUrl = await fetchServerBookCoverUrl(book.hash, sourceId, undefined, {
-          coverHash: book.coverHash ?? null,
-          width: 0,
-          priority: 'high',
-        });
-      }
-    }
-    if (!coverUrl) return;
+    if (hideCovers) return;
     try {
-      setCoverSrc(await convertBlobUrlToDataUrl(coverUrl));
+      const url = book.metadata?.coverImageUrl || book.coverImageUrl;
+      let coverUrl = url === undefined ? await readWebCover(book) : url;
+      if ((!coverUrl || coverUrl === '_blank') && hasServerBookCover(book)) {
+        const sourceId = getBookRuntimeSourceId(book);
+        coverUrl = getCachedServerBookCoverUrl(book.hash, sourceId, book.coverHash ?? undefined, 0);
+        if (!coverUrl) {
+          coverUrl = await fetchServerBookCoverUrl(book.hash, sourceId, undefined, {
+            coverHash: book.coverHash ?? null,
+            width: 0,
+            priority: 'high',
+          });
+        }
+      }
+      if (coverUrl && coverUrl !== '_blank') setCoverSrc(await convertBlobUrlToDataUrl(coverUrl));
     } catch (error) {
       console.error('Failed to load book cover:', error);
     }

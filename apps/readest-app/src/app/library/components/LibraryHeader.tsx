@@ -15,6 +15,7 @@ import { useTrafficLight } from '@/hooks/useTrafficLight';
 import { useResponsiveSize } from '@/hooks/useResponsiveSize';
 import useShortcuts from '@/hooks/useShortcuts';
 import WindowButtons from '@/components/WindowButtons';
+import { getDirFromUILanguage } from '@/utils/rtl';
 import Dropdown from '@/components/Dropdown';
 import BoxedList from '@/components/settings/primitives/BoxedList';
 import SettingLabel from '@/components/settings/primitives/SettingLabel';
@@ -64,12 +65,13 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
   const _ = useTranslation();
   const { appService } = useEnv();
   const { systemUIVisible, statusBarHeight } = useThemeStore();
-  const { currentBookshelf } = useLibraryStore();
+  const currentBookshelf = useLibraryStore((s) => s.currentBookshelf);
 
   const headerRef = useRef<HTMLDivElement>(null);
   const { isTrafficLightVisible } = useTrafficLight(headerRef);
   const iconSize18 = useResponsiveSize(18);
   const { safeAreaInsets: insets, isIPhoneDuo } = useThemeStore();
+  const isRtl = getDirFromUILanguage() === 'rtl';
 
   useShortcuts({
     onToggleSelectMode,
@@ -145,19 +147,23 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
     <div
       ref={headerRef}
       className={clsx(
-        'titlebar z-10 flex h-[52px] w-full items-center py-2 pr-4 sm:h-[44px]',
-        windowButtonVisible ? 'sm:pr-4' : 'sm:pr-6',
-        isTrafficLightVisible ? 'pl-16' : 'pl-0 max-sm:rtl:pl-4 max-sm:rtl:pr-0 sm:pl-2',
+        'titlebar z-10 flex h-[52px] w-full items-center py-2 ps-0 pe-4 sm:h-[44px] sm:ps-2',
+        windowButtonVisible ? 'sm:pe-4' : 'sm:pe-6',
+        // The macOS traffic lights stay on the physical left in an RTL UI too.
+        isTrafficLightVisible && 'pl-16!',
       )}
       style={{
         marginTop: appService?.hasSafeAreaInset
           ? `max(${insets.top}px, ${systemUIVisible ? statusBarHeight : 0}px)`
           : '0px',
         // Keep the trailing buttons clear of iPhone Duo's side status strip /
-        // camera cutout (#6307); bases match pl-0 / pr-4. Only with a side
-        // inset, so responsive sm:pl-2 / sm:pr-6 keep applying otherwise.
+        // camera cutout (#6307); bases match ps-0 / pe-4, and the trailing
+        // side is the left one in an RTL UI. Only with a side inset, so
+        // responsive sm:ps-2 / sm:pe-6 keep applying otherwise.
         ...(isIPhoneDuo && (insets.left || insets.right)
-          ? { paddingLeft: `${insets.left}px`, paddingRight: `${insets.right + 16}px` }
+          ? isRtl
+            ? { paddingLeft: `${insets.left + 16}px`, paddingRight: `${insets.right}px` }
+            : { paddingLeft: `${insets.left}px`, paddingRight: `${insets.right + 16}px` }
           : {}),
       }}
     >
@@ -336,6 +342,9 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
               role='region'
               aria-label={_('Search history')}
               className='settings-content absolute start-4 end-0 top-full z-20 mt-2'
+              // Keep focus in the field: WebKit doesn't focus a pressed button,
+              // so the field's blur would close the history before the click (#8494).
+              onMouseDown={(event) => event.preventDefault()}
             >
               <BoxedList cardClassName='rounded-lg' innerClassName='ps-0!'>
                 <div className='flex min-h-11 items-center justify-between gap-2 px-3'>

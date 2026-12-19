@@ -17,6 +17,7 @@ interface AIChatState {
   deleteConversation: (id: string) => Promise<void>;
   renameConversation: (id: string, title: string) => Promise<void>;
   clearActiveConversation: () => void;
+  clearBook: (bookHash: string) => void;
 }
 
 function generateId(): string {
@@ -164,6 +165,31 @@ export const useAIChatStore = create<AIChatState>((set, get) => ({
       activeConversationBookHash: null,
       messages: [],
       isLoadingHistory: false,
+    });
+  },
+
+  clearBook: (bookHash: string) => {
+    const { currentBookHash, activeConversationBookHash } = get();
+    const clearCurrentBook = currentBookHash === bookHash;
+    const clearActive =
+      activeConversationBookHash === bookHash ||
+      (clearCurrentBook && activeConversationBookHash === null);
+
+    if (!clearCurrentBook && !clearActive) return;
+
+    if (clearActive) {
+      activeConversationRequestSeq++;
+    }
+    set({
+      ...(clearCurrentBook ? { conversations: [], currentBookHash: null } : {}),
+      ...(clearActive
+        ? {
+            activeConversationId: null,
+            activeConversationBookHash: null,
+            messages: [],
+            isLoadingHistory: false,
+          }
+        : {}),
     });
   },
 }));
