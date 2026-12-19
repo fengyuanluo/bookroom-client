@@ -2818,5 +2818,7 @@
   "Could not load the system tray settings": "無法載入系統匣設定",
   "Separator": "分隔線",
   "Failed to refresh cover": "重新整理封面失敗",
-  "Refresh Cover": "重新整理封面"
+  "Refresh Cover": "重新整理封面",
+  "Remove Blank Lines": "移除空行",
+  "Hide empty lines between paragraphs in this book.": "隱藏本書段落之間的空行。"
 }

@@ -3052,5 +3052,7 @@
   "Could not load the system tray settings": "Не удалось загрузить настройки системного трея",
   "Separator": "Разделитель",
   "Failed to refresh cover": "Не удалось обновить обложку",
-  "Refresh Cover": "Обновить обложку"
+  "Refresh Cover": "Обновить обложку",
+  "Remove Blank Lines": "Удалять пустые строки",
+  "Hide empty lines between paragraphs in this book.": "Скрывать пустые строки между абзацами в этой книге."
 }

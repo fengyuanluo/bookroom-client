@@ -2896,5 +2896,7 @@
   "Could not load the system tray settings": "სისტემური უჯრის პარამეტრების ჩატვირთვა ვერ მოხერხდა",
   "Separator": "გამყოფი",
   "Failed to refresh cover": "ყდის განახლება ვერ მოხერხდა",
-  "Refresh Cover": "ყდის განახლება"
+  "Refresh Cover": "ყდის განახლება",
+  "Remove Blank Lines": "ცარიელი ხაზების წაშლა",
+  "Hide empty lines between paragraphs in this book.": "ამ წიგნში აბზაცებს შორის ცარიელი ხაზების დამალვა."
 }

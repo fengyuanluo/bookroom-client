@@ -2896,5 +2896,7 @@
   "Could not load the system tray settings": "Det gick inte att läsa in inställningarna för systemfältet",
   "Separator": "Avgränsare",
   "Failed to refresh cover": "Kunde inte uppdatera omslaget",
-  "Refresh Cover": "Uppdatera omslag"
+  "Refresh Cover": "Uppdatera omslag",
+  "Remove Blank Lines": "Ta bort tomma rader",
+  "Hide empty lines between paragraphs in this book.": "Dölj tomma rader mellan stycken i den här boken."
 }

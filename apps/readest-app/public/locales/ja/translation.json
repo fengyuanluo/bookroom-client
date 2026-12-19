@@ -2818,5 +2818,7 @@
   "Could not load the system tray settings": "システムトレイの設定を読み込めませんでした",
   "Separator": "区切り線",
   "Failed to refresh cover": "表紙の更新に失敗しました",
-  "Refresh Cover": "表紙を更新"
+  "Refresh Cover": "表紙を更新",
+  "Remove Blank Lines": "空行を削除",
+  "Hide empty lines between paragraphs in this book.": "この本の段落間の空行を非表示にします。"
 }

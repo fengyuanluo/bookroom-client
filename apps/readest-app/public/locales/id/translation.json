@@ -2818,5 +2818,7 @@
   "Could not load the system tray settings": "Tidak dapat memuat pengaturan baki sistem",
   "Separator": "Pemisah",
   "Failed to refresh cover": "Gagal memperbarui sampul",
-  "Refresh Cover": "Perbarui Sampul"
+  "Refresh Cover": "Perbarui Sampul",
+  "Remove Blank Lines": "Hapus Baris Kosong",
+  "Hide empty lines between paragraphs in this book.": "Sembunyikan baris kosong di antara paragraf dalam buku ini."
 }

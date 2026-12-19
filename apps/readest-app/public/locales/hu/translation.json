@@ -2896,5 +2896,7 @@
   "Could not load the system tray settings": "Nem sikerült betölteni az értesítési terület beállításait",
   "Separator": "Elválasztó",
   "Failed to refresh cover": "A borító frissítése nem sikerült",
-  "Refresh Cover": "Borító frissítése"
+  "Refresh Cover": "Borító frissítése",
+  "Remove Blank Lines": "Üres sorok eltávolítása",
+  "Hide empty lines between paragraphs in this book.": "A bekezdések közötti üres sorok elrejtése ebben a könyvben."
 }

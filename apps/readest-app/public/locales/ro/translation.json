@@ -2974,5 +2974,7 @@
   "Could not load the system tray settings": "Setările zonei de notificare nu au putut fi încărcate",
   "Separator": "Separator",
   "Failed to refresh cover": "Nu s-a reîmprospătat coperta",
-  "Refresh Cover": "Actualizează coperta"
+  "Refresh Cover": "Actualizează coperta",
+  "Remove Blank Lines": "Elimină rândurile goale",
+  "Hide empty lines between paragraphs in this book.": "Ascunde rândurile goale dintre paragrafe în această carte."
 }

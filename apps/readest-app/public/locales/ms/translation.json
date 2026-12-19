@@ -2818,5 +2818,7 @@
   "Could not load the system tray settings": "Tidak dapat memuatkan tetapan dulang sistem",
   "Separator": "Pemisah",
   "Failed to refresh cover": "Gagal memuat semula kulit",
-  "Refresh Cover": "Muat Semula Kulit"
+  "Refresh Cover": "Muat Semula Kulit",
+  "Remove Blank Lines": "Buang Baris Kosong",
+  "Hide empty lines between paragraphs in this book.": "Sembunyikan baris kosong antara perenggan dalam buku ini."
 }

@@ -635,6 +635,7 @@ const FoliateViewer: React.FC<{
                 'punctuation',
                 'footnote',
                 'whitespace',
+                'blankLines',
                 'language',
                 'sanitizer',
                 'simplecc',

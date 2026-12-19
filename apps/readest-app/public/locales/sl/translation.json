@@ -3052,5 +3052,7 @@
   "Could not load the system tray settings": "Nastavitev sistemske vrstice ni bilo mogoče naložiti",
   "Separator": "Ločilo",
   "Failed to refresh cover": "Osveževanje naslovnice ni uspelo",
-  "Refresh Cover": "Osveži naslovnico"
+  "Refresh Cover": "Osveži naslovnico",
+  "Remove Blank Lines": "Odstrani prazne vrstice",
+  "Hide empty lines between paragraphs in this book.": "Skrij prazne vrstice med odstavki v tej knjigi."
 }

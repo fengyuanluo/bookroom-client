@@ -2974,5 +2974,7 @@
   "Could not load the system tray settings": "No se pudo cargar la configuración de la bandeja del sistema",
   "Separator": "Separador",
   "Failed to refresh cover": "Error al actualizar la portada",
-  "Refresh Cover": "Actualizar portada"
+  "Refresh Cover": "Actualizar portada",
+  "Remove Blank Lines": "Quitar líneas en blanco",
+  "Hide empty lines between paragraphs in this book.": "Oculta las líneas vacías entre párrafos en este libro."
 }

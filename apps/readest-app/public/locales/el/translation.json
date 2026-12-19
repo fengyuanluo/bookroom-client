@@ -2896,5 +2896,7 @@
   "Could not load the system tray settings": "Δεν ήταν δυνατή η φόρτωση των ρυθμίσεων της περιοχής ειδοποιήσεων",
   "Separator": "Διαχωριστικό",
   "Failed to refresh cover": "Αποτυχία ανανέωσης εξωφύλλου",
-  "Refresh Cover": "Ανανέωση εξωφύλλου"
+  "Refresh Cover": "Ανανέωση εξωφύλλου",
+  "Remove Blank Lines": "Αφαίρεση κενών γραμμών",
+  "Hide empty lines between paragraphs in this book.": "Απόκρυψη των κενών γραμμών μεταξύ παραγράφων σε αυτό το βιβλίο."
 }

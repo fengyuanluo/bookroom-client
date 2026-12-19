@@ -2974,5 +2974,7 @@
   "Could not load the system tray settings": "Impossibile caricare le impostazioni dell'area di notifica",
   "Separator": "Separatore",
   "Failed to refresh cover": "Aggiornamento copertina fallito",
-  "Refresh Cover": "Aggiorna copertina"
+  "Refresh Cover": "Aggiorna copertina",
+  "Remove Blank Lines": "Rimuovi righe vuote",
+  "Hide empty lines between paragraphs in this book.": "Nasconde le righe vuote tra i paragrafi in questo libro."
 }
