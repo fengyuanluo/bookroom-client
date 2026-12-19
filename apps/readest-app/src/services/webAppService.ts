@@ -240,8 +240,12 @@ export async function writeWebStreamToFile(
   }
 }
 
-async function openIndexedDB(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+// Share the pending open too: a shelf requests many covers in the same turn.
+let connection: Promise<IDBDatabase> | undefined;
+
+function openIndexedDB(): Promise<IDBDatabase> {
+  if (connection) return connection;
+  const opening = new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(dbName, dbVersion);
 
     request.onupgradeneeded = () => {
@@ -251,9 +255,25 @@ async function openIndexedDB(): Promise<IDBDatabase> {
       }
     };
 
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      const db = request.result;
+      const release = () => {
+        if (connection === opening) connection = undefined;
+      };
+      db.onclose = release;
+      db.onversionchange = () => {
+        release();
+        db.close();
+      };
+      resolve(db);
+    };
     request.onerror = () => reject(request.error);
   });
+  connection = opening;
+  opening.catch(() => {
+    if (connection === opening) connection = undefined;
+  });
+  return opening;
 }
 
 // Imports save several books at once: a request already open is shared.
