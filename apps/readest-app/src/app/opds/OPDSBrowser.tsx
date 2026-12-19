@@ -18,6 +18,7 @@ import { useLibraryStore } from '@/store/libraryStore';
 import { useSettingsStore } from '@/store/settingsStore';
 import { saveSysSettings } from '@/helpers/settings';
 import { useCustomOPDSStore } from '@/store/customOPDSStore';
+import { computeOpdsCatalogContentId } from '@/services/sync/adapters/opdsCatalog';
 import { useTransferManager } from '@/hooks/useTransferQueue';
 import { useTheme } from '@/hooks/useTheme';
 import { useLibrary } from '@/hooks/useLibrary';
@@ -49,6 +50,14 @@ import {
   probeFilename,
 } from './utils/opdsReq';
 import { getPublicationDetailHref, parsePublicationDocument } from './utils/opdsPublication';
+import {
+  getOPDSCatalogAuth,
+  isSameOrigin,
+  readOPDSAuthDocument,
+  type OPDSAuthDocument,
+  type OPDSCatalogAuth,
+} from './utils/opdsAuth';
+import { signInToOPDSCatalog } from './utils/opdsAuthSession';
 import { getNextPageHref, mergeOPDSFeedPage, parseOPDSFeedText } from './utils/opdsPagination';
 import { isAbortError } from '@/app/library/utils/mergeSyncedBooks';
 import { ImportError } from '@/services/errors';
@@ -66,6 +75,7 @@ import { FeedView } from './components/FeedView';
 import type { DownloadBatch } from './components/BatchDownloadDialog';
 import { PublicationView } from './components/PublicationView';
 import { SearchView } from './components/SearchView';
+import { AuthView } from './components/AuthView';
 import { Navigation } from './components/Navigation';
 import { normalizeCustomHeaders } from '@/utils/customHeaders';
 import { closeOPDSBrowser, stashOPDSReturnTarget } from './utils/opdsClose';
@@ -79,7 +89,9 @@ import {
   type SelfSignedCertOption,
 } from '@/utils/tls';
 
-type ViewMode = 'feed' | 'publication' | 'search' | 'loading' | 'error';
+type ViewMode = 'feed' | 'publication' | 'search' | 'loading' | 'error' | 'auth';
+
+type LoadOptions = { skipHistory?: boolean; isSearch?: boolean; bypassCache?: boolean };
 
 interface OPDSState {
   feed?: OPDSFeed;
@@ -238,6 +250,12 @@ function OPDSBrowserContent() {
   } | null>(null);
 
   const [error, setError] = useState<Error | null>(null);
+  // The sign-in a 401 asked for, and the load to retry once signed in (#8711).
+  const [authRequest, setAuthRequest] = useState<{
+    doc: OPDSAuthDocument;
+    url: string;
+    options: LoadOptions;
+  } | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const [nextExhausted, setNextExhausted] = useState(false);
@@ -272,6 +290,9 @@ function OPDSBrowserContent() {
   const usernameRef = useRef<string | null | undefined>(undefined);
   const passwordRef = useRef<string | null | undefined>(undefined);
   const customHeadersRef = useRef<Record<string, string>>({});
+  // A sign-in token, and the URL of the catalog or feed whose origin it is for.
+  const signInRef = useRef<{ url: string; accessToken?: string }>({ url: '' });
+  const signInAbortRef = useRef<AbortController | null>(null);
   // The saved catalog whose certificate choice applies (to its own origin).
   const certOwnerRef = useRef<SelfSignedCertOption & { url?: string }>({});
   const startURLRef = useRef<string | null | undefined>(undefined);
@@ -358,17 +379,24 @@ function OPDSBrowserContent() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // The catalog this visit has open, as `getOPDSCatalogAuth` reads it.
+  const getCatalogAuth = (): OPDSCatalogAuth => ({
+    url: signInRef.current.url,
+    accessToken: signInRef.current.accessToken,
+    username: usernameRef.current || undefined,
+    password: passwordRef.current || undefined,
+    customHeaders: customHeadersRef.current,
+  });
+
   const getAuthCacheScope = useCallback(() => {
     const u = usernameRef.current || '';
+    const tokenScope = signInRef.current.accessToken ? 'bearer' : '';
     const hdrKeys = Object.keys(customHeadersRef.current).sort().join(',');
-    return `${u}:${hdrKeys}`;
+    return `${u}:${tokenScope}:${hdrKeys}`;
   }, []);
 
   const loadOPDS = useCallback(
-    async (
-      url: string,
-      options: { skipHistory?: boolean; isSearch?: boolean; bypassCache?: boolean } = {},
-    ) => {
+    async (url: string, options: LoadOptions = {}) => {
       const { skipHistory = false, isSearch = false, bypassCache = false } = options;
 
       opdsLoadControllerRef.current?.abort();
@@ -416,9 +444,7 @@ function OPDSBrowserContent() {
 
       try {
         const useProxy = isWebAppPlatform();
-        const username = usernameRef.current || '';
-        const password = passwordRef.current || '';
-        const customHeaders = customHeadersRef.current;
+        const { username, password, customHeaders } = getOPDSCatalogAuth(getCatalogAuth(), url);
         const res = await fetchWithAuth(
           url,
           username,
@@ -431,6 +457,14 @@ function OPDSBrowserContent() {
         if (controller.signal.aborted || reqSeq !== opdsLoadSeqRef.current) return;
 
         if (!res.ok) {
+          // A catalog that needs a sign-in can offer one with its 401. The
+          // browser hands the token back to the app, so not on the web.
+          const authDoc = isTauriAppPlatform() ? await readOPDSAuthDocument(res) : null;
+          if (authDoc) {
+            setAuthRequest({ doc: authDoc, url, options });
+            setViewMode('auth');
+            return;
+          }
           if (isSearch && res.status === 404) {
             const warnMessage = _('No search results found');
             eventDispatcher.dispatch('toast', {
@@ -610,6 +644,11 @@ function OPDSBrowserContent() {
         passwordRef.current = null;
       }
       customHeadersRef.current = normalizeCustomHeaders(catalog?.customHeaders);
+      // A sign-in not saved on the catalog (none in My Catalogs, or one for a
+      // feed on another origin) lasts for this visit.
+      if (catalog?.accessToken) {
+        signInRef.current = { url: catalog.url, accessToken: catalog.accessToken };
+      }
       // An ad-hoc URL opened without a saved catalog accepts self-signed
       // certificates; a saved catalog's choice covers its own origin only.
       certOwnerRef.current = catalog ?? {};
@@ -624,6 +663,44 @@ function OPDSBrowserContent() {
       setError(new Error('No OPDS URL provided'));
     }
   }, [catalogUrl, catalogId, settings, libraryLoaded, loadOPDS]);
+
+  const handleSignIn = useCallback(async () => {
+    if (!authRequest) return;
+    // Clicking again starts a new sign-in and abandons the one under way.
+    signInAbortRef.current?.abort();
+    const { signal } = (signInAbortRef.current = new AbortController());
+    try {
+      const token = await signInToOPDSCatalog(authRequest.doc, signal);
+      if (signal.aborted) return;
+      // The token is for the origin that asked for it.
+      signInRef.current = { url: authRequest.url, accessToken: token };
+      const savedUrl = certOwnerRef.current.url;
+      if (savedUrl && isSameOrigin(savedUrl, authRequest.url)) {
+        // Found by content, not id: a sync can give a catalog added here its
+        // synced id meanwhile.
+        const contentId = computeOpdsCatalogContentId(savedUrl);
+        // The page can open before the store has the list it saves back whole.
+        if (!useCustomOPDSStore.getState().findByContentId(contentId)) {
+          await useCustomOPDSStore.getState().loadCustomOPDSCatalogs(envConfig);
+        }
+        const { findByContentId, updateCatalog, saveCustomOPDSCatalogs } =
+          useCustomOPDSStore.getState();
+        const saved = findByContentId(contentId);
+        if (saved && updateCatalog(saved.id, { accessToken: token })) {
+          await saveCustomOPDSCatalogs(envConfig);
+        }
+      }
+      if (signal.aborted) return;
+      loadOPDS(authRequest.url, { ...authRequest.options, bypassCache: true });
+    } catch (e) {
+      if (signal.aborted) return;
+      console.warn('OPDS sign-in failed:', e);
+      eventDispatcher.dispatch('toast', { type: 'error', message: _('Failed to connect') });
+    }
+  }, [authRequest, envConfig, loadOPDS, _]);
+
+  // Leaving the sign-in view, or the page, abandons a sign-in still under way.
+  useEffect(() => () => signInAbortRef.current?.abort(), [viewMode, authRequest]);
 
   const handleNavigate = useCallback(
     (url: string, isSearch = false) => {
@@ -785,12 +862,7 @@ function OPDSBrowserContent() {
   // A queue keeps the credentials of the catalog that supplied its links
   // even if the browser moves to another catalog while it is running.
   const getDownloadCredentials = useCallback(
-    () => ({
-      username: usernameRef.current || '',
-      password: passwordRef.current || '',
-      customHeaders: customHeadersRef.current,
-      certOwner: certOwnerRef.current,
-    }),
+    () => ({ catalog: getCatalogAuth(), certOwner: certOwnerRef.current }),
     [],
   );
 
@@ -823,7 +895,11 @@ function OPDSBrowserContent() {
           }
           return;
         } else {
-          const { username, password, customHeaders, certOwner } = credentials;
+          const { certOwner } = credentials;
+          const { username, password, customHeaders } = getOPDSCatalogAuth(
+            credentials.catalog,
+            url,
+          );
           const useProxy = needsProxy(url);
           const downloadUrl = useProxy ? getProxiedURL(url, true, customHeaders) : url;
           const headers: Record<string, string> = {
@@ -905,17 +981,15 @@ function OPDSBrowserContent() {
             // (#5270). Best effort: never fail the import over it.
             if (book && publicationCoverHref) {
               try {
+                const coverUrl = resolveURL(publicationCoverHref, state.baseURL);
                 await applyOPDSCover({
                   appService,
                   book,
-                  coverUrl: resolveURL(publicationCoverHref, state.baseURL),
+                  coverUrl,
                   username,
                   password,
                   customHeaders,
-                  allowSelfSignedCert: allowsSelfSignedCertAt(
-                    certOwner,
-                    resolveURL(publicationCoverHref, state.baseURL),
-                  ),
+                  allowSelfSignedCert: allowsSelfSignedCertAt(certOwner, coverUrl),
                 });
               } catch (coverError) {
                 console.warn('OPDS: failed to apply the feed cover:', coverError);
@@ -1013,9 +1087,7 @@ function OPDSBrowserContent() {
   const handleGenerateCachedImageUrl = useCallback(
     async (url: string, cacheVersion?: string) => {
       if (!appService) return url;
-      const username = usernameRef.current || '';
-      const password = passwordRef.current || '';
-      const customHeaders = customHeadersRef.current;
+      const { username, password, customHeaders } = getOPDSCatalogAuth(getCatalogAuth(), url);
       if (
         !username &&
         !password &&
@@ -1094,9 +1166,7 @@ function OPDSBrowserContent() {
 
     try {
       const useProxy = isWebAppPlatform();
-      const username = usernameRef.current || '';
-      const password = passwordRef.current || '';
-      const customHeaders = customHeadersRef.current;
+      const { username, password, customHeaders } = getOPDSCatalogAuth(getCatalogAuth(), nextURL);
       const res = await fetchWithAuth(
         nextURL,
         username,
@@ -1457,6 +1527,9 @@ function OPDSBrowserContent() {
       url: state.currentURL,
       username: usernameRef.current || undefined,
       password: passwordRef.current || undefined,
+      accessToken: isSameOrigin(signInRef.current.url, state.currentURL)
+        ? signInRef.current.accessToken
+        : undefined,
       customHeaders: customHeadersRef.current,
       autoDownload: catalog?.autoDownload || false,
       allowSelfSignedCert: allowsSelfSignedCert(certOwnerRef.current),
@@ -1590,6 +1663,14 @@ function OPDSBrowserContent() {
               </div>
             </div>
           </div>
+        )}
+
+        {viewMode === 'auth' && authRequest && (
+          <AuthView
+            doc={authRequest.doc}
+            onSignIn={handleSignIn}
+            onGenerateCachedImageUrl={handleGenerateCachedImageUrl}
+          />
         )}
 
         {viewMode === 'feed' && state.feed && (
