@@ -30,6 +30,8 @@ export default defineConfig({
       // WebKit can scroll for focus after the next frame (#8972)
       'src/__tests__/document/paginator-focus.browser.test.ts',
       'src/__tests__/app/reader/translation-scrolled-position.browser.test.ts',
+      // WebKit doesn't focus a pressed button, so the field blurs to nothing (#8494)
+      'src/__tests__/app/library/library-search-history-tap.browser.test.tsx',
     ],
     browser: { ...base.test?.browser, instances: [{ browser: 'webkit' }] },
   },
