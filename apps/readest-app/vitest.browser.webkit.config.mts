@@ -29,6 +29,7 @@ export default defineConfig({
       'src/__tests__/document/pdf-line-start-word.browser.test.ts',
       // WebKit can scroll for focus after the next frame (#8972)
       'src/__tests__/document/paginator-focus.browser.test.ts',
+      'src/__tests__/app/reader/translation-scrolled-position.browser.test.ts',
     ],
     browser: { ...base.test?.browser, instances: [{ browser: 'webkit' }] },
   },
