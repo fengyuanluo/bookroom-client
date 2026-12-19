@@ -18,7 +18,7 @@ import { useLibraryStore } from '@/store/libraryStore';
 import { useSettingsStore } from '@/store/settingsStore';
 import { saveSysSettings } from '@/helpers/settings';
 import { useCustomOPDSStore } from '@/store/customOPDSStore';
-import { useTransferQueue } from '@/hooks/useTransferQueue';
+import { useTransferManager } from '@/hooks/useTransferQueue';
 import { useTheme } from '@/hooks/useTheme';
 import { useLibrary } from '@/hooks/useLibrary';
 import { useLibraryFileSync } from '@/app/library/hooks/useLibraryFileSync';
@@ -292,7 +292,7 @@ function OPDSBrowserContent() {
   const mainScrollTrackingRef = useRef(false);
 
   useTheme({ systemUIVisible: false });
-  useTransferQueue(libraryLoaded);
+  useTransferManager(libraryLoaded);
   // A download imports the book here, off the library screen: publish it to
   // library.json on WebDAV / Google Drive / S3 too (#7464).
   useLibraryFileSync();

@@ -212,6 +212,20 @@ export const selectActiveBookDownloadProgress = (
   return progress;
 };
 
+// One book's entry of the map above. Every card on the shelf asks on each store
+// write, so the map is derived once per `transfers` object, not once per card.
+let progressOf: { transfers: Record<string, TransferItem>; map: Record<string, number> } | null =
+  null;
+export const selectBookDownloadProgress = (
+  transfers: Record<string, TransferItem>,
+  bookHash: string,
+): number | null => {
+  if (progressOf?.transfers !== transfers) {
+    progressOf = { transfers, map: selectActiveBookDownloadProgress(transfers) };
+  }
+  return progressOf.map[bookHash] ?? null;
+};
+
 interface DirectTransferProgressState {
   progressByHash: Record<string, number>;
   setBookProgress: (bookHash: string, progress: number) => void;
@@ -247,16 +261,9 @@ export const useBookDownloadProgress = (bookHash: string | null): number | null 
   const direct = useDirectTransferProgressStore((state) =>
     bookHash ? (state.progressByHash[bookHash] ?? null) : null,
   );
-  const queued = useTransferStore((state) => {
-    if (!bookHash) return null;
-    let pending = false;
-    for (const t of Object.values(state.transfers)) {
-      if (t.kind !== 'book' || t.type !== 'download' || t.bookHash !== bookHash) continue;
-      if (t.status === 'in_progress') return t.progress;
-      if (t.status === 'pending') pending = true;
-    }
-    return pending ? INDETERMINATE_PROGRESS : null;
-  });
+  const queued = useTransferStore((state) =>
+    bookHash ? selectBookDownloadProgress(state.transfers, bookHash) : null,
+  );
   return direct ?? queued;
 };
 
