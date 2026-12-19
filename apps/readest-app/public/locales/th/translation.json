@@ -2842,5 +2842,6 @@
   "Select a book to see its details": "เลือกหนังสือเพื่อดูรายละเอียด",
   "Resize Book Details": "ปรับขนาดรายละเอียดหนังสือ",
   "Hide Text Ahead of Highlight": "ซ่อนข้อความที่อยู่ถัดจากไฮไลต์",
-  "Gradually reveal text as Read Aloud reaches it": "ค่อย ๆ แสดงข้อความเมื่อการอ่านออกเสียงอ่านมาถึง"
+  "Gradually reveal text as Read Aloud reaches it": "ค่อย ๆ แสดงข้อความเมื่อการอ่านออกเสียงอ่านมาถึง",
+  "Failed to disconnect": "ไม่สามารถยกเลิกการเชื่อมต่อได้"
 }

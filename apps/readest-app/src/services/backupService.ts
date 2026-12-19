@@ -91,6 +91,12 @@ export const BACKUP_SETTINGS_BLACKLIST = [
   'icloud.deviceId',
   'icloud.lastSyncedAt',
   'icloud.providerSelectedAt',
+  // Sign-ins kept in this device's keychain (or the web tab), never in a
+  // backup: restored on, the provider reads as connected and can't sync.
+  'googleDrive.enabled',
+  'googleDrive.accountLabel',
+  'onedrive.enabled',
+  'onedrive.accountLabel',
   'readestCloud.disabledAt',
   // Transient runtime state — book keys may not exist post-restore; screen
   // brightness is live device state.
@@ -288,8 +294,9 @@ const deepMerge = (
 
 /**
  * Merge a restored settings snapshot onto the current device settings.
- * Blacklisted fields are absent from the snapshot, so the current
- * device's values for them are preserved. Neither input is mutated.
+ * The current device keeps its values for blacklisted fields, which a
+ * backup made before a field was blacklisted still carries. Neither input
+ * is mutated.
  */
 export function mergeRestoredSettings(
   current: SystemSettings,
@@ -297,6 +304,7 @@ export function mergeRestoredSettings(
 ): SystemSettings {
   const base = structuredClone(current) as unknown as Record<string, unknown>;
   const source = structuredClone(backup) as unknown as Record<string, unknown>;
+  for (const path of BACKUP_SETTINGS_BLACKLIST) deletePath(source, path);
   for (const { connection, credentials } of BACKUP_SETTINGS_SERVER_CREDENTIALS) {
     // Blank ones belong to an account the backup was made without.
     const restored = credentials.some((path) => getPath(source, path));
@@ -877,9 +885,8 @@ export async function restoreFromBackupZip(
     ));
   }
 
-  // Restore global settings if the backup carries them. Blacklisted
-  // fields are absent from the snapshot, so the current device keeps
-  // its own values for those after the deep merge.
+  // Restore global settings if the backup carries them. The current
+  // device keeps its own values for blacklisted fields.
   let settingsRestored = false;
   const settingsEntry = fileEntries.find((e) => e.filename === SETTINGS_BACKUP_FILENAME);
   if (settingsEntry) {

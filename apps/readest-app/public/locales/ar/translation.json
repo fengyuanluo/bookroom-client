@@ -3222,5 +3222,6 @@
   "Select a book to see its details": "اختر كتابًا لعرض تفاصيله",
   "Resize Book Details": "تغيير حجم تفاصيل الكتاب",
   "Hide Text Ahead of Highlight": "إخفاء النص الذي يلي التمييز",
-  "Gradually reveal text as Read Aloud reaches it": "إظهار النص تدريجيًا كلما وصلت إليه القراءة بصوت عالٍ"
+  "Gradually reveal text as Read Aloud reaches it": "إظهار النص تدريجيًا كلما وصلت إليه القراءة بصوت عالٍ",
+  "Failed to disconnect": "فشل قطع الاتصال"
 }

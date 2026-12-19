@@ -3070,5 +3070,6 @@
   "Select a book to see its details": "Выберите книгу, чтобы увидеть её детали",
   "Resize Book Details": "Изменить размер панели сведений о книге",
   "Hide Text Ahead of Highlight": "Скрывать текст после выделения",
-  "Gradually reveal text as Read Aloud reaches it": "Постепенно открывает текст по мере чтения вслух"
+  "Gradually reveal text as Read Aloud reaches it": "Постепенно открывает текст по мере чтения вслух",
+  "Failed to disconnect": "Не удалось отключиться"
 }

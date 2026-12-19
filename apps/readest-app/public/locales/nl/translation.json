@@ -2918,5 +2918,6 @@
   "Select a book to see its details": "Selecteer een boek om de details te zien",
   "Resize Book Details": "Formaat Boekdetails Aanpassen",
   "Hide Text Ahead of Highlight": "Tekst na de markering verbergen",
-  "Gradually reveal text as Read Aloud reaches it": "Toont de tekst geleidelijk naarmate het voorlezen eraan toe komt"
+  "Gradually reveal text as Read Aloud reaches it": "Toont de tekst geleidelijk naarmate het voorlezen eraan toe komt",
+  "Failed to disconnect": "Verbinding verbreken mislukt"
 }

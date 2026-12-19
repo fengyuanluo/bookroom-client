@@ -2994,5 +2994,6 @@
   "Select a book to see its details": "Selectează o carte pentru a vedea detaliile ei",
   "Resize Book Details": "Redimensionează detaliile cărții",
   "Hide Text Ahead of Highlight": "Ascunde textul de după evidențiere",
-  "Gradually reveal text as Read Aloud reaches it": "Dezvăluie treptat textul pe măsură ce citirea cu voce tare ajunge la el"
+  "Gradually reveal text as Read Aloud reaches it": "Dezvăluie treptat textul pe măsură ce citirea cu voce tare ajunge la el",
+  "Failed to disconnect": "Nu s-a putut deconecta"
 }

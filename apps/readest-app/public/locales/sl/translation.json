@@ -3070,5 +3070,6 @@
   "Select a book to see its details": "Izberite knjigo za ogled njenih podrobnosti",
   "Resize Book Details": "Spremeni velikost podrobnosti o knjigi",
   "Hide Text Ahead of Highlight": "Skrij besedilo za označenim",
-  "Gradually reveal text as Read Aloud reaches it": "Postopoma razkriva besedilo, ko ga doseže glasno branje"
+  "Gradually reveal text as Read Aloud reaches it": "Postopoma razkriva besedilo, ko ga doseže glasno branje",
+  "Failed to disconnect": "Prekinitev povezave ni uspela"
 }

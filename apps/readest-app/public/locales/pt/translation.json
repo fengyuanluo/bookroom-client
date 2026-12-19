@@ -2994,5 +2994,6 @@
   "Select a book to see its details": "Selecione um livro para ver os seus detalhes",
   "Resize Book Details": "Redimensionar Detalhes do Livro",
   "Hide Text Ahead of Highlight": "Ocultar o texto depois do destaque",
-  "Gradually reveal text as Read Aloud reaches it": "Revela o texto gradualmente à medida que a leitura em voz alta o alcança"
+  "Gradually reveal text as Read Aloud reaches it": "Revela o texto gradualmente à medida que a leitura em voz alta o alcança",
+  "Failed to disconnect": "Falha ao desconectar"
 }

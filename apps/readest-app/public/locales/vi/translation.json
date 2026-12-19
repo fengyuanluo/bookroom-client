@@ -2842,5 +2842,6 @@
   "Select a book to see its details": "Chọn một cuốn sách để xem chi tiết",
   "Resize Book Details": "Thay Đổi Kích Thước Chi Tiết Sách",
   "Hide Text Ahead of Highlight": "Ẩn văn bản sau phần đánh dấu",
-  "Gradually reveal text as Read Aloud reaches it": "Hiện dần văn bản khi Đọc to đọc đến"
+  "Gradually reveal text as Read Aloud reaches it": "Hiện dần văn bản khi Đọc to đọc đến",
+  "Failed to disconnect": "Không thể ngắt kết nối"
 }

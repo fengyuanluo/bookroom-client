@@ -155,6 +155,22 @@ describe('getFlowConnectors', () => {
     expect(readFlowState().checks.gdrive).toMatchObject({ ok: false, message: 'Sign-in expired' });
   });
 
+  it('keeps showing web OneDrive when its token is gone, as needing attention', async () => {
+    h.web = true;
+    const ctx = context({
+      settings: settings({ onedrive: { enabled: true } }),
+    });
+
+    const onedrive = byId(ctx, 'onedrive');
+    expect(onedrive).toBeDefined();
+    await runConnectionCheck(onedrive!);
+    h.web = false;
+
+    expect(readFlowState().checks.onedrive).toMatchObject({
+      ok: false,
+      message: 'Sign-in expired',
+    });
+  });
   it('fails the BookOrbit check without the plugin API only when notes need it', async () => {
     vi.spyOn(BookOrbitClient.prototype, 'connect').mockResolvedValue({
       success: true,

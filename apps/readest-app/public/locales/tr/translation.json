@@ -2918,5 +2918,6 @@
   "Select a book to see its details": "Ayrıntılarını görmek için bir kitap seçin",
   "Resize Book Details": "Kitap Detaylarını Yeniden Boyutlandır",
   "Hide Text Ahead of Highlight": "Vurgunun ilerisindeki metni gizle",
-  "Gradually reveal text as Read Aloud reaches it": "Sesli okuma ilerledikçe metni kademeli olarak gösterir"
+  "Gradually reveal text as Read Aloud reaches it": "Sesli okuma ilerledikçe metni kademeli olarak gösterir",
+  "Failed to disconnect": "Bağlantı kesilemedi"
 }

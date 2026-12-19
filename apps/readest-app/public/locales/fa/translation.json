@@ -2918,5 +2918,6 @@
   "Select a book to see its details": "یک کتاب را انتخاب کنید تا جزئیات آن را ببینید",
   "Resize Book Details": "تغییر اندازه جزئیات کتاب",
   "Hide Text Ahead of Highlight": "پنهان کردن متنِ بعد از هایلایت",
-  "Gradually reveal text as Read Aloud reaches it": "متن را به‌تدریج، هم‌زمان با رسیدن خواندن با صدای بلند به آن، نمایش می‌دهد"
+  "Gradually reveal text as Read Aloud reaches it": "متن را به‌تدریج، هم‌زمان با رسیدن خواندن با صدای بلند به آن، نمایش می‌دهد",
+  "Failed to disconnect": "قطع اتصال انجام نشد"
 }

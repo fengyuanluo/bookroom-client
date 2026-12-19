@@ -2994,5 +2994,6 @@
   "Select a book to see its details": "בחר ספר כדי לראות את פרטיו",
   "Resize Book Details": "שנה גודל פרטי ספר",
   "Hide Text Ahead of Highlight": "הסתרת הטקסט שאחרי ההדגשה",
-  "Gradually reveal text as Read Aloud reaches it": "חושף את הטקסט בהדרגה ככל שההקראה מגיעה אליו"
+  "Gradually reveal text as Read Aloud reaches it": "חושף את הטקסט בהדרגה ככל שההקראה מגיעה אליו",
+  "Failed to disconnect": "הניתוק נכשל"
 }
