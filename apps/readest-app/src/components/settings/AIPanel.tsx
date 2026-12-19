@@ -307,7 +307,8 @@ const AIPanel: React.FC = () => {
             </div>
             <input
               type='text'
-              className='input input-sm w-full'
+              dir='ltr'
+              className='input input-sm w-full rtl:text-right'
               value={ollamaUrl}
               onChange={(e) => setOllamaUrl(e.target.value)}
               placeholder='http://127.0.0.1:11434'
@@ -398,7 +399,8 @@ const AIPanel: React.FC = () => {
             </div>
             <input
               type='text'
-              className='input input-sm w-full'
+              dir='ltr'
+              className='input input-sm w-full rtl:text-right'
               value={openrouterUrl}
               onChange={(e) => setOpenrouterUrl(e.target.value)}
               placeholder='https://api.example.com/v1'
