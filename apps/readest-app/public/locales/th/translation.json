@@ -2845,5 +2845,6 @@
   "Gradually reveal text as Read Aloud reaches it": "ค่อย ๆ แสดงข้อความเมื่อการอ่านออกเสียงอ่านมาถึง",
   "Failed to disconnect": "ไม่สามารถยกเลิกการเชื่อมต่อได้",
   "Only on this device": "อยู่ในอุปกรณ์นี้เท่านั้น",
-  "Only in the cloud": "อยู่บนคลาวด์เท่านั้น"
+  "Only in the cloud": "อยู่บนคลาวด์เท่านั้น",
+  "Hardcover has no reading progress for this book.": "Hardcover ไม่มีความคืบหน้าการอ่านของหนังสือเล่มนี้"
 }

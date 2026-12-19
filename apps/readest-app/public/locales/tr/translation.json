@@ -2921,5 +2921,6 @@
   "Gradually reveal text as Read Aloud reaches it": "Sesli okuma ilerledikçe metni kademeli olarak gösterir",
   "Failed to disconnect": "Bağlantı kesilemedi",
   "Only on this device": "Yalnızca bu cihazda",
-  "Only in the cloud": "Yalnızca bulutta"
+  "Only in the cloud": "Yalnızca bulutta",
+  "Hardcover has no reading progress for this book.": "Hardcover'da bu kitap için okuma ilerlemesi yok."
 }

@@ -2845,5 +2845,6 @@
   "Gradually reveal text as Read Aloud reaches it": "Tampilkan teks secara bertahap saat Baca Nyaring mencapainya",
   "Failed to disconnect": "Gagal memutuskan sambungan",
   "Only on this device": "Hanya di perangkat ini",
-  "Only in the cloud": "Hanya di cloud"
+  "Only in the cloud": "Hanya di cloud",
+  "Hardcover has no reading progress for this book.": "Hardcover tidak memiliki progres membaca untuk buku ini."
 }

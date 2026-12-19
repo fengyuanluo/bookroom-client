@@ -2845,5 +2845,6 @@
   "Gradually reveal text as Read Aloud reaches it": "Hiện dần văn bản khi Đọc to đọc đến",
   "Failed to disconnect": "Không thể ngắt kết nối",
   "Only on this device": "Chỉ có trên thiết bị này",
-  "Only in the cloud": "Chỉ có trên đám mây"
+  "Only in the cloud": "Chỉ có trên đám mây",
+  "Hardcover has no reading progress for this book.": "Hardcover không có tiến độ đọc cho cuốn sách này."
 }

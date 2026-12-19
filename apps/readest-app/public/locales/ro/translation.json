@@ -2997,5 +2997,6 @@
   "Gradually reveal text as Read Aloud reaches it": "Dezvăluie treptat textul pe măsură ce citirea cu voce tare ajunge la el",
   "Failed to disconnect": "Nu s-a putut deconecta",
   "Only on this device": "Doar pe acest dispozitiv",
-  "Only in the cloud": "Doar în cloud"
+  "Only in the cloud": "Doar în cloud",
+  "Hardcover has no reading progress for this book.": "Hardcover nu are progres de citire pentru această carte."
 }

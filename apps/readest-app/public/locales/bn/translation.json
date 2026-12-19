@@ -2921,5 +2921,6 @@
   "Gradually reveal text as Read Aloud reaches it": "জোরে পড়া যেমন এগোয়, লেখা ধীরে ধীরে দেখান",
   "Failed to disconnect": "সংযোগ বিচ্ছিন্ন করা যায়নি",
   "Only on this device": "শুধু এই ডিভাইসে",
-  "Only in the cloud": "শুধু ক্লাউডে"
+  "Only in the cloud": "শুধু ক্লাউডে",
+  "Hardcover has no reading progress for this book.": "Hardcover-এ এই বইয়ের কোনো পড়ার অগ্রগতি নেই।"
 }

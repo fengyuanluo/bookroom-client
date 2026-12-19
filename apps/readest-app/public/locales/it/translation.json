@@ -2997,5 +2997,6 @@
   "Gradually reveal text as Read Aloud reaches it": "Mostra gradualmente il testo man mano che la lettura ad alta voce lo raggiunge",
   "Failed to disconnect": "Impossibile disconnettersi",
   "Only on this device": "Solo su questo dispositivo",
-  "Only in the cloud": "Solo nel cloud"
+  "Only in the cloud": "Solo nel cloud",
+  "Hardcover has no reading progress for this book.": "Hardcover non ha progressi di lettura per questo libro."
 }

@@ -2921,5 +2921,6 @@
   "Gradually reveal text as Read Aloud reaches it": "Ovoz chiqarib oʻqish yetib borgani sari matnni asta-sekin ochadi",
   "Failed to disconnect": "Uzib boʻlmadi",
   "Only on this device": "Faqat shu qurilmada",
-  "Only in the cloud": "Faqat bulutda"
+  "Only in the cloud": "Faqat bulutda",
+  "Hardcover has no reading progress for this book.": "Hardcover’da bu kitob uchun o‘qish jarayoni yo‘q."
 }
