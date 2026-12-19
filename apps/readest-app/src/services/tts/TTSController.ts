@@ -48,7 +48,7 @@ import {
 import {
   audioType,
   findNarratedSection,
-  hasMediaOverlays,
+  hasEmbeddedNarration,
   loadMediaOverlaySection,
   MediaOverlayClient,
   MediaOverlaySection,
@@ -307,6 +307,8 @@ export class TTSController extends EventTarget {
   // book's own recording.
   #mediaOverlaySection: MediaOverlaySection | null = null;
   #useNarration = true;
+  // Whether the book has a recording of its own to play, found by init().
+  #embeddedNarration = false;
   #pairedAudiobook: PairedAudiobook | null = null;
 
   ttsLang: string = '';
@@ -595,6 +597,7 @@ export class TTSController extends EventTarget {
   async init() {
     const availableClients: TTSClient[] = [];
     this.#availableClients = availableClients;
+    const embeddedNarration = withinEngineTimeout(hasEmbeddedNarration(this.view?.book), false);
     // Started together: each can take seconds (Edge synthesizes a probe
     // sentence, system TTS waits for its voices), and play waits on them all.
     // Results are still taken in priority order.
@@ -644,6 +647,7 @@ export class TTSController extends EventTarget {
     // per-book `ttsUseNarration` opt-out (set when the reader picks a synthetic
     // voice for this book) is what overrides it. Deliberately last, so it wins
     // over the globally remembered preferred client.
+    this.#embeddedNarration = await embeddedNarration;
     if (this.narrationAvailable) {
       this.#attachNarrationSource(this.view.book);
       if (this.useNarration && (await this.ttsMediaOverlayClient.init())) {
@@ -654,8 +658,7 @@ export class TTSController extends EventTarget {
 
   get narrationAvailable(): boolean {
     return (
-      this.#attached &&
-      (this.#pairedAudiobookAvailable(this.view?.book) || hasMediaOverlays(this.view?.book))
+      this.#attached && (this.#pairedAudiobookAvailable(this.view?.book) || this.#embeddedNarration)
     );
   }
 
