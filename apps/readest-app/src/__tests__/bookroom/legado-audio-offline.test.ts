@@ -66,7 +66,7 @@ describe('legadoAudioOffline', () => {
     const svc = makeMemoryAppService('tauri', true);
     const bytes = new Uint8Array([1, 2, 3, 4]).buffer;
     const fetchImpl = vi.fn(async (url: string | URL | Request) => {
-      if (String(url).startsWith('https://cdn.example.com')) {
+      if (new URL(String(url)).host === 'cdn.example.com') {
         return new Response('Forbidden', { status: 403 });
       }
       return new Response(bytes, { status: 200, headers: { 'Content-Type': 'audio/mpeg' } });
