@@ -6,11 +6,14 @@ import {
   MdChevronRight,
   MdGraphicEq,
   MdMenuBook,
+  MdMoreVert,
   MdOutlinePause,
   MdPlayArrow,
   MdPodcasts,
+  MdRefresh,
   MdSkipNext,
   MdSkipPrevious,
+  MdSwapHoriz,
 } from 'react-icons/md';
 import { TbRewindBackward15, TbRewindForward30 } from 'react-icons/tb';
 
@@ -18,7 +21,9 @@ import { BookCoverImage } from '@/components/BookCoverImage';
 import type { Book } from '@/types/book';
 import type { ABSChapter, ABSEpisode, ABSMediaProgress } from '@/types/audiobookshelf';
 import type { AudiobookController } from '@/services/audiobook/AudiobookController';
+import type { LegadoAudiobookController } from '@/services/audiobook/LegadoAudiobookController';
 import { loadAbsEpisodes } from '@/services/audiobook/openAudiobook';
+import { friendlyErrorMessage } from '@/services/bookroom/friendlyError';
 import { ttsSessionManager, TTS_STOP_AT_CHAPTER_END } from '@/services/tts/TTSSessionManager';
 import { useEnv } from '@/context/EnvContext';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -31,16 +36,26 @@ import SpeedRuler, { formatRate } from '@/app/reader/components/tts/SpeedRuler';
 import { getTTSTimeoutOptions } from '@/app/reader/components/tts/TTSPlayerSheet';
 import { useCountdownLabel } from '@/app/reader/components/tts/useCountdownLabel';
 import Dialog from '@/components/Dialog';
+import Dropdown from '@/components/Dropdown';
+import Menu from '@/components/Menu';
+import MenuItem from '@/components/MenuItem';
 import Spinner from '@/components/Spinner';
 import EpisodesView from './EpisodesView';
+import { LegadoChaptersSheet, LegadoSwitchSourceDialog } from './LegadoAudioDialogs';
 import PlayerHeader from './PlayerHeader';
 
 type PlayerSubView = 'main' | 'speed' | 'timer' | 'chapters' | 'episodes';
+type PlayerController = AudiobookController | LegadoAudiobookController;
+
+const asLegadoController = (controller: PlayerController): LegadoAudiobookController | null =>
+  'isLegadoAudio' in controller && controller.isLegadoAudio
+    ? (controller as LegadoAudiobookController)
+    : null;
 
 interface PlayerViewProps {
   book: Book;
   bookKey: string;
-  controller: AudiobookController;
+  controller: PlayerController;
   onGoBack: () => void;
   onSelectEpisode: (episode: ABSEpisode) => void;
   /**
@@ -73,6 +88,10 @@ const PlayerView = ({
   const iconSize32 = useResponsiveSize(32);
 
   const [view, setView] = useState<PlayerSubView>('main');
+  const [switchSourceOpen, setSwitchSourceOpen] = useState(false);
+  const [refreshingCatalog, setRefreshingCatalog] = useState(false);
+  const [, setManifestVersion] = useState(0);
+  const legadoController = asLegadoController(controller);
   const [episodesData, setEpisodesData] = useState<{
     episodes: ABSEpisode[];
     progressByEpisodeId: Map<string, ABSMediaProgress>;
@@ -91,6 +110,12 @@ const PlayerView = ({
   useEffect(() => {
     setRate(controller.rate);
   }, [controller]);
+  useEffect(() => {
+    if (!legadoController) return;
+    const onManifestChange = () => setManifestVersion((v) => v + 1);
+    legadoController.addEventListener('legado-manifest-change', onManifestChange);
+    return () => legadoController.removeEventListener('legado-manifest-change', onManifestChange);
+  }, [legadoController]);
   const [timeoutOption, setTimeoutOption] = useState(() =>
     ttsSessionManager.getStopAtChapterEnd()
       ? TTS_STOP_AT_CHAPTER_END
@@ -224,6 +249,50 @@ const PlayerView = ({
     setView('main');
   };
 
+  const handleRefreshCatalog = async () => {
+    if (!legadoController || refreshingCatalog) return;
+    setRefreshingCatalog(true);
+    try {
+      const updated = await legadoController.refreshCatalog();
+      eventDispatcher.dispatch('toast', {
+        type: 'info',
+        message: _('Chapters refreshed ({{count}})', { count: updated.totalChapters }),
+      });
+    } catch (err) {
+      eventDispatcher.dispatch('toast', {
+        type: 'error',
+        message: friendlyErrorMessage(_, err),
+      });
+    } finally {
+      setRefreshingCatalog(false);
+    }
+  };
+
+  const legadoActions = legadoController ? (
+    <Dropdown
+      label={_('More menu')}
+      className='dropdown-bottom dropdown-end'
+      buttonClassName='btn btn-ghost btn-circle flex h-9 min-h-9 w-9'
+      toggleButton={<MdMoreVert size={iconSize24 * 0.85} />}
+    >
+      <Menu className='dropdown-content w-48'>
+        <MenuItem
+          label={_('Change Origin')}
+          Icon={MdSwapHoriz}
+          transient
+          onClick={() => setSwitchSourceOpen(true)}
+        />
+        <MenuItem
+          label={_('Refresh chapters')}
+          Icon={MdRefresh}
+          disabled={refreshingCatalog}
+          transient
+          onClick={() => void handleRefreshCatalog()}
+        />
+      </Menu>
+    </Dropdown>
+  ) : undefined;
+
   const chapters = controller.getChapters();
   const episodeId = controller.getEpisodeId();
   // A podcast episode's title lives on the controller's source, not on
@@ -256,7 +325,12 @@ const PlayerView = ({
 
   return (
     <div className='bg-base-100 flex h-full w-full flex-col overflow-hidden'>
-      <PlayerHeader title={headingTitle} subtitle={headingSubtitle} onGoBack={onGoBack} />
+      <PlayerHeader
+        title={headingTitle}
+        subtitle={headingSubtitle}
+        onGoBack={onGoBack}
+        actions={legadoActions}
+      />
       <div className='flex w-full flex-1 flex-col items-center gap-4 overflow-y-auto px-4 pb-6 pt-2'>
         <BookCoverImage
           book={book}
@@ -269,6 +343,11 @@ const PlayerView = ({
         <div className='flex w-full flex-col items-center gap-0.5 text-center'>
           <span className='line-clamp-2 text-lg font-semibold'>{headingTitle}</span>
           <span className='text-base-content/70 line-clamp-1 text-sm'>{headingSubtitle}</span>
+          {legadoController && (
+            <span className='text-base-content/55 line-clamp-1 text-xs'>
+              {legadoController.getSourceName()}
+            </span>
+          )}
           {currentChapter && (
             <span className='text-base-content/60 line-clamp-1 text-sm'>
               {currentChapter.title}
@@ -409,42 +488,49 @@ const PlayerView = ({
             ))}
           </div>
         )}
-        {view === 'chapters' && (
-          <div className='flex w-full max-w-md flex-col'>
-            {chapters.map((chapter, index) => {
-              const isActive = chapter === currentChapter;
-              return (
-                <button
-                  key={chapter.id}
-                  type='button'
-                  onClick={() => handleSelectChapter(index)}
-                  className={clsx(
-                    'flex w-full items-center gap-3 rounded-lg px-2 py-2.5 text-start',
-                    isActive && 'eink-bordered not-eink:bg-base-200',
-                  )}
-                >
-                  {isActive && (
-                    <MdGraphicEq
-                      className='text-base-content shrink-0'
-                      aria-label={_('Now playing')}
-                    />
-                  )}
-                  <span
+        {view === 'chapters' &&
+          (legadoController ? (
+            <LegadoChaptersSheet
+              bookHash={book.hash}
+              controller={legadoController}
+              onSelectChapter={handleSelectChapter}
+            />
+          ) : (
+            <div className='flex w-full max-w-md flex-col'>
+              {chapters.map((chapter, index) => {
+                const isActive = chapter === currentChapter;
+                return (
+                  <button
+                    key={chapter.id}
+                    type='button'
+                    onClick={() => handleSelectChapter(index)}
                     className={clsx(
-                      'line-clamp-1 min-w-0 flex-1 text-sm',
-                      isActive && 'font-semibold',
+                      'flex w-full items-center gap-3 rounded-lg px-2 py-2.5 text-start',
+                      isActive && 'eink-bordered not-eink:bg-base-200',
                     )}
                   >
-                    {chapter.title}
-                  </span>
-                  <span className='text-base-content/60 shrink-0 text-xs tabular-nums'>
-                    {formatPlaybackTime(chapter.start)}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        )}
+                    {isActive && (
+                      <MdGraphicEq
+                        className='text-base-content shrink-0'
+                        aria-label={_('Now playing')}
+                      />
+                    )}
+                    <span
+                      className={clsx(
+                        'line-clamp-1 min-w-0 flex-1 text-sm',
+                        isActive && 'font-semibold',
+                      )}
+                    >
+                      {chapter.title}
+                    </span>
+                    <span className='text-base-content/60 shrink-0 text-xs tabular-nums'>
+                      {formatPlaybackTime(chapter.start)}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          ))}
         {view === 'episodes' &&
           (episodesData ? (
             <EpisodesView
@@ -462,6 +548,14 @@ const PlayerView = ({
             <Spinner loading />
           ))}
       </Dialog>
+      {legadoController && (
+        <LegadoSwitchSourceDialog
+          isOpen={switchSourceOpen}
+          bookTitle={book.title}
+          controller={legadoController}
+          onClose={() => setSwitchSourceOpen(false)}
+        />
+      )}
     </div>
   );
 };

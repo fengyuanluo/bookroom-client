@@ -109,7 +109,9 @@ const AudiobookChapterPicker = ({
                 onClick={() => onSelect(chapter.id)}
               >
                 <span className='min-w-0 flex-1 truncate'>
-                  {chapter.label} · {formatAudiobookTimecode(chapter.end - chapter.start)}
+                  {chapter.end > chapter.start
+                    ? `${chapter.label} · ${formatAudiobookTimecode(chapter.end - chapter.start)}`
+                    : chapter.label}
                 </span>
                 {selected && <MdCheck className='h-5 w-5 shrink-0' />}
               </button>

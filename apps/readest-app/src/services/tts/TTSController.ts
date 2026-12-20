@@ -6,6 +6,7 @@ import type {
   PairedAudiobook,
   PairedAudiobookAbsSource,
   PairedAudiobookBookOrbitSource,
+  PairedAudiobookLegadoAudioSource,
 } from '@/types/book';
 import { SectionItem } from '@/libs/document';
 import { convertFileSrc } from '@tauri-apps/api/core';
@@ -752,6 +753,14 @@ export class TTSController extends EventTarget {
         });
         return;
       }
+      if (source?.kind === 'legado-audio') {
+        this.ttsMediaOverlayClient.attachSource({
+          ...(narrator ? { narrator } : {}),
+          textHighlight: false,
+          ...this.#legadoAudioStream(source),
+        });
+        return;
+      }
       this.ttsMediaOverlayClient.attachSource({
         ...(narrator ? { narrator } : {}),
         textHighlight: false,
@@ -815,6 +824,27 @@ export class TTSController extends EventTarget {
         (await import('@/services/bookorbit/narration')).loadBookOrbitTrack(path),
       loadBlob: async () => {
         throw new Error('BookOrbit server not found');
+      },
+    };
+  }
+
+  #legadoAudioStream(source: PairedAudiobookLegadoAudioSource) {
+    const appService = this.appService!;
+    return {
+      resolveUrl: async (href: string) => {
+        const { resolveLegadoNarrationUrl } = await import(
+          '@/services/audiobook/legadoAudioPairing'
+        );
+        return await resolveLegadoNarrationUrl(appService, source, href);
+      },
+      resolveFallbackUrl: async (href: string) => {
+        const { resolveLegadoNarrationFallbackUrl } = await import(
+          '@/services/audiobook/legadoAudioPairing'
+        );
+        return await resolveLegadoNarrationFallbackUrl(appService, source, href);
+      },
+      loadBlob: async () => {
+        throw new Error('Legado audio chapter unavailable');
       },
     };
   }

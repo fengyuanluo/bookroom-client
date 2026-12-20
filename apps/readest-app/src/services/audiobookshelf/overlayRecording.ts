@@ -83,6 +83,7 @@ const loadPairedRecording = async (
   bookDoc: BookDoc,
   { files, chapters, source, narrator }: PairedAudiobook,
 ): Promise<OverlayRecording | null> => {
+  if (source?.kind === 'legado-audio') return null;
   if (source?.kind === 'audiobookshelf') {
     const downloaded = await loadDownloadedRecording(
       appService,

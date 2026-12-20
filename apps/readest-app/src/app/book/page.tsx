@@ -26,6 +26,7 @@ import {
   fetchDiscoverBookInfo,
   importDiscoverBook,
   rescrapeWork,
+  switchWorkAudioSource,
   type DiscoverBookInfo,
   type DiscoverImportProgress,
   type DiscoverImportResult,
@@ -44,9 +45,10 @@ import { useLibraryStore } from '@/store/libraryStore';
 import { useThemeStore } from '@/store/themeStore';
 import type { Book, BookFormat } from '@/types/book';
 import type { DBBook } from '@/types/records';
+import { makeLegadoAudioFilePath, restoreLegadoAudioBookFields } from '@/utils/audiobook';
 import { getPrimaryLanguage } from '@/utils/book';
 import { eventDispatcher } from '@/utils/event';
-import { navigateToReader } from '@/utils/nav';
+import { navigateToPlayer, navigateToReader } from '@/utils/nav';
 import { transformBookFromDB } from '@/utils/transform';
 
 const IMPORT_STAGE_LABEL: Record<string, string> = {
@@ -207,7 +209,7 @@ function normalizeImportedBookPayload(
   const rawFormat =
     typeof raw['format'] === 'string' && raw['format'] ? raw['format'].toUpperCase() : undefined;
 
-  return {
+  const bookRow: Book = {
     ...(fallbackMeta.prior ?? {}),
     hash,
     title: resolvedTitle,
@@ -233,6 +235,21 @@ function normalizeImportedBookPayload(
     ...(apiMetadata ? { metadata: apiMetadata } : {}),
     syncedAt: now,
   };
+  if (bookRow.format === 'LEGADOAUDIO') {
+    if (res.workId && (!bookRow.metadata || !bookRow.metadata.workId)) {
+      bookRow.metadata = {
+        title: bookRow.metadata?.title ?? bookRow.title,
+        author: bookRow.metadata?.author ?? bookRow.author,
+        language: bookRow.metadata?.language ?? '',
+        ...(bookRow.metadata ?? {}),
+        workId: res.workId,
+        filePath: makeLegadoAudioFilePath(res.workId),
+        ...(res.chapterCount ? { chapterCount: res.chapterCount } : {}),
+      };
+    }
+    restoreLegadoAudioBookFields(bookRow);
+  }
+  return bookRow;
 }
 
 function BookDetailContent() {
@@ -309,6 +326,7 @@ function BookDetailContent() {
   const [coverError, setCoverError] = useState(false);
 
   const [originDialogOpen, setOriginDialogOpen] = useState(false);
+  const [switchingOriginKey, setSwitchingOriginKey] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<
     'import' | 'read' | 'txt' | 'update' | 'rescrape' | null
   >(null);
@@ -431,15 +449,13 @@ function BookDetailContent() {
     catalogSource?.name ||
     carriedSourceName ||
     (isLocalOnly ? _('Bookshelf') : _('Unknown source'));
-  const sourceType = matchedBookInfo?.sourceType ?? catalogSource?.sourceType ?? 0;
-  const isFileSource = sourceType === 3;
-  const errorCode = errorInfo instanceof DiscoverApiError ? errorInfo.code : undefined;
-  const needsSourceLogin =
-    errorCode === 'auth_required' ||
-    errorCode === 'session_expired' ||
-    errorCode === 'login_required' ||
-    errorCode === 'no_available_credential';
-
+  const handoffSourceType = isPrimaryHandoffOrigin ? handoff?.sourceType : undefined;
+  const activeSourceType =
+    matchedBookInfo?.sourceType ??
+    activeOrigin?.sourceType ??
+    catalogSource?.sourceType ??
+    handoffSourceType ??
+    0;
   const resolvedLibraryHash =
     matchedBookInfo?.bookHash ||
     activeOrigin?.bookHash ||
@@ -449,6 +465,23 @@ function BookDetailContent() {
     if (!resolvedLibraryHash) return null;
     return library.find((b) => !b.deletedAt && b.hash === resolvedLibraryHash) ?? null;
   }, [library, resolvedLibraryHash]);
+  const isAudioBook =
+    activeSourceType === 1 ||
+    matchedBookInfo?.format?.toUpperCase() === 'LEGADOAUDIO' ||
+    (isPrimaryHandoffOrigin && handoff?.format?.toUpperCase() === 'LEGADOAUDIO') ||
+    localBook?.format === 'LEGADOAUDIO' ||
+    matchingLibraryRow?.format === 'LEGADOAUDIO';
+  const isFileSource = !isAudioBook && activeSourceType === 3;
+  const switchableOrigins = useMemo(
+    () => carriedOrigins.filter((o) => (isAudioBook ? o.sourceType === 1 : o.sourceType !== 1)),
+    [carriedOrigins, isAudioBook],
+  );
+  const errorCode = errorInfo instanceof DiscoverApiError ? errorInfo.code : undefined;
+  const needsSourceLogin =
+    errorCode === 'auth_required' ||
+    errorCode === 'session_expired' ||
+    errorCode === 'login_required' ||
+    errorCode === 'no_available_credential';
 
   const inLibrary = Boolean(
     isLocalOnly
@@ -523,6 +556,18 @@ function BookDetailContent() {
       if (bookRow) {
         bookRow.remote = 'bookroom';
         bookRow.isSerial = res.isSerial;
+        if (bookRow.format === 'LEGADOAUDIO' && res.workId) {
+          bookRow.filePath = makeLegadoAudioFilePath(res.workId);
+          bookRow.metadata = {
+            title: bookRow.metadata?.title ?? bookRow.title,
+            author: bookRow.metadata?.author ?? bookRow.author,
+            language: bookRow.metadata?.language ?? '',
+            ...(bookRow.metadata ?? {}),
+            workId: res.workId,
+            filePath: makeLegadoAudioFilePath(res.workId),
+            ...(res.chapterCount ? { chapterCount: res.chapterCount } : {}),
+          };
+        }
         if (res.metaHash && prior?.metaHash && res.metaHash !== prior.metaHash) {
           clearServerBookCoverCache();
         }
@@ -546,7 +591,7 @@ function BookDetailContent() {
   );
 
   const performImport = useCallback(
-    async (format: 'epub' | 'txt', openAfter: boolean) => {
+    async (format: 'epub' | 'txt' | 'audio', openAfter: boolean) => {
       if (!activeOrigin?.sourceId || !activeOrigin.bookUrl) return;
       const originSourceId = activeOrigin.sourceId;
       const originBookUrl = activeOrigin.bookUrl;
@@ -579,8 +624,8 @@ function BookDetailContent() {
             signal: controller.signal,
           },
         );
-        const importedHash = res.hash;
-        await syncImportedBookToStore(res);
+        const importedHash = res.bookHash || res.hash;
+        await syncImportedBookToStore({ ...res, hash: importedHash });
         setLoadedOriginKey(originKeySnapshot);
         setBookInfo((prev) =>
           prev
@@ -595,6 +640,10 @@ function BookDetailContent() {
             : prev,
         );
         if (openAfter && importedHash) {
+          if (format === 'audio' || res.format?.toUpperCase() === 'LEGADOAUDIO') {
+            navigateToPlayer(router, importedHash);
+            return;
+          }
           let unsubProgress: (() => void) | undefined;
           const onAbort = () => {
             try {
@@ -670,7 +719,7 @@ function BookDetailContent() {
         } else {
           void eventDispatcher.dispatch('toast', { type: 'error', message });
         }
-        requestAnimationFrame(() => alertRef.current?.scrollIntoView({ block: 'nearest' }));
+        requestAnimationFrame(() => alertRef.current?.scrollIntoView?.({ block: 'nearest' }));
       } finally {
         if (importAbortRef.current === controller) importAbortRef.current = null;
         setBusyAction(null);
@@ -697,11 +746,15 @@ function BookDetailContent() {
 
   const handleAddToBookshelf = useCallback(() => {
     if (inLibrary) return;
-    void performImport('epub', false);
-  }, [inLibrary, performImport]);
+    void performImport(isAudioBook ? 'audio' : 'epub', false);
+  }, [inLibrary, isAudioBook, performImport]);
 
   const handleStartReading = useCallback(async () => {
     if (inLibrary && bookHash) {
+      if (isAudioBook) {
+        navigateToPlayer(router, bookHash);
+        return;
+      }
       importAbortRef.current?.abort();
       const controller = new AbortController();
       importAbortRef.current = controller;
@@ -762,8 +815,8 @@ function BookDetailContent() {
       navigateToReader(router, [bookHash]);
       return;
     }
-    await performImport('epub', true);
-  }, [inLibrary, bookHash, envConfig, router, _, performImport]);
+    await performImport(isAudioBook ? 'audio' : 'epub', true);
+  }, [inLibrary, bookHash, isAudioBook, envConfig, router, _, performImport]);
 
   const handleCheckUpdate = useCallback(async () => {
     if (!workId) return;
@@ -816,6 +869,73 @@ function BookDetailContent() {
     }
   }, [workId, _, loadInfo, syncImportedBookToStore]);
 
+  const handleSelectOrigin = useCallback(
+    async (origin: DiscoverOriginHit) => {
+      const originKey = `${origin.sourceId}:${origin.bookUrl ?? ''}`;
+      const isChanged =
+        origin.sourceId !== activeOrigin?.sourceId || origin.bookUrl !== activeOrigin?.bookUrl;
+      if (isAudioBook && inLibrary && workId && isChanged && origin.bookUrl) {
+        setSwitchingOriginKey(originKey);
+        setErrorMsg(null);
+        setNotice(null);
+        try {
+          const manifest = await switchWorkAudioSource(workId, {
+            sourceId: origin.sourceId,
+            bookUrl: origin.bookUrl,
+          });
+          const storeState =
+            typeof useLibraryStore.getState === 'function' ? useLibraryStore.getState() : null;
+          const existing = bookHash ? storeState?.getBookByHash(bookHash) : undefined;
+          if (existing) {
+            const now = Date.now();
+            await useLibraryStore.getState().upsertBook(envConfig, {
+              ...existing,
+              filePath: makeLegadoAudioFilePath(manifest.workId),
+              metadata: {
+                title: existing.metadata?.title ?? manifest.title,
+                author: existing.metadata?.author ?? manifest.author ?? '',
+                language: existing.metadata?.language ?? '',
+                ...(existing.metadata ?? {}),
+                workId: manifest.workId,
+                filePath: makeLegadoAudioFilePath(manifest.workId),
+                sourceId: manifest.sourceId,
+                chapterCount: manifest.totalChapters,
+              },
+              updatedAt: now,
+              metadataUpdatedAt: now,
+            });
+          }
+          setNotice(
+            _('Switched source to {{name}}', { name: origin.sourceName || origin.sourceId }),
+          );
+        } catch (err) {
+          setErrorMsg(friendlyErrorMessage(_, err));
+          setSwitchingOriginKey(null);
+          return;
+        } finally {
+          setSwitchingOriginKey(null);
+        }
+      }
+      infoAbortRef.current?.abort();
+      setBookInfo(null);
+      setLoadedOriginKey('');
+      setErrorMsg(null);
+      setErrorInfo(null);
+      if (!(isAudioBook && inLibrary && workId && isChanged)) {
+        setNotice(null);
+      }
+      setActiveOrigin(origin);
+      setOriginDialogOpen(false);
+      const params = new URLSearchParams({
+        source: origin.sourceId,
+        url: origin.bookUrl ?? '',
+      });
+      if (paramKey) params.set('key', paramKey);
+      router.replace(`/book?${params.toString()}`);
+    },
+    [activeOrigin, bookHash, envConfig, inLibrary, isAudioBook, paramKey, router, workId, _],
+  );
+
   const hasOverflowMenu = !isLocalOnly;
   // Only stage reports that actually count work get a bar; `book_info`, `toc`
   // and `packaging` report no usable total, so they spin instead of showing a
@@ -840,14 +960,14 @@ function BookDetailContent() {
         menu={
           hasOverflowMenu ? (
             <>
-              {!isFileSource && (
+              {!isFileSource && !isAudioBook && (
                 <MenuItem
                   label={_('Import as TXT snapshot')}
                   disabled={Boolean(busyAction)}
                   onClick={() => void performImport('txt', false)}
                 />
               )}
-              {inLibrary && isSerial && workId && (
+              {inLibrary && (isSerial || isAudioBook) && workId && (
                 <>
                   <MenuItem
                     label={_('Refresh')}
@@ -909,8 +1029,13 @@ function BookDetailContent() {
                 )}
               </div>
 
-              {kindLabels.length > 0 && (
+              {(isAudioBook || kindLabels.length > 0) && (
                 <div className='flex flex-wrap gap-1'>
+                  {isAudioBook && (
+                    <span className='badge badge-sm badge-secondary eink:badge-outline'>
+                      {_('Audio')}
+                    </span>
+                  )}
                   {kindLabels.map((tag) => (
                     <span key={tag} className='badge badge-sm badge-ghost bg-base-100/80'>
                       {tag}
@@ -924,7 +1049,7 @@ function BookDetailContent() {
                   <span className='text-base-content/70 truncate'>
                     {_('Origin: {{origin}}', { origin: displaySourceName })}
                   </span>
-                  {carriedOrigins.length > 1 && (
+                  {switchableOrigins.length > 1 && (
                     <button
                       type='button'
                       className='btn btn-xs btn-outline gap-1'
@@ -1053,7 +1178,7 @@ function BookDetailContent() {
               onClick={handleStartReading}
             >
               {busyAction === 'read' && <span className='loading loading-spinner loading-xs' />}
-              {_('Start reading')}
+              {isAudioBook ? _('Start listening') : _('Start reading')}
             </button>
           ) : (
             <>
@@ -1093,7 +1218,7 @@ function BookDetailContent() {
                 onClick={handleStartReading}
               >
                 {busyAction === 'read' && <span className='loading loading-spinner loading-xs' />}
-                {_('Start reading')}
+                {isAudioBook ? _('Start listening') : _('Start reading')}
               </button>
             </>
           )}
@@ -1108,34 +1233,22 @@ function BookDetailContent() {
         boxClassName='max-w-md'
       >
         <ul className='divide-base-200 max-h-80 divide-y overflow-y-auto p-2'>
-          {carriedOrigins.map((origin) => {
+          {switchableOrigins.map((origin) => {
+            const originKey = `${origin.sourceId}:${origin.bookUrl ?? ''}`;
             const isCurrent =
               activeOrigin?.sourceId === origin.sourceId &&
               activeOrigin?.bookUrl === origin.bookUrl;
+            const isSwitching = switchingOriginKey === originKey;
             return (
-              <li key={`${origin.sourceId}:${origin.bookUrl}`}>
+              <li key={originKey}>
                 <button
                   type='button'
+                  disabled={Boolean(switchingOriginKey)}
                   className={clsx(
                     'hover:bg-base-200 flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-start',
                     isCurrent && 'bg-base-200/80 font-semibold',
                   )}
-                  onClick={() => {
-                    infoAbortRef.current?.abort();
-                    setBookInfo(null);
-                    setLoadedOriginKey('');
-                    setErrorMsg(null);
-                    setErrorInfo(null);
-                    setNotice(null);
-                    setActiveOrigin(origin);
-                    setOriginDialogOpen(false);
-                    const params = new URLSearchParams({
-                      source: origin.sourceId,
-                      url: origin.bookUrl ?? '',
-                    });
-                    if (paramKey) params.set('key', paramKey);
-                    router.replace(`/book?${params.toString()}`);
-                  }}
+                  onClick={() => void handleSelectOrigin(origin)}
                 >
                   <div className='min-w-0 flex-1'>
                     <div className='truncate text-sm'>{origin.sourceName}</div>
@@ -1145,7 +1258,11 @@ function BookDetailContent() {
                       </div>
                     )}
                   </div>
-                  {isCurrent && <RiCheckLine className='text-primary h-4 w-4 shrink-0' />}
+                  {isSwitching ? (
+                    <span className='loading loading-spinner loading-xs shrink-0' />
+                  ) : isCurrent ? (
+                    <RiCheckLine className='text-primary h-4 w-4 shrink-0' />
+                  ) : null}
                 </button>
               </li>
             );

@@ -13,11 +13,15 @@ import { useAuth } from '@/context/AuthContext';
 import { useAppRouter } from '@/hooks/useAppRouter';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useUnifiedSearch } from '@/hooks/useUnifiedSearch';
-import type { DiscoverMergedWork, DiscoverSourceError } from '@/services/bookroom/discoverApi';
+import type {
+  DiscoverMediaType,
+  DiscoverMergedWork,
+  DiscoverSourceError,
+} from '@/services/bookroom/discoverApi';
 import { friendlyCodeMessage, friendlyErrorMessage } from '@/services/bookroom/friendlyError';
 import { isLocalDiscoverWork } from '@/services/bookroom/unifiedSearch';
 import type { Book } from '@/types/book';
-import { navigateToLogin, navigateToReader } from '@/utils/nav';
+import { navigateToLogin, navigateToPlayer, navigateToReader } from '@/utils/nav';
 import { openBookInfo } from './bookHandoff';
 import { describeSearchScope } from './searchPrefs';
 import { useCatalogSources } from './useCatalogSources';
@@ -32,8 +36,10 @@ export interface SearchResultsProps {
   /** `''` = all sources, otherwise a source id or a group name. */
   scope: string;
   precision: boolean;
+  mediaType?: DiscoverMediaType;
   onScopeChange: (scope: string) => void;
   onPrecisionChange: (value: boolean) => void;
+  onMediaTypeChange?: (value: DiscoverMediaType) => void;
   onOpenLocalBook: (book: Book) => void;
   onProgress?: (value: number | null) => void;
   /** Extra actions offered when nothing was found. */
@@ -55,8 +61,10 @@ const SearchResults: React.FC<SearchResultsProps> = ({
   books,
   scope,
   precision,
+  mediaType = 'all',
   onScopeChange,
   onPrecisionChange,
+  onMediaTypeChange,
   onOpenLocalBook,
   onProgress,
   emptyActions,
@@ -94,6 +102,7 @@ const SearchResults: React.FC<SearchResultsProps> = ({
     isAuthenticated,
     scope,
     precision,
+    mediaType,
     immediateNonce,
     onProgress,
   });
@@ -112,7 +121,11 @@ const SearchResults: React.FC<SearchResultsProps> = ({
         }
       }
       if (!openBookInfo(router, work) && work.bookHash) {
-        navigateToReader(router, [work.bookHash]);
+        if (work.format?.toUpperCase() === 'LEGADOAUDIO' || work.sourceType === 1) {
+          navigateToPlayer(router, work.bookHash);
+        } else {
+          navigateToReader(router, [work.bookHash]);
+        }
       }
     },
     [localBookByHash, onOpenLocalBook, router],
@@ -158,6 +171,40 @@ const SearchResults: React.FC<SearchResultsProps> = ({
           />
         )}
       </div>
+
+      {onMediaTypeChange && (
+        <div
+          className='border-base-200 flex shrink-0 items-center gap-1.5 border-b px-3 py-1.5'
+          role='tablist'
+          aria-label={_('Media type')}
+        >
+          {(
+            [
+              ['all', _('All')],
+              ['text', _('Text')],
+              ['audio', _('Audio')],
+            ] as Array<[DiscoverMediaType, string]>
+          ).map(([val, label]) => {
+            const active = mediaType === val;
+            return (
+              <button
+                key={val}
+                type='button'
+                role='tab'
+                aria-selected={active}
+                className={
+                  active
+                    ? 'btn btn-xs btn-primary rounded-full'
+                    : 'btn btn-xs btn-ghost rounded-full'
+                }
+                onClick={() => onMediaTypeChange(val)}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {(remoteSearching || loadingMore || stopped) && (
         <div className='border-base-200 bg-base-100 flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1.5 text-xs'>

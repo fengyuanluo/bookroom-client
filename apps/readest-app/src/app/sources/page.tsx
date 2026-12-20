@@ -47,6 +47,7 @@ import {
   type LegadoSourcePatch,
   type LegadoSourceSort,
   type LegadoSourceSummary,
+  type LegadoSourceTypeFilter,
 } from '@/services/bookroom/discoverApi';
 import { friendlyErrorMessage } from '@/services/bookroom/friendlyError';
 import { eventDispatcher } from '@/utils/event';
@@ -63,6 +64,7 @@ type LoadMode = 'reset' | 'more' | 'window';
 interface ListQuery {
   q: string;
   filter: LegadoSourceListFilter | null;
+  sourceType: LegadoSourceTypeFilter | null;
   group: string | null;
   subId: string | null;
   sort: LegadoSourceSort;
@@ -78,11 +80,19 @@ const SOURCE_LIST_FILTERS: LegadoSourceListFilter[] = [
   'disabledExplore',
 ];
 
-/** `/sources?subId=…&filter=enabled` deep link from the orphan-source notice (C-27). */
+const parseSourceTypeParam = (raw: string | null): LegadoSourceTypeFilter | null => {
+  if (raw === '0') return 0;
+  if (raw === '1') return 1;
+  if (raw === '3') return 3;
+  return null;
+};
+
+/** `/sources?subId=…&filter=enabled&sourceType=1` deep link from notices. */
 function initialListQuery(): ListQuery {
   const base: ListQuery = {
     q: '',
     filter: null,
+    sourceType: null,
     group: null,
     subId: null,
     sort: 'manual',
@@ -94,6 +104,7 @@ function initialListQuery(): ListQuery {
   return {
     ...base,
     subId: params.get('subId'),
+    sourceType: parseSourceTypeParam(params.get('sourceType')),
     filter: SOURCE_LIST_FILTERS.includes(filter as LegadoSourceListFilter)
       ? (filter as LegadoSourceListFilter)
       : null,
@@ -139,6 +150,7 @@ export default function SourcesPage() {
   const [query, setQuery] = useState<ListQuery>({
     q: '',
     filter: null,
+    sourceType: null,
     group: null,
     subId: null,
     sort: 'manual',
@@ -220,6 +232,7 @@ export default function SourcesPage() {
             offset: cursor,
             q: q.q.trim() || undefined,
             filter: q.filter ?? undefined,
+            sourceType: q.sourceType ?? undefined,
             group: q.group ?? undefined,
             subId: q.subId ?? undefined,
             sort: q.sort,
@@ -277,7 +290,11 @@ export default function SourcesPage() {
   useEffect(() => {
     const deepLink = initialListQuery();
     setQuery((prev) =>
-      prev.subId === deepLink.subId && prev.filter === deepLink.filter ? prev : deepLink,
+      prev.subId === deepLink.subId &&
+      prev.filter === deepLink.filter &&
+      prev.sourceType === deepLink.sourceType
+        ? prev
+        : deepLink,
     );
   }, []);
 
@@ -595,6 +612,7 @@ export default function SourcesPage() {
   const toSourceListQuery = (q: ListQuery) => ({
     q: q.q.trim() || undefined,
     filter: q.filter ?? undefined,
+    sourceType: q.sourceType ?? undefined,
     group: q.group ?? undefined,
     subId: q.subId ?? undefined,
     sort: q.sort,
@@ -826,9 +844,39 @@ export default function SourcesPage() {
         {searchBox}
       </LegadoToolbar>
 
-      {activeFilterLabel && (
-        <div className='mx-auto flex w-full max-w-5xl items-center gap-2 px-4 pt-2'>
-          <span className='badge badge-outline gap-1 py-3'>
+      <div
+        className='mx-auto flex w-full max-w-5xl flex-wrap items-center gap-1.5 px-4 pt-2 pb-1'
+        role='tablist'
+        aria-label={_('Source type')}
+      >
+        {(
+          [
+            [null, _('All types')],
+            [0, _('Text')],
+            [1, _('Audio')],
+            [3, _('File')],
+          ] as Array<[LegadoSourceTypeFilter | null, string]>
+        ).map(([val, label]) => {
+          const active = query.sourceType === val;
+          return (
+            <button
+              key={val === null ? 'all' : String(val)}
+              type='button'
+              role='tab'
+              aria-selected={active}
+              className={
+                active ? 'btn btn-xs btn-primary rounded-full' : 'btn btn-xs btn-ghost rounded-full'
+              }
+              onClick={() =>
+                setQuery((prev) => (prev.sourceType === val ? prev : { ...prev, sourceType: val }))
+              }
+            >
+              {label}
+            </button>
+          );
+        })}
+        {activeFilterLabel && (
+          <span className='badge badge-outline ms-auto gap-1 py-3'>
             <span className='max-w-[60vw] truncate'>{activeFilterLabel}</span>
             <button
               type='button'
@@ -839,8 +887,8 @@ export default function SourcesPage() {
               <MdClose className='h-3.5 w-3.5' />
             </button>
           </span>
-        </div>
-      )}
+        )}
+      </div>
 
       <main className='min-h-0 flex-1 overflow-y-auto'>
         <div className='mx-auto max-w-5xl'>

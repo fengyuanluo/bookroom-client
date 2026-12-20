@@ -20,7 +20,7 @@ import { ClosableFile } from '@/utils/file';
 import { ProgressHandler } from '@/utils/transfer';
 import { CLOUD_BOOKS_SUBDIR, CLOUD_REPLICAS_SUBDIR } from './constants';
 import { isBookFileContentSource, resolveBookContentSource } from './bookContent';
-import { getAbsOfflineDir } from '@/utils/audiobook';
+import { getAbsOfflineDir, getLegadoAudioOfflineDir } from '@/utils/audiobook';
 import { isBookDataFileKey } from '@/utils/bookDataKey';
 import { getBaseUrl } from '@/services/environment';
 import { getServerBookSize, isServerBookCoverKnownAbsent } from '@/services/bookroom/api';
@@ -143,10 +143,16 @@ export async function deleteBook(
       }
     }
 
-    // An offline Audiobookshelf download keeps its tracks beside the book
-    // (#6256); purge already wiped the whole directory above.
+    // An offline Audiobookshelf or Legado audio download keeps its tracks
+    // beside the book; purge already wiped the whole directory above.
     if (book.format === 'ABS' && deleteAction !== 'purge') {
       const offlineDir = getAbsOfflineDir(book.hash);
+      if (await fs.exists(offlineDir, 'Books')) {
+        await fs.removeDir(offlineDir, 'Books', true);
+      }
+    }
+    if (book.format === 'LEGADOAUDIO' && deleteAction !== 'purge') {
+      const offlineDir = getLegadoAudioOfflineDir(book.hash);
       if (await fs.exists(offlineDir, 'Books')) {
         await fs.removeDir(offlineDir, 'Books', true);
       }
@@ -497,7 +503,9 @@ export async function downloadBook(
     !isServerBookCoverKnownAbsent(book) &&
     (!(await fs.exists(getCoverFilename(book), 'Books')) || redownload);
   const needDownBook =
-    (!onlyCover && !(await fs.exists(getLocalBookFilename(book), 'Books'))) || redownload;
+    book.format === 'LEGADOAUDIO'
+      ? false
+      : (!onlyCover && !(await fs.exists(getLocalBookFilename(book), 'Books'))) || redownload;
   const progressFilesCount = needDownBook ? 1 : needDownCover && onlyCover ? 1 : 0;
   const handleProgress = createProgressHandler(
     Math.max(1, progressFilesCount),

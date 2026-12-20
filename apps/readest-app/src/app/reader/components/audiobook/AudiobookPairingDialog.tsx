@@ -23,6 +23,12 @@ import {
   loadAbsPairingSource,
   type AbsPairingSource,
 } from '@/services/audiobook/absPairing';
+import {
+  listPairableLegadoAudioBooks,
+  loadLegadoPairingSource,
+  resolveLegadoNarrationUrl,
+  type LegadoPairingSource,
+} from '@/services/audiobook/legadoAudioPairing';
 import { getMediaProxyBase } from '@/services/audiobook/mediaProxy';
 import {
   buildSequentialAudiobookMappings,
@@ -122,7 +128,9 @@ const AudiobookPairingDialog = ({ bookKey, bookDoc, onClose }: AudiobookPairingD
   const [association] = useState<PairedAudiobook | null>(initialAssociation);
   const [step, setStep] = useState<WizardStep>(association ? 'summary' : 'select');
   const [preparedFiles, setPreparedFiles] = useState<PreparedImportFile[]>([]);
-  const [preparedAbs, setPreparedAbs] = useState<AbsPairingSource | null>(null);
+  const [preparedAbs, setPreparedAbs] = useState<AbsPairingSource | LegadoPairingSource | null>(
+    null,
+  );
   // The prepared files are added to the saved pairing rather than replacing it.
   const [addingAudio, setAddingAudio] = useState(false);
   const [absBooks, setAbsBooks] = useState<Book[]>([]);
@@ -165,6 +173,9 @@ const AudiobookPairingDialog = ({ bookKey, bookDoc, onClose }: AudiobookPairingD
   // the saved pairing whose mapping is being edited.
   const sourceForPreview = preparedAbs?.source ?? (hasPreparedSource ? null : association?.source);
   const previewAbsSource = sourceForPreview?.kind === 'audiobookshelf' ? sourceForPreview : null;
+  const previewLegadoSource = sourceForPreview?.kind === 'legado-audio' ? sourceForPreview : null;
+  const hasAbsCandidate = absBooks.some((b) => b.format === 'ABS');
+  const hasLegadoCandidate = absBooks.some((b) => b.format === 'LEGADOAUDIO');
   const filteredAbsBooks = useMemo(() => {
     const normalized = absQuery.trim().toLocaleLowerCase();
     if (!normalized) return absBooks;
@@ -211,7 +222,14 @@ const AudiobookPairingDialog = ({ bookKey, bookDoc, onClose }: AudiobookPairingD
     const { library, libraryLoaded } = useLibraryStore.getState();
     void (async () => {
       const books = libraryLoaded ? library : await appService.loadLibraryBooks();
-      if (!cancelled) setAbsBooks(listPairableAbsBooks(books));
+      const combined = [...listPairableAbsBooks(books), ...listPairableLegadoAudioBooks(books)];
+      const seen = new Set<string>();
+      const deduped = combined.filter((b) => {
+        if (seen.has(b.hash)) return false;
+        seen.add(b.hash);
+        return true;
+      });
+      if (!cancelled) setAbsBooks(deduped);
     })();
     return () => {
       cancelled = true;
@@ -326,7 +344,10 @@ const AudiobookPairingDialog = ({ bookKey, bookDoc, onClose }: AudiobookPairingD
     setBusyMessage(_('Loading audiobook chapters'));
     try {
       await previewPlayerRef.current?.stop();
-      const source = await loadAbsPairingSource(appService, candidate);
+      const source =
+        candidate.format === 'LEGADOAUDIO'
+          ? await loadLegadoPairingSource(candidate)
+          : await loadAbsPairingSource(appService, candidate);
       setPreparedFiles([]);
       setPreparedAbs(source);
       setSelectedEbookChapterId(ebookChapters[0]!.id);
@@ -414,6 +435,15 @@ const AudiobookPairingDialog = ({ bookKey, bookDoc, onClose }: AudiobookPairingD
           start: remote.start,
           end: remote.start + withinTrack,
         };
+      } else if (previewLegadoSource) {
+        const audioFile = preparedAbs?.files.find((file) => file.id === chapter.fileId) ?? stored;
+        if (!audioFile?.path) throw new Error(_('Audiobook chapter is unavailable'));
+        const url = await resolveLegadoNarrationUrl(
+          appService,
+          previewLegadoSource,
+          audioFile.path,
+        );
+        clip = { url, start: 0, end: 15 };
       } else {
         clip = {
           ...(prepared?.previewPath
@@ -525,7 +555,9 @@ const AudiobookPairingDialog = ({ bookKey, bookDoc, onClose }: AudiobookPairingD
         ? (findABSServerById(association.source.serverId)?.name ?? 'Audiobookshelf')
         : association.source?.kind === 'bookorbit'
           ? 'BookOrbit'
-          : null;
+          : association.source?.kind === 'legado-audio'
+            ? 'BookRoom'
+            : null;
     return (
       <>
         <SurfaceHeader
@@ -551,11 +583,16 @@ const AudiobookPairingDialog = ({ bookKey, bookDoc, onClose }: AudiobookPairingD
               <p className='truncate font-medium'>{association.title || book?.title}</p>
               <p className='text-neutral-content text-[0.85em]'>
                 {streamedFrom
-                  ? _('{{chapters}} audio chapters · {{duration}} · Streamed from {{server}}', {
-                      chapters: association.chapters.length,
-                      duration: formatAudiobookTimecode(totalDuration),
-                      server: streamedFrom,
-                    })
+                  ? totalDuration > 0
+                    ? _('{{chapters}} audio chapters · {{duration}} · Streamed from {{server}}', {
+                        chapters: association.chapters.length,
+                        duration: formatAudiobookTimecode(totalDuration),
+                        server: streamedFrom,
+                      })
+                    : _('{{chapters}} audio chapters · Streamed from {{server}}', {
+                        chapters: association.chapters.length,
+                        server: streamedFrom,
+                      })
                   : _('{{files}} files · {{chapters}} audio chapters · {{duration}}', {
                       files: association.files.length,
                       chapters: association.chapters.length,
@@ -661,7 +698,13 @@ const AudiobookPairingDialog = ({ bookKey, bookDoc, onClose }: AudiobookPairingD
           <span className='bg-base-200 group-hover:bg-base-content group-hover:text-base-100 flex h-10 w-10 items-center justify-center rounded-full transition-colors duration-150'>
             <MdHeadphones className='h-6 w-6' />
           </span>
-          <span className='font-medium'>{_('Choose from Audiobookshelf')}</span>
+          <span className='font-medium'>
+            {hasLegadoCandidate && hasAbsCandidate
+              ? _('Choose from Library / Audiobookshelf')
+              : hasLegadoCandidate
+                ? _('Choose from BookRoom Audiobooks')
+                : _('Choose from Audiobookshelf')}
+          </span>
           <span className='text-neutral-content text-[0.85em]'>
             {_('Streamed from your server, nothing to download')}
           </span>
@@ -682,9 +725,16 @@ const AudiobookPairingDialog = ({ bookKey, bookDoc, onClose }: AudiobookPairingD
       <StepProgress current={1} />
       <SurfaceHeader
         title={_('Choose Audiobook')}
-        description={_('Pick the Audiobookshelf audiobook to pair with “{{book}}”.', {
-          book: book?.title ?? _('this ebook'),
-        })}
+        description={_(
+          hasLegadoCandidate && !hasAbsCandidate
+            ? 'Pick the BookRoom audiobook to pair with “{{book}}”.'
+            : hasLegadoCandidate && hasAbsCandidate
+              ? 'Pick an audiobook from BookRoom or Audiobookshelf to pair with “{{book}}”.'
+              : 'Pick the Audiobookshelf audiobook to pair with “{{book}}”.',
+          {
+            book: book?.title ?? _('this ebook'),
+          },
+        )}
       />
       <div className='eink-bordered border-base-200 bg-base-100 mb-5 overflow-hidden rounded-lg border'>
         <div className='border-base-200 border-b p-2'>
@@ -712,13 +762,22 @@ const AudiobookPairingDialog = ({ bookKey, bookDoc, onClose }: AudiobookPairingD
               </span>
               <span className='min-w-0 flex-1'>
                 <span className='block truncate font-medium'>{candidate.title}</span>
-                <span className='text-neutral-content block truncate text-[0.85em]'>
-                  {[
-                    candidate.author,
-                    candidate.duration && formatAudiobookTimecode(candidate.duration),
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
+                <span className='text-neutral-content flex items-center gap-1.5 truncate text-[0.85em]'>
+                  {candidate.format === 'LEGADOAUDIO' && (
+                    <span className='badge badge-xs badge-primary shrink-0'>{_('Audiobook')}</span>
+                  )}
+                  <span className='truncate'>
+                    {[
+                      candidate.author,
+                      candidate.format === 'LEGADOAUDIO' && candidate.metadata?.chapterCount
+                        ? _('{{count}} chapters', { count: candidate.metadata.chapterCount })
+                        : candidate.duration
+                          ? formatAudiobookTimecode(candidate.duration)
+                          : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </span>
                 </span>
               </span>
             </button>
@@ -789,7 +848,9 @@ const AudiobookPairingDialog = ({ bookKey, bookDoc, onClose }: AudiobookPairingD
               >
                 {importedAudioChapters.map((chapter) => (
                   <option key={chapter.id} value={chapter.id}>
-                    {chapter.label} · {formatAudiobookTimecode(chapter.end - chapter.start)}
+                    {chapter.end > chapter.start
+                      ? `${chapter.label} · ${formatAudiobookTimecode(chapter.end - chapter.start)}`
+                      : chapter.label}
                   </option>
                 ))}
               </select>
@@ -902,7 +963,9 @@ const AudiobookPairingDialog = ({ bookKey, bookDoc, onClose }: AudiobookPairingD
                   >
                     <span className='min-w-0 flex-1 truncate text-sm'>
                       {mappedAudio
-                        ? `${mappedAudio.label} · ${formatAudiobookTimecode(mappedAudio.end - mappedAudio.start)}`
+                        ? mappedAudio.end > mappedAudio.start
+                          ? `${mappedAudio.label} · ${formatAudiobookTimecode(mappedAudio.end - mappedAudio.start)}`
+                          : mappedAudio.label
                         : _('No audio')}
                     </span>
                     <MdArrowDropDown className='h-5 w-5 shrink-0' />

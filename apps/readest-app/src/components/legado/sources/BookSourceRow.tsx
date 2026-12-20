@@ -93,8 +93,21 @@ const BookSourceRow: React.FC<BookSourceRowProps> = ({
           onClick={() => onAction('open', source)}
         >
           <span className='w-full truncate'>{displayName}</span>
-          {(groups.length > 0 || invalidTokens.length > 0) && (
+          {(source.bookSourceType === 1 ||
+            source.bookSourceType === 3 ||
+            groups.length > 0 ||
+            invalidTokens.length > 0) && (
             <span className='mt-0.5 flex min-w-0 flex-wrap items-center gap-1'>
+              {source.bookSourceType === 1 && (
+                <span className='badge badge-secondary badge-xs eink:badge-outline shrink-0'>
+                  {_('Audio')}
+                </span>
+              )}
+              {source.bookSourceType === 3 && (
+                <span className='badge badge-accent badge-xs eink:badge-outline shrink-0'>
+                  {_('File')}
+                </span>
+              )}
               {groups.length > 0 && (
                 <span className='text-base-content/60 truncate text-xs'>{groups.join(' · ')}</span>
               )}

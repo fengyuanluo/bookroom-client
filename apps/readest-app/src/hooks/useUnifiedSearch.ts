@@ -3,6 +3,7 @@ import { createBookFilter } from '@/app/library/utils/libraryUtils';
 import {
   mergeDiscoverSearchWorks,
   streamDiscoverSearch,
+  type DiscoverMediaType,
   type DiscoverMergedWork,
   type DiscoverSourceError,
 } from '@/services/bookroom/discoverApi';
@@ -12,6 +13,7 @@ import {
   isUnauthorizedSearchError,
 } from '@/services/bookroom/unifiedSearch';
 import type { Book } from '@/types/book';
+import { isAudiobook } from '@/utils/audiobook';
 
 export type UnifiedSearchEmptyReason =
   | 'unauthenticated'
@@ -33,6 +35,8 @@ export interface UseUnifiedSearchOptions {
   /** `''` searches all sources; otherwise a source id or a source group name. */
   scope?: string;
   precision?: boolean;
+  /** Filter results by media type (`all` | `text` | `audio`). */
+  mediaType?: DiscoverMediaType;
   /** Bumping this runs the search without the typing debounce. */
   immediateNonce?: number;
   onProgress?: (value: number | null) => void;
@@ -96,6 +100,7 @@ export function useUnifiedSearch({
   isAuthenticated,
   scope = '',
   precision = false,
+  mediaType = 'all',
   immediateNonce = 0,
   onProgress,
 }: UseUnifiedSearchOptions): UseUnifiedSearchResult {
@@ -132,10 +137,13 @@ export function useUnifiedSearch({
     };
   }, []);
 
-  const localBooks = useMemo(
-    () => (enabled ? matchBookshelfBooks(books, trimmedQuery) : []),
-    [books, enabled, trimmedQuery],
-  );
+  const localBooks = useMemo(() => {
+    if (!enabled) return [];
+    const matched = matchBookshelfBooks(books, trimmedQuery);
+    if (mediaType === 'audio') return matched.filter((b) => isAudiobook(b));
+    if (mediaType === 'text') return matched.filter((b) => !isAudiobook(b));
+    return matched;
+  }, [books, enabled, mediaType, trimmedQuery]);
 
   const localBookByHash = useMemo(() => {
     const map = new Map<string, Book>();
@@ -233,6 +241,7 @@ export function useUnifiedSearch({
             {
               precision,
               scope: scope || undefined,
+              mediaType,
               signal: controller.signal,
             },
             (evt) => {
@@ -306,6 +315,7 @@ export function useUnifiedSearch({
     isAuthenticated,
     scope,
     precision,
+    mediaType,
     immediateNonce,
     retryNonce,
     replaceRawWorks,
@@ -355,6 +365,7 @@ export function useUnifiedSearch({
           {
             precision,
             scope: scope || undefined,
+            mediaType,
             page: nextPage,
             signal: controller.signal,
           },
@@ -419,6 +430,7 @@ export function useUnifiedSearch({
     page,
     precision,
     scope,
+    mediaType,
     replaceRawWorks,
   ]);
 
