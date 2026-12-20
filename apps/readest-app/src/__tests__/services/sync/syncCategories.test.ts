@@ -264,9 +264,10 @@ describe('translator category', () => {
 });
 
 describe('SYNC_CATEGORIES', () => {
-  test('covers all fifteen user-facing categories (incl. search_source + book_data + settings + stats + vocabulary + credentials)', () => {
+  test('covers all sixteen user-facing categories (incl. search_source + abs_server + book_data + settings + stats + vocabulary + credentials)', () => {
     expect([...SYNC_CATEGORIES].sort()).toEqual(
       [
+        'abs_server',
         'book',
         'book_data',
         'credentials',

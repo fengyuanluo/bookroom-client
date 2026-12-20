@@ -15,6 +15,7 @@ import {
   getActiveFileSyncBackends,
 } from '@/services/sync/cloudSyncProvider';
 import { isSyntheticServerBook } from '@/services/bookroom/api';
+import { isBookOrbitSyncedBook } from '@/services/bookorbit/librarySync';
 import { runFileLibrarySyncPass } from '@/services/sync/file/runLibrarySync';
 import {
   pickFresherReadingStatus,
@@ -73,7 +74,11 @@ export const useBooksSync = () => {
     if (!user) return {};
     const library = useLibraryStore.getState().library;
     const newBooks = library
-      .filter((book) => !isSyntheticServerBook(book))
+      .filter(
+        (book) =>
+          !isSyntheticServerBook(book) &&
+          !(isBookOrbitSyncedBook(book) && !book.syncedAt && !book.uploadedAt),
+      )
       .filter(
         (book) =>
           !book.syncedAt ||

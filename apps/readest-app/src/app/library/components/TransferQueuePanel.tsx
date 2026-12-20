@@ -24,6 +24,7 @@ import {
   syncsBookToBookRoom,
 } from '@/services/sync/cloudSyncProvider';
 import { isSyncCategoryEnabled } from '@/services/sync/syncCategories';
+import { isBookOrbitSyncedBook } from '@/services/bookorbit/librarySync';
 import {
   TransferItem,
   TransferStatus,
@@ -215,7 +216,11 @@ const TransferQueuePanel: React.FC = () => {
   const uploadAllowed = isSyncCategoryEnabled('book');
 
   const booksToUpload = getVisibleLibrary().filter(
-    (book) => book.downloadedAt && !book.uploadedAt && syncsBookToBookRoom(settings, book),
+    (book) =>
+      book.downloadedAt &&
+      !book.uploadedAt &&
+      !isBookOrbitSyncedBook(book) &&
+      syncsBookToBookRoom(settings, book),
   );
   const booksToDownload = getVisibleLibrary().filter(
     (book) => book.uploadedAt && !book.downloadedAt && hasBookSyncTarget(settings, book),

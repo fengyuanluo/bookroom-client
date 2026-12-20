@@ -71,9 +71,14 @@ describe('IntegrationsPanel Nearby BookDrop section', () => {
     expect(sections[0]).toBe('settings.integrations.localsend');
     expect(within(bookDropSection()).getByText('Local Network')).toBeTruthy();
     expect(within(bookDropSection()).getByText('Nearby BookDrop')).toBeTruthy();
-    // Third-party catalogs section is hidden by default when upstream third-party libraries are disabled.
-    const catalogs = document.querySelector('[data-setting-id="settings.integrations.catalogs"]');
-    expect(catalogs).toBeNull();
+    // Third-party OPDS catalogs are hidden by default when upstream third-party
+    // libraries are disabled, while Audiobookshelf remains available on Tauri.
+    const catalogs = document.querySelector(
+      '[data-setting-id="settings.integrations.catalogs"]',
+    ) as HTMLElement;
+    expect(catalogs).toBeTruthy();
+    expect(within(catalogs).getByText('Audiobookshelf')).toBeTruthy();
+    expect(within(catalogs).queryByText('OPDS Catalogs')).toBeNull();
   });
 
   it('shows the announced device name while on', () => {
@@ -134,8 +139,13 @@ describe('IntegrationsPanel Data Flow icon', () => {
     ).toBeTruthy();
   });
 
-  it('hides third-party OPDS catalogs section by default when feature flag is off', () => {
+  it('hides third-party OPDS catalogs by default when feature flag is off while keeping Audiobookshelf on Tauri', () => {
     render(<IntegrationsPanel />);
-    expect(document.querySelector('[data-setting-id="settings.integrations.catalogs"]')).toBeNull();
+    const catalogs = document.querySelector(
+      '[data-setting-id="settings.integrations.catalogs"]',
+    ) as HTMLElement;
+    expect(catalogs).toBeTruthy();
+    expect(within(catalogs).getByText('Audiobookshelf')).toBeTruthy();
+    expect(within(catalogs).queryByText('OPDS Catalogs')).toBeNull();
   });
 });

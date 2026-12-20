@@ -7,11 +7,12 @@
 // text-to-audio alignment is needed anywhere.
 
 import type { BookDoc } from '@/libs/document';
+import type { PairedAudiobookAbsSource, PairedAudiobookBookOrbitSource } from '@/types/book';
 import { expandRangeOverRuby } from '@/utils/ruby';
 import { getTextFromRange } from '@/utils/sel';
 import { escapeXML } from '@/utils/ssml';
 import { normalizeLyricText } from '@/utils/ttsLyrics';
-import { createTTSNodeFilter } from '../nodeFilter';
+import { BLOCK_TAGS, createTTSNodeFilter } from '../nodeFilter';
 import type { TimelineSentence } from '../SectionTimeline';
 import { parseSmil } from './parseSmil';
 
@@ -42,46 +43,31 @@ export interface NarrationSentence {
 
 export type NarrationTextTiming = 'exact' | 'approximate';
 
+export interface OverlayLocalTrack {
+  path: string;
+  startOffset: number;
+  duration: number;
+}
+
+// One external recording (Audiobookshelf, BookOrbit, or local paired audiobook)
+// that plays in place of the audio files a book's Media Overlays name, for a
+// read-aloud EPUB that came without embedded audio (#8598, #8658).
+export interface OverlayRecording {
+  href: string;
+  // Where each of those files starts in it, in seconds.
+  offsets: Map<string, number>;
+  source?: PairedAudiobookAbsSource | PairedAudiobookBookOrbitSource;
+  // Multi-file local paired audiobook tracks mapped onto one global timeline.
+  // Absent for single-file local audiobooks (played directly via `href`) and
+  // for streamed sources (whose tracks live on `source`).
+  localTracks?: OverlayLocalTrack[];
+  narrator?: string;
+}
+
 const SSML_NS = 'http://www.w3.org/2001/10/synthesis';
 
-// Mirrors foliate's `blockTags` in tts.js (not exported), so paragraph-level
-// navigation lands on the same units it would for synthesized speech.
-const BLOCK_TAGS = new Set([
-  'article',
-  'aside',
-  'audio',
-  'blockquote',
-  'caption',
-  'details',
-  'dialog',
-  'div',
-  'dl',
-  'dt',
-  'dd',
-  'figure',
-  'footer',
-  'form',
-  'figcaption',
-  'h1',
-  'h2',
-  'h3',
-  'h4',
-  'h5',
-  'h6',
-  'header',
-  'hgroup',
-  'hr',
-  'li',
-  'main',
-  'math',
-  'nav',
-  'ol',
-  'p',
-  'pre',
-  'section',
-  'tr',
-]);
-
+// Blocks are foliate's, so paragraph-level navigation lands on the same units it
+// would for synthesized speech.
 // A whole-paragraph par is its own block; word- or phrase-level pars inside one
 // paragraph share it, which is what makes word-by-word highlighting fall out of
 // the recording's own granularity.
@@ -409,6 +395,7 @@ export const loadMediaOverlaySection = async (
   doc: Document,
   lang: string,
   nodeFilter: TextFilter = createTTSNodeFilter(),
+  recording: OverlayRecording | null = null,
 ): Promise<MediaOverlaySection | null> => {
   const overlay = book.sections?.[sectionIndex]?.mediaOverlay;
   if (!overlay?.href || !book.loadText) return null;
@@ -442,14 +429,15 @@ export const loadMediaOverlaySection = async (
       blockIndex += 1;
       lastBlockEl = blockEl;
     }
+    const offset = recording?.offsets.get(smilPar.audioHref) ?? 0;
     pars.push({
       markName: String(pars.length),
       blockIndex,
       range,
       text,
-      audioHref: smilPar.audioHref,
-      clipBegin: smilPar.clipBegin,
-      clipEnd: smilPar.clipEnd,
+      audioHref: recording?.href ?? smilPar.audioHref,
+      clipBegin: offset + smilPar.clipBegin,
+      clipEnd: offset + smilPar.clipEnd,
     });
   }
 

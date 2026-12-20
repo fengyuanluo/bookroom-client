@@ -7,6 +7,7 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { useAppRouter } from '@/hooks/useAppRouter';
 import { hasFileSyncMirror, useMakeBookAvailable } from '@/hooks/useMakeBookAvailable';
 import { hydrateServerBook, isSyntheticServerBook } from '@/services/bookroom/api';
+import { isAbsEbook, isAudiobook } from '@/utils/audiobook';
 import { eventDispatcher } from '@/utils/event';
 import { navigateToReader, showReaderWindow } from '@/utils/nav';
 
@@ -47,6 +48,11 @@ export const useOpenBook = ({ setLoading, handleBookDownload }: UseOpenBookOptio
 
   const openBook = useCallback(
     async (book: Book, cfi?: string, options?: { highlightSearchResult?: boolean }) => {
+      // A streaming audiobook opens in the player before any file-availability check.
+      if (isAudiobook(book)) {
+        router.push(`/player?id=${book.hash}`);
+        return;
+      }
       let targetBook = book;
       const isSynthetic = isSyntheticServerBook(book);
       if (isSynthetic) {
@@ -71,6 +77,7 @@ export const useOpenBook = ({ setLoading, handleBookDownload }: UseOpenBookOptio
       // `makeBookAvailable` below fetches it back instead.
       if (
         targetBook.filePath &&
+        !isAbsEbook(targetBook) &&
         !targetBook.uploadedAt &&
         !targetBook.deletedAt &&
         !hasFileSyncMirror(targetBook)

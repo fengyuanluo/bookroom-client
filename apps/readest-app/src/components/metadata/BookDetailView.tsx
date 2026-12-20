@@ -32,6 +32,7 @@ import {
   getContributorNames,
   getSeriesIndex,
 } from '@/utils/book';
+import { isBookOrbitSyncedBook } from '@/services/bookorbit/librarySync';
 import { saveSysSettings } from '@/helpers/settings';
 import BookCover from '@/components/BookCover';
 import BookCoverViewer, { useBookCoverViewer } from '@/components/BookCoverViewer';
@@ -216,18 +217,18 @@ const BookDetailView: React.FC<BookDetailViewProps> = ({
                 <MdOutlineEdit className='hover:fill-blue-500' />
               </button>
             )}
-            {book.uploadedAt && onDownload && (
+            {(book.uploadedAt || isBookOrbitSyncedBook(book)) && onDownload && (
               <button onClick={onDownload} title={_('Download from Cloud')}>
                 <MdOutlineCloudDownload className='fill-base-content' />
               </button>
             )}
             {/* A feed book is fileless — there is nothing to push (#5307). */}
-            {book.downloadedAt && onUpload && (
+            {book.downloadedAt && !isBookOrbitSyncedBook(book) && onUpload && (
               <button onClick={onUpload} title={_('Upload to Cloud')}>
                 <MdOutlineCloudUpload className='fill-base-content' />
               </button>
             )}
-            {onDownloadOffline && (
+            {onDownloadOffline && !book.absDownloadedAt && (
               <button
                 onClick={onDownloadOffline}
                 title={_('Download for Offline')}
@@ -276,7 +277,7 @@ const BookDetailView: React.FC<BookDetailViewProps> = ({
                     transient
                     label={_('Remove from Device Only')}
                     onClick={onDeleteLocalCopy}
-                    disabled={!book.downloadedAt}
+                    disabled={!book.downloadedAt && !book.absDownloadedAt}
                   />
                 </div>
               </Dropdown>

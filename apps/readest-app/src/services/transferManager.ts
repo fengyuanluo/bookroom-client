@@ -15,6 +15,8 @@ import {
 } from '@/utils/transfer';
 import { eventDispatcher } from '@/utils/event';
 import { formatUploadConflictMessage, isUploadIntegrityConflictError } from '@/utils/uploadErrors';
+import { isAbsOfflineCapable, isAudiobook } from '@/utils/audiobook';
+import { isBookOrbitSyncedBook } from '@/services/bookorbit/librarySync';
 import { getTransferMessages } from './transferMessages';
 
 const TRANSFER_QUEUE_KEY = 'readest_transfer_queue';
@@ -191,6 +193,9 @@ class TransferManager {
       console.warn('TransferManager not initialized');
       return null;
     }
+    // ABS books stream from the server; there is no local file to upload.
+    // A BookOrbit book stays out of cloud storage: the server holds the file.
+    if (isAudiobook(book) || isBookOrbitSyncedBook(book)) return null;
     // BookRoom storage takes only BookRoom's own books. Before settings
     // hydrate the entry is queued and deferred; the reconcile on hydration
     // decides its fate.
@@ -217,6 +222,8 @@ class TransferManager {
       console.warn('TransferManager not initialized');
       return null;
     }
+    // ABS books stream from the server; there is no cloud file to download.
+    if (isAudiobook(book)) return null;
     const store = useTransferStore.getState();
 
     const existing = store.getTransferByBookHash(book.hash, 'download');
@@ -225,6 +232,32 @@ class TransferManager {
     }
 
     const transferId = store.addTransfer(book.hash, book.title, 'download', priority, isBackground);
+    this.persistQueue();
+    this.processQueue();
+    return transferId;
+  }
+
+  /**
+   * Queue an offline download of an Audiobookshelf book's media (#6256). A
+   * 'book' download row, so the shelf's cover overlay and the Transfer Queue
+   * track it like any book download; executeBookTransfer routes it to the
+   * ABS downloader instead of cloud storage.
+   */
+  queueAbsOfflineDownload(book: Book, priority: number = 10): string | null {
+    if (!this.isReady()) {
+      console.warn('TransferManager not initialized');
+      return null;
+    }
+    if (!isAbsOfflineCapable(book)) return null;
+
+    const store = useTransferStore.getState();
+
+    const existing = store.getTransferByBookHash(book.hash, 'download');
+    if (existing) {
+      return existing.id;
+    }
+
+    const transferId = store.addTransfer(book.hash, book.title, 'download', priority);
     this.persistQueue();
     this.processQueue();
     return transferId;
@@ -728,9 +761,10 @@ class TransferManager {
     const provider = useTransferStore.getState().transfers[transfer.id]?.provider;
     const settings = useSettingsStore.getState().settings;
     const book = this.getLibrary?.().find((b) => b.hash === transfer.bookHash);
+    const isAudiobook = book?.format === 'ABS';
     const gate = book ? resolveBookSyncGate(settings, book) : null;
     // With no BookRoom copy to fall back on, this download was its backend's alone.
-    if (error && transfer.type === 'download' && gate && !gate.readest) {
+    if (error && transfer.type === 'download' && !isAudiobook && gate && !gate.readest) {
       for (const connector of gate.backends) {
         recordFlow({
           connector,
@@ -745,7 +779,7 @@ class TransferManager {
     // runFileBookDownload knows which backend served the file and records it.
     if (provider && provider !== 'readest') return;
     recordFlow({
-      connector: 'readest-cloud',
+      connector: isAudiobook ? 'audiobookshelf' : 'readest-cloud',
       direction: transfer.type === 'upload' ? 'push' : 'pull',
       kind: 'books',
       bookTitle: transfer.bookTitle,
@@ -769,6 +803,15 @@ class TransferManager {
 
     const isCancelled = () =>
       abortController.signal.aborted || generationAtStart !== this.accountGeneration;
+
+    if (book.format === 'ABS' && transfer.type === 'download') {
+      const { downloadAbsForOffline } = await import('@/services/audiobookshelf/offline');
+      await downloadAbsForOffline(this.appService!, book, progressHandler, abortController.signal);
+      if (isCancelled()) return;
+      book.absDownloadedAt = Date.now();
+      await this.updateBook!(book);
+      return;
+    }
 
     if (transfer.type === 'upload') {
       await this.appService!.uploadBook(book, progressHandler);

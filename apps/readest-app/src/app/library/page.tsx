@@ -29,6 +29,7 @@ import { navigateToLibrary, navigateToReader } from '@/utils/nav';
 import { listFormater, markBookDeleted } from '@/utils/book';
 import { getImportErrorMessage } from '@/services/errors';
 import { ingestFile } from '@/services/ingestService';
+import { splitLibraryOpenIds } from '@/utils/audiobook';
 import { saveBookMetadataEdit } from '@/services/bookMetadataEdit';
 import { eventDispatcher } from '@/utils/event';
 import { transferManager } from '@/services/transferManager';
@@ -61,6 +62,7 @@ import { useUICSS } from '@/hooks/useUICSS';
 import { useBooksSync } from './hooks/useBooksSync';
 import { useLibraryFileSync } from './hooks/useLibraryFileSync';
 import { useBookTransferActions } from './hooks/useBookTransferActions';
+import { useAbsOfflineDownload } from './hooks/useAbsOfflineDownload';
 import { useAutoImportFolders } from './hooks/useAutoImportFolders';
 import { isBookDetailsPinned, useCanPinBookDetails } from './hooks/useBookTap';
 import { useBookDataStore } from '@/store/bookDataStore';
@@ -141,6 +143,7 @@ import DropIndicator from '@/components/DropIndicator';
 import SettingsDialog from '@/components/settings/SettingsDialog';
 import ModalPortal from '@/components/ModalPortal';
 import TransferQueuePanel from './components/TransferQueuePanel';
+import NowPlayingBar from './components/NowPlayingBar';
 
 /** Skip tiny non-book artifacts during folder auto-scan (matches the manual import dialog default). */
 const AUTO_IMPORT_MIN_SIZE_BYTES = 20 * 1024;
@@ -267,6 +270,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
       'font',
       'texture',
       'opds_catalog',
+      'abs_server',
       'custom_translator',
       'translation_prompt',
       'custom_tts',
@@ -707,7 +711,23 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
       const bookIds = pendingNavigationBookIds;
       setPendingNavigationBookIds(null);
       if (bookIds.length > 0) {
-        navigateToReader(router, bookIds);
+        const { audiobookHash, readerIds, droppedAudiobooks } = splitLibraryOpenIds(
+          bookIds,
+          (hash) => libraryBooks.find((book) => book.hash === hash),
+        );
+        if (audiobookHash) {
+          router.push(`/player?id=${audiobookHash}`);
+          return;
+        }
+        if (droppedAudiobooks) {
+          eventDispatcher.dispatch('toast', {
+            message: _('Audiobooks open in the player'),
+            type: 'info',
+          });
+        }
+        if (readerIds.length > 0) {
+          navigateToReader(router, readerIds);
+        }
       }
     }
   }, [pendingNavigationBookIds, appService, router, libraryBooks]);
@@ -1287,6 +1307,33 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
   const handleBookDeleteBoth = useMemo(() => handleBookDelete('both'), [handleBookDelete]);
   const handleBookDeletePurge = useMemo(() => handleBookDelete('purge'), [handleBookDelete]);
   const handleBookDeleteLocal = useMemo(() => handleBookDelete('local'), [handleBookDelete]);
+
+  // Audiobookshelf offline downloads (#6256): event-driven so every shelf item
+  // and bulk select action shares one handler.
+  const { handleBookOfflineDownload, handleBooksOfflineDownload, offlinePremiumLabel } =
+    useAbsOfflineDownload();
+  const offlineHandlersRef = useRef({
+    download: handleBooksOfflineDownload,
+    remove: handleBookDeleteLocal,
+  });
+  offlineHandlersRef.current = {
+    download: handleBooksOfflineDownload,
+    remove: handleBookDeleteLocal,
+  };
+  useEffect(() => {
+    const onDownload = (event: CustomEvent) => {
+      offlineHandlersRef.current.download(event.detail.books ?? [event.detail.book]);
+    };
+    const onRemove = async (event: CustomEvent) => {
+      await offlineHandlersRef.current.remove(event.detail.book);
+    };
+    eventDispatcher.on('abs-offline-download', onDownload);
+    eventDispatcher.on('abs-offline-remove', onRemove);
+    return () => {
+      eventDispatcher.off('abs-offline-download', onDownload);
+      eventDispatcher.off('abs-offline-remove', onRemove);
+    };
+  }, []);
 
   const handleUpdateMetadata = (book: Book, metadata: BookMetadata, tags: string[]) =>
     saveBookMetadataEdit(envConfig, book, metadata, tags, !!user);
@@ -2135,6 +2182,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
           onOpenCatalogManager={handleShowOPDSDialog}
         />
       )}
+      <NowPlayingBar isSelectMode={isSelectMode} />
       <BookDetails
         book={showDetailsBook}
         isPinned={isDetailsPinned}
@@ -2155,6 +2203,8 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
         handleBookDeleteLocalCopy={handleBookDelete('local')}
         handleBookPurge={handleBookDelete('purge')}
         handleBookMetadataUpdate={handleUpdateMetadata}
+        handleBookOfflineDownload={handleBookOfflineDownload}
+        offlinePremiumLabel={offlinePremiumLabel}
         onMetadataValueClick={handleMetadataValueClick}
       />
       {isTransferQueueOpen && (

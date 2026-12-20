@@ -1,4 +1,6 @@
 import { Book, BookConfig, BookNote } from '@/types/book';
+import { isAudiobook } from '@/utils/audiobook';
+import { isBookOrbitSyncedBook } from '@/services/bookorbit/librarySync';
 import type { ProgressHandler } from '@/utils/transfer';
 import { FileHead, FileSyncError, FileSyncProvider } from './provider';
 import { LocalStore } from './localStore';
@@ -362,6 +364,10 @@ export class FileSyncEngine {
    * sync into a full per-book request storm. `no-source` costs zero requests.
    */
   async pushBookFile(book: Book): Promise<PushBookFileResult> {
+    // ABS books stream from the server and never have a local file to push.
+    if (isAudiobook(book) || isBookOrbitSyncedBook(book)) {
+      return { uploaded: false, reason: 'no-source' };
+    }
     const dirPath = buildBookDirPath(this.provider.rootPath, book.hash);
     const path = buildBookFilePath(this.provider.rootPath, book);
     const dirs = [...ancestorsOf(`${dirPath}/.placeholder`), dirPath];
@@ -717,6 +723,8 @@ export class FileSyncEngine {
     const hasLocalFile = (b: Book): boolean => !!(b.downloadedAt || b.filePath);
     const needsFilePush = (book: Book): boolean =>
       options.syncBooks &&
+      !isAudiobook(book) &&
+      !isBookOrbitSyncedBook(book) &&
       (fullSync ||
         (!uploadedHashes.has(book.hash) &&
           hasLocalFile(book) &&

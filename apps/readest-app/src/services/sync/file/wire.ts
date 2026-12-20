@@ -187,6 +187,7 @@ const DEVICE_LOCAL_BOOK_FIELDS = [
   'altFilePaths',
   'coverImageUrl',
   'downloadedAt',
+  'absDownloadedAt',
   'coverDownloadedAt',
 ] as const satisfies readonly (keyof Book)[];
 

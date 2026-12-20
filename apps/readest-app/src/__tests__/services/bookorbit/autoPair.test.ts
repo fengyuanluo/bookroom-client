@@ -1,0 +1,158 @@
+// @vitest-environment node
+import { describe, expect, it, vi } from 'vitest';
+import { autoPairBookOrbitAudiobook, loadEbookChapterIds } from '@/services/bookorbit/autoPair';
+import { MANIFEST_SCHEMA, SUPPORTED_SCHEMA_VERSION } from '@/services/bookorbit/manifest';
+import type { BookOrbitManifest } from '@/services/bookorbit/manifest';
+import type { Book } from '@/types/book';
+
+const mockOpen = vi.hoisted(() => vi.fn());
+vi.mock('@/libs/document', () => ({
+  DocumentLoader: class {
+    open() {
+      return mockOpen();
+    }
+  },
+}));
+
+const manifest: BookOrbitManifest = {
+  schema: MANIFEST_SCHEMA,
+  schemaVersion: SUPPORTED_SCHEMA_VERSION,
+  revision: 'f'.repeat(64),
+  book: { id: 8, title: 'Sherlock', authors: ['Doyle'], narrators: [] },
+  assets: [
+    { assetId: 'aud_0', sequence: 0, format: 'mp3', durationMs: 100_000, sizeBytes: 1, etag: 'a' },
+  ],
+  chapters: [
+    {
+      id: 'ch_a',
+      title: 'One',
+      assetId: 'aud_0',
+      sequence: 0,
+      startMs: 0,
+      endMs: 100_000,
+      assetOffsetMs: 0,
+    },
+  ],
+};
+
+const book = { hash: 'h1', title: 'Sherlock', format: 'EPUB' } as Book;
+
+const makeDeps = (over: Partial<Parameters<typeof autoPairBookOrbitAudiobook>[0]> = {}) => {
+  const saveBookConfig = vi.fn().mockResolvedValue(undefined);
+  return {
+    book,
+    bookId: 8,
+    loadManifest: vi.fn().mockResolvedValue(manifest),
+    loadTocChapterIds: vi.fn().mockResolvedValue(['c1']),
+    appService: {
+      loadBookConfig: vi.fn().mockResolvedValue({ updatedAt: 1, viewSettings: {} }),
+      saveBookConfig,
+    },
+    settings: {},
+    ...over,
+  } as never as Parameters<typeof autoPairBookOrbitAudiobook>[0] & {
+    appService: { saveBookConfig: typeof saveBookConfig };
+  };
+};
+
+describe('autoPairBookOrbitAudiobook', () => {
+  it('writes the pairing into the book config and turns narration on', async () => {
+    const deps = makeDeps();
+
+    const paired = await autoPairBookOrbitAudiobook(deps);
+
+    expect(paired).toBe(true);
+    const [, config] = deps.appService.saveBookConfig.mock.calls[0]!;
+    expect(config.audiobook?.source).toMatchObject({ kind: 'bookorbit', bookId: 8 });
+    expect(config.audiobook?.mappings).toEqual([{ ebookChapterId: 'c1', audioChapterId: 'ch_a' }]);
+    // Without this the pairing exists but the reader never narrates from it.
+    expect(config.viewSettings?.ttsUseNarration).toBe(true);
+    // Preserves the existing LWW timestamp so local-only pairing never overwrites
+    // newer remote reading progress on WebDAV/S3 sync.
+    expect(config.updatedAt).toBe(1);
+  });
+
+  // Re-importing must not silently discard a pairing the user adjusted by hand.
+  it('leaves an existing pairing alone', async () => {
+    const deps = makeDeps({
+      appService: {
+        loadBookConfig: vi.fn().mockResolvedValue({ audiobook: { version: 1 }, viewSettings: {} }),
+        saveBookConfig: vi.fn(),
+      },
+    } as never);
+
+    expect(await autoPairBookOrbitAudiobook(deps)).toBe(false);
+    expect(deps.appService.saveBookConfig).not.toHaveBeenCalled();
+  });
+
+  // Best effort throughout: a server hiccup must never fail the import that
+  // triggered it -- the user still gets their ebook, just unpaired.
+  it('reports failure instead of throwing when the manifest is unavailable', async () => {
+    const deps = makeDeps({
+      loadManifest: vi.fn().mockRejectedValue(new Error('offline')),
+    } as never);
+
+    expect(await autoPairBookOrbitAudiobook(deps)).toBe(false);
+    expect(deps.appService.saveBookConfig).not.toHaveBeenCalled();
+  });
+
+  it('does not pair when the ebook has no chapters to map', async () => {
+    const deps = makeDeps({ loadTocChapterIds: vi.fn().mockResolvedValue([]) } as never);
+
+    expect(await autoPairBookOrbitAudiobook(deps)).toBe(false);
+    expect(deps.appService.saveBookConfig).not.toHaveBeenCalled();
+  });
+
+  it('merges onto the latest persisted config if sync updated it while fetching the manifest', async () => {
+    const loadBookConfig = vi
+      .fn()
+      .mockResolvedValueOnce({ updatedAt: 100, location: 'old-cfi', viewSettings: {} })
+      .mockResolvedValueOnce({
+        updatedAt: 200,
+        location: 'newer-synced-cfi',
+        booknotes: [{ id: 'n1' }],
+        viewSettings: {},
+      });
+    const saveBookConfig = vi.fn().mockResolvedValue(undefined);
+    const deps = makeDeps({
+      appService: { loadBookConfig, saveBookConfig },
+    } as never);
+
+    expect(await autoPairBookOrbitAudiobook(deps)).toBe(true);
+    expect(loadBookConfig).toHaveBeenCalledTimes(2);
+    const [, saved] = saveBookConfig.mock.calls[0]!;
+    expect(saved.updatedAt).toBe(200);
+    expect(saved.location).toBe('newer-synced-cfi');
+    expect(saved.booknotes).toEqual([{ id: 'n1' }]);
+    expect(saved.audiobook?.source).toMatchObject({ kind: 'bookorbit', bookId: 8 });
+  });
+});
+
+describe('loadEbookChapterIds', () => {
+  // A PDF's pdf.js worker outlives GC, so the document opened to read the TOC
+  // must be released (#5387). Auto-download reads one per paired book.
+  it('releases the document it opened', async () => {
+    const destroy = vi.fn();
+    mockOpen.mockResolvedValue({ book: { toc: [{ label: 'One', href: 'one.xhtml' }], destroy } });
+    const appService = {
+      loadBookContent: vi.fn().mockResolvedValue({ file: new File([''], 'b.epub') }),
+      resolveNativeBookFilePath: vi.fn().mockResolvedValue(null),
+    };
+
+    expect(await loadEbookChapterIds(appService, book)).toEqual(['one.xhtml']);
+    expect(destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes a native ClosableFile handle even when opening fails', async () => {
+    const close = vi.fn().mockResolvedValue(undefined);
+    const file = Object.assign(new File([''], 'b.epub'), { close });
+    mockOpen.mockRejectedValueOnce(new Error('corrupt epub'));
+    const appService = {
+      loadBookContent: vi.fn().mockResolvedValue({ file }),
+      resolveNativeBookFilePath: vi.fn().mockResolvedValue('/tmp/b.epub'),
+    };
+
+    await expect(loadEbookChapterIds(appService, book)).rejects.toThrow('corrupt epub');
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+});

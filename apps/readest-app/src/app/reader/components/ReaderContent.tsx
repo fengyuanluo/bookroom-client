@@ -22,6 +22,7 @@ import { UnlistenFn } from '@tauri-apps/api/event';
 import { tauriHandleClose, tauriHandleOnCloseWindow } from '@/utils/window';
 import { isTauriAppPlatform } from '@/services/environment';
 import { ttsSessionManager } from '@/services/tts/TTSSessionManager';
+import { splitLibraryOpenIds } from '@/utils/audiobook';
 import { uniqueId } from '@/utils/misc';
 import { eventDispatcher } from '@/utils/event';
 import { transitionAway } from '@/utils/viewTransition';
@@ -138,7 +139,18 @@ const ReaderContent: React.FC<{ settings: SystemSettings }> = ({ settings }) => 
     isInitiating.current = true;
 
     const bookIds = searchParams?.get('ids') || '';
-    const initialIds = bookIds.split(BOOK_IDS_SEPARATOR).filter(Boolean);
+    const requestedIds = bookIds.split(BOOK_IDS_SEPARATOR).filter(Boolean);
+    // A streaming audiobook has no document to load — route a lone id straight
+    // to /player and drop any mixed into a multi-book reader link.
+    const { getBookByHash } = useLibraryStore.getState();
+    const { audiobookHash, readerIds: initialIds } = splitLibraryOpenIds(
+      requestedIds,
+      getBookByHash,
+    );
+    if (audiobookHash) {
+      router.replace(`/player?id=${audiobookHash}`);
+      return;
+    }
     // Back from a page opened over the reader, e.g. the account page (#6607):
     // the books are still open, so show them again instead of loading anew.
     if (useReaderStore.getState().areBooksOpen(initialIds)) return;

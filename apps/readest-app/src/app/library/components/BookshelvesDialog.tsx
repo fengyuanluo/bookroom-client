@@ -39,6 +39,7 @@ import SettingsSwitchRow from '@/components/settings/primitives/SettingsSwitchRo
 import { useTranslation } from '@/hooks/useTranslation';
 import { useSettingsStore } from '@/store/settingsStore';
 import { useLibraryStore } from '@/store/libraryStore';
+import { isAbsBookOrphaned, useABSServerStore } from '@/store/absServerStore';
 import { useMedianPageDurationsSecs } from '@/hooks/useMedianPageDurationSecs';
 import { useBookshelfDate } from '@/hooks/useBookshelfDate';
 import { useEnsureSettingsLoaded } from '@/hooks/useEnsureSettingsLoaded';
@@ -61,6 +62,8 @@ import {
   BOOKSHELF_SORT_LABELS,
   BOOKSHELF_GROUP_LABELS,
   RECENT_BOOKSHELF_ID,
+  AUDIOBOOKS_BOOKSHELF_ID,
+  PODCASTS_BOOKSHELF_ID,
   DEFAULT_BOOKSHELF_ID,
   FINISHED_BOOKSHELF_ID,
 } from '@/services/bookshelves/definitions';
@@ -103,11 +106,13 @@ function BookshelfTab({
   const Icon =
     shelf.id === RECENT_BOOKSHELF_ID
       ? MdHistory
-      : shelf.id === DEFAULT_BOOKSHELF_ID
+      : shelf.id === AUDIOBOOKS_BOOKSHELF_ID || shelf.id === PODCASTS_BOOKSHELF_ID
         ? MdLibraryBooks
-        : shelf.id === FINISHED_BOOKSHELF_ID
-          ? MdTaskAlt
-          : MdCollectionsBookmark;
+        : shelf.id === DEFAULT_BOOKSHELF_ID
+          ? MdLibraryBooks
+          : shelf.id === FINISHED_BOOKSHELF_ID
+            ? MdTaskAlt
+            : MdCollectionsBookmark;
   useEffect(() => {
     if (editing) {
       inputRef.current?.focus();
@@ -374,7 +379,12 @@ export function BookshelvesEditor({
   const selectedGroupBy = resolveBookshelfGroupBy(selected, globalGroupBy);
   const useGlobalSort = selected.useGlobalSort !== false;
   const selectedSort = resolveBookshelfSort(selected, globalSort);
-  const books = useMemo(() => library.filter((b) => !b.deletedAt), [library]);
+  const servers = useABSServerStore((s) => s.servers);
+  const books = useMemo(
+    () => library.filter((b) => !b.deletedAt && !isAbsBookOrphaned(b)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [library, servers, settings],
+  );
   const fields = useMemo(() => discoverBookshelfFields(books), [books]);
   const previewDefinitions = useMemo(
     () =>

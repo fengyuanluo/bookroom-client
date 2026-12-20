@@ -6,6 +6,7 @@ import { CustomTexture } from '@/styles/textures';
 import { HighlightColor, HighlightStyle, UserHighlightColor, ViewSettings } from './book';
 import { OPDSCatalog } from './opds';
 import { WebSource } from './webSource';
+import { ABSServer } from './audiobookshelf';
 import type { CustomTranslator, TranslationPrompt } from './translation';
 import type { CustomTTSService } from './customTTS';
 import type { AISettings } from '@/services/ai/types';
@@ -162,6 +163,9 @@ export interface BookOrbitSettings {
   syncNotes: boolean;
   syncStats: boolean;
   syncBookStates: boolean;
+  syncLibrary?: boolean;
+  libraryIds?: number[];
+  lastLibrarySyncAt?: number;
   customHeaders?: Record<string, string>;
   /**
    * Manual-sync opt-out (#6029). BookOrbit records a reading log entry per
@@ -193,6 +197,9 @@ export interface GrimmorySettings {
   syncNotes: boolean;
   syncStats: boolean;
   syncBookStates: boolean;
+  syncLibrary?: boolean;
+  libraryIds?: number[];
+  lastLibrarySyncAt?: number;
   customHeaders?: Record<string, string>;
   /** Unset means accepted, as for the other servers; see `allowsSelfSignedCert`. */
   allowSelfSignedCert?: boolean;
@@ -458,6 +465,7 @@ export type SyncCategory =
   | 'texture'
   | 'opds_catalog'
   | 'search_source'
+  | 'abs_server'
   | 'custom_translator'
   | 'custom_tts'
   | 'settings'
@@ -475,6 +483,7 @@ export const SYNC_CATEGORIES: readonly SyncCategory[] = [
   'texture',
   'opds_catalog',
   'search_source',
+  'abs_server',
   'custom_translator',
   'custom_tts',
   'settings',
@@ -657,6 +666,7 @@ export interface SystemSettings {
   selectedPopularCatalogIds?: string[];
   /** How OPDS feeds lay out their entries: covers, or rows with whole titles (#8127). */
   opdsViewMode: LibraryViewModeType;
+  absServers: ABSServer[];
   /** User-configured translation backends; synced as `custom_translator`. */
   customTranslators?: CustomTranslator[];
   /** User translation prompts; synced as `translation_prompt`. */

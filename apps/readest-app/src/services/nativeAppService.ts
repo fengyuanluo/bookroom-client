@@ -313,12 +313,12 @@ export const nativeFileSystem: FileSystem = {
   async getImageURL(path: string) {
     return this.getURL(path);
   },
-  async openFile(path: string, base: BaseDir, name?: string) {
+  async openFile(path: string, base: BaseDir, name?: string, fetcher?: typeof fetch) {
     const normalizedPath = OS_TYPE === 'ios' ? safeDecodePath(path) : path;
     const { fp, baseDir } = this.resolvePath(normalizedPath, base);
     if (isValidURL(path)) {
       const fname = name || getURLFilename(path);
-      return await new RemoteFile(path, fname, '', Date.now(), tauriFetch).open();
+      return await new RemoteFile(path, fname, '', Date.now(), fetcher ?? tauriFetch).open();
     }
     if (isContentURI(path) || (isFileURI(path) && OS_TYPE === 'ios')) {
       const isIOSFileURI = isFileURI(path) && OS_TYPE === 'ios';

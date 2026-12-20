@@ -20,6 +20,7 @@ import { useThemeStore } from '@/store/themeStore';
 import { useAutoFocus } from '@/hooks/useAutoFocus';
 import { useSettingsStore } from '@/store/settingsStore';
 import { useLibraryStore } from '@/store/libraryStore';
+import { isAbsBookOrphaned, useABSServerStore } from '@/store/absServerStore';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useMedianPageDurationsSecs } from '@/hooks/useMedianPageDurationSecs';
 import { useBookshelfDate } from '@/hooks/useBookshelfDate';
@@ -35,9 +36,11 @@ import {
   getCommonGroupName,
   findSelectedManualGroup,
   resolveCurrentShelfBooks,
+  selectAbsOfflineBooks,
   selectDownloadableBooks,
   withReadingStatus,
 } from '../utils/libraryUtils';
+import { splitLibraryOpenIds } from '@/utils/audiobook';
 import { readBookshelves } from '@/services/bookshelves/state';
 import { hydrateServerBook, isSyntheticServerBook } from '@/services/bookroom/api';
 import { getSession } from '@/services/bookroom/session';
@@ -312,9 +315,11 @@ const Bookshelf: React.FC<BookshelfProps> = ({
     [router, searchParams],
   );
 
+  const absServers = useABSServerStore((state) => state.servers);
   const visibleBooks = useMemo(
-    () => libraryBooks.filter((book) => !book.deletedAt),
-    [libraryBooks],
+    () => libraryBooks.filter((book) => !book.deletedAt && !isAbsBookOrphaned(book)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [libraryBooks, absServers, settings.absServers],
   );
 
   const skipShelfEval = Boolean(queryTerm && !contentSearch?.query.trim());
@@ -589,7 +594,20 @@ const Bookshelf: React.FC<BookshelfProps> = ({
 
   const openSelectedBooks = () => {
     handleSetSelectMode(false);
-    const readerIds = getSelectedBooks();
+    const { audiobookHash, readerIds, droppedAudiobooks } = splitLibraryOpenIds(
+      getSelectedBooks(),
+      (hash) => libraryBooks.find((book) => book.hash === hash),
+    );
+    if (audiobookHash) {
+      router.push(`/player?id=${audiobookHash}`);
+      return;
+    }
+    if (droppedAudiobooks) {
+      eventDispatcher.dispatch('toast', {
+        message: _('Audiobooks open in the player'),
+        type: 'info',
+      });
+    }
     if (readerIds.length === 0) return;
     if (appService?.hasWindow && settings.openBookInNewWindow) {
       showReaderWindow(appService, readerIds);
@@ -1040,10 +1058,22 @@ const Bookshelf: React.FC<BookshelfProps> = ({
     [isSelectMode, selectedBooks, sortedBookshelfItems, filteredBooks],
   );
 
+  const absOfflineBooks = useMemo(
+    () =>
+      isSelectMode && isTauriAppPlatform()
+        ? selectAbsOfflineBooks(selectedBooks, sortedBookshelfItems, filteredBooks)
+        : [],
+    [isSelectMode, selectedBooks, sortedBookshelfItems, filteredBooks],
+  );
+
   const downloadSelectedBooks = async () => {
     const books = downloadableBooks;
-    if (books.length === 0) return;
+    if (books.length === 0 && absOfflineBooks.length === 0) return;
     handleSetSelectMode(false);
+    if (absOfflineBooks.length > 0) {
+      eventDispatcher.dispatch('abs-offline-download', { books: absOfflineBooks });
+    }
+    if (books.length === 0) return;
     // One summary up front rather than a toast per book: the Readest Cloud
     // path returns as soon as each book is queued, but a file backend
     // actually fetches them, and either way the user needs immediate feedback
@@ -1508,7 +1538,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
           }
           sendNearbyEnabled={isTauriAppPlatform() && isLocalSendEnabled()}
           onSendNearby={sendSelectedNearby}
-          canDownload={downloadableBooks.length > 0}
+          canDownload={downloadableBooks.length + absOfflineBooks.length > 0}
           onOpen={openSelectedBooks}
           onGroup={groupSelectedBooks}
           onTag={tagSelectedBooks}

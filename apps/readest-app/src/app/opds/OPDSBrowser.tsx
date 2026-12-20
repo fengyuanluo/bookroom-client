@@ -70,6 +70,18 @@ import {
   getOPDSLocalizedText,
 } from '@/services/opds/metadata';
 import { buildPseStreamFileName } from '@/services/opds/pseStream';
+import { md5 } from '@/utils/md5';
+import {
+  makeOpdsAudioFilePath,
+  opdsAudioIdentity,
+  pickAudioLinks,
+  type OpdsAudioTrackLink,
+} from '@/services/opds/audiobook';
+import {
+  makeBookOrbitAudioFilePath,
+  matchBookOrbitAudiobook,
+} from '@/services/bookorbit/audiobookId';
+import { autoPairBookOrbitFromOPDS } from '@/services/bookorbit/autoPair';
 import type { Book } from '@/types/book';
 import { FeedView } from './components/FeedView';
 import type { DownloadBatch } from './components/BatchDownloadDialog';
@@ -1007,6 +1019,12 @@ function OPDSBrowserContent() {
                 console.warn('OPDS: failed to apply the feed cover:', coverError);
               }
             }
+            if (book && downloadPublication) {
+              const audioHrefs = pickAudioLinks(downloadPublication.links ?? [])
+                .map((link) => resolveURL(link.href ?? '', state.baseURL))
+                .filter(Boolean);
+              await autoPairBookOrbitFromOPDS(book, audioHrefs, appService, settings);
+            }
             if (book && catalogSourceId) {
               try {
                 await upsertOPDSSourceMapping(appService, {
@@ -1094,6 +1112,79 @@ function OPDSBrowserContent() {
       }
     },
     [state.baseURL, catalogId, appService, libraryLoaded, router, _],
+  );
+
+  // Audio entries are played from the catalog, never imported (#6224).
+  const handlePlayAudio = useCallback(
+    async (tracks: OpdsAudioTrackLink[], title: string, author: string) => {
+      if (!appService || !libraryLoaded) return;
+      try {
+        const resolved = tracks.map((track) => ({
+          ...track,
+          href: resolveURL(track.href, state.baseURL),
+        }));
+        const native = matchBookOrbitAudiobook(
+          resolved.map((track) => track.href),
+          settings.bookorbit ?? { serverUrl: '', password: '' },
+        );
+        const filePath = native
+          ? makeBookOrbitAudioFilePath(native.bookId)
+          : makeOpdsAudioFilePath({ catalogId, title, author, tracks: resolved });
+        const { library, setLibrary } = useLibraryStore.getState();
+        const hash = md5(native ? filePath : opdsAudioIdentity(catalogId, resolved));
+        const now = Date.now();
+        const existing = library.find((b) => b.hash === hash);
+        if (!existing) {
+          const stub: Book = {
+            hash,
+            format: native ? 'BOOKORBIT' : 'OPDSAUDIO',
+            filePath,
+            title,
+            author,
+            sourceTitle: title,
+            createdAt: now,
+            updatedAt: now,
+            deletedAt: null,
+          };
+          const coverHref = publication && getOPDSCoverHref(publication);
+          if (coverHref) {
+            try {
+              const coverUrl = resolveURL(coverHref, state.baseURL);
+              await applyOPDSCover({
+                appService,
+                book: stub,
+                coverUrl,
+                ...getOPDSCatalogAuth(getCatalogAuth(), coverUrl),
+                allowSelfSignedCert: allowsSelfSignedCertAt(certOwnerRef.current, coverUrl),
+              });
+            } catch (coverError) {
+              console.warn('OPDS: failed to apply the feed cover:', coverError);
+            }
+          }
+          const newLibrary = [stub, ...library];
+          setLibrary(newLibrary);
+          await appService.saveLibraryBooks(newLibrary);
+        }
+        router.push(`/player?id=${hash}`);
+      } catch (e) {
+        console.error('Play error:', e);
+        eventDispatcher.dispatch('toast', {
+          type: 'error',
+          message: _('Failed to start playback') + `:\n${e instanceof Error ? e.message : e}`,
+        });
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      state.baseURL,
+      catalogId,
+      appService,
+      libraryLoaded,
+      router,
+      publication,
+      settings.bookorbit,
+      _,
+    ],
   );
 
   const handleGenerateCachedImageUrl = useCallback(
@@ -1716,6 +1807,7 @@ function OPDSBrowserContent() {
             existingBook={existingBookForPublication}
             onDownload={handleDownload}
             onStream={handleStream}
+            onPlayAudio={handlePlayAudio}
             resolveURL={resolveURL}
             onNavigate={handleNavigate}
             onGenerateCachedImageUrl={handleGenerateCachedImageUrl}

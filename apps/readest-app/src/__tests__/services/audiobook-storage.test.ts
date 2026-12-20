@@ -3,11 +3,28 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { AudiobookChapterMapping, PairedAudiobook } from '@/types/book';
 import {
+  addPairedAudiobookFiles,
   importPairedAudiobook,
+  persistStreamedPairedAudiobook,
   replacePairedAudiobook,
   removePairedAudiobook,
   type AudiobookStorage,
 } from '@/services/audiobook/storage';
+
+// A pairing streamed from an Audiobookshelf server: nothing of it is on disk.
+const streamed: PairedAudiobook = {
+  version: 1,
+  files: [{ id: 'abs', name: 'Book', path: 'abs://srv1/item1', duration: 100 }],
+  chapters: [],
+  mappings: [{ ebookChapterId: 'ch1.xhtml', audioChapterId: 'abs:0' }],
+  createdAt: 2,
+  source: {
+    kind: 'audiobookshelf',
+    serverId: 'srv1',
+    itemId: 'item1',
+    tracks: [{ index: 1, startOffset: 0, duration: 100, contentUrl: '/api/items/item1/file/1' }],
+  },
+};
 
 const makeStorage = (): AudiobookStorage => ({
   createDir: vi.fn().mockResolvedValue(undefined),
@@ -151,14 +168,87 @@ describe('paired audiobook storage', () => {
 
   it('removes only the paired-audio directory', async () => {
     const storage = makeStorage();
+    const association: PairedAudiobook = {
+      version: 1,
+      files: [],
+      chapters: [],
+      mappings: [],
+      createdAt: 1,
+    };
+
     const persist = vi.fn().mockResolvedValue(undefined);
-    await removePairedAudiobook(storage, 'book-hash', persist);
+    await removePairedAudiobook(storage, 'book-hash', association, persist);
 
     expect(persist).toHaveBeenCalledWith(undefined);
     expect(storage.deleteDir).toHaveBeenCalledWith('book-hash/audiobook', 'Books', true);
     expect(persist.mock.invocationCallOrder[0]).toBeLessThan(
       vi.mocked(storage.deleteDir).mock.invocationCallOrder[0]!,
     );
+  });
+
+  it('unpairs a streamed audiobook without touching the book directory', async () => {
+    const storage = makeStorage();
+    const persist = vi.fn().mockResolvedValue(undefined);
+
+    await removePairedAudiobook(storage, 'book-hash', streamed, persist);
+
+    expect(persist).toHaveBeenCalledWith(undefined);
+    expect(storage.deleteDir).not.toHaveBeenCalled();
+    expect(storage.deleteFile).not.toHaveBeenCalled();
+  });
+
+  it('persists a streamed pairing, then deletes the local files of the pairing it replaces', async () => {
+    const storage = makeStorage();
+    const previous: PairedAudiobook = {
+      version: 1,
+      files: [
+        { id: 'audio-0', name: 'a.mp3', path: 'book-hash/audiobook/1-audio-0-a.mp3', duration: 1 },
+        { id: 'audio-1', name: 'b.mp3', path: 'other-hash/audiobook/1-audio-1-b.mp3', duration: 1 },
+      ],
+      chapters: [],
+      mappings: [],
+      createdAt: 1,
+    };
+    const persist = vi.fn().mockResolvedValue(undefined);
+
+    const result = await persistStreamedPairedAudiobook(
+      storage,
+      'book-hash',
+      streamed,
+      previous,
+      persist,
+    );
+
+    expect(result).toBe(streamed);
+    expect(persist).toHaveBeenCalledWith(streamed);
+    expect(storage.copyFile).not.toHaveBeenCalled();
+    expect(storage.writeFile).not.toHaveBeenCalled();
+    expect(storage.createDir).not.toHaveBeenCalled();
+    expect(storage.deleteFile).toHaveBeenCalledTimes(1);
+    expect(storage.deleteFile).toHaveBeenCalledWith('book-hash/audiobook/1-audio-0-a.mp3', 'Books');
+    expect(persist.mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(storage.deleteFile).mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it('keeps the previous local files when persisting a streamed pairing fails', async () => {
+    const storage = makeStorage();
+    const previous: PairedAudiobook = {
+      version: 1,
+      files: [
+        { id: 'audio-0', name: 'a.mp3', path: 'book-hash/audiobook/1-audio-0-a.mp3', duration: 1 },
+      ],
+      chapters: [],
+      mappings: [],
+      createdAt: 1,
+    };
+    const persist = vi.fn().mockRejectedValue(new Error('disk full'));
+
+    await expect(
+      persistStreamedPairedAudiobook(storage, 'book-hash', streamed, previous, persist),
+    ).rejects.toThrow('disk full');
+
+    expect(storage.deleteFile).not.toHaveBeenCalled();
   });
 
   it('persists a replacement before deleting files left behind by the previous pairing', async () => {
@@ -308,15 +398,127 @@ describe('paired audiobook storage', () => {
 
   it('does not remove files when clearing the persisted association fails', async () => {
     const storage = makeStorage();
+    const association: PairedAudiobook = {
+      version: 1,
+      files: [],
+      chapters: [],
+      mappings: [],
+      createdAt: 1,
+    };
 
     await expect(
       removePairedAudiobook(
         storage,
         'book-hash',
+        association,
         vi.fn().mockRejectedValue(new Error('config write failed')),
       ),
     ).rejects.toThrow('config write failed');
 
     expect(storage.deleteDir).not.toHaveBeenCalled();
+  });
+
+  describe('adding files to a local pairing', () => {
+    const previous: PairedAudiobook = {
+      version: 1,
+      title: 'Saga',
+      files: [
+        {
+          id: 'audio-0',
+          name: 'ep1.mp3',
+          path: 'book-hash/audiobook/5-audio-0-ep1.mp3',
+          duration: 60,
+        },
+        {
+          id: 'audio-1',
+          name: 'ep10.mp3',
+          path: 'book-hash/audiobook/5-audio-1-ep10.mp3',
+          duration: 60,
+        },
+      ],
+      chapters: [
+        { id: 'audio-0:0', fileId: 'audio-0', label: 'Episode 1', start: 0, end: 60 },
+        { id: 'audio-1:0', fileId: 'audio-1', label: 'Episode 10', start: 0, end: 60 },
+      ],
+      mappings: [
+        { ebookChapterId: 'ch1.xhtml', audioChapterId: 'audio-0:0' },
+        { ebookChapterId: 'ch10.xhtml', audioChapterId: 'audio-1:0' },
+      ],
+      createdAt: 5,
+    };
+    const added = {
+      file: new File(['new'], 'ep2.mp3', { type: 'audio/mpeg' }),
+      metadata: {
+        id: 'audio-2',
+        name: 'ep2.mp3',
+        duration: 60,
+        title: 'Another Title',
+        chapters: [{ id: 'audio-2:0', fileId: 'audio-2', label: 'Episode 2', start: 0, end: 60 }],
+      },
+    };
+    const mappings: AudiobookChapterMapping[] = [
+      { ebookChapterId: 'ch1.xhtml', audioChapterId: 'audio-0:0' },
+      { ebookChapterId: 'ch2.xhtml', audioChapterId: 'audio-2:0' },
+      { ebookChapterId: 'ch10.xhtml', audioChapterId: 'audio-1:0' },
+    ];
+
+    it('copies only the new files and merges them in file-name order', async () => {
+      const storage = makeStorage();
+      const persist = vi.fn().mockResolvedValue(undefined);
+
+      const association = await addPairedAudiobookFiles(
+        storage,
+        'book-hash',
+        previous,
+        mappings,
+        [added],
+        persist,
+      );
+
+      expect(storage.writeFile).toHaveBeenCalledOnce();
+      expect(storage.writeFile).toHaveBeenCalledWith(
+        association.files[1]!.path,
+        'Books',
+        added.file,
+      );
+      expect(storage.copyFile).not.toHaveBeenCalled();
+      expect(storage.deleteFile).not.toHaveBeenCalled();
+      expect(association.files.map((file) => file.name)).toEqual([
+        'ep1.mp3',
+        'ep2.mp3',
+        'ep10.mp3',
+      ]);
+      expect(association.files[0]).toBe(previous.files[0]);
+      expect(association.files[2]).toBe(previous.files[1]);
+      expect(association.chapters.map((chapter) => chapter.id)).toEqual([
+        'audio-0:0',
+        'audio-2:0',
+        'audio-1:0',
+      ]);
+      expect(association.mappings).toEqual(mappings);
+      expect(association.title).toBe('Saga');
+      expect(association.createdAt).toBeGreaterThan(previous.createdAt);
+      expect(persist).toHaveBeenCalledWith(association);
+    });
+
+    it('removes only the new files when saving the pairing fails', async () => {
+      const storage = makeStorage();
+      const persistError = new Error('config write failed');
+
+      await expect(
+        addPairedAudiobookFiles(
+          storage,
+          'book-hash',
+          previous,
+          mappings,
+          [added],
+          vi.fn().mockRejectedValue(persistError),
+        ),
+      ).rejects.toBe(persistError);
+
+      const deletedPaths = vi.mocked(storage.deleteFile).mock.calls.map(([path]) => path);
+      expect(deletedPaths).toHaveLength(1);
+      expect(deletedPaths[0]).toMatch(/^book-hash\/audiobook\/\d+-audio-2-ep2\.mp3$/);
+    });
   });
 });

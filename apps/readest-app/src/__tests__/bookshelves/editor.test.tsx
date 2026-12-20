@@ -97,6 +97,11 @@ vi.mock('@/components/Dialog', () => ({
       </div>
     ) : null,
 }));
+const emptyAbsServers: never[] = [];
+vi.mock('@/store/absServerStore', () => ({
+  useABSServerStore: () => emptyAbsServers,
+  isAbsBookOrphaned: () => false,
+}));
 
 beforeEach(() => {
   localStorage.removeItem('lastBookshelfTab');
@@ -662,6 +667,8 @@ describe('bookshelf editor', () => {
       'recent',
       'New bookshelf 2',
       'New bookshelf 1',
+      'audiobooks',
+      'podcasts',
       'default',
       'finished',
     ]);
@@ -692,6 +699,8 @@ describe('bookshelf editor', () => {
       'New bookshelf 1',
       'Reading now',
       'New bookshelf 2',
+      'audiobooks',
+      'podcasts',
       'finished',
     ]);
   });
@@ -715,6 +724,8 @@ describe('bookshelf editor', () => {
     await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
     expect((save.mock.calls.at(-1)![2] as BookshelfDefinition[]).map((s) => s.id)).toEqual([
       'recent',
+      'audiobooks',
+      'podcasts',
       'default',
       'finished',
     ]);

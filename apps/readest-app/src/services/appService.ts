@@ -21,6 +21,7 @@ import { Book, BookConfig, BookContent, ImportBookOptions, ViewSettings } from '
 import type { BookNav } from '@/services/nav';
 import { getLibraryFilename, getLibraryBackupFilename } from '@/utils/book';
 import { getDirPath, getFilename } from '@/utils/path';
+import { buildAbsEbookUrl, isAbsEbook, parseAbsFilePath } from '@/utils/audiobook';
 
 import { getOSPlatform } from '@/utils/misc';
 import { broadcastGlobalSettings } from '@/utils/settingsSync';
@@ -642,6 +643,19 @@ export abstract class BaseAppService implements AppService {
   }
 
   async loadBookContent(book: Book): Promise<BookContent> {
+    if (isAbsEbook(book)) {
+      const parsed = parseAbsFilePath(book.filePath);
+      if (parsed) {
+        const { findABSServerById } = await import('@/store/absServerStore');
+        const server = findABSServerById(parsed.serverId);
+        if (server) {
+          return BookSvc.loadBookContent(this.fs, {
+            ...book,
+            url: buildAbsEbookUrl(server, parsed.itemId),
+          });
+        }
+      }
+    }
     return BookSvc.loadBookContent(this.fs, book);
   }
 

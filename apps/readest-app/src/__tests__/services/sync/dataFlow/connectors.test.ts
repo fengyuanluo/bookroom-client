@@ -24,6 +24,7 @@ const context = (overrides: Partial<ConnectorContext> = {}): ConnectorContext =>
   settings: {} as SystemSettings,
   signedIn: false,
   envConfig: {} as EnvConfigType,
+  absServers: [],
   opdsCatalogs: [],
   ...overrides,
 });

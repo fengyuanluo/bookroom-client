@@ -362,9 +362,15 @@ const indexedDBFileSystem: FileSystem = {
   async getImageURL(path: string) {
     return await this.getBlobURL(path, 'None');
   },
-  async openFile(path: string, base: BaseDir, filename?: string) {
+  async openFile(path: string, base: BaseDir, filename?: string, fetcher?: typeof fetch) {
     if (isValidURL(path)) {
-      return await new RemoteFile(path, filename || getURLFilename(path), '', Date.now()).open();
+      return await new RemoteFile(
+        path,
+        filename || getURLFilename(path),
+        '',
+        Date.now(),
+        fetcher,
+      ).open();
     } else {
       const { fp } = this.resolvePath(path, base);
       const opfsFile = await readOpfsFile(fp);
