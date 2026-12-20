@@ -285,6 +285,18 @@ const BookshelfItem: React.FC<BookshelfItemProps> = memo(
             eventDispatcher.dispatch('localsend-send-books', { books: [book] });
           },
         },
+        offlineDownload: {
+          text: _('Download for Offline'),
+          action: async () => {
+            eventDispatcher.dispatch('abs-offline-download', { book });
+          },
+        },
+        offlineRemove: {
+          text: _('Remove Offline Download'),
+          action: async () => {
+            eventDispatcher.dispatch('abs-offline-remove', { book });
+          },
+        },
         delete: {
           text: _('Delete'),
           action: async () => {
@@ -294,6 +306,7 @@ const BookshelfItem: React.FC<BookshelfItemProps> = memo(
       };
       return getBookContextMenuItemIds(book, {
         localSend: isTauriAppPlatform() && isLocalSendEnabled(),
+        absOffline: isTauriAppPlatform(),
       }).map((id) => itemOptions[id]);
     };
 

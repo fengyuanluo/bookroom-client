@@ -18,6 +18,12 @@ vi.mock('@/utils/nav', () => ({ navigateToLogin: (...args: unknown[]) => h.login
 vi.mock('@/hooks/useOPDSSubscriptions', () => ({
   useOPDSSubscriptions: () => ({ checkOPDSSubscriptions: h.opds }),
 }));
+vi.mock('@/hooks/useABSSync', () => ({
+  useABSSync: () => ({ checkABSServers: vi.fn(async () => {}) }),
+}));
+vi.mock('@/hooks/useBookOrbitLibrarySync', () => ({
+  useBookOrbitLibrarySync: () => ({ checkBookOrbitLibrary: vi.fn(async () => {}) }),
+}));
 vi.mock('@/hooks/usePullToRefresh', () => ({
   usePullToRefresh: (_ref: unknown, ...stages: (() => Promise<void>)[]) => {
     h.stages = stages;

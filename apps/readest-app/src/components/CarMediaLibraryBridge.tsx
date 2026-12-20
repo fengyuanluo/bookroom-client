@@ -12,6 +12,7 @@ import environmentConfig, {
   isTauriAppPlatform,
 } from '@/services/environment';
 import { getOSPlatform } from '@/utils/misc';
+import { isAudiobook } from '@/utils/audiobook';
 import { eventDispatcher } from '@/utils/event';
 import { isMainAppWindow } from '@/utils/window';
 import { getConfigFilename } from '@/utils/book';
@@ -50,7 +51,7 @@ const isPlayableCarMediaBook = (book: Book): boolean =>
   // cloud carries `undefined`, not `null`. Testing `!== null` admits every one
   // of them and the car offers books with no bytes on this device; match the
   // truthiness test used everywhere else.
-  (!!book.downloadedAt || !!book.filePath || !!book.url);
+  (!!book.downloadedAt || !!book.filePath || !!book.url || book.format === 'ABS');
 
 // O(N · K) top-K selection (K = MAX_CAR_MEDIA_BOOKS = 10) instead of sorting
 // all 20,000 books on every library update.
@@ -91,9 +92,8 @@ const toCarMediaBook = (book: Book, coverThumbnails: Map<string, CoverThumbnail>
     hash,
     title,
     author,
-    // The native browse tree still reads this flag; every book plays
-    // through TTS now that streaming audiobooks are gone.
-    isAudiobook: false,
+    // The native browse tree uses this flag to route audiobooks to the player.
+    isAudiobook: isAudiobook(book),
     format: book.format,
     coverHash: normalizedCoverHash,
     artworkReady: !!thumbnail && thumbnail.coverHash === normalizedCoverHash,

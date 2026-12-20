@@ -24,6 +24,8 @@ import { md5Fingerprint } from '@/utils/md5';
 import type { TranslationFunc } from '@/hooks/useTranslation';
 import { getUserLang, stubTranslation as _ } from '@/utils/misc';
 import { SHOW_UNREAD_STATUS_BADGE, SIZE_PER_LOC, SIZE_PER_TIME_UNIT } from '@/services/constants';
+import { isAbsOfflineCapable, isAudiobook } from '@/utils/audiobook';
+import { isBookOrbitSyncedBook } from '@/services/bookorbit/librarySync';
 import type { CalibreCustomColumn } from '@/libs/document';
 
 // Only these pick which view is shown; sort, view and search update it in place.
@@ -285,8 +287,24 @@ export const selectDownloadableBooks = (
  * (#7318): only when the book stays in the cloud, so the library keeps a copy
  * to download again.
  */
+export const selectAbsOfflineBooks = (
+  ids: string[],
+  items: (Book | BooksGroup)[],
+  books: Book[],
+): Book[] => {
+  const hashes = new Set(expandBookshelfSelection(ids, items));
+  return books.filter(
+    (book) =>
+      hashes.has(book.hash) &&
+      !book.deletedAt &&
+      isAbsOfflineCapable(book) &&
+      !book.absDownloadedAt,
+  );
+};
+
 export const canRemoveFromDeviceOnly = (book: Book): boolean =>
-  !!book.downloadedAt && !!book.uploadedAt;
+  (!!book.downloadedAt && (!!book.uploadedAt || isBookOrbitSyncedBook(book))) ||
+  !!book.absDownloadedAt;
 
 // Calibre custom column names and values, flattened for searching (#4811).
 const getCalibreColumnsText = (item: Book) =>
@@ -518,6 +536,14 @@ export const getTimeRemainingMinutes = (
   book: Book,
   medianPageDurationSecs?: number,
 ): number | undefined => {
+  // An audiobook already knows how long it is: `progress` is [seconds,
+  // seconds] against `duration`, with no pages and no reading pace involved.
+  if (isAudiobook(book)) {
+    const total = book.duration ?? 0;
+    const secondsLeft = total - (book.progress?.[0] ?? 0);
+    if (!(secondsLeft > 0)) return undefined;
+    return Math.max(1, Math.round(secondsLeft / 60));
+  }
   const pagesLeft = book.progress ? book.progress[1] - book.progress[0] : undefined;
   if (!pagesLeft) return undefined;
   return convertPagesToTimeRemainingMinutes(pagesLeft, medianPageDurationSecs);
@@ -1312,6 +1338,8 @@ export type BookContextMenuItemId =
   | 'download'
   | 'upload'
   | 'sendNearby'
+  | 'offlineDownload'
+  | 'offlineRemove'
   | 'delete';
 
 /**
@@ -1425,7 +1453,7 @@ export const pickFresherMetadata = (
  */
 export const getBookContextMenuItemIds = (
   book: Book,
-  opts?: { localSend?: boolean },
+  opts?: { localSend?: boolean; absOffline?: boolean },
 ): BookContextMenuItemId[] => {
   const ids: BookContextMenuItemId[] = ['select', 'group'];
   ids.push(book.readingStatus === 'finished' ? 'markUnread' : 'markFinished');
@@ -1440,9 +1468,14 @@ export const getBookContextMenuItemIds = (
   }
   ids.push('showDetails', 'showInFinder', 'searchGoodreads');
   if (book.uploadedAt && !book.downloadedAt) ids.push('download');
-  if (!book.uploadedAt && book.downloadedAt) ids.push('upload');
+  if (!book.uploadedAt && book.downloadedAt && !isBookOrbitSyncedBook(book)) ids.push('upload');
   // LocalSend needs the file on this device; cloud-only books are excluded.
   if (opts?.localSend && (book.downloadedAt || book.filePath)) ids.push('sendNearby');
+  // Keep an Audiobookshelf book's media on the device (#6256); needs a native
+  // filesystem, so the caller enables it on Tauri only.
+  if (opts?.absOffline && isAbsOfflineCapable(book)) {
+    ids.push(book.absDownloadedAt ? 'offlineRemove' : 'offlineDownload');
+  }
   ids.push('delete');
   return ids;
 };

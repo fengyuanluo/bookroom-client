@@ -74,6 +74,11 @@ vi.mock('@/app/library/hooks/useSpatialNavigation', () => ({ useSpatialNavigatio
 vi.mock('@/app/library/hooks/useOpenBook', () => ({
   useOpenBook: () => ({ openBook: mocks.open }),
 }));
+const emptyAbsServers: never[] = [];
+vi.mock('@/store/absServerStore', () => ({
+  useABSServerStore: () => emptyAbsServers,
+  isAbsBookOrphaned: () => false,
+}));
 vi.mock('overlayscrollbars-react', () => ({
   useOverlayScrollbars: () => [mocks.initialize, mocks.instance],
 }));

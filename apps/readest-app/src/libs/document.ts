@@ -106,6 +106,20 @@ export type BookMetadata = {
   // Sync Info to match the other reader's file. Overrides the File Name
   // Format, and syncs here so every Readest device sends the same name (#7864).
   kosyncFilename?: string;
+  // Audiobookshelf mirrors. An ABS stub is fileless: its identity is the
+  // synthetic `abs://<serverId>/<itemId>` filePath, and the library badge is
+  // drawn from duration / media type / episode count. None of those have a
+  // cloud `books` column (and the push strips filePath as device-local), so
+  // they ride across inside this synced metadata payload.
+  absSource?: string;
+  absMediaType?: 'podcast' | 'ebook';
+  absEpisodeCount?: number;
+  absDuration?: number;
+  absFileHash?: string;
+  // BookOrbit bookshelf sync identity (`bookorbit:ebook:<bookId>:<fileId>`).
+  bookOrbitSource?: string;
+  bookOrbitFileHash?: string;
+  bookOrbitHasAudiobook?: boolean;
 };
 
 export type BookMediaSource =
@@ -168,6 +182,12 @@ export const EXTS: Record<BookFormat, string> = {
   // EPUB by what the zip holds, not by its name.
   TEXTBUNDLE: 'zip',
   HTML: 'html',
+  // ABS books stream from the server and never have a real on-disk file, so
+  // this extension is never used to write or look up a file.
+  ABS: 'abs',
+  // Same for OPDS audio: the tracks are fetched from the catalog, never stored.
+  OPDSAUDIO: 'opdsaudio',
+  BOOKORBIT: 'bookorbit',
 };
 
 export const MIMETYPES: Record<BookFormat, string[]> = {
@@ -184,6 +204,9 @@ export const MIMETYPES: Record<BookFormat, string[]> = {
   // Listed after CBZ, so an application/zip download still saves as a comic.
   TEXTBUNDLE: ['application/zip'],
   HTML: ['text/html'],
+  ABS: ['application/vnd.audiobookshelf'],
+  OPDSAUDIO: [],
+  BOOKORBIT: [],
 };
 
 export interface DocumentLoaderOptions {

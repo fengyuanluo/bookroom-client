@@ -259,7 +259,7 @@ describe('bookshelf persistence and sync integration', () => {
     ).resolves.toBeUndefined();
     const saved = readBookshelves(useSettingsStore.getState().settings);
     expect(saved.find((shelf) => shelf.id === 'default')?.manualOrder?.['group:']).toEqual(ids);
-    expect(saved).toHaveLength(3);
+    expect(saved).toHaveLength(5);
     expect(bookshelfSchema.safeParse(saved.find((shelf) => shelf.id === 'default')).success).toBe(
       true,
     );

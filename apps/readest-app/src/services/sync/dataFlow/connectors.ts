@@ -1,7 +1,9 @@
 import type { EnvConfigType } from '@/services/environment';
+import type { ABSServer } from '@/types/audiobookshelf';
 import type { OPDSCatalog } from '@/types/opds';
 import type { KOSyncStrategy, SystemSettings } from '@/types/settings';
 import { isTauriAppPlatform } from '@/services/environment';
+import { createAbsClient } from '@/services/audiobookshelf/createClient';
 import { BookOrbitClient } from '@/services/bookorbit/BookOrbitClient';
 import { GrimmoryClient } from '@/services/grimmory/GrimmoryClient';
 import {
@@ -52,6 +54,7 @@ export interface ConnectorContext {
   settings: SystemSettings;
   signedIn: boolean;
   envConfig: EnvConfigType;
+  absServers: ABSServer[];
   opdsCatalogs: OPDSCatalog[];
 }
 
@@ -226,6 +229,20 @@ const cloudConnectors = ({ settings, signedIn }: ConnectorContext): FlowConnecto
 
 const contentConnectors = (ctx: ConnectorContext): FlowConnector[] => {
   const connectors: FlowConnector[] = [];
+  const servers = ctx.absServers.filter((server) => !server.deletedAt && !server.disabled);
+  if (servers.length > 0) {
+    connectors.push({
+      id: 'audiobookshelf',
+      title: _('Audiobookshelf'),
+      sources: ['books', 'progress'],
+      sinks: ['progress'],
+      check: async () => {
+        const appService = await ctx.envConfig.getAppService();
+        await Promise.all(servers.map((server) => createAbsClient(appService, server).getMe()));
+        return { ok: true };
+      },
+    });
+  }
   const catalogs = ctx.opdsCatalogs.filter((catalog) => !catalog.deletedAt && !catalog.disabled);
   if (catalogs.length > 0) {
     connectors.push({

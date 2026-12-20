@@ -14,6 +14,7 @@ import { resolveBookSyncGate } from '@/services/sync/cloudSyncProvider';
 import { isSyncCategoryEnabled } from '@/services/sync/syncCategories';
 import { runFileBookDownload, runFileBookUpload } from '@/services/sync/file/runLibrarySync';
 import { recordFlow } from '@/services/sync/dataFlow/log';
+import { downloadBookOrbitEbook, isBookOrbitSyncedBook } from '@/services/bookorbit/librarySync';
 
 /**
  * One throttle runs per in-flight transfer, and every emit re-renders the
@@ -95,6 +96,7 @@ export const useBookTransferActions = (
 
   const handleBookUpload = useCallback(
     async (book: Book, _syncBooks = true) => {
+      if (isBookOrbitSyncedBook(book)) return false;
       // Only the remote the book belongs to takes it (ADR 0010).
       const { backends, readest } = resolveBookSyncGate(useSettingsStore.getState().settings, book);
       // Peers list a BookRoom file only through its `books` row, which is
@@ -150,6 +152,35 @@ export const useBookTransferActions = (
   const handleBookDownload = useCallback(
     async (book: Book, downloadOptions: BookDownloadOptions = {}) => {
       const { redownload = false, queued = false, silent = false } = downloadOptions;
+      if (isBookOrbitSyncedBook(book) && appService) {
+        const tracker = trackProgress(book.hash);
+        try {
+          const ok = await downloadBookOrbitEbook(appService, book);
+          tracker.done();
+          if (ok) {
+            await updateBook(envConfig, book);
+            if (!silent) {
+              eventDispatcher.dispatch('toast', {
+                type: 'info',
+                timeout: 2000,
+                message: _('Book downloaded: {{title}}', { title: book.title }),
+              });
+            }
+            return true;
+          }
+        } catch {
+          tracker.done();
+          if (!book.uploadedAt) {
+            if (!silent) {
+              eventDispatcher.dispatch('toast', {
+                type: 'error',
+                message: _('Failed to download book: {{title}}', { title: book.title }),
+              });
+            }
+            return false;
+          }
+        }
+      }
       const { backends, readest } = resolveBookSyncGate(useSettingsStore.getState().settings, book);
       // `uploadedAt` proves that a cloud copy exists, but not where: the
       // file-sync engine stamps it too. Only the remote the book belongs to

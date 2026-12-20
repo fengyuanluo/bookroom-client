@@ -15,6 +15,7 @@ import { useMetadataEdit } from './useMetadataEdit';
 import { DeleteAction } from '@/types/system';
 import { eventDispatcher } from '@/utils/event';
 import { navigateToLogin } from '@/utils/nav';
+import { isAbsOfflineCapable } from '@/utils/audiobook';
 import { isWebAppPlatform } from '@/services/environment';
 import {
   getActiveFileSyncBackends,
@@ -85,6 +86,7 @@ const BookDetailModal: React.FC<BookDetailModalProps> = ({
   handleBookDeleteLocalCopy,
   handleBookPurge,
   handleBookMetadataUpdate,
+  handleBookOfflineDownload,
   offlinePremiumLabel,
   onMetadataValueClick,
 }) => {
@@ -342,6 +344,11 @@ const BookDetailModal: React.FC<BookDetailModalProps> = ({
     }
   };
 
+  const handleOfflineDownload = () => {
+    dismiss();
+    handleBookOfflineDownload?.(book);
+  };
+
   const handleReupload = async () => {
     dismiss();
     // As the Upload button under a book's title did: on a phone this is now
@@ -409,7 +416,11 @@ const BookDetailModal: React.FC<BookDetailModalProps> = ({
           onUpload={handleBookUpload ? handleReupload : undefined}
           onShare={handleShare}
           onExport={handleBookExport}
-          onDownloadOffline={undefined}
+          onDownloadOffline={
+            handleBookOfflineDownload && isAbsOfflineCapable(book)
+              ? handleOfflineDownload
+              : undefined
+          }
           offlinePremiumLabel={offlinePremiumLabel}
           onMetadataValueClick={onMetadataValueClick}
         />

@@ -7,6 +7,7 @@ import {
   MdAudiotrack,
   MdDeleteOutline,
   MdFolderOpen,
+  MdHeadphones,
   MdPlayArrow,
   MdStop,
 } from 'react-icons/md';
@@ -17,25 +18,44 @@ import { useFileSelector, type SelectedFile } from '@/hooks/useFileSelector';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { BookDoc } from '@/libs/document';
 import {
+  absPreviewClip,
+  listPairableAbsBooks,
+  loadAbsPairingSource,
+  type AbsPairingSource,
+} from '@/services/audiobook/absPairing';
+import { getMediaProxyBase } from '@/services/audiobook/mediaProxy';
+import {
   buildSequentialAudiobookMappings,
   collectAudiobookTextChapters,
+  realignAudiobookMappings,
 } from '@/services/audiobook/mapping';
 import { parseAudiobookFile, type ParsedAudiobookFile } from '@/services/audiobook/metadata';
 import { AudiobookPreviewPlayer, type AudiobookPreviewClip } from '@/services/audiobook/preview';
 import {
+  addPairedAudiobookFiles,
+  orderAudiobookFiles,
+  persistStreamedPairedAudiobook,
   replacePairedAudiobook,
   removePairedAudiobook,
   type AudiobookImportFile,
 } from '@/services/audiobook/storage';
+import { findABSServerById } from '@/store/absServerStore';
 import { useBookDataStore } from '@/store/bookDataStore';
+import { useLibraryStore } from '@/store/libraryStore';
 import { useReaderStore } from '@/store/readerStore';
 import { useSettingsStore } from '@/store/settingsStore';
-import type { AudiobookChapter, AudiobookChapterMapping, PairedAudiobook } from '@/types/book';
+import type {
+  AudiobookChapter,
+  AudiobookChapterMapping,
+  Book,
+  PairedAudiobook,
+} from '@/types/book';
 import { eventDispatcher } from '@/utils/event';
+import { getFilename } from '@/utils/path';
 import AudiobookChapterPicker, { formatAudiobookTimecode } from './AudiobookChapterPicker';
 import StepProgress from './AudiobookStepProgress';
 
-type WizardStep = 'summary' | 'select' | 'anchor' | 'review';
+type WizardStep = 'summary' | 'select' | 'abs' | 'anchor' | 'review';
 
 interface AudiobookPairingDialogProps {
   bookKey: string;
@@ -50,6 +70,11 @@ interface PreparedImportFile extends AudiobookImportFile {
 
 const selectedFileName = (selected: SelectedFile): string =>
   selected.file?.name || selected.name || selected.path || '';
+
+// The name a pairing keeps for a picked file: only a bare path is cut to its
+// file name, since a file's own name can hold a backslash.
+const pickedFileName = (selected: SelectedFile): string =>
+  selected.file?.name || selected.name || getFilename(selected.path ?? '');
 
 const mappingRecord = (mappings: AudiobookChapterMapping[]): Record<string, string> =>
   Object.fromEntries(
@@ -97,6 +122,11 @@ const AudiobookPairingDialog = ({ bookKey, bookDoc, onClose }: AudiobookPairingD
   const [association] = useState<PairedAudiobook | null>(initialAssociation);
   const [step, setStep] = useState<WizardStep>(association ? 'summary' : 'select');
   const [preparedFiles, setPreparedFiles] = useState<PreparedImportFile[]>([]);
+  const [preparedAbs, setPreparedAbs] = useState<AbsPairingSource | null>(null);
+  // The prepared files are added to the saved pairing rather than replacing it.
+  const [addingAudio, setAddingAudio] = useState(false);
+  const [absBooks, setAbsBooks] = useState<Book[]>([]);
+  const [absQuery, setAbsQuery] = useState('');
   const [selectedEbookChapterId, setSelectedEbookChapterId] = useState('');
   const [selectedAudioChapterId, setSelectedAudioChapterId] = useState('');
   const [mappings, setMappings] = useState<Record<string, string>>(
@@ -106,17 +136,44 @@ const AudiobookPairingDialog = ({ bookKey, bookDoc, onClose }: AudiobookPairingD
   const [error, setError] = useState('');
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [activeMappingChapterId, setActiveMappingChapterId] = useState<string | null>(null);
+  const [realignLater, setRealignLater] = useState(false);
   const [previewingAudioChapterId, setPreviewingAudioChapterId] = useState<string | null>(null);
   const previewPlayerRef = useRef<AudiobookPreviewPlayer | null>(null);
 
   const ebookChapters = useMemo(() => collectAudiobookTextChapters(bookDoc.toc ?? []), [bookDoc]);
   const importedAudioChapters = useMemo(
-    () => preparedFiles.flatMap(({ metadata }) => metadata.chapters),
-    [preparedFiles],
+    () => preparedAbs?.chapters ?? preparedFiles.flatMap(({ metadata }) => metadata.chapters),
+    [preparedAbs, preparedFiles],
   );
-  const hasPreparedSource = preparedFiles.length > 0;
+  const hasPreparedSource = preparedFiles.length > 0 || preparedAbs !== null;
+  const addedAudioChapters = useMemo(
+    () =>
+      addingAudio && association
+        ? orderAudiobookFiles(
+            [...association.files, ...preparedFiles.map(({ metadata }) => metadata)],
+            [...association.chapters, ...importedAudioChapters],
+          ).chapters
+        : null,
+    [addingAudio, association, preparedFiles, importedAudioChapters],
+  );
   const audioChapters =
-    step === 'review' && !hasPreparedSource ? (association?.chapters ?? []) : importedAudioChapters;
+    addedAudioChapters ??
+    (step === 'review' && !hasPreparedSource
+      ? (association?.chapters ?? [])
+      : importedAudioChapters);
+  // Where the audio for a preview comes from: the source being prepared, else
+  // the saved pairing whose mapping is being edited.
+  const sourceForPreview = preparedAbs?.source ?? (hasPreparedSource ? null : association?.source);
+  const previewAbsSource = sourceForPreview?.kind === 'audiobookshelf' ? sourceForPreview : null;
+  const filteredAbsBooks = useMemo(() => {
+    const normalized = absQuery.trim().toLocaleLowerCase();
+    if (!normalized) return absBooks;
+    return absBooks.filter(
+      (candidate) =>
+        candidate.title.toLocaleLowerCase().includes(normalized) ||
+        candidate.author.toLocaleLowerCase().includes(normalized),
+    );
+  }, [absBooks, absQuery]);
   const audioChapterById = new Map(audioChapters.map((chapter) => [chapter.id, chapter]));
   const mappedAudioIds = new Set(Object.values(mappings));
   const mappedCount = Object.keys(mappings).filter((id) => mappings[id]).length;
@@ -145,6 +202,22 @@ const AudiobookPairingDialog = ({ bookKey, bookDoc, onClose }: AudiobookPairingD
     },
     [preparedFiles],
   );
+
+  // The reader does not always have the library loaded (a deep link opens a
+  // book directly), so read it from disk when the store is empty.
+  useEffect(() => {
+    if (!appService) return;
+    let cancelled = false;
+    const { library, libraryLoaded } = useLibraryStore.getState();
+    void (async () => {
+      const books = libraryLoaded ? library : await appService.loadLibraryBooks();
+      if (!cancelled) setAbsBooks(listPairableAbsBooks(books));
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [appService]);
+
   const persistAssociation = async (nextAssociation: PairedAudiobook | undefined) => {
     const current = getConfig(bookKey);
     if (!current) throw new Error(_('Book configuration is unavailable'));
@@ -168,7 +241,7 @@ const AudiobookPairingDialog = ({ bookKey, bookDoc, onClose }: AudiobookPairingD
     }
   };
 
-  const prepareSelectedFiles = async () => {
+  const prepareSelectedFiles = async (adding = false) => {
     if (!appService) return;
     setError('');
     const result = await selectFiles({ type: 'audio', multiple: true });
@@ -182,10 +255,18 @@ const AudiobookPairingDialog = ({ bookKey, bookDoc, onClose }: AudiobookPairingD
       return;
     }
 
+    // Adding skips the files the pairing already has, so picking a whole
+    // folder again brings in only the new recordings.
+    const pairedNames = new Set(adding ? association?.files.map(({ name }) => name) : []);
     const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
-    const selected = [...result.files].sort((a, b) =>
-      collator.compare(selectedFileName(a), selectedFileName(b)),
-    );
+    const selected = result.files
+      .filter((source) => !pairedNames.has(pickedFileName(source)))
+      .sort((a, b) => collator.compare(selectedFileName(a), selectedFileName(b)));
+    if (!selected.length) {
+      setError(_('These audio files are already in the audiobook.'));
+      return;
+    }
+    const firstIndex = adding ? (association?.files.length ?? 0) : 0;
     const nextFiles: PreparedImportFile[] = [];
     const openedFiles: File[] = [];
     try {
@@ -199,7 +280,7 @@ const AudiobookPairingDialog = ({ bookKey, bookDoc, onClose }: AudiobookPairingD
         const source = selected[index]!;
         const file = source.file ?? (await appService.openFile(source.path!, 'None'));
         openedFiles.push(file);
-        const metadata = await parseAudiobookFile(file, `audio-${index}`);
+        const metadata = await parseAudiobookFile(file, `audio-${firstIndex + index}`);
         nextFiles.push({
           file,
           metadata,
@@ -214,7 +295,15 @@ const AudiobookPairingDialog = ({ bookKey, bookDoc, onClose }: AudiobookPairingD
       }
       const chapters = nextFiles.flatMap(({ metadata }) => metadata.chapters);
       if (!chapters.length) throw new Error(_('No playable audio chapters were found.'));
+      setPreparedAbs(null);
       setPreparedFiles(nextFiles);
+      setAddingAudio(adding);
+      if (adding) {
+        // The new tracks start unmapped; every saved row is kept as it was.
+        setMappings(mappingRecord(association?.mappings ?? []));
+        setStep('review');
+        return;
+      }
       setSelectedEbookChapterId(ebookChapters[0]!.id);
       setSelectedAudioChapterId(chapters[0]!.id);
       setMappings({});
@@ -222,6 +311,30 @@ const AudiobookPairingDialog = ({ bookKey, bookDoc, onClose }: AudiobookPairingD
     } catch (cause) {
       await closeFiles(openedFiles);
       setError(cause instanceof Error ? cause.message : _('Failed to read audiobook files.'));
+    } finally {
+      setBusyMessage('');
+    }
+  };
+
+  const chooseAbsBook = async (candidate: Book) => {
+    if (!appService) return;
+    setError('');
+    if (!ebookChapters.length) {
+      setError(_('This book has no table of contents to map to audio chapters.'));
+      return;
+    }
+    setBusyMessage(_('Loading audiobook chapters'));
+    try {
+      await previewPlayerRef.current?.stop();
+      const source = await loadAbsPairingSource(appService, candidate);
+      setPreparedFiles([]);
+      setPreparedAbs(source);
+      setSelectedEbookChapterId(ebookChapters[0]!.id);
+      setSelectedAudioChapterId(source.chapters[0]!.id);
+      setMappings({});
+      setStep('anchor');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : _('Failed to load the audiobook.'));
     } finally {
       setBusyMessage('');
     }
@@ -242,12 +355,33 @@ const AudiobookPairingDialog = ({ bookKey, bookDoc, onClose }: AudiobookPairingD
 
   const editExistingMapping = () => {
     setPreparedFiles([]);
+    setPreparedAbs(null);
     setMappings(mappingRecord(association?.mappings ?? []));
     setStep('review');
   };
 
+  const leaveReview = () => {
+    if (!addingAudio) {
+      setStep(hasPreparedSource ? 'anchor' : 'summary');
+      return;
+    }
+    void previewPlayerRef.current?.stop();
+    setAddingAudio(false);
+    setPreparedFiles([]);
+    setStep('summary');
+  };
+
   const updateMapping = (ebookChapterId: string, audioChapterId: string) => {
     setMappings((current) => {
+      if (realignLater) {
+        return realignAudiobookMappings(
+          current,
+          ebookChapters.map(({ id }) => id),
+          audioChapters.map(({ id }) => id),
+          ebookChapterId,
+          audioChapterId,
+        );
+      }
       const next = { ...current };
       if (audioChapterId) next[ebookChapterId] = audioChapterId;
       else delete next[ebookChapterId];
@@ -267,17 +401,32 @@ const AudiobookPairingDialog = ({ bookKey, bookDoc, onClose }: AudiobookPairingD
     const stored = association?.files.find((file) => file.id === chapter.fileId);
     try {
       await eventDispatcher.dispatch('tts-stop', { bookKey });
-      const clip: Omit<AudiobookPreviewClip, 'id'> = {
-        ...(prepared?.previewPath
-          ? { path: prepared.previewPath, base: 'None' as const }
-          : stored
-            ? { path: stored.path, base: 'Books' as const }
-            : prepared
-              ? { file: prepared.file }
-              : {}),
-        start: chapter.start,
-        end: chapter.end,
-      };
+      let clip: Omit<AudiobookPreviewClip, 'id'>;
+      if (previewAbsSource) {
+        // Chapter times are global; the preview plays the file holding the start.
+        const remote = absPreviewClip(previewAbsSource, chapter.start, await getMediaProxyBase());
+        if (!remote) throw new Error(_('Audiobookshelf server not found'));
+        // A chapter can continue into the next track; keep the preview within
+        // the file it starts in so it does not run off the end of the clip.
+        const withinTrack = Math.min(chapter.end - chapter.start, remote.duration - remote.start);
+        clip = {
+          url: remote.url,
+          start: remote.start,
+          end: remote.start + withinTrack,
+        };
+      } else {
+        clip = {
+          ...(prepared?.previewPath
+            ? { path: prepared.previewPath, base: 'None' as const }
+            : stored
+              ? { path: stored.path, base: 'Books' as const }
+              : prepared
+                ? { file: prepared.file }
+                : {}),
+          start: chapter.start,
+          end: chapter.end,
+        };
+      }
       const playing = await previewPlayerRef.current.toggle({ id: chapter.id, ...clip });
       setPreviewingAudioChapterId(playing ? chapter.id : null);
     } catch (cause) {
@@ -294,7 +443,33 @@ const AudiobookPairingDialog = ({ bookKey, bookDoc, onClose }: AudiobookPairingD
       await eventDispatcher.dispatch('tts-stop', { bookKey });
       await previewPlayerRef.current?.stop();
       let nextAssociation: PairedAudiobook | null;
-      if (preparedFiles.length) {
+      if (preparedAbs) {
+        nextAssociation = await persistStreamedPairedAudiobook(
+          appService,
+          book.hash,
+          {
+            version: 1,
+            ...(preparedAbs.title ? { title: preparedAbs.title } : {}),
+            ...(preparedAbs.narrator ? { narrator: preparedAbs.narrator } : {}),
+            files: preparedAbs.files,
+            chapters: preparedAbs.chapters,
+            mappings: orderedMappings(),
+            createdAt: Math.max(Date.now(), (association?.createdAt ?? 0) + 1),
+            source: preparedAbs.source,
+          },
+          association ?? undefined,
+          persistAssociation,
+        );
+      } else if (addingAudio && association) {
+        nextAssociation = await addPairedAudiobookFiles(
+          appService,
+          book.hash,
+          association,
+          orderedMappings(),
+          preparedFiles,
+          persistAssociation,
+        );
+      } else if (preparedFiles.length) {
         nextAssociation = await replacePairedAudiobook(
           appService,
           book.hash,
@@ -327,10 +502,12 @@ const AudiobookPairingDialog = ({ bookKey, bookDoc, onClose }: AudiobookPairingD
     try {
       await eventDispatcher.dispatch('tts-stop', { bookKey });
       await previewPlayerRef.current?.stop();
-      await removePairedAudiobook(appService, book.hash, persistAssociation);
+      await removePairedAudiobook(appService, book.hash, association, persistAssociation);
       eventDispatcher.dispatch('toast', {
         type: 'info',
-        message: _('Audiobook removed from this device.'),
+        message: association.source
+          ? _('Audiobook unpaired.')
+          : _('Audiobook removed from this device.'),
       });
       onClose();
     } catch (cause) {
@@ -343,32 +520,58 @@ const AudiobookPairingDialog = ({ bookKey, bookDoc, onClose }: AudiobookPairingD
   const renderSummary = () => {
     if (!association) return null;
     const totalDuration = association.files.reduce((total, file) => total + file.duration, 0);
+    const streamedFrom =
+      association.source?.kind === 'audiobookshelf'
+        ? (findABSServerById(association.source.serverId)?.name ?? 'Audiobookshelf')
+        : association.source?.kind === 'bookorbit'
+          ? 'BookOrbit'
+          : null;
     return (
       <>
         <SurfaceHeader
           title={_('Paired Audiobook')}
-          description={_('Manage the local recording paired with this ebook.')}
+          description={
+            // Source-neutral: this dialog now covers BookOrbit pairings too,
+            // and the server's own name is shown in the row below either way.
+            streamedFrom
+              ? _('Manage the streamed audiobook paired with this ebook.')
+              : _('Manage the local recording paired with this ebook.')
+          }
         />
         <div className='eink-bordered border-base-200 bg-base-100 mb-5 rounded-lg border'>
           <div className='flex min-h-14 items-center gap-3 px-4 py-3'>
             <span className='bg-base-200 flex h-9 w-9 shrink-0 items-center justify-center rounded-full'>
-              <MdAudiotrack className='h-5 w-5' />
+              {streamedFrom ? (
+                <MdHeadphones className='h-5 w-5' />
+              ) : (
+                <MdAudiotrack className='h-5 w-5' />
+              )}
             </span>
             <div className='min-w-0 flex-1'>
               <p className='truncate font-medium'>{association.title || book?.title}</p>
               <p className='text-neutral-content text-[0.85em]'>
-                {_('{{files}} files · {{chapters}} audio chapters · {{duration}}', {
-                  files: association.files.length,
-                  chapters: association.chapters.length,
-                  duration: formatAudiobookTimecode(totalDuration),
-                })}
+                {streamedFrom
+                  ? _('{{chapters}} audio chapters · {{duration}} · Streamed from {{server}}', {
+                      chapters: association.chapters.length,
+                      duration: formatAudiobookTimecode(totalDuration),
+                      server: streamedFrom,
+                    })
+                  : _('{{files}} files · {{chapters}} audio chapters · {{duration}}', {
+                      files: association.files.length,
+                      chapters: association.chapters.length,
+                      duration: formatAudiobookTimecode(totalDuration),
+                    })}
               </p>
             </div>
           </div>
         </div>
         {confirmRemove ? (
           <div className='eink-bordered border-error/50 bg-base-100 mb-5 rounded-lg border p-4'>
-            <p className='font-medium'>{_('Remove audiobook files from this device?')}</p>
+            <p className='font-medium'>
+              {streamedFrom
+                ? _('Unpair this audiobook?')
+                : _('Remove audiobook files from this device?')}
+            </p>
             <p className='text-neutral-content mt-1 text-[0.85em]'>
               {_('The ebook, notes, and reading progress will be kept.')}
             </p>
@@ -398,6 +601,15 @@ const AudiobookPairingDialog = ({ bookKey, bookDoc, onClose }: AudiobookPairingD
             <button className='btn btn-ghost' disabled={busy} onClick={() => setStep('select')}>
               {_('Replace Audio')}
             </button>
+            {!association.source && (
+              <button
+                className='btn btn-ghost'
+                disabled={busy}
+                onClick={() => prepareSelectedFiles(true)}
+              >
+                {_('Add Audio')}
+              </button>
+            )}
             <button className='btn btn-contrast' disabled={busy} onClick={editExistingMapping}>
               {_('Edit Mapping')}
             </button>
@@ -419,7 +631,7 @@ const AudiobookPairingDialog = ({ bookKey, bookDoc, onClose }: AudiobookPairingD
       />
       <button
         type='button'
-        onClick={prepareSelectedFiles}
+        onClick={() => prepareSelectedFiles()}
         disabled={busy}
         className={clsx(
           'eink-bordered group flex min-h-28 w-full flex-col items-center justify-center gap-3',
@@ -434,6 +646,27 @@ const AudiobookPairingDialog = ({ bookKey, bookDoc, onClose }: AudiobookPairingD
         <span className='font-medium'>{_('Select Audio Files')}</span>
         <span className='text-neutral-content text-[0.85em]'>MP3 · M4A · M4B</span>
       </button>
+      {absBooks.length > 0 && (
+        <button
+          type='button'
+          onClick={() => setStep('abs')}
+          disabled={busy}
+          className={clsx(
+            'eink-bordered group mt-4 flex min-h-28 w-full flex-col items-center justify-center gap-3',
+            'border-base-200 bg-base-100 rounded-lg border px-6 py-5',
+            'hover:border-base-300 hover:bg-base-200/60 transition-colors duration-150',
+            'focus-visible:ring-base-content/15 focus-visible:outline-hidden focus-visible:ring-2',
+          )}
+        >
+          <span className='bg-base-200 group-hover:bg-base-content group-hover:text-base-100 flex h-10 w-10 items-center justify-center rounded-full transition-colors duration-150'>
+            <MdHeadphones className='h-6 w-6' />
+          </span>
+          <span className='font-medium'>{_('Choose from Audiobookshelf')}</span>
+          <span className='text-neutral-content text-[0.85em]'>
+            {_('Streamed from your server, nothing to download')}
+          </span>
+        </button>
+      )}
       {association && (
         <div className='mt-5 flex justify-start'>
           <button className='btn btn-ghost' disabled={busy} onClick={() => setStep('summary')}>
@@ -441,6 +674,71 @@ const AudiobookPairingDialog = ({ bookKey, bookDoc, onClose }: AudiobookPairingD
           </button>
         </div>
       )}
+    </>
+  );
+
+  const renderAbsPicker = () => (
+    <>
+      <StepProgress current={1} />
+      <SurfaceHeader
+        title={_('Choose Audiobook')}
+        description={_('Pick the Audiobookshelf audiobook to pair with “{{book}}”.', {
+          book: book?.title ?? _('this ebook'),
+        })}
+      />
+      <div className='eink-bordered border-base-200 bg-base-100 mb-5 overflow-hidden rounded-lg border'>
+        <div className='border-base-200 border-b p-2'>
+          <input
+            type='search'
+            className='input input-sm eink-bordered w-full border-transparent'
+            aria-label={_('Search audiobooks')}
+            placeholder={_('Search audiobooks')}
+            value={absQuery}
+            onChange={(event) => setAbsQuery(event.target.value)}
+          />
+        </div>
+        <div className='divide-base-200 max-h-80 overflow-y-auto divide-y' role='list'>
+          {filteredAbsBooks.map((candidate) => (
+            <button
+              key={candidate.hash}
+              type='button'
+              role='listitem'
+              className='hover:bg-base-200 flex min-h-14 w-full items-center gap-3 px-4 py-2 text-start'
+              disabled={busy}
+              onClick={() => chooseAbsBook(candidate)}
+            >
+              <span className='bg-base-200 flex h-9 w-9 shrink-0 items-center justify-center rounded-full'>
+                <MdHeadphones className='h-5 w-5' />
+              </span>
+              <span className='min-w-0 flex-1'>
+                <span className='block truncate font-medium'>{candidate.title}</span>
+                <span className='text-neutral-content block truncate text-[0.85em]'>
+                  {[
+                    candidate.author,
+                    candidate.duration && formatAudiobookTimecode(candidate.duration),
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </span>
+              </span>
+            </button>
+          ))}
+          {filteredAbsBooks.length === 0 && (
+            <p className='text-neutral-content px-3 py-5 text-center text-sm'>
+              {_('No matching audiobooks')}
+            </p>
+          )}
+        </div>
+      </div>
+      <WizardActions>
+        <button
+          className='btn btn-ghost eink-bordered'
+          disabled={busy}
+          onClick={() => setStep('select')}
+        >
+          {_('Back')}
+        </button>
+      </WizardActions>
     </>
   );
 
@@ -533,7 +831,11 @@ const AudiobookPairingDialog = ({ bookKey, bookDoc, onClose }: AudiobookPairingD
         </p>
       )}
       <WizardActions>
-        <button className='btn btn-ghost' disabled={busy} onClick={() => setStep('select')}>
+        <button
+          className='btn btn-ghost'
+          disabled={busy}
+          onClick={() => setStep(preparedAbs ? 'abs' : 'select')}
+        >
           {_('Back')}
         </button>
         <button
@@ -629,6 +931,8 @@ const AudiobookPairingDialog = ({ bookKey, bookDoc, onClose }: AudiobookPairingD
                     chapters={audioChapters}
                     value={mappedId}
                     previewingId={previewingAudioChapterId}
+                    realign={realignLater}
+                    onRealignChange={setRealignLater}
                     onSelect={(audioChapterId) => {
                       updateMapping(chapter.id, audioChapterId);
                       setActiveMappingChapterId(null);
@@ -643,11 +947,7 @@ const AudiobookPairingDialog = ({ bookKey, bookDoc, onClose }: AudiobookPairingD
         })}
       </div>
       <WizardActions>
-        <button
-          className='btn btn-ghost'
-          disabled={busy}
-          onClick={() => setStep(hasPreparedSource ? 'anchor' : 'summary')}
-        >
+        <button className='btn btn-ghost' disabled={busy} onClick={leaveReview}>
           {_('Back')}
         </button>
         <button
@@ -692,6 +992,7 @@ const AudiobookPairingDialog = ({ bookKey, bookDoc, onClose }: AudiobookPairingD
         )}
         {step === 'summary' && renderSummary()}
         {step === 'select' && renderSelect()}
+        {step === 'abs' && renderAbsPicker()}
         {step === 'anchor' && renderAnchor()}
         {step === 'review' && renderReview()}
       </div>

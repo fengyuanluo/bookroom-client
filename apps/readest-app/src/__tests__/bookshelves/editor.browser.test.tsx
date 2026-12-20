@@ -564,6 +564,8 @@ describe('bookshelf editor responsive layout', () => {
       await waitFor(() =>
         expect(saveDraft.mock.calls.at(-1)![2].map((s: { id: string }) => s.id)).toEqual([
           'recent',
+          'audiobooks',
+          'podcasts',
           'default',
           'finished',
         ]),
@@ -672,13 +674,15 @@ describe('bookshelf editor responsive layout', () => {
           .getAllByRole('button')
           .filter((tab) => tab.hasAttribute('aria-pressed'))
           .map((tab) => tab.textContent),
-      ).toEqual(['B', 'A', 'Default', 'Finished books(Disabled)']),
+      ).toEqual(['B', 'A', 'Audiobooks', 'Podcasts', 'Default', 'Finished books(Disabled)']),
     );
     expect(container.querySelector('dialog')?.open).toBe(true);
     await waitFor(() =>
       expect(saveDraft.mock.calls.at(-1)![2].map((s: { name: string }) => s.name)).toEqual([
         'B',
         'A',
+        '',
+        '',
         '',
         '',
       ]),
@@ -882,6 +886,8 @@ describe('bookshelf editor responsive layout', () => {
         expect(order()).toEqual([
           'My shelf',
           'Recently read',
+          'Audiobooks',
+          'Podcasts',
           'Default',
           'Finished books(Disabled)',
         ]),
@@ -895,6 +901,8 @@ describe('bookshelf editor responsive layout', () => {
           'Default',
           'My shelf',
           'Recently read',
+          'Audiobooks',
+          'Podcasts',
           'Finished books(Disabled)',
         ]),
       );
@@ -904,18 +912,36 @@ describe('bookshelf editor responsive layout', () => {
           'Default',
           'Recently read',
           'My shelf',
+          'Audiobooks',
+          'Podcasts',
           'Finished books(Disabled)',
         ]),
       );
       for (let i = 0; i < 3; i++)
         fireEvent.keyDown(shelf, { key: dir === 'rtl' ? 'ArrowLeft' : 'ArrowRight', altKey: true });
-      expect(order()).toEqual(['Default', 'Recently read', 'Finished books(Disabled)', 'My shelf']);
+      expect(order()).toEqual([
+        'Default',
+        'Recently read',
+        'Audiobooks',
+        'Podcasts',
+        'Finished books(Disabled)',
+        'My shelf',
+      ]);
       fireEvent.keyDown(shelf, { key: dir === 'rtl' ? 'ArrowLeft' : 'ArrowRight', altKey: true });
-      expect(order()).toEqual(['Default', 'Recently read', 'Finished books(Disabled)', 'My shelf']);
+      expect(order()).toEqual([
+        'Default',
+        'Recently read',
+        'Audiobooks',
+        'Podcasts',
+        'Finished books(Disabled)',
+        'My shelf',
+      ]);
       await waitFor(() =>
         expect(saveDraft.mock.calls.at(-1)?.[2].map((s: { id: string }) => s.id)).toEqual([
           'default',
           'recent',
+          'audiobooks',
+          'podcasts',
           'finished',
           expect.any(String),
         ]),

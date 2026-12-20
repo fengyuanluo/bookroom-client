@@ -1,6 +1,6 @@
 import clsx from 'clsx';
 import { memo, useState } from 'react';
-import { MdCheckCircle, MdCheckCircleOutline } from 'react-icons/md';
+import { MdCheckCircle, MdCheckCircleOutline, MdOutlineOfflinePin } from 'react-icons/md';
 import {
   LiaCloudUploadAltSolid,
   LiaCloudDownloadAltSolid,
@@ -21,6 +21,9 @@ import { navigateToLogin } from '@/utils/nav';
 import { syncsBookToBookRoom } from '@/services/sync/cloudSyncProvider';
 import { formatAuthors, formatDescription, formatSeries } from '@/utils/book';
 import { INDETERMINATE_PROGRESS } from '@/utils/transfer';
+import { isAudiobook } from '@/utils/audiobook';
+import { splitDuration } from '@/utils/time';
+import { isBookOrbitSyncedBook } from '@/services/bookorbit/librarySync';
 import { getBookTags, showsReadingProgress } from '../utils/libraryUtils';
 import ReadingProgress from './ReadingProgress';
 import BookCover from '@/components/BookCover';
@@ -93,8 +96,12 @@ const BookCloudBadge: React.FC<{
   const subscribed = useBookDownloadProgress(explicitProgress === undefined ? book.hash : null);
   const transferProgress = explicitProgress !== undefined ? explicitProgress : subscribed;
   if (transferProgress !== null) return null;
-  const isCloudOnly = Boolean(book.uploadedAt && !book.downloadedAt);
-  const hasCloudAction = (!book.uploadedAt && syncsBookToBookRoom(settings, book)) || isCloudOnly;
+  const isCloudOnly = isBookOrbitSyncedBook(book) || Boolean(book.uploadedAt && !book.downloadedAt);
+  const hasCloudAction =
+    !isAudiobook(book) &&
+    (isBookOrbitSyncedBook(book)
+      ? !book.downloadedAt
+      : (!book.uploadedAt && syncsBookToBookRoom(settings, book)) || isCloudOnly);
   if (!hasCloudAction) return null;
   return (
     <span
@@ -126,24 +133,30 @@ const BookTransferActionButton: React.FC<{
   const { settings } = useSettingsStore();
   const subscribed = useBookDownloadProgress(explicitProgress === undefined ? book.hash : null);
   const transferProgress = explicitProgress !== undefined ? explicitProgress : subscribed;
-  if (transferProgress !== null) return null;
+  if (transferProgress !== null || isAudiobook(book)) return null;
+  const isBookOrbit = isBookOrbitSyncedBook(book);
   if (
-    !(
-      (!book.uploadedAt && syncsBookToBookRoom(settings, book)) ||
-      (book.uploadedAt && !book.downloadedAt)
-    )
+    !(isBookOrbit
+      ? !book.downloadedAt
+      : (!book.uploadedAt && syncsBookToBookRoom(settings, book)) ||
+        (book.uploadedAt && !book.downloadedAt))
   ) {
     return null;
   }
+  const showDownload = isBookOrbit || (!!book.uploadedAt && !book.downloadedAt);
   return (
     <button
-      aria-label={!book.uploadedAt ? _('Upload Book') : _('Download Book')}
+      aria-label={showDownload ? _('Download Book') : _('Upload Book')}
       className={clsx(
         'show-cloud-button touch-target [.show-detail-button+&]:ms-(--action-gap)',
         mode === 'grid' && 'max-sm:hidden',
       )}
       onPointerDown={(e) => e.stopPropagation()}
       onClick={() => {
+        if (isBookOrbit) {
+          if (!book.downloadedAt) handleBookDownload(book, { queued: false });
+          return;
+        }
         if (!user) {
           navigateToLogin(router);
           return;
@@ -155,8 +168,8 @@ const BookTransferActionButton: React.FC<{
         }
       }}
     >
-      {!book.uploadedAt && <LiaCloudUploadAltSolid size={iconSize15} />}
-      {book.uploadedAt && !book.downloadedAt && <LiaCloudDownloadAltSolid size={iconSize15} />}
+      {!showDownload && <LiaCloudUploadAltSolid size={iconSize15} />}
+      {showDownload && <LiaCloudDownloadAltSolid size={iconSize15} />}
     </button>
   );
 };
@@ -206,6 +219,21 @@ const BookItem: React.FC<BookItemProps> = memo(
     const bookitemMainStyle = fitCoverInGrid ? { aspectRatio: coverAspect! } : undefined;
 
     const seriesText = formatSeries(book.metadata?.series, book.metadata?.seriesIndex);
+    const isAbsBook = isAudiobook(book);
+    const isPodcastShow = book.absMediaType === 'podcast';
+    const absDuration = book.duration ?? 0;
+    const absCurrentTime = book.progress?.[0] ?? 0;
+    const formatLength = (seconds: number): string => {
+      const { hours, minutes, seconds: secs } = splitDuration(seconds);
+      if (hours > 0) return _('{{hours}}h {{minutes}}m', { hours, minutes });
+      if (minutes > 0) return _('{{minutes}}m', { minutes });
+      return _('{{seconds}}s', { seconds: secs });
+    };
+    const absTimeLabel =
+      absCurrentTime > 0
+        ? `-${formatLength(Math.max(absDuration - absCurrentTime, 0))}`
+        : formatLength(absDuration);
+    const episodeCountLabel = _('{{count}} episodes', { count: book.episodeCount ?? 0 });
     // Synced rows may carry untrimmed or duplicate tags; show each tag once.
     const tags = getBookTags(book);
 
@@ -321,13 +349,18 @@ const BookItem: React.FC<BookItemProps> = memo(
             <div
               className={clsx(
                 'flex items-center',
-                book.progress || book.readingStatus || pageCount
+                book.progress || book.readingStatus || isAbsBook || pageCount
                   ? 'justify-between'
                   : 'justify-end',
                 // On a phone the grid row has no buttons, so it shows only when it
                 // has something to say.
                 mode === 'grid' &&
-                  !(book.hasNarration || showsReadingProgress(book, pageCount)) &&
+                  !(
+                    isAbsBook ||
+                    book.hasNarration ||
+                    book.absDownloadedAt ||
+                    showsReadingProgress(book, pageCount)
+                  ) &&
                   'max-sm:hidden',
               )}
               style={{
@@ -335,12 +368,23 @@ const BookItem: React.FC<BookItemProps> = memo(
                 minHeight: `${iconSize15}px`,
               }}
             >
-              {(book.progress || book.readingStatus || pageCount) && (
-                <ReadingProgress
-                  book={book}
-                  showTimeRemaining={showTimeRemaining}
-                  pageCount={pageCount}
-                />
+              {isAbsBook && book.readingStatus !== 'finished' ? (
+                <div
+                  className='text-neutral-content/70 flex min-w-0 justify-between text-xs'
+                  role='status'
+                >
+                  <span className='truncate tabular-nums'>
+                    {isPodcastShow ? episodeCountLabel : absTimeLabel}
+                  </span>
+                </div>
+              ) : (
+                (book.progress || book.readingStatus || pageCount) && (
+                  <ReadingProgress
+                    book={book}
+                    showTimeRemaining={showTimeRemaining}
+                    pageCount={pageCount}
+                  />
+                )
               )}
               {mode === 'list' && tags.length > 0 && (
                 // The tags only take the space left between the progress and the
@@ -391,13 +435,22 @@ const BookItem: React.FC<BookItemProps> = memo(
                     </div>
                   </button>
                 )}
-                {book.hasNarration && (
+                {(book.hasNarration || isAbsBook) && (
                   <div
                     className='pt-0.5 sm:pt-px'
-                    title={_('Includes narration')}
-                    aria-label={_('Includes narration')}
+                    title={isAbsBook ? _('Audiobook') : _('Includes narration')}
+                    aria-label={isAbsBook ? _('Audiobook') : _('Includes narration')}
                   >
                     <LiaHeadphonesSolid size={iconSize15} />
+                  </div>
+                )}
+                {book.absDownloadedAt && (
+                  <div
+                    className='pt-0.5 sm:pt-px'
+                    title={_('Available Offline')}
+                    aria-label={_('Available Offline')}
+                  >
+                    <MdOutlineOfflinePin size={iconSize15} />
                   </div>
                 )}
                 <BookTransferActionButton

@@ -33,6 +33,7 @@ vi.mock('@/app/library/hooks/useOpenBook', () => ({
 }));
 vi.mock('@/store/absServerStore', () => ({
   useABSServerStore: () => mocks.servers,
+  findABSServerById: () => undefined,
   isAbsBookOrphaned: () => false,
 }));
 vi.mock('@/app/library/components/ShareBookDialog', () => ({ default: () => null }));

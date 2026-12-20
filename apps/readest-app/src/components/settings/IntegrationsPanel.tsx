@@ -18,6 +18,7 @@ import {
   RiGoogleLine,
   RiMicrosoftLine,
   RiAppleLine,
+  RiHeadphoneLine,
   RiBookShelfLine,
   RiAlertLine,
   RiInformationLine,
@@ -29,6 +30,7 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { useKeyDownActions } from '@/hooks/useKeyDownActions';
 import { useSettingsStore } from '@/store/settingsStore';
 import { useCustomOPDSStore } from '@/store/customOPDSStore';
+import { useABSServerStore } from '@/store/absServerStore';
 import { useFileSyncStore } from '@/store/fileSyncStore';
 import { useLocalSendStore } from '@/store/localsendStore';
 import { CatalogManager } from '@/app/opds/components/CatalogManager';
@@ -45,6 +47,7 @@ import { isICloudSupportedPlatform } from '@/services/sync/providers/icloud/buil
 import { getICloudContainerStatus } from '@/utils/bridge';
 import { navigateToLogin, navigateToProfile } from '@/utils/nav';
 import { eventDispatcher } from '@/utils/event';
+import ABSForm from './integrations/ABSForm';
 import BookOrbitForm from './integrations/BookOrbitForm';
 import GrimmoryForm from './integrations/GrimmoryForm';
 import KOSyncForm from './integrations/KOSyncForm';
@@ -96,6 +99,7 @@ type SubPage =
   | 'notion'
   | 'obsidian'
   | 'opds'
+  | 'audiobookshelf'
   | 'localsend'
   | 'data-flow'
   | null;
@@ -120,6 +124,8 @@ const IntegrationsPanel: React.FC = () => {
   const { settings, requestedSubPage, setRequestedSubPage } = useSettingsStore();
   const opdsCatalogs = useCustomOPDSStore((s) => s.catalogs);
   const opdsCount = opdsCatalogs.filter((c) => !c.deletedAt).length;
+  const absServers = useABSServerStore((s) => s.servers);
+  const absCount = absServers.filter((s) => !s.deletedAt).length;
   // The device name Nearby BookDrop announces once its service is running,
   // so the integrations row can show it in place of a bare "On".
   const localSendAlias = useLocalSendStore((s) => s.status?.alias);
@@ -167,6 +173,10 @@ const IntegrationsPanel: React.FC = () => {
     void useCustomOPDSStore.getState().loadCustomOPDSCatalogs(envConfig);
   }, [envConfig]);
 
+  useEffect(() => {
+    void useABSServerStore.getState().loadABSServers(envConfig);
+  }, [envConfig]);
+
   useKeyDownActions({
     enabled: subPage !== null,
     onCancel: () => setSubPage(null),
@@ -200,6 +210,7 @@ const IntegrationsPanel: React.FC = () => {
       requestedSubPage === 'pagebound' ||
       requestedSubPage === 'notion' ||
       requestedSubPage === 'opds' ||
+      requestedSubPage === 'audiobookshelf' ||
       requestedSubPage === 'localsend'
     ) {
       setSubPage(requestedSubPage);
@@ -468,6 +479,12 @@ const IntegrationsPanel: React.FC = () => {
         <CatalogManager inSubPage />
       </div>
     );
+  if (subPage === 'audiobookshelf')
+    return (
+      <div className='my-4 w-full'>
+        <ABSForm onBack={() => setSubPage(null)} />
+      </div>
+    );
   if (subPage === 'data-flow')
     return <DataFlowPage onBack={() => setSubPage(null)} onOpenSettings={setSubPage} />;
 
@@ -588,6 +605,7 @@ const IntegrationsPanel: React.FC = () => {
 
   const opdsStatus =
     opdsCount > 0 ? _('{{count}} catalog', { count: opdsCount }) : _('No catalogs');
+  const absStatus = absCount > 0 ? _('{{count}} server', { count: absCount }) : _('No servers');
   // Enabled rows show the announced device name (falling back to the stored
   // custom alias, then a bare "On" until the service reports its alias).
   const localSendName = localSendAlias || getLocalSendAlias();
@@ -837,16 +855,24 @@ const IntegrationsPanel: React.FC = () => {
         )}
       </div>
 
-      {enableUpstreamThirdPartyLibraries && (
+      {(enableUpstreamThirdPartyLibraries || isTauriAppPlatform()) && (
         <div className='w-full' data-setting-id='settings.integrations.catalogs'>
           <SectionTitle className='mb-2'>{_('Content Sources')}</SectionTitle>
           <div className='card eink-bordered border-base-200 bg-base-100 overflow-hidden border'>
             <div className='divide-base-200 divide-y'>
+              {enableUpstreamThirdPartyLibraries && (
+                <IntegrationRow
+                  icon={RiRssLine}
+                  title={_('OPDS Catalogs')}
+                  status={opdsStatus}
+                  onClick={() => setSubPage('opds')}
+                />
+              )}
               <IntegrationRow
-                icon={RiRssLine}
-                title={_('OPDS Catalogs')}
-                status={opdsStatus}
-                onClick={() => setSubPage('opds')}
+                icon={RiHeadphoneLine}
+                title={_('Audiobookshelf')}
+                status={absStatus}
+                onClick={() => setSubPage('audiobookshelf')}
               />
             </div>
           </div>

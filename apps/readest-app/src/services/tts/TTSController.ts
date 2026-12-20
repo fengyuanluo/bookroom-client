@@ -1,7 +1,12 @@
 import { FoliateView, ViewTTS } from '@/types/view';
 import { AppService } from '@/types/system';
 import { isWebAppPlatform } from '@/services/environment';
-import type { PageInfo, PairedAudiobook } from '@/types/book';
+import type {
+  PageInfo,
+  PairedAudiobook,
+  PairedAudiobookAbsSource,
+  PairedAudiobookBookOrbitSource,
+} from '@/types/book';
 import { SectionItem } from '@/libs/document';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { transformTTSSectionDocument } from './transformDoc';
@@ -55,6 +60,8 @@ import {
   MediaOverlaySection,
   MediaOverlayTTS,
   MEDIA_OVERLAY_VOICE_ID,
+  type OverlayLocalTrack,
+  type OverlayRecording,
   paragraphRangeOf,
 } from './mediaOverlay';
 import {
@@ -322,6 +329,10 @@ export class TTSController extends EventTarget {
   #useNarration = true;
   // Whether the book has a recording of its own to play, found by init().
   #embeddedNarration = false;
+  // Finds a recording to stream for a book that came without its own audio.
+  // Supplied by the reader, like setCustomTTSServices; asked by init().
+  loadOverlayRecording: (() => Promise<OverlayRecording | null>) | null = null;
+  #overlayRecording: OverlayRecording | null = null;
   #pairedAudiobook: PairedAudiobook | null = null;
 
   ttsLang: string = '';
@@ -611,6 +622,12 @@ export class TTSController extends EventTarget {
     const availableClients: TTSClient[] = [];
     this.#availableClients = availableClients;
     const embeddedNarration = withinEngineTimeout(hasEmbeddedNarration(this.view?.book), false);
+    const overlayRecording = withinEngineTimeout(
+      embeddedNarration.then((embedded) =>
+        embedded ? null : (this.loadOverlayRecording?.() ?? null),
+      ),
+      null,
+    );
     // Started together: each can take seconds (Edge synthesizes a probe
     // sentence, system TTS waits for its voices), and play waits on them all.
     // Results are still taken in priority order.
@@ -661,6 +678,7 @@ export class TTSController extends EventTarget {
     // voice for this book) is what overrides it. Deliberately last, so it wins
     // over the globally remembered preferred client.
     this.#embeddedNarration = await embeddedNarration;
+    this.#overlayRecording = await overlayRecording;
     if (this.narrationAvailable) {
       this.#attachNarrationSource(this.view.book);
       if (this.useNarration && (await this.ttsMediaOverlayClient.init())) {
@@ -671,7 +689,10 @@ export class TTSController extends EventTarget {
 
   get narrationAvailable(): boolean {
     return (
-      this.#attached && (this.#pairedAudiobookAvailable(this.view?.book) || this.#embeddedNarration)
+      this.#attached &&
+      (this.#pairedAudiobookAvailable(this.view?.book) ||
+        this.#embeddedNarration ||
+        !!this.#overlayRecording)
     );
   }
 
@@ -707,28 +728,160 @@ export class TTSController extends EventTarget {
   }
 
   #usesPairedAudiobook(book: FoliateView['book']): boolean {
-    return this.#pairedAudiobookAvailable(book);
+    // An audio-stripped ebook's own timings for the paired audiobook win.
+    return !this.#overlayRecording && this.#pairedAudiobookAvailable(book);
   }
 
   #attachNarrationSource(book: FoliateView['book']): void {
     if (this.#usesPairedAudiobook(book) && this.#pairedAudiobook && this.appService) {
       const narrator = this.#pairedAudiobook.narrator;
+      const source = this.#pairedAudiobook.source;
+      if (source?.kind === 'audiobookshelf') {
+        this.ttsMediaOverlayClient.attachSource({
+          ...(narrator ? { narrator } : {}),
+          textHighlight: false,
+          ...this.#absStream(source),
+        });
+        return;
+      }
+      if (source?.kind === 'bookorbit') {
+        this.ttsMediaOverlayClient.attachSource({
+          ...(narrator ? { narrator } : {}),
+          textHighlight: false,
+          ...this.#bookOrbitStream(source),
+        });
+        return;
+      }
       this.ttsMediaOverlayClient.attachSource({
         ...(narrator ? { narrator } : {}),
         textHighlight: false,
-        loadBlob: async (href) => await this.appService!.openFile(href, 'Books'),
-        resolveUrl: async (href) => {
-          const appService = this.appService!;
-          if (appService.appPlatform !== 'tauri' || appService.isMobileApp) return null;
-          const path = await appService.resolveFilePath(href, 'Books');
-          const { getLocalMediaUrl } = await import('@/services/audiobook/mediaProxy');
-          return (await getLocalMediaUrl(path, audioType(href))) ?? convertFileSrc(path);
-        },
-        resolvePath: async (href) => await this.appService!.resolveFilePath(href, 'Books'),
+        ...this.#localAudioSource(),
+      });
+      return;
+    }
+    if (this.#overlayRecording) {
+      const { source, localTracks, narrator = book.media?.narrator } = this.#overlayRecording;
+      if (source?.kind === 'audiobookshelf') {
+        this.ttsMediaOverlayClient.attachSource({
+          ...(narrator ? { narrator } : {}),
+          ...this.#absStream(source),
+        });
+        return;
+      }
+      if (source?.kind === 'bookorbit') {
+        this.ttsMediaOverlayClient.attachSource({
+          ...(narrator ? { narrator } : {}),
+          ...this.#bookOrbitStream(source),
+        });
+        return;
+      }
+      this.ttsMediaOverlayClient.attachSource({
+        ...(narrator ? { narrator } : {}),
+        ...this.#localAudioSource(localTracks),
       });
       return;
     }
     this.ttsMediaOverlayClient.attachBook(book);
+  }
+
+  // Streamed from the server: the tracks resolve to URLs carrying the live
+  // token, and there is no blob to fall back to. Loaded on demand so the
+  // server store (and its settings graph) stays out of this module's imports
+  // for every other book.
+  #absStream(source: PairedAudiobookAbsSource) {
+    return {
+      resolveTracks: async () => {
+        const [{ absNarrationTracks }, { getMediaProxyBase }] = await Promise.all([
+          import('@/services/audiobook/absPairing'),
+          import('@/services/audiobook/mediaProxy'),
+        ]);
+        return absNarrationTracks(source, await getMediaProxyBase());
+      },
+      loadBlob: async () => {
+        throw new Error('Audiobookshelf server not found');
+      },
+    };
+  }
+
+  // Streamed like ABS through the media proxy, or on iOS by the native
+  // player. A media element cannot be handed BookOrbit's own URLs at all
+  // (`Cross-Origin-Resource-Policy: same-origin`), so on the web `loadTrack`
+  // fetches each track natively and the composite plays it from a blob.
+  #bookOrbitStream(source: PairedAudiobookBookOrbitSource) {
+    return {
+      resolveTracks: async () =>
+        (await import('@/services/bookorbit/narration')).bookOrbitNarrationTracks(source),
+      loadTrack: async (path: string) =>
+        (await import('@/services/bookorbit/narration')).loadBookOrbitTrack(path),
+      loadBlob: async () => {
+        throw new Error('BookOrbit server not found');
+      },
+    };
+  }
+
+  // A paired audiobook on the device. Several files paired with an
+  // audio-stripped ebook play as one timeline: from their paths on mobile,
+  // through the loopback proxy on desktop, from blobs on the web.
+  #localAudioSource(localTracks?: OverlayLocalTrack[]) {
+    const appService = this.appService!;
+    if (localTracks?.length) {
+      const isMobileTauri = appService.appPlatform === 'tauri' && appService.isMobileApp;
+      return {
+        resolveTracks: async () => {
+          if (appService.appPlatform === 'tauri') {
+            const resolvedPaths = await Promise.all(
+              localTracks.map((track) => appService.resolveFilePath(track.path, 'Books')),
+            );
+            if (isMobileTauri) {
+              return localTracks.map((track, i) => ({
+                url: resolvedPaths[i]!,
+                startOffset: track.startOffset,
+                duration: track.duration,
+              }));
+            }
+            const { getLocalMediaUrl } = await import('@/services/audiobook/mediaProxy');
+            const proxyUrls = await Promise.all(
+              localTracks.map((track, i) =>
+                getLocalMediaUrl(resolvedPaths[i]!, audioType(track.path)),
+              ),
+            );
+            // Use the loopback proxy only when every track resolves cleanly;
+            // mixing http:// URLs with relative paths would break HtmlAudioClock.
+            const allProxied = proxyUrls.every((url): url is string => !!url);
+            return localTracks.map((track, i) => ({
+              url: allProxied ? proxyUrls[i]! : track.path,
+              startOffset: track.startOffset,
+              duration: track.duration,
+            }));
+          }
+          return localTracks.map((track) => ({
+            url: track.path,
+            startOffset: track.startOffset,
+            duration: track.duration,
+          }));
+        },
+        ...(isMobileTauri
+          ? {}
+          : {
+              loadTrack: async (path: string) => {
+                const blob = await appService.openFile(path, 'Books');
+                return blob.type ? blob : new Blob([blob], { type: audioType(path) });
+              },
+            }),
+        loadBlob: async () => {
+          throw new Error('Local audiobook tracks unavailable');
+        },
+      };
+    }
+    const resolveUrl = async (href: string): Promise<string | null> => {
+      if (appService.appPlatform !== 'tauri' || appService.isMobileApp) return null;
+      const path = await appService.resolveFilePath(href, 'Books');
+      const { getLocalMediaUrl } = await import('@/services/audiobook/mediaProxy');
+      return (await getLocalMediaUrl(path, audioType(href))) ?? convertFileSrc(path);
+    };
+    const loadBlob = async (href: string) => await appService.openFile(href, 'Books');
+    const resolvePath = async (href: string) => await appService.resolveFilePath(href, 'Books');
+    return { loadBlob, resolveUrl, resolvePath };
   }
 
   #findNarratedSection(book: FoliateView['book'], from: number, direction: 1 | -1): number {
@@ -747,7 +900,14 @@ export class TTSController extends EventTarget {
     if (this.#usesPairedAudiobook(view.book) && this.#pairedAudiobook) {
       return loadPairedAudiobookSection(view.book, this.#pairedAudiobook, sectionIndex, doc, lang);
     }
-    return loadMediaOverlaySection(view.book, sectionIndex, doc, lang, createTTSNodeFilter());
+    return loadMediaOverlaySection(
+      view.book,
+      sectionIndex,
+      doc,
+      lang,
+      this.#createNodeFilter(),
+      this.#overlayRecording,
+    );
   }
 
   #getPrimaryContent() {
@@ -2896,7 +3056,20 @@ export class TTSController extends EventTarget {
     const overlayer = content?.overlayer;
     overlayer?.remove(SENTENCE_KEY);
     if (!(this.sentenceTint || this.#hideTextAhead)) return;
-    if (!content?.doc || content.index !== this.#ttsSectionIndex) return;
+    // Once a word is lit the word highlight moves the mask; until then a
+    // sentence marked in word mode is still all unread.
+    const maskUnread = (sentence: Range, index: number) => {
+      if (!this.#hideTextAhead || (this.#wordHighlightActive && this.#lastSpeakWordRange)) return;
+      const anchor = sentence.cloneRange();
+      if (this.#markInWordMode) anchor.collapse(true);
+      this.#applyAheadMask(anchor, index, sentence);
+    };
+    if (!content?.doc || content.index !== this.#ttsSectionIndex) {
+      // As in the highlighter: the view is away from the spoken section, and
+      // what it shows is still masked by where reading is.
+      if (content && this.#ttsSectionIndex >= 0) maskUnread(range, this.#ttsSectionIndex);
+      return;
+    }
     try {
       const cfi = this.view.getCFI(content.index, expandRangeOverRuby(range));
       const visibleRange = this.view.resolveCFI(cfi).anchor(content.doc);
@@ -2905,14 +3078,8 @@ export class TTSController extends EventTarget {
       if (this.sentenceTint) {
         overlayer?.add(SENTENCE_KEY, visibleRange, drawSentenceTint, { color: this.options.color });
       }
-      // Once its words are known the word highlight moves the mask; until
-      // then a sentence marked in word mode is still all unread. Drawn over
-      // the tint, as each word's mask is.
-      if (this.#hideTextAhead && !this.#wordHighlightActive) {
-        const anchor = visibleRange.cloneRange();
-        if (this.#markInWordMode) anchor.collapse(true);
-        this.#applyAheadMask(anchor, content.index, visibleRange);
-      }
+      // Drawn over the tint, as each word's mask is.
+      maskUnread(visibleRange, content.index);
     } catch (e) {
       console.error('Failed to tint sentence', e);
     }

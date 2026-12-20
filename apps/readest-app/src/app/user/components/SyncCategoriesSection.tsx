@@ -76,6 +76,10 @@ const useCategoryCopy = (): Record<SyncCategory, CategoryCopy> => {
       title: _('OPDS catalogs'),
       description: _('Saved catalog URLs and (encrypted) credentials'),
     },
+    abs_server: {
+      title: _('Audiobookshelf servers'),
+      description: _('Saved server URLs and (encrypted) credentials'),
+    },
     search_source: {
       title: _('Search sources'),
       description: _('Saved BookRoom search source URLs and (encrypted) credentials'),

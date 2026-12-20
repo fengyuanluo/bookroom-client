@@ -157,7 +157,13 @@ describe('bookshelf evaluation', () => {
   });
   it('provides a disabled Finished books carousel after Default that matches only finished books', () => {
     const defaults = defaultBookshelves({});
-    expect(defaults.map((s) => s.id)).toEqual(['recent', 'default', 'finished']);
+    expect(defaults.map((s) => s.id)).toEqual([
+      'recent',
+      'audiobooks',
+      'podcasts',
+      'default',
+      'finished',
+    ]);
     const finished = defaults.find((s) => s.id === 'finished')!;
     expect(finished).toMatchObject({ enabled: false, layout: 'carousel' });
     expect(bookshelfName(finished)).toBe('Finished books');

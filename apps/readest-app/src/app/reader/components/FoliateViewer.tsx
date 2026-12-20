@@ -29,6 +29,7 @@ import { usePagination, viewPagination } from '../hooks/usePagination';
 import { useFoliateEvents } from '../hooks/useFoliateEvents';
 import { useFormFields } from '../hooks/useFormFields';
 import { useProgressSync } from '../hooks/useProgressSync';
+import { useABSProgressSync } from '../hooks/useABSProgressSync';
 import { useProgressAutoSave } from '../hooks/useProgressAutoSave';
 import {
   CHUNKED_SECTION_THRESHOLD,
@@ -168,6 +169,7 @@ const PositionFollowers: React.FC<{
   viewRef: React.RefObject<FoliateView | null>;
 }> = ({ bookKey, viewRef }) => {
   useProgressSync(bookKey);
+  useABSProgressSync(bookKey);
   useProgressAutoSave(bookKey);
   const syncs = [
     useKOSync(bookKey),
