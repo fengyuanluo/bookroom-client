@@ -27,10 +27,17 @@ import MenuItem from '@/components/MenuItem';
 import { useEnv } from '@/context/EnvContext';
 import { useAppRouter } from '@/hooks/useAppRouter';
 import { useTranslation } from '@/hooks/useTranslation';
+import type { DiscoverMediaType } from '@/services/bookroom/discoverApi';
 import { ensureBookRoomBookOnDevice } from '@/services/bookroom/openBook';
 import { useLibraryStore } from '@/store/libraryStore';
 import type { Book } from '@/types/book';
-import { navigateToReader } from '@/utils/nav';
+import { isAudiobook } from '@/utils/audiobook';
+import { navigateToPlayer, navigateToReader } from '@/utils/nav';
+
+const parseMediaTypeParam = (raw: string | null): DiscoverMediaType => {
+  if (raw === 'text' || raw === 'audio') return raw;
+  return 'all';
+};
 
 function SearchPageContent() {
   const _ = useTranslation();
@@ -39,6 +46,7 @@ function SearchPageContent() {
   const searchParams = useSearchParams();
   const initialKey = searchParams?.get('key') ?? '';
   const initialScope = searchParams?.get('scope') ?? '';
+  const initialMediaType = parseMediaTypeParam(searchParams?.get('mediaType') ?? null);
 
   const library = useLibraryStore((s) => s.library);
   const activeBooks = useMemo(() => library.filter((b) => !b.deletedAt), [library]);
@@ -47,12 +55,14 @@ function SearchPageContent() {
   const [submittedQuery, setSubmittedQuery] = useState(initialKey.trim());
   const [immediateNonce, setImmediateNonce] = useState(initialKey.trim() ? 1 : 0);
   const [scope, setScope] = useState(initialScope);
+  const [mediaType, setMediaType] = useState<DiscoverMediaType>(initialMediaType);
   const [precision, setPrecision] = usePrecisionSearch();
   const [scopeDialogOpen, setScopeDialogOpen] = useState(false);
   const [history, setHistory] = useState<string[]>([]);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const syncedUrlKeyRef = useRef<string | null>(null);
   const syncedUrlScopeRef = useRef<string | null>(null);
+  const syncedUrlMediaTypeRef = useRef<DiscoverMediaType | null>(null);
 
   const { sources } = useCatalogSources(Boolean(scope));
   const scopeLabel = scope ? describeSearchScope(scope, sources).name : '';
@@ -82,47 +92,72 @@ function SearchPageContent() {
     setScope(initialScope);
   }, [initialScope]);
 
+  useEffect(() => {
+    if (syncedUrlMediaTypeRef.current === initialMediaType) {
+      syncedUrlMediaTypeRef.current = null;
+      return;
+    }
+    setMediaType(initialMediaType);
+  }, [initialMediaType]);
+
   const syncUrl = useCallback(
-    (nextKey: string, nextScope: string) => {
+    (nextKey: string, nextScope: string, nextMediaType: DiscoverMediaType = mediaType) => {
       const cleanKey = nextKey.trim();
       syncedUrlKeyRef.current = cleanKey;
       syncedUrlScopeRef.current = nextScope;
+      syncedUrlMediaTypeRef.current = nextMediaType;
       const params = new URLSearchParams();
       if (cleanKey) params.set('key', cleanKey);
       if (nextScope) params.set('scope', nextScope);
+      if (nextMediaType !== 'all') params.set('mediaType', nextMediaType);
       const qs = params.toString();
       router.replace(qs ? `/search?${qs}` : '/search');
     },
-    [router],
+    [mediaType, router],
   );
 
   const runSearch = useCallback(
-    (term: string, nextScope = scope) => {
+    (term: string, nextScope = scope, nextMediaType = mediaType) => {
       const clean = term.trim();
       setInputValue(clean);
       setSubmittedQuery(clean);
-      syncUrl(clean, nextScope);
+      syncUrl(clean, nextScope, nextMediaType);
       if (clean) {
         setHistory((prev) => addSearchHistoryEntry(prev, clean));
         setImmediateNonce((n) => n + 1);
       }
     },
-    [scope, syncUrl],
+    [mediaType, scope, syncUrl],
   );
 
   const handleScopeChange = useCallback(
     (nextScope: string) => {
       setScope(nextScope);
-      syncUrl(submittedQuery || inputValue, nextScope);
+      syncUrl(submittedQuery || inputValue, nextScope, mediaType);
       if (submittedQuery) {
         setImmediateNonce((n) => n + 1);
       }
     },
-    [submittedQuery, inputValue, syncUrl],
+    [submittedQuery, inputValue, mediaType, syncUrl],
+  );
+
+  const handleMediaTypeChange = useCallback(
+    (nextMediaType: DiscoverMediaType) => {
+      setMediaType(nextMediaType);
+      syncUrl(submittedQuery || inputValue, scope, nextMediaType);
+      if (submittedQuery) {
+        setImmediateNonce((n) => n + 1);
+      }
+    },
+    [submittedQuery, inputValue, scope, syncUrl],
   );
 
   const handleOpenLocalBook = useCallback(
     async (book: Book) => {
+      if (isAudiobook(book)) {
+        navigateToPlayer(router, book.hash);
+        return;
+      }
       if (book.remote === 'bookroom' && appService && !(await appService.isBookAvailable(book))) {
         const ready = await ensureBookRoomBookOnDevice(envConfig, book.hash).catch(() => null);
         if (!ready) return;
@@ -288,8 +323,10 @@ function SearchPageContent() {
             books={activeBooks}
             scope={scope}
             precision={precision}
+            mediaType={mediaType}
             onScopeChange={handleScopeChange}
             onPrecisionChange={setPrecision}
+            onMediaTypeChange={handleMediaTypeChange}
             onOpenLocalBook={(b) => void handleOpenLocalBook(b)}
           />
         )}

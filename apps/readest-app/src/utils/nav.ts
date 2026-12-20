@@ -127,6 +127,19 @@ export const navigateToReader = (
   }
 };
 
+export const navigateToPlayer = (
+  router: ReturnType<typeof useRouter>,
+  bookHash: string,
+  navOptions?: { scroll?: boolean; replace?: boolean },
+) => {
+  const url = `/player?id=${encodeURIComponent(bookHash)}`;
+  if (navOptions?.replace) {
+    router.replace(url, navOptions);
+  } else {
+    router.push(url, navOptions);
+  }
+};
+
 export const navigateToLogin = (router: ReturnType<typeof useRouter>) => {
   const pathname = window.location.pathname;
   const search = window.location.search;

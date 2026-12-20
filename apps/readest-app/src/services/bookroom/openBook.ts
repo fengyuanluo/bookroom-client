@@ -243,6 +243,10 @@ export async function ensureBookRoomBookOnDevice(
       }
       if (isStale()) return null;
 
+      // Streaming Legado audiobooks have no ebook file row on the server;
+      // their audio chapters resolve lazily inside `/player`.
+      if (book.format === 'LEGADOAUDIO') return book;
+
       if (await appService.isBookAvailable(book)) return book;
       if (isStale()) return null;
 

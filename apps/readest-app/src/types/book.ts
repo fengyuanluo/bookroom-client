@@ -28,7 +28,9 @@ export type BookFormat =
   // Streaming audiobook from an OPDS catalog; filePath is opdsaudio://<encoded entry> (#6224)
   | 'OPDSAUDIO'
   // Streaming audiobook from BookOrbit's audiobook API; filePath is bookorbit://<bookId> (#6224)
-  | 'BOOKORBIT';
+  | 'BOOKORBIT'
+  // Streaming audiobook from a BookRoom Legado audio source; filePath is bookroom-audio://<workId>
+  | 'LEGADOAUDIO';
 // A `form` note is the answer in one of the book's own form fields (see
 // app/reader/utils/formFields); it is listed nowhere.
 export type BookNoteType = 'bookmark' | 'annotation' | 'excerpt' | 'notebook' | 'ink' | 'form';
@@ -862,6 +864,23 @@ export interface PairedAudiobookBookOrbitSource {
   }[];
 }
 
+/**
+ * An audiobook streamed from a BookRoom Legado audio source (`LEGADOAUDIO`).
+ * Chapters are resolved lazily on demand through BookRoom's resolve endpoint
+ * (offline cache -> direct/mediaProxy -> relayUrl fallback).
+ */
+export interface PairedAudiobookLegadoAudioSource {
+  kind: 'legado-audio';
+  workId: string;
+  bookHash: string;
+  sourceId?: string;
+  chapters: {
+    index: number;
+    title: string;
+    duration?: number; // seconds, when known; otherwise estimated
+  }[];
+}
+
 export interface PairedAudiobook {
   version: 1;
   title?: string;
@@ -870,7 +889,10 @@ export interface PairedAudiobook {
   chapters: AudiobookChapter[];
   mappings: AudiobookChapterMapping[];
   createdAt: number;
-  source?: PairedAudiobookAbsSource | PairedAudiobookBookOrbitSource;
+  source?:
+    | PairedAudiobookAbsSource
+    | PairedAudiobookBookOrbitSource
+    | PairedAudiobookLegadoAudioSource;
 }
 
 export interface BookDataRecord {

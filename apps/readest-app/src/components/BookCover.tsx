@@ -325,7 +325,7 @@ const BookCover: React.FC<BookCoverProps> = memo<BookCoverProps>(
               {mode === 'grid' &&
                 !isPreview &&
                 book.format &&
-                !['ABS', 'OPDSAUDIO', 'BOOKORBIT'].includes(book.format) && (
+                !['ABS', 'OPDSAUDIO', 'BOOKORBIT', 'LEGADOAUDIO'].includes(book.format) && (
                   <span className='fallback-cover-format shrink-0 font-sans text-[10px] leading-none tracking-[0.02em]'>
                     {book.format.toUpperCase()}
                   </span>

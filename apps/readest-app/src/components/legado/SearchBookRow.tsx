@@ -46,6 +46,13 @@ const SearchBookRow: React.FC<SearchBookRowProps> = ({ book, onSelect }) => {
   useEffect(() => setImgError(false), [coverSrc]);
   const originCount = book.origins.length;
   const kinds = splitKindLabels(book.kind);
+  const isAudioWork =
+    book.sourceType === 1 ||
+    book.format?.toUpperCase() === 'LEGADOAUDIO' ||
+    book.format?.toUpperCase() === 'ABS' ||
+    book.format?.toUpperCase() === 'OPDSAUDIO' ||
+    book.format?.toUpperCase() === 'BOOKORBIT' ||
+    (book.origins.length > 0 && book.origins.every((o) => o.sourceType === 1));
   const showCover = Boolean(coverSrc) && !imgError;
 
   return (
@@ -91,6 +98,11 @@ const SearchBookRow: React.FC<SearchBookRowProps> = ({ book, onSelect }) => {
       <div className='flex min-w-0 flex-1 flex-col gap-0.5'>
         <div className='truncate text-sm font-medium'>{book.name}</div>
         <div className='flex min-w-0 flex-wrap items-center gap-1 text-xs'>
+          {isAudioWork && (
+            <span className='badge badge-xs badge-secondary eink:badge-outline shrink-0'>
+              {_('Audio')}
+            </span>
+          )}
           {book.author && (
             <span className='text-base-content/70 max-w-full truncate'>{book.author}</span>
           )}

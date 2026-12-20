@@ -1,4 +1,5 @@
 import type {
+  AudioChapterPlayback,
   components,
   DiscoverBookInfo,
   DiscoverBooksResponse,
@@ -47,7 +48,11 @@ import type {
   LegadoSourceSort,
   LegadoSourceSummary,
   LegadoSourceSummaryListResponse,
+  ResolveAudioChapterRequest,
   SerialCheckUpdateResponse,
+  SwitchAudioSourceRequest,
+  WorkAudioChapter,
+  WorkAudioManifest,
 } from './contract.gen';
 import { getBaseUrl } from '@/services/environment';
 import { fetchWithTimeout } from '@/utils/fetch';
@@ -67,7 +72,11 @@ export type CheckUpdateResult = SerialCheckUpdateResponse;
 export type LegadoSourceRecord = LegadoBookSource;
 export type LegadoSourceBatchAction = LegadoSourceBatchRequest['action'];
 export type LegadoReplaceRuleBatchAction = LegadoReplaceRuleBatchRequest['action'];
+export type DiscoverMediaType = 'all' | 'text' | 'audio';
+export type LegadoSourceTypeFilter = 0 | 1 | 3;
+
 export type {
+  AudioChapterPlayback,
   DiscoverBookInfo,
   DiscoverBooksResponse,
   DiscoverCatalogResponse,
@@ -101,6 +110,10 @@ export type {
   LegadoSourceSort,
   LegadoSourceSummary,
   LegadoSourceSummaryListResponse,
+  ResolveAudioChapterRequest,
+  SwitchAudioSourceRequest,
+  WorkAudioChapter,
+  WorkAudioManifest,
 };
 
 export interface DiscoverSourceError {
@@ -306,9 +319,20 @@ const isPlaceholderMetadata = (value: string | undefined): boolean => {
   return !trimmed || trimmed.toLowerCase() === 'unknown';
 };
 
+const isAudioDiscoverWork = (work: DiscoverMergedWork): boolean => {
+  if (work.sourceType === 1) return true;
+  if (work.format?.toUpperCase() === 'LEGADOAUDIO') return true;
+  const origins = work.origins ?? [];
+  return origins.length > 0 && origins.every((o) => o.sourceType === 1);
+};
+
+const discoverMergeKey = (work: DiscoverMergedWork): string =>
+  `${work.key}\0${isAudioDiscoverWork(work) ? 'audio' : 'text'}`;
+
 /**
  * Merges incoming delta work hits with accumulated search works using BookRoom's 4-bucket
  * ranking (tier desc -> inLibrary desc -> origins length desc -> canonical key asc).
+ * Audio works (`sourceType === 1`) are kept strictly separate from text works.
  */
 export function mergeDiscoverSearchWorks(
   existing: DiscoverMergedWork[],
@@ -316,16 +340,19 @@ export function mergeDiscoverSearchWorks(
 ): DiscoverMergedWork[] {
   const byKey = new Map<string, DiscoverMergedWork>();
   for (const w of existing) {
-    byKey.set(w.key, {
+    byKey.set(discoverMergeKey(w), {
       ...w,
       origins: (w.origins ?? []).map((o) => ({ ...o })),
     });
   }
   for (const w of incoming) {
-    const cur = byKey.get(w.key);
+    const incomingIsAudio = isAudioDiscoverWork(w);
+    const mergeKey = `${w.key}\0${incomingIsAudio ? 'audio' : 'text'}`;
+    const cur = byKey.get(mergeKey);
     if (!cur) {
-      byKey.set(w.key, {
+      byKey.set(mergeKey, {
         ...w,
+        ...(w.sourceType != null ? { sourceType: w.sourceType } : {}),
         origins: (w.origins ?? []).map((o) => ({ ...o })),
       });
       continue;
@@ -333,6 +360,9 @@ export function mergeDiscoverSearchWorks(
     const nextTier = w.tier ?? 0;
     if (nextTier > (cur.tier ?? 0)) {
       cur.tier = nextTier;
+    }
+    if (cur.sourceType == null && w.sourceType != null) {
+      cur.sourceType = w.sourceType;
     }
     if (w.inLibrary) {
       cur.inLibrary = true;
@@ -349,13 +379,20 @@ export function mergeDiscoverSearchWorks(
     if (!cur.coverUrl && w.coverUrl) cur.coverUrl = w.coverUrl;
     if (!cur.intro && w.intro) cur.intro = w.intro;
     if (!cur.lastChapter && w.lastChapter) cur.lastChapter = w.lastChapter;
+    const curIsAudio = isAudioDiscoverWork(cur);
     for (const o of w.origins ?? []) {
+      if (o.sourceType != null && (o.sourceType === 1) !== curIsAudio) {
+        continue;
+      }
       const existingOrigin = cur.origins.find(
         (x) => x.sourceId === o.sourceId && x.bookUrl === o.bookUrl,
       );
       if (!existingOrigin) {
         cur.origins.push({ ...o });
       } else {
+        if (existingOrigin.sourceType == null && o.sourceType != null) {
+          existingOrigin.sourceType = o.sourceType;
+        }
         if (!existingOrigin.name && o.name) existingOrigin.name = o.name;
         if (!existingOrigin.author && o.author) existingOrigin.author = o.author;
         if (!existingOrigin.intro && o.intro) existingOrigin.intro = o.intro;
@@ -384,12 +421,21 @@ export function mergeDiscoverSearchWorks(
 
 export async function streamDiscoverSearch(
   query: string,
-  options: { precision?: boolean; scope?: string; page?: number; signal?: AbortSignal },
+  options: {
+    precision?: boolean;
+    scope?: string;
+    mediaType?: DiscoverMediaType;
+    sourceType?: LegadoSourceTypeFilter;
+    page?: number;
+    signal?: AbortSignal;
+  },
   onEvent: (event: DiscoverSearchStreamEvent) => void,
 ): Promise<void> {
   const qs = new URLSearchParams({ q: query });
   if (options.precision) qs.set('precision', '1');
   if (options.scope) qs.set('scope', options.scope);
+  if (options.mediaType && options.mediaType !== 'all') qs.set('mediaType', options.mediaType);
+  if (options.sourceType != null) qs.set('sourceType', String(options.sourceType));
   if (options.page && options.page > 1) qs.set('page', String(options.page));
   const res = await authFetch(`/api/v1/discover/search?${qs.toString()}`, {
     method: 'GET',
@@ -542,6 +588,62 @@ export async function rescrapeWork(
   return (await res.json()) as DiscoverImportResult;
 }
 
+// ───────────────────────── Legado audio works ─────────────────────────
+
+/**
+ * Resolve a server-relative audio relay path (`/api/v1/audio/stream/<token>`)
+ * against the active BookRoom server base URL.
+ */
+export function resolveAbsoluteRelayUrl(relayUrl: string): string {
+  const trimmed = relayUrl.trim();
+  if (!trimmed) return '';
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  const base =
+    apiBase() || (typeof window !== 'undefined' ? window.location.origin.replace(/\/+$/, '') : '');
+  const path = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+  return base ? `${base}${path}` : path;
+}
+
+export async function fetchWorkAudioManifest(
+  workId: string,
+  signal?: AbortSignal,
+): Promise<WorkAudioManifest> {
+  const res = await authFetch(`/api/v1/works/${encodeURIComponent(workId)}/audio`, {
+    signal,
+  });
+  return (await res.json()) as WorkAudioManifest;
+}
+
+export async function switchWorkAudioSource(
+  workId: string,
+  body: SwitchAudioSourceRequest,
+  signal?: AbortSignal,
+): Promise<WorkAudioManifest> {
+  const res = await authFetch(`/api/v1/works/${encodeURIComponent(workId)}/audio/switch-source`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+    signal,
+  });
+  return (await res.json()) as WorkAudioManifest;
+}
+
+export async function resolveWorkAudioChapter(
+  workId: string,
+  chapterIndex: number,
+  body?: ResolveAudioChapterRequest,
+  signal?: AbortSignal,
+): Promise<AudioChapterPlayback> {
+  const res = await authFetch(
+    `/api/v1/works/${encodeURIComponent(workId)}/audio/chapters/${chapterIndex}/resolve`,
+    {
+      method: 'POST',
+      body: JSON.stringify(body ?? {}),
+      signal,
+    },
+  );
+  return (await res.json()) as AudioChapterPlayback;
+}
+
 export async function fetchDiscoverBookInfo(
   sourceId: string,
   bookUrl: string,
@@ -562,6 +664,7 @@ export interface LegadoSourceListQuery {
   subId?: string;
   group?: string;
   filter?: LegadoSourceListFilter;
+  sourceType?: LegadoSourceTypeFilter;
   sort?: LegadoSourceSort;
   order?: 'asc' | 'desc';
 }
@@ -573,6 +676,7 @@ function buildLegadoSourceQuery(options: Omit<LegadoSourceListQuery, 'limit' | '
   if (options.subId) qs.set('subId', options.subId);
   if (options.group) qs.set('group', options.group);
   if (options.filter) qs.set('filter', options.filter);
+  if (options.sourceType != null) qs.set('sourceType', String(options.sourceType));
   if (options.sort) qs.set('sort', options.sort);
   if (options.order) qs.set('order', options.order);
   return qs.toString();

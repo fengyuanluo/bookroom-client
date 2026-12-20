@@ -9,6 +9,7 @@ import SearchScopeDialog from '@/components/legado/search/SearchScopeDialog';
 import { describeSearchScope, usePrecisionSearch } from '@/components/legado/search/searchPrefs';
 import { useCatalogSources } from '@/components/legado/search/useCatalogSources';
 import { useTranslation } from '@/hooks/useTranslation';
+import type { DiscoverMediaType } from '@/services/bookroom/discoverApi';
 import type { Book } from '@/types/book';
 
 interface UnifiedSearchResultsProps {
@@ -35,6 +36,7 @@ const UnifiedSearchResults: React.FC<UnifiedSearchResultsProps> = ({
 }) => {
   const _ = useTranslation();
   const [scope, setScope] = useState('');
+  const [mediaType, setMediaType] = useState<DiscoverMediaType>('all');
   const [precision, setPrecision] = usePrecisionSearch();
   const [scopeDialogOpen, setScopeDialogOpen] = useState(false);
   const { sources } = useCatalogSources(Boolean(scope));
@@ -92,8 +94,10 @@ const UnifiedSearchResults: React.FC<UnifiedSearchResultsProps> = ({
           books={books}
           scope={scope}
           precision={precision}
+          mediaType={mediaType}
           onScopeChange={setScope}
           onPrecisionChange={setPrecision}
+          onMediaTypeChange={setMediaType}
           onOpenLocalBook={openLocalBook}
           onProgress={onProgress}
           emptyActions={fullTextButton}

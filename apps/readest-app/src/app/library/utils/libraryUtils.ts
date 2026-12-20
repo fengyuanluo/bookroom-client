@@ -538,6 +538,9 @@ export const getTimeRemainingMinutes = (
 ): number | undefined => {
   // An audiobook already knows how long it is: `progress` is [seconds,
   // seconds] against `duration`, with no pages and no reading pace involved.
+  // Legado streaming audiobooks store [chapterIndex + 1, totalChapters] with
+  // unknown total duration, so no minute estimate is available.
+  if (book.format === 'LEGADOAUDIO') return undefined;
   if (isAudiobook(book)) {
     const total = book.duration ?? 0;
     const secondsLeft = total - (book.progress?.[0] ?? 0);

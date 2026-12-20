@@ -1,5 +1,5 @@
 import clsx from 'clsx';
-import { useRef } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { IoArrowBack } from 'react-icons/io5';
 import { useEnv } from '@/context/EnvContext';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -11,9 +11,10 @@ interface PlayerHeaderProps {
   title: string;
   subtitle: string;
   onGoBack: () => void;
+  actions?: ReactNode;
 }
 
-const PlayerHeader = ({ title, subtitle, onGoBack }: PlayerHeaderProps) => {
+const PlayerHeader = ({ title, subtitle, onGoBack, actions }: PlayerHeaderProps) => {
   const _ = useTranslation();
   const { appService } = useEnv();
   const headerRef = useRef<HTMLDivElement>(null);
@@ -43,15 +44,19 @@ const PlayerHeader = ({ title, subtitle, onGoBack }: PlayerHeaderProps) => {
         <span className='line-clamp-1 text-sm font-semibold'>{title}</span>
         <span className='text-base-content/70 line-clamp-1 text-xs'>{subtitle}</span>
       </div>
-      {appService?.hasWindowBar && (
-        <WindowButtons
-          className='z-10 ms-auto'
-          headerRef={headerRef}
-          showMinimize={!isTrafficLightVisible}
-          showMaximize={!isTrafficLightVisible}
-          showClose={!isTrafficLightVisible}
-          onClose={onGoBack}
-        />
+      {(actions || appService?.hasWindowBar) && (
+        <div className='z-10 ms-auto flex items-center gap-1'>
+          {actions}
+          {appService?.hasWindowBar && (
+            <WindowButtons
+              headerRef={headerRef}
+              showMinimize={!isTrafficLightVisible}
+              showMaximize={!isTrafficLightVisible}
+              showClose={!isTrafficLightVisible}
+              onClose={onGoBack}
+            />
+          )}
+        </div>
       )}
     </div>
   );

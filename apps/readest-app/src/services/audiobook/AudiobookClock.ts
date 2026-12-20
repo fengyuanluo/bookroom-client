@@ -4,6 +4,7 @@
 // split) can slot in without touching the controller.
 export interface AudiobookClock {
   currentTime: number; // in-track seconds (get/set where supported; use load+seek otherwise)
+  readonly duration?: number; // current track duration in seconds when known
   playbackRate: number;
   readonly paused: boolean;
   /** Plays in the native-tts plugin's playout player rather than the WebView. */
@@ -60,6 +61,11 @@ export class HtmlAudioClock implements AudiobookClock {
 
   set currentTime(v: number) {
     this.#audio.currentTime = v;
+  }
+
+  get duration() {
+    const d = this.#audio.duration;
+    return Number.isFinite(d) && d > 0 ? d : 0;
   }
 
   get playbackRate() {

@@ -15,7 +15,7 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { fetchDiscoverBooks, type DiscoverMergedWork } from '@/services/bookroom/discoverApi';
 import { friendlyErrorMessage } from '@/services/bookroom/friendlyError';
 import { isLocalDiscoverWork } from '@/services/bookroom/unifiedSearch';
-import { navigateToReader } from '@/utils/nav';
+import { navigateToPlayer, navigateToReader } from '@/utils/nav';
 
 function DiscoverShowContent() {
   const _ = useTranslation();
@@ -140,7 +140,11 @@ function DiscoverShowContent() {
   const handleSelectBook = useCallback(
     (work: DiscoverMergedWork) => {
       if (isLocalDiscoverWork(work) && work.bookHash) {
-        navigateToReader(router, [work.bookHash]);
+        if (work.format?.toUpperCase() === 'LEGADOAUDIO' || work.sourceType === 1) {
+          navigateToPlayer(router, work.bookHash);
+        } else {
+          navigateToReader(router, [work.bookHash]);
+        }
         return;
       }
       openBookInfo(router, work);

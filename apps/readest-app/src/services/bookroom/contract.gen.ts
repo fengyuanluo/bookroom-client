@@ -1097,11 +1097,80 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Full re-fetch and re-purification rebuild of an EPUB3 serial work (migrating books, book_configs, and book_notes) */
+        /** Full re-fetch and re-purification rebuild of an EPUB3 serial work (migrating books, book_configs, and book_notes), or metadata+TOC refresh for an audiobook work */
         post: operations["rescrapeSerialWork"];
         delete?: never;
         options?: never;
         head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/works/{workId}/audio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Return the chapter manifest and bound audio source for an audiobook work */
+        get: operations["getWorkAudioManifest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/works/{workId}/audio/switch-source": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rebind an audiobook work to another enabled audio source and replace its TOC */
+        post: operations["switchWorkAudioSource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/works/{workId}/audio/chapters/{chapterIndex}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resolve an audiobook chapter into a direct URL and a short-lived HMAC-signed relay stream URL */
+        post: operations["resolveAudioChapter"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/audio/stream/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stream audio bytes or rewritten HLS playlist using an HMAC-signed short-lived grant token */
+        get: operations["streamAudio"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        /** Probe audio stream headers using an HMAC-signed short-lived grant token */
+        head: operations["headAudioStream"];
         patch?: never;
         trace?: never;
     };
@@ -1612,7 +1681,7 @@ export interface components {
         /** @enum {string} */
         ReadingStatus: "unread" | "reading" | "finished" | "abandoned";
         /**
-         * @description `webnovel` (no ISBN, serialized) and `published` (has ISBN) metadata never merge.
+         * @description `webnovel` (no ISBN, serialized) and `published` (has ISBN) metadata never merge. Streaming audio works emitted by `/api/v1/discover/import` use `audiobook` and `LEGADOAUDIO`.
          * @enum {string}
          */
         WorkType: "unknown" | "published" | "webnovel" | "comic" | "document";
@@ -2746,6 +2815,7 @@ export interface components {
         DiscoverOriginHit: {
             sourceId: string;
             sourceName: string;
+            sourceType?: number;
             bookUrl?: string;
             name?: string;
             author?: string;
@@ -2767,6 +2837,7 @@ export interface components {
             coverUrl?: string;
             wordCount?: string;
             lastChapter?: string;
+            sourceType?: number;
             inLibrary: boolean;
             bookHash?: string;
             workId?: string;
@@ -2810,24 +2881,28 @@ export interface components {
             sourceId: string;
             bookUrl: string;
             /**
-             * @description Preferred chapter-book container format. Ignored for `bookSourceType=3` file sources, where the format is detected from the attachment (Content-Disposition, extracted archive entry name, or magic bytes).
+             * @description Preferred container format. Ignored for `bookSourceType=1` audio sources (always shelved as `LEGADOAUDIO`) and for `bookSourceType=3` file sources (detected from attachment).
              * @default epub
              * @enum {string}
              */
-            format: "epub" | "txt";
+            format: "epub" | "txt" | "audio";
             shelf?: string;
             metadataHint?: components["schemas"]["DiscoverMetadataHint"];
         };
         DiscoverImportResponse: {
             workId: string;
             hash: string;
+            bookHash?: string;
             oldHash?: string;
             metaHash?: string;
-            /** @description Canonical uppercase book format (EPUB, TXT, PDF, MOBI, AZW3, CBZ, FB2). */
+            /** @description Canonical uppercase book format (EPUB, TXT, PDF, MOBI, AZW3, CBZ, FB2, LEGADOAUDIO). */
             format: string;
+            title?: string;
+            author?: string;
             chapterCount: number;
             addedCount?: number;
             isSerial: boolean;
+            reused?: boolean;
             metadataApplied?: components["schemas"]["DiscoverMetadataApplied"];
             book?: components["schemas"]["Book"];
         };
@@ -2835,11 +2910,58 @@ export interface components {
             workId: string;
             updated: boolean;
             hash?: string;
+            bookHash?: string;
             oldHash?: string;
             metaHash?: string;
             chapterCount: number;
             addedCount: number;
+            oldChapters?: number;
+            newChapters?: number;
             isSerial?: boolean;
+        };
+        WorkAudioChapter: {
+            index: number;
+            title: string;
+            chapterUrl: string;
+        };
+        WorkAudioManifest: {
+            workId: string;
+            bookHash: string;
+            title: string;
+            author?: string;
+            intro?: string;
+            coverHash?: string;
+            sourceId: string;
+            sourceName?: string;
+            bookUrl: string;
+            totalChapters: number;
+            /** Format: int64 */
+            lastCheckedAt: number;
+            /** Format: int64 */
+            lastUpdatedAt: number;
+            chapters: components["schemas"]["WorkAudioChapter"][];
+        };
+        SwitchAudioSourceRequest: {
+            sourceId: string;
+            bookUrl: string;
+        };
+        ResolveAudioChapterRequest: {
+            forceRefresh?: boolean;
+        };
+        AudioChapterPlayback: {
+            chapterIndex: number;
+            title: string;
+            audioUrl: string;
+            method?: string;
+            headers?: {
+                [key: string]: string;
+            };
+            mimeType?: string;
+            lyric?: string;
+            preferRelay: boolean;
+            relayUrl: string;
+            /** Format: int64 */
+            expiresAt: number;
         };
         LegadoBookSource: {
             sourceId?: string;
@@ -4991,6 +5113,10 @@ export interface operations {
                 precision?: boolean;
                 /** @description Optional sourceId or source group filter. */
                 scope?: string;
+                /** @description Filter by media type: `audio` restricts to bookSourceType=1 and audiobook library works; `text` restricts to bookSourceType 0/3 and non-audio library works. */
+                mediaType?: "all" | "text" | "audio";
+                /** @description Optional exact Legado bookSourceType filter (0=text, 1=audio, 3=file). */
+                sourceType?: 0 | 1 | 3;
                 /** @description 1-based result page forwarded to each upstream book source (defaults to 1). */
                 page?: number;
             };
@@ -5158,6 +5284,159 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    getWorkAudioManifest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Audiobook manifest. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkAudioManifest"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    switchWorkAudioSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SwitchAudioSourceRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated audiobook manifest. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkAudioManifest"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["BadRequest"];
+        };
+    };
+    resolveAudioChapter: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workId: string;
+                chapterIndex: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ResolveAudioChapterRequest"];
+            };
+        };
+        responses: {
+            /** @description Resolved playback descriptor. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AudioChapterPlayback"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["BadRequest"];
+            502: components["responses"]["Upstream"];
+        };
+    };
+    streamAudio: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Audio stream or rewritten HLS playlist. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/*": string;
+                    "application/vnd.apple.mpegurl": string;
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description Partial audio content. */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/*": string;
+                    "application/octet-stream": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            502: components["responses"]["Upstream"];
+        };
+    };
+    headAudioStream: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Stream metadata. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Partial stream metadata. */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            502: components["responses"]["Upstream"];
+        };
+    };
     listLegadoSources: {
         parameters: {
             query?: never;
@@ -5215,6 +5494,8 @@ export interface operations {
                 /** @description Case-insensitive substring match against source name, URL, group, or ID. */
                 q?: string;
                 enabledOnly?: boolean;
+                /** @description Optional exact Legado bookSourceType filter (0=text, 1=audio, 3=file). */
+                sourceType?: 0 | 1 | 3;
                 /** @description Filter by owning RuleSub ID (or '__manual__' for unsubscribed sources). */
                 subId?: string;
                 /** @description Keep sources whose comma/semicolon-separated bookSourceGroup contains this exact group token. */
@@ -5249,6 +5530,8 @@ export interface operations {
                 /** @description Case-insensitive substring match against source name, URL, group, or ID. */
                 q?: string;
                 enabledOnly?: boolean;
+                /** @description Optional exact Legado bookSourceType filter (0=text, 1=audio, 3=file). */
+                sourceType?: 0 | 1 | 3;
                 /** @description Filter by owning RuleSub ID (or '__manual__' for unsubscribed sources). */
                 subId?: string;
                 /** @description Keep sources whose comma/semicolon-separated bookSourceGroup contains this exact group token. */
@@ -6088,6 +6371,7 @@ export type ApiPaths = paths;
 export type ApiComponents = components;
 export type ApiOperations = operations;
 
+export type AudioChapterPlayback = components['schemas']['AudioChapterPlayback'];
 export type Book = components['schemas']['Book'];
 export type BookAlternate = components['schemas']['BookAlternate'];
 export type BookFile = components['schemas']['BookFile'];
@@ -6169,8 +6453,12 @@ export type Problem = components['schemas']['Problem'];
 export type ProblemCode = components['schemas']['ProblemCode'];
 export type ReadingStatus = components['schemas']['ReadingStatus'];
 export type RefreshRequest = components['schemas']['RefreshRequest'];
+export type ResolveAudioChapterRequest = components['schemas']['ResolveAudioChapterRequest'];
 export type SerialCheckUpdateResponse = components['schemas']['SerialCheckUpdateResponse'];
+export type SwitchAudioSourceRequest = components['schemas']['SwitchAudioSourceRequest'];
 export type TokenPair = components['schemas']['TokenPair'];
 export type User = components['schemas']['User'];
+export type WorkAudioChapter = components['schemas']['WorkAudioChapter'];
+export type WorkAudioManifest = components['schemas']['WorkAudioManifest'];
 export type WorkId = components['schemas']['WorkId'];
 export type WorkType = components['schemas']['WorkType'];

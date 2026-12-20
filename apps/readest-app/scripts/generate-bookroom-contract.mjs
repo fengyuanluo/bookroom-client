@@ -63,6 +63,7 @@ function filterServerSpec(srv) {
 }
 
 const EXPORTED_ALIASES = [
+  'AudioChapterPlayback',
   'Book',
   'BookAlternate',
   'BookFile',
@@ -145,9 +146,13 @@ const EXPORTED_ALIASES = [
   'ProblemCode',
   'ReadingStatus',
   'RefreshRequest',
+  'ResolveAudioChapterRequest',
   'SerialCheckUpdateResponse',
+  'SwitchAudioSourceRequest',
   'TokenPair',
   'User',
+  'WorkAudioChapter',
+  'WorkAudioManifest',
   'WorkId',
   'WorkType',
 ];

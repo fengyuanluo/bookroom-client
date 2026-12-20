@@ -13,10 +13,13 @@ export const ABS_FILE_SCHEME = 'abs://';
  */
 const ABS_COMPANION_EBOOK_SCHEME = 'abs-ebook://';
 
+/** Scheme prefix for the synthetic filePath of a BookRoom Legado streaming audiobook. */
+export const LEGADO_AUDIO_FILE_SCHEME = 'bookroom-audio://';
+
 /**
  * True when `book` plays through the audiobook player rather than the reader:
- * an Audiobookshelf stream, or audio streamed from an OPDS catalog (#6224).
- * Neither has a local file.
+ * an Audiobookshelf stream, audio streamed from an OPDS catalog (#6224),
+ * BookOrbit audio, or a BookRoom Legado audio work. None has a local ebook file.
  */
 export const isAudiobook = (book: {
   format: Book['format'];
@@ -24,6 +27,7 @@ export const isAudiobook = (book: {
 }): boolean =>
   book.format === 'OPDSAUDIO' ||
   book.format === 'BOOKORBIT' ||
+  book.format === 'LEGADOAUDIO' ||
   (book.format === 'ABS' && book.metadata?.absMediaType !== 'ebook');
 
 /** True when `book` is an ebook streamed from an Audiobookshelf server. */
@@ -68,6 +72,50 @@ export const isAbsOfflineCapable = (book: {
 
 /** Books-relative folder holding an ABS audiobook downloaded for offline use. */
 export const getAbsOfflineDir = (bookHash: string): string => `${bookHash}/abs-offline`;
+
+/** Books-relative folder holding cached chapters of a BookRoom Legado audiobook. */
+export const getLegadoAudioOfflineDir = (bookHash: string): string =>
+  `${bookHash}/legado-audio-offline`;
+
+/** Builds the synthetic filePath for a BookRoom Legado audiobook: `bookroom-audio://<workId>`. */
+export const makeLegadoAudioFilePath = (workId: string): string =>
+  `${LEGADO_AUDIO_FILE_SCHEME}${workId}`;
+
+/** Parses a `filePath` produced by {@link makeLegadoAudioFilePath}, or returns null. */
+export const parseLegadoAudioFilePath = (filePath: string | undefined): string | null => {
+  if (!filePath || !filePath.startsWith(LEGADO_AUDIO_FILE_SCHEME)) return null;
+  const workId = filePath.slice(LEGADO_AUDIO_FILE_SCHEME.length).trim();
+  return workId ? workId : null;
+};
+
+/**
+ * Resolves the server `workId` for a `LEGADOAUDIO` book from its synthetic
+ * `filePath`, then `metadata.workId`, then `metadata.filePath`.
+ */
+export const getLegadoAudioWorkId = (
+  book: Pick<Book, 'filePath' | 'metadata'> | null | undefined,
+): string | null => {
+  if (!book) return null;
+  return (
+    parseLegadoAudioFilePath(book.filePath) ??
+    (typeof book.metadata?.workId === 'string' && book.metadata.workId.trim()
+      ? book.metadata.workId.trim()
+      : null) ??
+    parseLegadoAudioFilePath(
+      typeof book.metadata?.filePath === 'string' ? book.metadata.filePath : undefined,
+    )
+  );
+};
+
+/**
+ * Rebuild `filePath` (`bookroom-audio://<workId>`) on a pulled `LEGADOAUDIO`
+ * row from its synced metadata payload.
+ */
+export const restoreLegadoAudioBookFields = (book: Book): void => {
+  const workId = getLegadoAudioWorkId(book);
+  if (!workId) return;
+  book.filePath = makeLegadoAudioFilePath(workId);
+};
 
 /** Builds the synthetic filePath for an ABS book: `abs://<serverId>/<itemId>`. */
 export const makeAbsFilePath = (serverId: string, itemId: string): string =>

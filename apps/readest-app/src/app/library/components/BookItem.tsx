@@ -220,6 +220,7 @@ const BookItem: React.FC<BookItemProps> = memo(
 
     const seriesText = formatSeries(book.metadata?.series, book.metadata?.seriesIndex);
     const isAbsBook = isAudiobook(book);
+    const isLegadoAudio = book.format === 'LEGADOAUDIO';
     const isPodcastShow = book.absMediaType === 'podcast';
     const absDuration = book.duration ?? 0;
     const absCurrentTime = book.progress?.[0] ?? 0;
@@ -229,8 +230,17 @@ const BookItem: React.FC<BookItemProps> = memo(
       if (minutes > 0) return _('{{minutes}}m', { minutes });
       return _('{{seconds}}s', { seconds: secs });
     };
-    const absTimeLabel =
-      absCurrentTime > 0
+    const legadoTotalChapters = book.progress?.[1] || book.metadata?.chapterCount || 0;
+    const legadoCurrentChapter = book.progress?.[0] || 0;
+    const legadoChapterLabel =
+      legadoTotalChapters > 0
+        ? legadoCurrentChapter > 0
+          ? `${legadoCurrentChapter}/${legadoTotalChapters}`
+          : _('{{count}} chapters', { count: legadoTotalChapters })
+        : _('Audiobook');
+    const absTimeLabel = isLegadoAudio
+      ? legadoChapterLabel
+      : absCurrentTime > 0
         ? `-${formatLength(Math.max(absDuration - absCurrentTime, 0))}`
         : formatLength(absDuration);
     const episodeCountLabel = _('{{count}} episodes', { count: book.episodeCount ?? 0 });

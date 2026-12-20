@@ -107,13 +107,18 @@ const pairedChapterEntries = (
 
     const run = candidates.slice(index, end);
     const span = spans.get(first.audioChapter.id)!;
+    const unknownDuration = association.source?.kind === 'legado-audio' && span.end <= span.start;
     const duration = span.end - span.start;
     for (const [runIndex, candidate] of run.entries()) {
       // A chapter-only pairing has no finer timing signal. Divide one reused
       // clip into equal chapter slices so a run can cross spine documents
       // without replaying the whole recording at every section boundary.
-      const clipBegin = span.start + (duration * runIndex) / run.length;
-      const clipEnd = span.start + (duration * (runIndex + 1)) / run.length;
+      // Legado streaming chapters have unknown duration until loaded, so play
+      // the full chapter file until `ended`.
+      const clipBegin = unknownDuration ? 0 : span.start + (duration * runIndex) / run.length;
+      const clipEnd = unknownDuration
+        ? Number.POSITIVE_INFINITY
+        : span.start + (duration * (runIndex + 1)) / run.length;
       const previous = entries.at(-1);
       if (
         previous?.audioChapter.id === candidate.audioChapter.id &&

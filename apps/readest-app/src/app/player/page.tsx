@@ -6,8 +6,10 @@ import { useSearchParams } from 'next/navigation';
 
 import type { Book } from '@/types/book';
 import type { AudiobookController } from '@/services/audiobook/AudiobookController';
+import type { LegadoAudiobookController } from '@/services/audiobook/LegadoAudiobookController';
 import type { ABSEpisode } from '@/types/audiobookshelf';
 import { loadAbsEpisodes, openAudiobookSession } from '@/services/audiobook/openAudiobook';
+import { openLegadoAudiobookSession } from '@/services/audiobook/openLegadoAudiobook';
 import {
   OpdsAudioIncompleteError,
   OpdsAudioWebAuthError,
@@ -35,7 +37,10 @@ import PlayerView from './components/PlayerView';
 import PlayerHeader from './components/PlayerHeader';
 import EpisodesView from './components/EpisodesView';
 
-type AudiobookSession = { bookKey: string; controller: AudiobookController };
+type AudiobookSession = {
+  bookKey: string;
+  controller: AudiobookController | LegadoAudiobookController;
+};
 type OpenResult = { result: AudiobookSession | null };
 type EpisodesData = Awaited<ReturnType<typeof loadAbsEpisodes>>;
 type EpisodesResult = { result: EpisodesData };
@@ -167,6 +172,14 @@ const PlayerRoute = () => {
           // straight from the catalog's acquisition links (#6224).
           // BookOrbit's own audiobook API carries chapters, byte ranges and a
           // shared listening position; OPDS can express none of that (#6224).
+          if (resolvedBook.format === 'LEGADOAUDIO') {
+            return {
+              result: await openLegadoAudiobookSession({
+                appService: activeAppService,
+                book: resolvedBook,
+              }),
+            };
+          }
           if (resolvedBook.format === 'BOOKORBIT') {
             try {
               return {

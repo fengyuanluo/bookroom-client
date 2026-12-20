@@ -29,7 +29,7 @@ export const textList = (value: unknown): string[] => {
 const date = (value: string | undefined) =>
   value && Number.isFinite(Date.parse(value)) ? Date.parse(value) : undefined;
 /** Formats whose books play through the audiobook player rather than the reader. */
-const AUDIO_FORMATS = ['ABS', 'OPDSAUDIO', 'BOOKORBIT'];
+const AUDIO_FORMATS = ['ABS', 'OPDSAUDIO', 'BOOKORBIT', 'LEGADOAUDIO'];
 const absMediaType = (b: Book) => b.absMediaType ?? b.metadata?.absMediaType;
 export const BOOKSHELF_FIELDS: BookshelfField[] = [
   { id: 'title', label: _('Title'), kind: 'text', read: (b) => b.title },

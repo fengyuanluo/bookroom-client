@@ -120,6 +120,15 @@ export type BookMetadata = {
   bookOrbitSource?: string;
   bookOrbitFileHash?: string;
   bookOrbitHasAudiobook?: boolean;
+  // BookRoom Legado audio (`LEGADOAUDIO`) mirrors carried in synced metadata.
+  workId?: string;
+  filePath?: string;
+  sourceId?: string;
+  chapterCount?: number;
+  legadoAudioPosition?: {
+    chapterIndex: number;
+    offsetSec: number;
+  };
 };
 
 export type BookMediaSource =
@@ -188,6 +197,7 @@ export const EXTS: Record<BookFormat, string> = {
   // Same for OPDS audio: the tracks are fetched from the catalog, never stored.
   OPDSAUDIO: 'opdsaudio',
   BOOKORBIT: 'bookorbit',
+  LEGADOAUDIO: 'legadoaudio',
 };
 
 export const MIMETYPES: Record<BookFormat, string[]> = {
@@ -207,6 +217,7 @@ export const MIMETYPES: Record<BookFormat, string[]> = {
   ABS: ['application/vnd.audiobookshelf'],
   OPDSAUDIO: [],
   BOOKORBIT: [],
+  LEGADOAUDIO: [],
 };
 
 export interface DocumentLoaderOptions {

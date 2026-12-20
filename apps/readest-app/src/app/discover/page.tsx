@@ -340,7 +340,19 @@ export default function DiscoverPage() {
               const exploreDisabled = source.enabledExplore === false;
               const nameBlock = (
                 <div className='min-w-0 flex-1'>
-                  <span className='block truncate text-sm font-medium'>{source.name}</span>
+                  <div className='flex min-w-0 items-center gap-1.5'>
+                    <span className='truncate text-sm font-medium'>{source.name}</span>
+                    {source.sourceType === 1 && !isLibrary && (
+                      <span className='badge badge-xs badge-secondary eink:badge-outline shrink-0'>
+                        {_('Audio')}
+                      </span>
+                    )}
+                    {source.sourceType === 3 && !isLibrary && (
+                      <span className='badge badge-xs badge-accent eink:badge-outline shrink-0'>
+                        {_('File')}
+                      </span>
+                    )}
+                  </div>
                   {source.group && !isLibrary && (
                     <span className='text-base-content/50 block truncate text-xs'>
                       {source.group}

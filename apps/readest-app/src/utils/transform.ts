@@ -9,7 +9,7 @@ import {
   ReadingStatus,
 } from '@/types/book';
 import { DBBookConfig, DBBook, DBBookNote } from '@/types/records';
-import { restoreAbsBookFields } from './audiobook';
+import { restoreAbsBookFields, restoreLegadoAudioBookFields } from './audiobook';
 
 // Postgres text columns reject NUL. Kept here rather than in sanitize.ts, which
 // loads DOMPurify: the sync API route imports this module on every cold start.
@@ -192,6 +192,9 @@ export const transformBookFromDB = (dbBook: DBBook): Book => {
   // because the cloud `books` row has no column for it.
   if (book.format === 'ABS') {
     restoreAbsBookFields(book);
+  }
+  if (book.format === 'LEGADOAUDIO') {
+    restoreLegadoAudioBookFields(book);
   }
   return book;
 };

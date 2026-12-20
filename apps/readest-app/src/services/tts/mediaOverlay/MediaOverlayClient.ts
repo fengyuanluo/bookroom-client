@@ -95,6 +95,8 @@ export interface NarrationAudioSource extends NativeNarrationSource {
   narrator?: string;
   textHighlight?: boolean;
   resolveUrl?: (href: string) => Promise<string | null>;
+  // Optional relay/fallback URL resolved once if the primary streamed URL fails.
+  resolveFallbackUrl?: (href: string) => Promise<string | null>;
   // A recording split across several streamable files, timed on one global
   // clock. Takes precedence over the single-file resolvers when it returns
   // tracks.
@@ -698,7 +700,10 @@ export class MediaOverlayClient implements TTSClient {
       // discontinuity: session start, a sentence skip, a scrub, a new audio file.
       const first = run.pars[0]!;
       const requestedPosition = hasRequestedStart
-        ? first.clipBegin + Math.min(Math.max(requestedStart, 0), first.clipEnd - first.clipBegin)
+        ? first.clipBegin +
+          (Number.isFinite(first.clipEnd)
+            ? Math.min(Math.max(requestedStart, 0), first.clipEnd - first.clipBegin)
+            : Math.max(requestedStart, 0))
         : null;
       const playhead = audio.currentTime;
       const alreadyRolling =
@@ -773,6 +778,37 @@ export class MediaOverlayClient implements TTSClient {
           return;
         }
         if (outcome === 'error') {
+          const fallbackUrl = await this.#source
+            ?.resolveFallbackUrl?.(run.audioHref)
+            .catch(() => null);
+          if (fallbackUrl && audio instanceof HTMLAudioElement && !signal.aborted) {
+            const resumeTime = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
+            audio.src = fallbackUrl;
+            audio.load();
+            audio.playbackRate = this.#rate;
+            if (resumeTime > 0) audio.currentTime = resumeTime;
+            try {
+              await audio.play();
+              const retryOutcome = await this.#waitUntil(
+                audio,
+                par.clipEnd,
+                signal,
+                run.audioHref,
+                par.clipBegin,
+              );
+              if (retryOutcome === 'looped') this.#loopedBack = true;
+              if (retryOutcome === 'aborted') {
+                audio.pause();
+                return;
+              }
+              if (retryOutcome !== 'error') {
+                if (retryOutcome === 'ended' && this.#playedPast(audio, run.audioHref)) break;
+                continue;
+              }
+            } catch {
+              // Fall through to yield error below.
+            }
+          }
           yield { code: 'error', message: 'Narration playback failed' };
           return;
         }
