@@ -35,6 +35,7 @@ import {
   expandBookshelfSelection,
   getCommonGroupName,
   findSelectedManualGroup,
+  findSelectedManualGroups,
   resolveCurrentShelfBooks,
   selectAbsOfflineBooks,
   selectDownloadableBooks,
@@ -60,6 +61,11 @@ import {
   getActiveBookshelfGroupBy,
   resolveBookshelfGroupBy,
 } from '@/services/bookshelves/grouping';
+import {
+  applyShelfVisibilityChange,
+  isBookInHiddenShelf,
+  isShelfHidden,
+} from '@/services/bookshelves/hiddenShelves';
 import { updateBookshelf } from '@/services/bookshelves/persistence';
 import { saveBookshelfGroupChanges } from '@/services/bookshelves/groupChanges';
 import {
@@ -321,6 +327,10 @@ const Bookshelf: React.FC<BookshelfProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [libraryBooks, absServers, settings.absServers],
   );
+  const shelfVisibleBooks = useMemo(
+    () => visibleBooks.filter((book) => !isBookInHiddenShelf(book, settings.hiddenShelves)),
+    [visibleBooks, settings.hiddenShelves],
+  );
 
   const skipShelfEval = Boolean(queryTerm && !contentSearch?.query.trim());
   const pageDurations = useMedianPageDurationsSecs(
@@ -356,8 +366,8 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   const manualGroupName = groupBy === LibraryGroupByType.Group ? getGroupName(groupId) : undefined;
   const today = useBookshelfDate(definitions);
   const rawMatches = useMemo(
-    () => (skipShelfEval ? null : matchBookshelves(visibleBooks, definitions, today)),
-    [skipShelfEval, visibleBooks, definitions, today],
+    () => (skipShelfEval ? null : matchBookshelves(shelfVisibleBooks, definitions, today)),
+    [skipShelfEval, shelfVisibleBooks, definitions, today],
   );
   const ownership = useMemo(
     () => (skipShelfEval || !rawMatches ? null : assignBookshelfOwnership(definitions, rawMatches)),
@@ -368,7 +378,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
       skipShelfEval || !rawMatches || !ownership
         ? []
         : evaluateBookshelves(
-            visibleBooks,
+            shelfVisibleBooks,
             definitions,
             uiLanguage,
             pageDurations,
@@ -378,7 +388,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
           ),
     [
       skipShelfEval,
-      visibleBooks,
+      shelfVisibleBooks,
       definitions,
       uiLanguage,
       pageDurations,
@@ -390,12 +400,23 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   // Searching book contents inside an opened group stays inside that group,
   // read from the same shelf the group was opened from.
   const contentSearchBooks = useMemo(() => {
-    if (!groupId) return visibleBooks;
+    const baseBooks = queryTerm ? visibleBooks : shelfVisibleBooks;
+    if (!groupId) return baseBooks;
     const shelfBooks = unscopedGroup
-      ? visibleBooks
+      ? baseBooks
       : (results.find((r) => r.definition.id === activeShelfId)?.books ?? []);
     return resolveCurrentShelfBooks(shelfBooks, groupBy, groupId, manualGroupName);
-  }, [visibleBooks, results, groupId, unscopedGroup, activeShelfId, groupBy, manualGroupName]);
+  }, [
+    queryTerm,
+    visibleBooks,
+    shelfVisibleBooks,
+    results,
+    groupId,
+    unscopedGroup,
+    activeShelfId,
+    groupBy,
+    manualGroupName,
+  ]);
   const sections = useMemo<ShelfSection[]>(() => {
     // Search is a flat view of every eligible library book, independent of all shelves.
     if (queryTerm) {
@@ -426,8 +447,8 @@ const Bookshelf: React.FC<BookshelfProps> = ({
         ? [
             {
               definition: defaultShelf,
-              books: visibleBooks,
-              matching: visibleBooks.length,
+              books: shelfVisibleBooks,
+              matching: shelfVisibleBooks.length,
               excluded: 0,
             },
           ]
@@ -467,7 +488,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
     groupId,
     activeShelfId,
     unscopedGroup,
-    visibleBooks,
+    shelfVisibleBooks,
     groupBy,
     globalGroupBy,
     globalSort,
@@ -495,15 +516,23 @@ const Bookshelf: React.FC<BookshelfProps> = ({
     // A search with no hits filters the group down to nothing; that must not
     // throw the user back to the library root.
     if (!groupId || queryTerm) return;
+    const currentManualGroupHidden =
+      groupBy === LibraryGroupByType.Group &&
+      Boolean(manualGroupName) &&
+      isShelfHidden(manualGroupName!, settings.hiddenShelves);
     if (!unscopedGroup && !activeShelf?.enabled) updateUrlParams({ group: null, shelf: null });
-    else if (currentShelfBooks.length === 0) {
+    else if (currentManualGroupHidden || currentShelfBooks.length === 0) {
       const slash = manualGroupName?.lastIndexOf('/') ?? -1;
-      const parent =
+      let parent =
         parentAfterMove.current?.groupId === groupId
           ? parentAfterMove.current.parent
           : slash > 0
             ? manualGroupName!.slice(0, slash)
             : '';
+      while (parent && isShelfHidden(parent, settings.hiddenShelves)) {
+        const idx = parent.lastIndexOf('/');
+        parent = idx > 0 ? parent.slice(0, idx) : '';
+      }
       parentAfterMove.current = null;
       updateUrlParams({
         group: parent ? md5Fingerprint(parent) : null,
@@ -515,9 +544,11 @@ const Bookshelf: React.FC<BookshelfProps> = ({
     queryTerm,
     unscopedGroup,
     activeShelf?.enabled,
+    groupBy,
+    manualGroupName,
+    settings.hiddenShelves,
     currentShelfBooks.length,
     updateUrlParams,
-    manualGroupName,
     shelfId,
   ]);
 
@@ -1046,6 +1077,29 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   );
 
   const selectedBooks = useMemo(() => [...selectedBookSet], [selectedBookSet]);
+  const selectedManualGroups = useMemo(
+    () => (isSelectMode ? findSelectedManualGroups(selectedBooks, sortedBookshelfItems) : []),
+    [isSelectMode, selectedBooks, sortedBookshelfItems],
+  );
+
+  const handleHideGroup = useCallback(
+    async (groupName: string) => {
+      await applyShelfVisibilityChange(envConfig, groupName, true, {
+        errorMessage: _('Failed to update shelf visibility.'),
+      });
+    },
+    [envConfig, _],
+  );
+
+  const hideSelectedGroups = useCallback(async () => {
+    if (selectedManualGroups.length === 0) return;
+    handleSetSelectMode(false);
+    for (const group of selectedManualGroups) {
+      await applyShelfVisibilityChange(envConfig, group.name, true, {
+        errorMessage: _('Failed to update shelf visibility.'),
+      });
+    }
+  }, [selectedManualGroups, handleSetSelectMode, envConfig, _]);
 
   // Bulk download (#5244): a selected group stands in for every book it shows,
   // which is how a 300-book folder gets onto a new device in one action. Only
@@ -1133,7 +1187,12 @@ const Bookshelf: React.FC<BookshelfProps> = ({
           if (!moved?.books.length) return;
           const parentScope = bookshelfOrderScope('group', moved.parent);
           const result = unscopedGroup
-            ? { definition: shelf, books: visibleBooks, matching: visibleBooks.length, excluded: 0 }
+            ? {
+                definition: shelf,
+                books: shelfVisibleBooks,
+                matching: shelfVisibleBooks.length,
+                excluded: 0,
+              }
             : results.find((result) => result.definition.id === shelf.id);
           const parentItems = result
             ? presentBookshelf(
@@ -1265,7 +1324,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
       envConfig,
       results,
       unscopedGroup,
-      visibleBooks,
+      shelfVisibleBooks,
       uiLanguage,
       pageDurations,
       _,
@@ -1286,58 +1345,68 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   );
 
   const renderBookshelfItem = useCallback(
-    (item: Book | BooksGroup, mode: LibraryViewModeType, shelf: BookshelfDefinition) => (
-      <BookshelfDragItem
-        item={item}
-        shelf={shelf}
-        disabled={dragDisabled || shelf.sort.by !== 'custom'}
-      >
-        <BookshelfItem
-          dragEnabled={!dragDisabled && shelf.sort.by === 'custom'}
+    (item: Book | BooksGroup, mode: LibraryViewModeType, shelf: BookshelfDefinition) => {
+      const canHideGroup =
+        'books' in item &&
+        resolveBookshelfGroupBy(shelf, globalGroupBy) === LibraryGroupByType.Group &&
+        item.id === md5Fingerprint(item.name);
+      return (
+        <BookshelfDragItem
           item={item}
-          mode={mode}
-          masonry={shelf.layout === 'masonry'}
-          coverFit={shelf.coverFit || 'crop'}
-          skeuomorphicCovers={shelf.skeuomorphicCovers}
-          showPageCount={shelf.showPageCount}
-          coverOnly={!!shelf.coverOnly && mode === 'grid'}
-          isSelectMode={isSelectMode}
-          itemSelected={
-            'hash' in item
-              ? selectedBookSet.has(item.hash)
-              : item.books.every((book) => selectedBookSet.has(book.hash)) ||
-                selectedBookSet.has(item.id)
-          }
-          shelfId={shelf.id}
-          setLoading={setLoading}
-          toggleSelection={toggleSelection}
-          handleGroupBooks={groupSelectedBooks}
-          handleBookUpload={handleBookUpload}
-          handleBookDownload={handleBookDownload}
-          handleBookDelete={handleBookDelete}
-          handleSetSelectMode={handleSetSelectMode}
-          handleShowDetailsBook={handleShowDetailsBook}
-          handleLibraryNavigation={handleLibraryNavigation}
-          handleUpdateReadingStatus={handleUpdateReadingStatus}
-          transferProgress={
-            hasExplicitTransferProgress && 'hash' in item
-              ? (booksTransferProgress?.[item.hash] ?? null)
-              : undefined
-          }
-          showTimeRemaining={
-            resolveBookshelfMetadataSort(shelf).by === 'timeRemaining' ||
-            resolveBookshelfMetadataSort(shelf).thenBy === 'timeRemaining'
-          }
-          showSeriesIndex={showSeriesIndex}
-          isSearchMode={Boolean(queryTerm && !contentSearch?.query.trim())}
-        />
-      </BookshelfDragItem>
-    ),
+          shelf={shelf}
+          disabled={dragDisabled || shelf.sort.by !== 'custom'}
+        >
+          <BookshelfItem
+            dragEnabled={!dragDisabled && shelf.sort.by === 'custom'}
+            item={item}
+            mode={mode}
+            masonry={shelf.layout === 'masonry'}
+            coverFit={shelf.coverFit || 'crop'}
+            skeuomorphicCovers={shelf.skeuomorphicCovers}
+            showPageCount={shelf.showPageCount}
+            coverOnly={!!shelf.coverOnly && mode === 'grid'}
+            isSelectMode={isSelectMode}
+            itemSelected={
+              'hash' in item
+                ? selectedBookSet.has(item.hash)
+                : item.books.every((book) => selectedBookSet.has(book.hash)) ||
+                  selectedBookSet.has(item.id)
+            }
+            shelfId={shelf.id}
+            setLoading={setLoading}
+            toggleSelection={toggleSelection}
+            handleGroupBooks={groupSelectedBooks}
+            canHideGroup={canHideGroup}
+            handleHideGroup={handleHideGroup}
+            handleBookUpload={handleBookUpload}
+            handleBookDownload={handleBookDownload}
+            handleBookDelete={handleBookDelete}
+            handleSetSelectMode={handleSetSelectMode}
+            handleShowDetailsBook={handleShowDetailsBook}
+            handleLibraryNavigation={handleLibraryNavigation}
+            handleUpdateReadingStatus={handleUpdateReadingStatus}
+            transferProgress={
+              hasExplicitTransferProgress && 'hash' in item
+                ? (booksTransferProgress?.[item.hash] ?? null)
+                : undefined
+            }
+            showTimeRemaining={
+              resolveBookshelfMetadataSort(shelf).by === 'timeRemaining' ||
+              resolveBookshelfMetadataSort(shelf).thenBy === 'timeRemaining'
+            }
+            showSeriesIndex={showSeriesIndex}
+            isSearchMode={Boolean(queryTerm && !contentSearch?.query.trim())}
+          />
+        </BookshelfDragItem>
+      );
+    },
     [
+      globalGroupBy,
       isSelectMode,
       selectedBookSet,
       toggleSelection,
       groupSelectedBooks,
+      handleHideGroup,
       handleBookUpload,
       handleBookDownload,
       handleBookDelete,
@@ -1539,8 +1608,10 @@ const Bookshelf: React.FC<BookshelfProps> = ({
           sendNearbyEnabled={isTauriAppPlatform() && isLocalSendEnabled()}
           onSendNearby={sendSelectedNearby}
           canDownload={downloadableBooks.length + absOfflineBooks.length > 0}
+          canHideGroups={selectedManualGroups.length > 0}
           onOpen={openSelectedBooks}
           onGroup={groupSelectedBooks}
+          onHideGroups={hideSelectedGroups}
           onTag={tagSelectedBooks}
           onDetails={openBookDetails}
           onStatus={showStatusSelection}

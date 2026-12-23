@@ -265,6 +265,7 @@ export const DEFAULT_SYSTEM_SETTINGS: Partial<SystemSettings> = {
   lastOpenBooks: [],
   autoImportBooksOnOpen: false,
   discordRichPresenceEnabled: false,
+  hiddenShelves: [],
   libraryViewMode: 'grid',
   opdsViewMode: 'grid',
   absServers: [],

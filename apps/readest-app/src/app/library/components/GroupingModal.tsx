@@ -1,6 +1,6 @@
 import clsx from 'clsx';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { MdCheck, MdChevronRight, MdEdit } from 'react-icons/md';
+import { MdCheck, MdChevronRight, MdEdit, MdVisibilityOff } from 'react-icons/md';
 import { HiOutlineFolder, HiOutlineFolderAdd, HiOutlineFolderRemove } from 'react-icons/hi';
 import { IoMdArrowBack } from 'react-icons/io';
 
@@ -12,6 +12,7 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { useLibraryStore } from '@/store/libraryStore';
 import { useSettingsStore } from '@/store/settingsStore';
 import { readBookshelves } from '@/services/bookshelves/state';
+import { isShelfHidden, renameHiddenShelves } from '@/services/bookshelves/hiddenShelves';
 import { saveBookshelfGroupChanges } from '@/services/bookshelves/groupChanges';
 import {
   renameBookshelfGroupOrder,
@@ -55,6 +56,7 @@ const GroupingModal: React.FC<GroupingModalProps> = ({
     getParentPath,
     refreshGroups,
   } = useLibraryStore();
+  const hiddenShelves = useSettingsStore((s) => s.settings.hiddenShelves);
 
   const [currentPath, setCurrentPath] = useState<string | undefined>(undefined);
   const [showInput, setShowInput] = useState(false);
@@ -210,6 +212,7 @@ const GroupingModal: React.FC<GroupingModalProps> = ({
         savingRef.current = true;
         try {
           await saveBookshelfGroupChanges(envConfig, base, draft, changed);
+          await renameHiddenShelves(envConfig, oldGroupName, groupName);
         } catch {
           eventDispatcher.dispatch('toast', {
             type: 'error',
@@ -439,6 +442,7 @@ const GroupingModal: React.FC<GroupingModalProps> = ({
             const displayName = getDisplayName(group.name);
             const hasChildren = allGroups.some((g) => g.name.startsWith(group.name + '/'));
             const isSelected = Boolean(selectedGroup && selectedGroup.id === group.id);
+            const isHidden = isShelfHidden(group.name, hiddenShelves);
             return (
               <div key={index} className='flex min-w-0 gap-1'>
                 <button
@@ -454,6 +458,15 @@ const GroupingModal: React.FC<GroupingModalProps> = ({
                       <HiOutlineFolder size={iconSize} />
                     </span>
                     <span className='min-w-0 truncate text-base sm:text-sm'>{displayName}</span>
+                    {isHidden && (
+                      <span
+                        className='text-base-content/50 flex shrink-0 items-center'
+                        title={_('Hidden')}
+                        aria-label={_('Hidden')}
+                      >
+                        <MdVisibilityOff size={Math.max(12, iconSize - 2)} aria-hidden='true' />
+                      </span>
+                    )}
                   </div>
                   {isSelected && (
                     <span className='text-neutral-content flex shrink-0 text-sm'>

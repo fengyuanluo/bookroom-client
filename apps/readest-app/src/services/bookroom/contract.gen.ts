@@ -746,6 +746,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/shelves/visibility": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Hide or show a shelf path for the current user
+         * @description Marks the normalized shelf path (and its nested sub-shelves via prefix inheritance) as hidden or visible for the current user. Idempotent.
+         */
+        put: operations["setShelfVisibility"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/shelves/rename": {
         parameters: {
             query?: never;
@@ -2164,9 +2184,24 @@ export interface components {
             depth: number;
             count: number;
             totalCount: number;
+            /** @description True when the shelf is hidden directly or via an ancestor shelf. */
+            hidden?: boolean;
+            /** @description True when this exact shelf path is explicitly hidden by the user. */
+            hiddenDirectly?: boolean;
         };
         ShelfList: {
             items: components["schemas"]["Shelf"][];
+            /** @description Sorted list of normalized shelf paths explicitly hidden by the current user. */
+            hiddenPaths?: string[];
+        };
+        ShelfVisibilityRequest: {
+            path: string;
+            hidden: boolean;
+        };
+        ShelfVisibilityResult: {
+            path: string;
+            hidden: boolean;
+            hiddenPaths: string[];
         };
         RenameShelfRequest: {
             from: string;
@@ -4722,7 +4757,10 @@ export interface operations {
     };
     listShelves: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description When false, omits shelves where hidden=true from items; hiddenPaths is still returned. */
+                includeHidden?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -4739,6 +4777,33 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+        };
+    };
+    setShelfVisibility: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShelfVisibilityRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated visibility state and current sorted list of directly hidden shelf paths. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShelfVisibilityResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            413: components["responses"]["TooLarge"];
         };
     };
     renameShelf: {
@@ -6455,6 +6520,10 @@ export type ReadingStatus = components['schemas']['ReadingStatus'];
 export type RefreshRequest = components['schemas']['RefreshRequest'];
 export type ResolveAudioChapterRequest = components['schemas']['ResolveAudioChapterRequest'];
 export type SerialCheckUpdateResponse = components['schemas']['SerialCheckUpdateResponse'];
+export type Shelf = components['schemas']['Shelf'];
+export type ShelfList = components['schemas']['ShelfList'];
+export type ShelfVisibilityRequest = components['schemas']['ShelfVisibilityRequest'];
+export type ShelfVisibilityResult = components['schemas']['ShelfVisibilityResult'];
 export type SwitchAudioSourceRequest = components['schemas']['SwitchAudioSourceRequest'];
 export type TokenPair = components['schemas']['TokenPair'];
 export type User = components['schemas']['User'];

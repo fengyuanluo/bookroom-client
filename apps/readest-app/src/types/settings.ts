@@ -596,6 +596,8 @@ export interface SystemSettings {
   savedBookCoverForLockScreenPath: string;
   discordRichPresenceEnabled: boolean;
   bookshelves?: BookshelfState;
+  /** Normalized manual shelf paths explicitly hidden from the home screen and widgets. */
+  hiddenShelves?: string[];
   libraryViewMode: LibraryLayoutType;
   librarySortBy: LibrarySortByType;
   /**

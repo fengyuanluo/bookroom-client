@@ -2,7 +2,11 @@
 import { describe, expect, it } from 'vitest';
 import type { Book } from '@/types/book';
 import { generateBookshelfItems } from '@/services/bookshelves/presentation';
-import { createBookGroups, findSelectedManualGroup } from '@/app/library/utils/libraryUtils';
+import {
+  createBookGroups,
+  findSelectedManualGroup,
+  findSelectedManualGroups,
+} from '@/app/library/utils/libraryUtils';
 import { LibraryGroupByType } from '@/types/settings';
 
 const book = (hash: string, groupName?: string, author = 'Author'): Book => ({
@@ -53,5 +57,27 @@ describe('findSelectedManualGroup', () => {
   it('ignores author groups', () => {
     const items = createBookGroups([book('c1', 'Fiction', 'Fiction')], LibraryGroupByType.Author);
     expect(findSelectedManualGroup(['c1'], items)).toBeUndefined();
+  });
+});
+
+describe('findSelectedManualGroups', () => {
+  it('returns multiple complete manual folder groups', () => {
+    const items = generateBookshelfItems(library, '');
+    expect(
+      findSelectedManualGroups(['a1', 'a2', 'a3', 'b1'], items).map((group) => group.name),
+    ).toEqual(['Fiction', 'Shelf']);
+  });
+
+  it('returns empty when selection includes a loose book, partial group, or virtual group', () => {
+    const items = generateBookshelfItems(library, '');
+    expect(findSelectedManualGroups(['a1', 'a2', 'a3', 'loose'], items)).toEqual([]);
+    expect(findSelectedManualGroups(['a1', 'a2'], items)).toEqual([]);
+    expect(findSelectedManualGroups(['loose'], items)).toEqual([]);
+
+    const authorItems = createBookGroups(
+      [book('c1', 'Fiction', 'Fiction')],
+      LibraryGroupByType.Author,
+    );
+    expect(findSelectedManualGroups(['c1'], authorItems)).toEqual([]);
   });
 });

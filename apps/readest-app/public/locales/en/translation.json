@@ -808,5 +808,15 @@
   "Choose from Library / Audiobookshelf": "Choose from Library / Audiobookshelf",
   "Pick the BookRoom audiobook to pair with “{{book}}”.": "Pick the BookRoom audiobook to pair with “{{book}}”.",
   "Pick an audiobook from BookRoom or Audiobookshelf to pair with “{{book}}”.": "Pick an audiobook from BookRoom or Audiobookshelf to pair with “{{book}}”.",
-  "{{chapters}} audio chapters · Streamed from {{server}}": "{{chapters}} audio chapters · Streamed from {{server}}"
+  "{{chapters}} audio chapters · Streamed from {{server}}": "{{chapters}} audio chapters · Streamed from {{server}}",
+  "Hidden shelves": "Hidden shelves",
+  "{{count}} hidden": "{{count}} hidden",
+  "Hidden": "Hidden",
+  "Hide": "Hide",
+  "Hide Group": "Hide Group",
+  "Hidden by {{parent}}": "Hidden by {{parent}}",
+  "Hidden shelves are removed from the home screen and widgets, but remain searchable.": "Hidden shelves are removed from the home screen and widgets, but remain searchable.",
+  "No shelves yet": "No shelves yet",
+  "Group books into folders to hide or show them here.": "Group books into folders to hide or show them here.",
+  "Failed to update shelf visibility.": "Failed to update shelf visibility."
 }

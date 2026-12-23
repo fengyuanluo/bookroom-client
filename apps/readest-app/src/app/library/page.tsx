@@ -3,6 +3,7 @@
 import BookshelvesDialog from './components/BookshelvesDialog';
 
 import clsx from 'clsx';
+import dynamic from 'next/dynamic';
 import * as React from 'react';
 import { MdChevronRight } from 'react-icons/md';
 import { useState, useRef, useEffect, Suspense, useCallback, useMemo } from 'react';
@@ -94,6 +95,7 @@ import {
 } from '@/utils/window';
 
 import { getActiveBookshelfGroupBy } from '@/services/bookshelves/grouping';
+import { syncHiddenShelvesFromServer } from '@/services/bookshelves/hiddenShelves';
 import {
   BookshelfGroupRecoveryError,
   recoverBookshelfGroupChanges,
@@ -144,6 +146,10 @@ import SettingsDialog from '@/components/settings/SettingsDialog';
 import ModalPortal from '@/components/ModalPortal';
 import TransferQueuePanel from './components/TransferQueuePanel';
 import NowPlayingBar from './components/NowPlayingBar';
+
+const HiddenShelvesDialog = dynamic(() => import('./components/HiddenShelvesDialog'), {
+  ssr: false,
+});
 
 /** Skip tiny non-book artifacts during folder auto-scan (matches the manual import dialog default). */
 const AUTO_IMPORT_MIN_SIZE_BYTES = 20 * 1024;
@@ -286,6 +292,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
   const [showCatalogManager, setShowCatalogManager] = useState(
     searchParams?.get('opds') === 'true',
   );
+  const [showHiddenShelves, setShowHiddenShelves] = useState(false);
   const [showWebSources, setShowWebSources] = useState(false);
   const [showImportPastedText, setShowImportPastedText] = useState(false);
   const [importMenuAnchor, setImportMenuAnchor] = useState<HTMLElement | null>(null);
@@ -387,11 +394,20 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
   useTransferManager(libraryLoaded);
 
   const { pullLibrary, pushLibrary } = useBooksSync();
+  const handlePullLibrary = useCallback(
+    async (fullRefresh = false, verbose = false) => {
+      if (token && user) {
+        void syncHiddenShelvesFromServer(envConfig);
+      }
+      await pullLibrary(fullRefresh, verbose);
+    },
+    [envConfig, pullLibrary, token, user],
+  );
   // Library-scoped auto-sync for the active third-party cloud provider (WebDAV /
   // Google Drive): keeps library.json current on import / delete / book-close,
   // parity with useBooksSync. No-op when no provider is enabled.
   useLibraryFileSync();
-  useLibraryRefresh(scrollRef, pullLibrary);
+  useLibraryRefresh(scrollRef, handlePullLibrary);
   const { isDragging } = useDragDropImport();
   useShortcuts({
     onToggleFullscreen: () => {
@@ -569,11 +585,21 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
   useEffect(() => {
     eventDispatcher.on('import-book-files', handleImportBookFiles);
     eventDispatcher.on('import-book-directory', handleImportBookDirectory);
+    const handleShowHiddenShelves = () => setShowHiddenShelves(true);
+    eventDispatcher.on('show-hidden-shelves', handleShowHiddenShelves);
     return () => {
       eventDispatcher.off('import-book-files', handleImportBookFiles);
       eventDispatcher.off('import-book-directory', handleImportBookDirectory);
+      eventDispatcher.off('show-hidden-shelves', handleShowHiddenShelves);
     };
   }, [handleImportBookFiles, handleImportBookDirectory]);
+
+  useEffect(() => {
+    if (!libraryLoaded || !token || !user) return;
+    const controller = new AbortController();
+    void syncHiddenShelvesFromServer(envConfig, controller.signal);
+    return () => controller.abort();
+  }, [envConfig, libraryLoaded, token, user]);
 
   useEffect(() => {
     if (!libraryBooks.some((book) => !book.deletedAt)) {
@@ -2023,7 +2049,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
             <LibraryHeader
               isSelectMode={isSelectMode}
               isSelectAll={isSelectAll}
-              onPullLibrary={pullLibrary}
+              onPullLibrary={handlePullLibrary}
               onOpenCatalogManager={handleShowOPDSDialog}
               onToggleSelectMode={() => handleSetSelectMode(!isSelectMode)}
               onSelectAll={handleSelectAll}
@@ -2219,8 +2245,14 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
       <LocalSendManager />
       <UpdaterWindow />
       <MigrateDataWindow />
-      <BackupWindow onPullLibrary={pullLibrary} />
+      <BackupWindow onPullLibrary={handlePullLibrary} />
       <CacheManagerWindow />
+      {showHiddenShelves && (
+        <HiddenShelvesDialog
+          isOpen={showHiddenShelves}
+          onClose={() => setShowHiddenShelves(false)}
+        />
+      )}
       {isSettingsDialogOpen && <SettingsDialog bookKey={''} />}
       {showCatalogManager && <CatalogDialog onClose={handleDismissOPDSDialog} />}
       {failedImportsModal && (
