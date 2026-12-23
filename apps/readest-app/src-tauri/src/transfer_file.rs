@@ -605,7 +605,13 @@ async fn download_into_file_with_client(
             .await;
     }
 
-    // Multi-part download with range access
+    // Multi-part download with range access.
+    // The probe used `Range: bytes=0-0`, so its headers report `content-length: 1`
+    // and `content-range: bytes 0-0/<total>`. Rewrite them to represent the
+    // complete entity assembled on disk.
+    resp_headers.insert("content-length".to_string(), total.to_string());
+    resp_headers.remove("content-range");
+
     let part_count = total.div_ceil(PART_SIZE);
     file.set_len(total).await?;
 
@@ -1765,5 +1771,78 @@ mod tests {
 
         finish_fixture(server).await;
         assert_eq!(std::fs::read(&path).unwrap(), b"book");
+    }
+
+    #[tokio::test]
+    async fn multipart_download_returns_full_entity_content_length_without_content_range() {
+        let expected: Vec<u8> = (0..222_329).map(|i| (i % 251) as u8).collect();
+        let total = expected.len();
+        let response_bytes = expected.clone();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            let mut ranges = Vec::new();
+            for _ in 0..2 {
+                let (mut stream, _) =
+                    tokio::time::timeout(std::time::Duration::from_secs(5), listener.accept())
+                        .await
+                        .expect("HTTP fixture connection timed out")
+                        .unwrap();
+                let request = read_request(&mut stream).await;
+                let range = request
+                    .lines()
+                    .find_map(|line| line.strip_prefix("range: bytes="))
+                    .unwrap()
+                    .to_string();
+                let (start, end) = range.split_once('-').unwrap();
+                let start: usize = start.parse().unwrap();
+                let end: usize = end.parse().unwrap();
+                ranges.push(range);
+                let header = format!(
+                    "HTTP/1.1 206 Partial Content\r\nAccept-Ranges: bytes\r\nContent-Type: application/epub+zip\r\nContent-Range: bytes {start}-{end}/{}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    response_bytes.len(),
+                    end - start + 1,
+                );
+                stream.write_all(header.as_bytes()).await.unwrap();
+                stream
+                    .write_all(&response_bytes[start..=end])
+                    .await
+                    .unwrap();
+            }
+            ranges
+        });
+
+        let dir = TestDir::new();
+        let path = dir.join("book.epub");
+        let headers = download_to_path(
+            &format!("http://127.0.0.1:{port}/book"),
+            &path,
+            HashMap::new(),
+            None,
+            None,
+            Some(false),
+            tauri::ipc::Channel::new(|_| Ok(())),
+        )
+        .await
+        .unwrap();
+
+        let ranges = finish_fixture(server).await;
+        assert_eq!(ranges, vec!["0-0", &format!("0-{}", total - 1)]);
+        let total_str = total.to_string();
+        assert_eq!(
+            headers.get("content-length").map(String::as_str),
+            Some(total_str.as_str()),
+            "multipart download must report full entity length rather than 1-byte probe length"
+        );
+        assert_eq!(
+            headers.get("content-range"),
+            None,
+            "multipart download must not leak probe Content-Range header"
+        );
+        assert_eq!(
+            headers.get("content-type").map(String::as_str),
+            Some("application/epub+zip")
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), expected);
     }
 }

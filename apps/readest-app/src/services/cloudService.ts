@@ -94,6 +94,51 @@ const shouldUseSingleThreadedDownload = (book: Book): boolean => {
   return knownSize !== null && knownSize > 0 && knownSize < SINGLE_THREADED_SIZE_THRESHOLD_BYTES;
 };
 
+const getHeaderValue = (
+  headers: Record<string, string> | undefined,
+  lowerName: string,
+): string | undefined => {
+  if (!headers) return undefined;
+  if (Object.hasOwn(headers, lowerName)) return headers[lowerName];
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() === lowerName) {
+      return value;
+    }
+  }
+  return undefined;
+};
+
+/**
+ * Resolve the expected complete-entity byte length from download response headers.
+ * When `Content-Range` is present (e.g. a `206 Partial Content` probe response
+ * carrying `bytes 0-0/<total>` and `Content-Length: 1`), `Content-Length` only
+ * describes the range slice, so we take the total after `/` (or return `null`
+ * when unknown `*`). Otherwise we fall back to `Content-Length`.
+ */
+export function parseExpectedEntityLength(
+  responseHeaders: Record<string, string> | undefined,
+): number | null {
+  if (!responseHeaders) return null;
+
+  const rawContentRange = getHeaderValue(responseHeaders, 'content-range')?.trim();
+  if (rawContentRange) {
+    const sizedMatch = /^bytes\s+\d+-\d+\/(\d+)$/i.exec(rawContentRange);
+    if (sizedMatch) {
+      const total = Number(sizedMatch[1]);
+      return Number.isSafeInteger(total) && total > 0 ? total : null;
+    }
+    if (/^bytes\s+\d+-\d+\/\*$/i.test(rawContentRange)) {
+      return null;
+    }
+    return null;
+  }
+
+  const rawLength = getHeaderValue(responseHeaders, 'content-length')?.trim();
+  if (!rawLength || !/^\d+$/.test(rawLength)) return null;
+  const length = Number(rawLength);
+  return Number.isSafeInteger(length) && length > 0 ? length : null;
+}
+
 // A book's synced data (downloaded TTS packs) sits under its cloud folder by
 // content name, so it is found by listing, not by name. Best-effort.
 const purgeCloudBookData = async (bookHash: string): Promise<void> => {
@@ -579,19 +624,17 @@ export async function downloadBook(
         throw new Error(`Downloaded book file is empty at '${dst}'`);
       }
       const contentEncoding =
-        responseHeaders?.['content-encoding'] || responseHeaders?.['Content-Encoding'] || '';
-      const rawLength = responseHeaders?.['content-length'] || responseHeaders?.['Content-Length'];
-      const headerLength = rawLength ? parseInt(rawLength, 10) : NaN;
+        getHeaderValue(responseHeaders, 'content-encoding')?.trim().toLowerCase() || '';
+      const expectedLength = parseExpectedEntityLength(responseHeaders);
       if (
         stat &&
-        !contentEncoding &&
-        Number.isFinite(headerLength) &&
-        headerLength > 0 &&
-        stat.size !== headerLength
+        (!contentEncoding || contentEncoding === 'identity') &&
+        expectedLength !== null &&
+        stat.size !== expectedLength
       ) {
         await fs.removeFile(dst, 'None').catch(() => {});
         throw new Error(
-          `Downloaded book file truncated (${stat.size} != ${headerLength}) at '${dst}'`,
+          `Downloaded book file truncated (${stat.size} != ${expectedLength}) at '${dst}'`,
         );
       }
       bookDownloaded = true;
