@@ -265,6 +265,42 @@ export const findSelectedManualGroup = (
 };
 
 /**
+ * All complete manual folder groups represented by `ids`, or `[]` when the
+ * selection includes any loose book, partial group, or non-manual group.
+ */
+export const findSelectedManualGroups = (
+  ids: string[],
+  items: (Book | BooksGroup)[],
+): BooksGroup[] => {
+  if (ids.length === 0) return [];
+  const selected = new Set(ids);
+  const matchedByName = new Map<string, BooksGroup>();
+  const coveredHashes = new Set<string>();
+
+  for (const item of items) {
+    if (!('books' in item) || item.id !== md5Fingerprint(item.name)) continue;
+    const books = item.books.filter((book) => !book.deletedAt);
+    if (books.length === 0) continue;
+    const isManualFolder = books.every(
+      (book) => book.groupName === item.name || !!book.groupName?.startsWith(`${item.name}/`),
+    );
+    if (!isManualFolder) continue;
+    if (!books.every((book) => selected.has(book.hash))) continue;
+    if (!matchedByName.has(item.name)) {
+      matchedByName.set(item.name, item);
+    }
+    for (const book of books) {
+      coveredHashes.add(book.hash);
+    }
+  }
+
+  if (matchedByName.size === 0 || coveredHashes.size !== selected.size) {
+    return [];
+  }
+  return [...matchedByName.values()];
+};
+
+/**
  * The books a bulk Download should actually fetch (#5244): the selection
  * expanded through {@link expandBookshelfSelection}, narrowed to the books that
  * live in the cloud but not on this device. The predicate matches the per-book

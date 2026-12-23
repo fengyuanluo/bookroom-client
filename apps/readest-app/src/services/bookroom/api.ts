@@ -545,7 +545,24 @@ export type ServerBook = Omit<
   alternates?: BookAlternate[];
 };
 
-export type ServerShelf = ContractShelf;
+export type ServerShelf = ContractShelf & {
+  hidden?: boolean;
+  hiddenDirectly?: boolean;
+};
+
+export interface ServerShelfList {
+  items: ServerShelf[];
+  hiddenPaths: string[];
+  /** False when talking to an older server that omits `hiddenPaths` from `/api/v1/shelves`. */
+  serverSupportsHiddenShelves?: boolean;
+}
+
+export interface ServerShelfVisibilityResult {
+  path: string;
+  hidden: boolean;
+  hiddenPaths: string[];
+}
+
 export type ServerTag = ContractTag;
 
 export type ServerLibrarySort = 'added' | 'updated' | 'title' | 'author' | 'lastRead';
@@ -692,9 +709,9 @@ export async function listLibraryBooks(opts?: LibraryBooksQuery): Promise<Server
 }
 
 /**
- * List the signed-in user's shelves on BookRoom (`GET /api/v1/shelves`).
+ * Fetch the signed-in user's shelves and explicitly hidden shelf paths on BookRoom (`GET /api/v1/shelves`).
  */
-export async function listServerShelves(signal?: AbortSignal): Promise<ServerShelf[] | null> {
+export async function fetchServerShelfList(signal?: AbortSignal): Promise<ServerShelfList | null> {
   const response = await sendAuthedRequest('/api/v1/shelves', {
     method: 'GET',
     headers: { Accept: 'application/json' },
@@ -705,8 +722,52 @@ export async function listServerShelves(signal?: AbortSignal): Promise<ServerShe
     const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
     throw new Error(problem?.detail || response.statusText);
   }
-  const data = (await response.json()) as { items?: ServerShelf[] };
-  return data.items ?? [];
+  const data = (await response.json()) as { items?: ServerShelf[]; hiddenPaths?: string[] };
+  const hasHiddenPaths = Array.isArray(data.hiddenPaths);
+  return {
+    items: Array.isArray(data.items) ? data.items : [],
+    hiddenPaths: hasHiddenPaths ? data.hiddenPaths! : [],
+    ...(hasHiddenPaths ? {} : { serverSupportsHiddenShelves: false }),
+  };
+}
+
+/**
+ * List the signed-in user's shelves on BookRoom (`GET /api/v1/shelves`).
+ */
+export async function listServerShelves(signal?: AbortSignal): Promise<ServerShelf[] | null> {
+  const data = await fetchServerShelfList(signal);
+  return data ? data.items : null;
+}
+
+/**
+ * Hide or unhide a shelf path on BookRoom (`PUT /api/v1/shelves/visibility`).
+ */
+export async function setServerShelfVisibility(
+  path: string,
+  hidden: boolean,
+  signal?: AbortSignal,
+): Promise<ServerShelfVisibilityResult | null> {
+  const response = await sendAuthedRequest('/api/v1/shelves/visibility', {
+    method: 'PUT',
+    headers: { Accept: 'application/json' },
+    body: { path, hidden },
+    signal,
+  });
+  if (!response) return null;
+  if (!response.ok) {
+    const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
+    throw new Error(problem?.detail || response.statusText);
+  }
+  const data = (await response.json()) as {
+    path?: string;
+    hidden?: boolean;
+    hiddenPaths?: string[];
+  };
+  return {
+    path: typeof data.path === 'string' ? data.path : path,
+    hidden: typeof data.hidden === 'boolean' ? data.hidden : hidden,
+    hiddenPaths: Array.isArray(data.hiddenPaths) ? data.hiddenPaths : [],
+  };
 }
 
 /**

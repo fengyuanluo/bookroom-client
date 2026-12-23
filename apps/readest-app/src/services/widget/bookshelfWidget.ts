@@ -21,6 +21,7 @@ import type {
 import { bookshelfName, RECENT_BOOKSHELF_ID } from '@/services/bookshelves/definitions';
 import { evaluateBookshelves, type BookshelfResult } from '@/services/bookshelves/evaluate';
 import { resolveBookshelfGroupBy } from '@/services/bookshelves/grouping';
+import { isBookInHiddenShelf } from '@/services/bookshelves/hiddenShelves';
 import { presentBookshelf } from '@/services/bookshelves/presentation';
 import { getGlobalBookshelfSort, resolveBookshelfSort } from '@/services/bookshelves/sorting';
 import { readBookshelves } from '@/services/bookshelves/state';
@@ -65,8 +66,14 @@ export const evaluateWidgetShelves = (
     enabled: shelf.enabled || shown.has(shelf.id),
     sort: resolveBookshelfSort(shelf, globalSort),
   }));
+  const visibleLibrary = settings.hiddenShelves?.length
+    ? library.filter((book) => !isBookInHiddenShelf(book, settings.hiddenShelves))
+    : library;
   const results = new Map(
-    evaluateBookshelves(library, definitions).map((result) => [result.definition.id, result]),
+    evaluateBookshelves(visibleLibrary, definitions).map((result) => [
+      result.definition.id,
+      result,
+    ]),
   );
   return (shelfId) => results.get(resolve(shelfId))!;
 };

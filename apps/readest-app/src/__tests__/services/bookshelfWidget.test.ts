@@ -104,6 +104,49 @@ describe('evaluateWidgetShelves', () => {
     const shelfFor = evaluateWidgetShelves(library, settingsWith(), [FINISHED_BOOKSHELF_ID]);
     expect(shelfFor(FINISHED_BOOKSHELF_ID).books.map((b) => b.hash)).toEqual(['f1']);
   });
+
+  it('excludes books in directly or transitively hidden manual shelves', () => {
+    const books = [
+      mk({ hash: 'vis-recent', updatedAt: 5, progress: [1, 2], readingStatus: 'reading' }),
+      mk({
+        hash: 'hid-direct',
+        updatedAt: 6,
+        progress: [1, 2],
+        readingStatus: 'reading',
+        groupName: 'Private',
+      }),
+      mk({
+        hash: 'hid-child',
+        updatedAt: 4,
+        tags: ['sf'],
+        groupName: 'Private/Sub',
+      }),
+      mk({
+        hash: 'vis-sibling',
+        updatedAt: 3,
+        tags: ['sf'],
+        groupName: 'Private2',
+      }),
+      mk({
+        hash: 'hid-finished',
+        updatedAt: 2,
+        readingStatus: 'finished',
+        groupName: 'Private/Done',
+      }),
+    ];
+    const settings = { ...settingsWith(sciFi), hiddenShelves: ['Private'] };
+    const shelfFor = evaluateWidgetShelves(books, settings, [
+      RECENT_BOOKSHELF_ID,
+      sciFi.id,
+      'default',
+      FINISHED_BOOKSHELF_ID,
+    ]);
+
+    expect(shelfFor(RECENT_BOOKSHELF_ID).books.map((b) => b.hash)).toEqual(['vis-recent']);
+    expect(shelfFor(sciFi.id).books.map((b) => b.hash)).toEqual(['vis-sibling']);
+    expect(shelfFor('default').books.map((b) => b.hash)).toEqual(['vis-recent']);
+    expect(shelfFor(FINISHED_BOOKSHELF_ID).books.map((b) => b.hash)).toEqual([]);
+  });
 });
 
 describe('buildBookshelfWidgetItems', () => {

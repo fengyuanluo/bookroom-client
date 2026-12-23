@@ -6,6 +6,7 @@ import {
   resolveLibrarySortOrder,
 } from '@/services/bookshelves/sorting';
 import { updateBookshelf } from '@/services/bookshelves/persistence';
+import { normalizeHiddenShelves } from '@/services/bookshelves/hiddenShelves';
 import { readBookshelves } from '@/services/bookshelves/state';
 import React from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -41,6 +42,7 @@ const ViewMenu: React.FC<ViewMenuProps> = ({ setIsDropdownOpen }) => {
   const library = useLibraryStore((s) => s.library);
 
   const viewMode = searchParams?.get('view') || settings.libraryViewMode;
+  const hiddenShelfCount = normalizeHiddenShelves(settings.hiddenShelves).length;
   const autoColumns = settings.libraryAutoColumns;
   const columns = settings.libraryColumns;
   const groupBy = ensureLibraryGroupByType(searchParams?.get('groupBy'), settings.libraryGroupBy);
@@ -228,6 +230,18 @@ const ViewMenu: React.FC<ViewMenuProps> = ({ setIsDropdownOpen }) => {
         buttonClass='min-h-11'
         onClick={() => {
           eventDispatcher.dispatch('show-bookshelves');
+          setIsDropdownOpen?.(false);
+        }}
+        transient
+      />
+      <MenuItem
+        label={_('Hidden shelves')}
+        description={
+          hiddenShelfCount > 0 ? _('{{count}} hidden', { count: hiddenShelfCount }) : undefined
+        }
+        buttonClass='min-h-11'
+        onClick={() => {
+          eventDispatcher.dispatch('show-hidden-shelves');
           setIsDropdownOpen?.(false);
         }}
         transient

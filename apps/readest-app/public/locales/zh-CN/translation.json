@@ -2976,5 +2976,15 @@
   "Pick the BookRoom audiobook to pair with “{{book}}”.": "选择要与“{{book}}”配对的 BookRoom 听书。",
   "Pick an audiobook from BookRoom or Audiobookshelf to pair with “{{book}}”.": "从 BookRoom 或 Audiobookshelf 选择要与“{{book}}”配对的有声书。",
   "{{chapters}} audio chapters · Streamed from {{server}}": "{{chapters}} 个音频章节 · 来自 {{server}} 的流式播放",
-  "{{count}} chapters_other": "{{count}} 章"
+  "{{count}} chapters_other": "{{count}} 章",
+  "{{count}} book(s)_other": "{{count}} 本书",
+  "Hidden shelves": "隐藏的书单",
+  "{{count}} hidden": "已隐藏 {{count}} 个",
+  "Hidden": "已隐藏",
+  "Hide Group": "隐藏书单",
+  "Hidden by {{parent}}": "随 {{parent}} 隐藏",
+  "Hidden shelves are removed from the home screen and widgets, but remain searchable.": "隐藏的书单不会显示在首页书架和桌面小组件中，但仍可通过搜索找到。",
+  "No shelves yet": "暂无书单",
+  "Group books into folders to hide or show them here.": "将书籍加入书单文件夹后，即可在此隐藏或显示。",
+  "Failed to update shelf visibility.": "更新书单隐藏状态失败。"
 }

@@ -10,6 +10,7 @@ import {
   MdWifiTethering,
   MdLabelOutline,
   MdOutlineArchive,
+  MdVisibilityOff,
 } from 'react-icons/md';
 import { IoShareSocialOutline } from 'react-icons/io5';
 import { LuFolderPlus } from 'react-icons/lu';
@@ -29,8 +30,10 @@ interface SelectModeActionsProps {
   // False when nothing in the selection can be pulled from the cloud — every
   // selected book is either already on this device or was never uploaded.
   canDownload?: boolean;
+  canHideGroups?: boolean;
   onOpen: () => void;
   onGroup: () => void;
+  onHideGroups?: () => void;
   onTag: () => void;
   onDetails: () => void;
   onStatus: () => void;
@@ -60,8 +63,10 @@ const SelectModeActions: React.FC<SelectModeActionsProps> = ({
   safeAreaBottom,
   sendEnabled = true,
   canDownload = false,
+  canHideGroups = false,
   onOpen,
   onGroup,
+  onHideGroups,
   onTag,
   onDetails,
   onStatus,
@@ -136,6 +141,15 @@ const SelectModeActions: React.FC<SelectModeActionsProps> = ({
           <LuFolderPlus />
           <div>{_('Group')}</div>
         </button>
+        {canHideGroups && onHideGroups && (
+          <button
+            onClick={onHideGroups}
+            className='flex flex-col items-center justify-center gap-1'
+          >
+            <MdVisibilityOff />
+            <div>{_('Hide')}</div>
+          </button>
+        )}
         <button
           onClick={onTag}
           disabled={!hasSelection}

@@ -103,6 +103,8 @@ interface BookshelfItemProps {
   /** `extend`: Shift was held, so select up to the last clicked item (#6632). */
   toggleSelection: (hash: string, group?: BooksGroup, extend?: boolean, shelfId?: string) => void;
   handleGroupBooks: () => void;
+  canHideGroup?: boolean;
+  handleHideGroup?: (groupName: string) => void;
   handleBookDownload: (
     book: Book,
     options?: { redownload?: boolean; queued?: boolean },
@@ -135,6 +137,8 @@ const BookshelfItem: React.FC<BookshelfItemProps> = memo(
     setLoading,
     toggleSelection,
     handleGroupBooks,
+    canHideGroup = false,
+    handleHideGroup,
     handleBookUpload,
     handleBookDownload,
     handleSetSelectMode,
@@ -331,6 +335,16 @@ const BookshelfItem: React.FC<BookshelfItemProps> = memo(
             handleGroupBooks();
           },
         },
+        ...(canHideGroup && handleHideGroup
+          ? [
+              {
+                text: _('Hide Group'),
+                action: async () => {
+                  handleHideGroup(group.name);
+                },
+              },
+            ]
+          : []),
         {
           text: _('Delete'),
           action: async () => {
@@ -385,7 +399,15 @@ const BookshelfItem: React.FC<BookshelfItemProps> = memo(
         cachedMenuRef.current = null;
         if (cached) releaseMenu(cached);
       };
-    }, [item, itemSelected, isSelectMode, settings.localBooksDir, _]);
+    }, [
+      item,
+      itemSelected,
+      isSelectMode,
+      canHideGroup,
+      handleHideGroup,
+      settings.localBooksDir,
+      _,
+    ]);
 
     const handleSelectItem = useCallback(
       throttle((extend?: boolean) => {
@@ -436,7 +458,7 @@ const BookshelfItem: React.FC<BookshelfItemProps> = memo(
         // pass through unchanged.
         await trackPopup(menu.popup(new LogicalPosition(position.x, position.y)));
       }, 100),
-      [item, itemSelected, isSelectMode, settings.localBooksDir],
+      [item, itemSelected, isSelectMode, canHideGroup, handleHideGroup, settings.localBooksDir],
     );
 
     const { pressing, handlers } = useLongPress({

@@ -259,4 +259,22 @@ describe('renaming a group with nested groups', () => {
     expect(shelfBtn.className).not.toContain('max-w-[90%]');
     expect(shelfBtn.textContent).toContain('TestShelf');
   });
+
+  it('keeps hidden shelves selectable with a hidden icon and migrates hidden paths on rename', async () => {
+    const saveSettings = vi.fn().mockResolvedValue(undefined);
+    useSettingsStore.setState({
+      settings: {
+        ...useSettingsStore.getState().settings,
+        bookshelves: undefined,
+        hiddenShelves: ['A', 'A/B', 'X'],
+      },
+      saveSettings,
+    });
+    const confirm = renameA(vi.fn(), false);
+    expect(screen.getAllByTitle('Hidden').length).toBeGreaterThanOrEqual(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
+    expect(useSettingsStore.getState().settings.hiddenShelves).toEqual(['X', 'Z', 'Z/B']);
+    expect(saveSettings).toHaveBeenCalledTimes(1);
+  });
 });
