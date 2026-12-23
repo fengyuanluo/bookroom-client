@@ -37,6 +37,8 @@ import {
   clearServerBookCoverCache,
   fetchServerSyncBook,
   invalidateServerSyncBookCache,
+  PRIMARY_SOURCE_ID,
+  registerBookSourceMeta,
 } from '@/services/bookroom/api';
 import { useDiscoverCover } from '@/services/bookroom/discoverCoverLoader';
 import { friendlyErrorMessage } from '@/services/bookroom/friendlyError';
@@ -583,6 +585,16 @@ function BookDetailContent() {
           clearServerBookCoverCache();
           const filtered = storeState.library.filter((b) => b.hash !== res.oldHash);
           storeState.setLibrary(filtered);
+        }
+        const importedSize =
+          res.book && typeof (res.book as { size?: unknown }).size === 'number'
+            ? (res.book as { size: number }).size
+            : undefined;
+        if (typeof importedSize === 'number' && Number.isFinite(importedSize) && importedSize > 0) {
+          registerBookSourceMeta(bookRow, {
+            sourceId: PRIMARY_SOURCE_ID,
+            size: importedSize,
+          });
         }
         await useLibraryStore.getState().upsertBook(envConfig, bookRow);
       }

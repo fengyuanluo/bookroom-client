@@ -2,7 +2,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import BookDetailPage from '@/app/book/page';
+import { clearServerBookCoverCache, getServerBookSize } from '@/services/bookroom/api';
 import { DiscoverApiError } from '@/services/bookroom/discoverApi';
+import type { Book } from '@/types/book';
 import type * as DiscoverApiModule from '@/services/bookroom/discoverApi';
 
 const routerMocks = vi.hoisted(() => ({
@@ -85,6 +87,7 @@ const bookInfo = (extra: Record<string, unknown> = {}) => ({
 describe('BookRoom import → reader', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    clearServerBookCoverCache();
     routerMocks.searchParams = new URLSearchParams(
       'source=s1&url=https%3A%2F%2Fexample.com%2Fbook%2F1',
     );
@@ -210,7 +213,8 @@ describe('BookRoom import → reader', () => {
       },
     });
     await waitFor(() => expect(mocks.upsertBook).toHaveBeenCalledTimes(1));
-    expect(mocks.upsertBook.mock.calls[0]?.[1]).toMatchObject({
+    const upserted = mocks.upsertBook.mock.calls[0]?.[1];
+    expect(upserted).toMatchObject({
       hash: 'shelved-hash',
       title: 'Server Title',
       author: 'Server Author',
@@ -218,5 +222,6 @@ describe('BookRoom import → reader', () => {
       isSerial: true,
       metaHash: 'meta-99',
     });
+    expect(getServerBookSize(upserted as unknown as Book)).toBe(1024);
   });
 });
