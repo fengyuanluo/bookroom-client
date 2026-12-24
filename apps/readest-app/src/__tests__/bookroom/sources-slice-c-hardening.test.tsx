@@ -156,7 +156,7 @@ describe('Slice C hardening (C3-11..C3-14 + extra invariants)', () => {
     });
 
     it('accepts arbitrary non-empty plain-text patterns when isRegex is false', () => {
-      expect(isValidReplacePattern('((a+)+)$', false)).toBe(true);
+      expect(isValidReplacePattern('plain text (with [unclosed + *', false)).toBe(true);
       expect(isValidReplacePattern('', false)).toBe(false);
     });
   });
