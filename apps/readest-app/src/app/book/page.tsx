@@ -14,7 +14,11 @@ import { RiBookOpenLine, RiCheckLine, RiRefreshLine, RiSwapLine } from 'react-ic
 import Dialog from '@/components/Dialog';
 import LegadoToolbar from '@/components/legado/LegadoToolbar';
 import { splitKindLabels } from '@/components/legado/SearchBookRow';
-import { loadBookHandoff, remoteOrigins } from '@/components/legado/search/bookHandoff';
+import {
+  loadBookHandoff,
+  remoteOrigins,
+  type HandoffMediaKind,
+} from '@/components/legado/search/bookHandoff';
 import { useCatalogSources } from '@/components/legado/search/useCatalogSources';
 import MenuItem from '@/components/MenuItem';
 import { useEnv } from '@/context/EnvContext';
@@ -43,6 +47,7 @@ import {
 import { useDiscoverCover } from '@/services/bookroom/discoverCoverLoader';
 import { friendlyErrorMessage } from '@/services/bookroom/friendlyError';
 import * as bookroomOpenBook from '@/services/bookroom/openBook';
+import * as bookroomSession from '@/services/bookroom/session';
 import { useLibraryStore } from '@/store/libraryStore';
 import { useThemeStore } from '@/store/themeStore';
 import type { Book, BookFormat } from '@/types/book';
@@ -123,6 +128,38 @@ function buildMetadataHint(
   return entries.length > 0 ? (Object.fromEntries(entries) as DiscoverMetadataHint) : undefined;
 }
 
+function awaitWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    const err = new Error('Aborted');
+    err.name = 'AbortError';
+    return Promise.reject(err);
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      const err = new Error('Aborted');
+      err.name = 'AbortError';
+      reject(err);
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (err) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(err);
+      },
+    );
+  });
+}
+
+function stripUndefinedFields<T extends object>(obj: T): Partial<T> {
+  return Object.fromEntries(
+    Object.entries(obj as Record<string, unknown>).filter(([, v]) => v !== undefined),
+  ) as Partial<T>;
+}
+
 function parseEpochMs(value: unknown): number | undefined {
   if (typeof value === 'number' && Number.isFinite(value) && value > 0) return value;
   if (typeof value === 'string' && value.trim()) {
@@ -134,7 +171,7 @@ function parseEpochMs(value: unknown): number | undefined {
 
 function normalizeImportedBookPayload(
   rawInput: NonNullable<DiscoverImportResult['book']> | Record<string, unknown>,
-  res: DiscoverImportResult,
+  res: Partial<DiscoverImportResult> & { hash?: string; oldHash?: string },
   fallbackMeta: {
     title?: string;
     author?: string;
@@ -143,24 +180,41 @@ function normalizeImportedBookPayload(
   },
 ): Book | null {
   const raw = rawInput as Record<string, unknown>;
+  const resolvedHash =
+    (typeof raw['book_hash'] === 'string' && raw['book_hash']) ||
+    (typeof raw['hash'] === 'string' && raw['hash']) ||
+    res.bookHash ||
+    res.hash;
+  const hashSwapped = Boolean(res.oldHash && resolvedHash && res.oldHash !== resolvedHash);
+
   if (typeof raw['book_hash'] === 'string') {
     const transformed = transformBookFromDB(raw as unknown as DBBook);
     transformed.remote = 'bookroom';
-    transformed.isSerial = res.isSerial;
+    if (res.isSerial !== undefined) {
+      transformed.isSerial = res.isSerial;
+    } else if (fallbackMeta.prior?.isSerial !== undefined) {
+      transformed.isSerial = fallbackMeta.prior.isSerial;
+    }
     transformed.syncedAt = Date.now();
     if (res.metaHash) transformed.metaHash = res.metaHash;
     if (transformed.metadata?.language && !transformed.primaryLanguage) {
       transformed.primaryLanguage = getPrimaryLanguage(transformed.metadata.language);
     }
-    return {
-      ...fallbackMeta.prior,
-      ...transformed,
-      ...(fallbackMeta.prior?.downloadedAt && (!res.oldHash || res.oldHash === res.hash)
-        ? { downloadedAt: fallbackMeta.prior.downloadedAt }
-        : {}),
-    };
+    const definedTransformed = stripUndefinedFields(transformed);
+    const merged: Book = {
+      ...(fallbackMeta.prior ?? {}),
+      ...definedTransformed,
+      hash: transformed.hash,
+    } as Book;
+    if (hashSwapped) {
+      delete merged.downloadedAt;
+      delete merged.coverImageUrl;
+    } else if (fallbackMeta.prior?.downloadedAt) {
+      merged.downloadedAt = fallbackMeta.prior.downloadedAt;
+    }
+    return merged;
   }
-  const hash = (typeof raw['hash'] === 'string' && raw['hash']) || res.hash;
+  const hash = (typeof raw['hash'] === 'string' && raw['hash']) || res.bookHash || res.hash;
   if (!hash) return null;
   const now = Date.now();
   const apiAuthors = Array.isArray(raw['authors'])
@@ -210,6 +264,10 @@ function normalizeImportedBookPayload(
   const updatedAt = parseEpochMs(raw['updatedAt']) ?? now;
   const rawFormat =
     typeof raw['format'] === 'string' && raw['format'] ? raw['format'].toUpperCase() : undefined;
+  const resolvedCoverHash =
+    raw['hasCover'] === false || raw['coverHash'] === null
+      ? null
+      : (typeof raw['coverHash'] === 'string' && raw['coverHash']) || fallbackMeta.prior?.coverHash;
 
   const bookRow: Book = {
     ...(fallbackMeta.prior ?? {}),
@@ -223,20 +281,27 @@ function normalizeImportedBookPayload(
     createdAt,
     updatedAt,
     remote: 'bookroom',
-    isSerial: res.isSerial,
-    coverHash:
-      (typeof raw['coverHash'] === 'string' && raw['coverHash']) || fallbackMeta.prior?.coverHash,
+    isSerial: res.isSerial !== undefined ? res.isSerial : fallbackMeta.prior?.isSerial,
+    coverHash: resolvedCoverHash,
     metaHash:
       res.metaHash ||
       (typeof raw['metaHash'] === 'string' ? raw['metaHash'] : fallbackMeta.prior?.metaHash),
     tags: apiTags ?? fallbackMeta.prior?.tags,
     pageCount:
       typeof raw['pageCount'] === 'number' ? raw['pageCount'] : fallbackMeta.prior?.pageCount,
+    originalFilename:
+      typeof raw['originalFilename'] === 'string'
+        ? raw['originalFilename']
+        : fallbackMeta.prior?.originalFilename,
     primaryLanguage:
       (language ? getPrimaryLanguage(language) : undefined) || fallbackMeta.prior?.primaryLanguage,
     ...(apiMetadata ? { metadata: apiMetadata } : {}),
     syncedAt: now,
   };
+  if (hashSwapped) {
+    delete bookRow.downloadedAt;
+    delete bookRow.coverImageUrl;
+  }
   if (bookRow.format === 'LEGADOAUDIO') {
     if (res.workId && (!bookRow.metadata || !bookRow.metadata.workId)) {
       bookRow.metadata = {
@@ -264,9 +329,12 @@ function BookDetailContent() {
   const paramUrl = searchParams?.get('url') ?? '';
   const paramWork = searchParams?.get('work') ?? '';
   const paramKey = searchParams?.get('key') ?? '';
+  const paramMediaRaw = searchParams?.get('media');
+  const paramMedia: HandoffMediaKind | undefined =
+    paramMediaRaw === 'audio' ? 'audio' : paramMediaRaw === 'text' ? 'text' : undefined;
 
   const library = useLibraryStore((s) => s.library);
-  const handoff = useMemo(() => loadBookHandoff(paramKey), [paramKey]);
+  const handoff = useMemo(() => loadBookHandoff(paramKey, paramMedia), [paramKey, paramMedia]);
 
   const carriedOrigins = useMemo<DiscoverOriginHit[]>(() => {
     const list = handoff ? remoteOrigins(handoff) : [];
@@ -335,21 +403,56 @@ function BookDetailContent() {
   const [importProgress, setImportProgress] = useState<DiscoverImportProgress | null>(null);
   const [confirmRescrape, setConfirmRescrape] = useState(false);
   const importAbortRef = useRef<AbortController | null>(null);
+  const recoveryAbortRef = useRef<AbortController | null>(null);
+  const switchOriginAbortRef = useRef<AbortController | null>(null);
   const infoAbortRef = useRef<AbortController | null>(null);
   const infoSeqRef = useRef(0);
+  const mountedRef = useRef(true);
   const alertRef = useRef<HTMLDivElement>(null);
-
-  useEffect(
-    () => () => {
-      importAbortRef.current?.abort();
-      infoAbortRef.current?.abort();
-    },
-    [],
-  );
 
   const activeOriginKey = activeOrigin
     ? `${activeOrigin.sourceId}:${activeOrigin.bookUrl ?? ''}`
     : '';
+  const activeOriginKeyRef = useRef(activeOriginKey);
+  activeOriginKeyRef.current = activeOriginKey;
+
+  const abortAllInFlightActions = useCallback(() => {
+    importAbortRef.current?.abort();
+    importAbortRef.current = null;
+    recoveryAbortRef.current?.abort();
+    recoveryAbortRef.current = null;
+    switchOriginAbortRef.current?.abort();
+    switchOriginAbortRef.current = null;
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      abortAllInFlightActions();
+      infoAbortRef.current?.abort();
+      infoAbortRef.current = null;
+    };
+  }, [abortAllInFlightActions]);
+
+  // Abort any in-flight import/download/recovery/origin-switch when the route switches
+  // to a different book on the same mounted page instance.
+  const routeIdentity = `${paramSource}\0${paramUrl}\0${paramWork}`;
+  const prevRouteIdentityRef = useRef(routeIdentity);
+  useEffect(() => {
+    if (prevRouteIdentityRef.current !== routeIdentity) {
+      prevRouteIdentityRef.current = routeIdentity;
+      abortAllInFlightActions();
+      setBusyAction(null);
+      setImportProgress(null);
+      setSwitchingOriginKey(null);
+      setNotice(null);
+      setErrorMsg(null);
+      setErrorInfo(null);
+      setOriginDialogOpen(false);
+      setConfirmRescrape(false);
+    }
+  }, [routeIdentity, abortAllInFlightActions]);
 
   const loadInfo = useCallback(async () => {
     infoAbortRef.current?.abort();
@@ -519,7 +622,7 @@ function BookDetailContent() {
     activeOrigin?.coverUrl ||
     (isPrimaryHandoffOrigin ? handoff?.coverUrl : undefined);
   const proxiedCover = useDiscoverCover(
-    activeOrigin?.sourceId ?? 'library',
+    activeOrigin?.sourceId ?? '',
     isLocalOnly ? undefined : remoteCoverUrl,
     'high',
   );
@@ -528,21 +631,32 @@ function BookDetailContent() {
   useEffect(() => setCoverError(false), [coverSrc]);
   const kindLabels = useMemo(() => splitKindLabels(displayKind), [displayKind]);
 
+  const sessionUser = bookroomSession.getSession?.()?.user ?? null;
+  // Hide admin-only Full re-scrape for non-admin accounts. When no session is mounted
+  // (e.g. isolated unit tests without Auth/session storage), defer to server enforcement.
+  const canRescrape = sessionUser ? Boolean(sessionUser.isAdmin) : true;
+
   const syncImportedBookToStore = useCallback(
-    async (res: DiscoverImportResult) => {
-      const nextHash = res.hash;
-      if (!nextHash) return;
+    async (
+      res: Partial<DiscoverImportResult> & { hash?: string; oldHash?: string },
+    ): Promise<Book | null> => {
+      const nextHash = res.bookHash || res.hash;
+      if (!nextHash) return null;
       invalidateServerSyncBookCache(nextHash);
-      if (res.oldHash && res.oldHash !== nextHash) {
+      const hashSwapped = Boolean(res.oldHash && res.oldHash !== nextHash);
+      if (hashSwapped && res.oldHash) {
         invalidateServerSyncBookCache(res.oldHash);
       }
 
-      const storeState =
+      const getStore = () =>
         typeof useLibraryStore.getState === 'function' ? useLibraryStore.getState() : null;
-      if (!storeState) return;
+      const initialStore = getStore();
+      if (!initialStore) return null;
       const prior =
-        storeState.getBookByHash(nextHash) ??
-        (res.oldHash ? storeState.getBookByHash(res.oldHash) : undefined);
+        initialStore.getBookByHash(nextHash) ??
+        (res.oldHash ? initialStore.getBookByHash(res.oldHash) : undefined);
+      const oldBookForLocalCleanup =
+        hashSwapped && res.oldHash ? initialStore.getBookByHash(res.oldHash) : undefined;
 
       let bookRow = res.book
         ? normalizeImportedBookPayload(res.book, res, {
@@ -553,51 +667,77 @@ function BookDetailContent() {
           })
         : null;
       if (!bookRow) {
-        bookRow = await fetchServerSyncBook(nextHash);
+        const fetched = await fetchServerSyncBook(nextHash);
+        if (fetched) {
+          const definedFetched = stripUndefinedFields(fetched);
+          bookRow = {
+            ...(prior ?? {}),
+            ...definedFetched,
+            hash: nextHash,
+          } as Book;
+          if (hashSwapped) {
+            delete bookRow.downloadedAt;
+            delete bookRow.coverImageUrl;
+          }
+        }
       }
-      if (bookRow) {
-        bookRow.remote = 'bookroom';
+      if (!bookRow) return null;
+
+      bookRow.remote = 'bookroom';
+      if (res.isSerial !== undefined) {
         bookRow.isSerial = res.isSerial;
-        if (bookRow.format === 'LEGADOAUDIO' && res.workId) {
-          bookRow.filePath = makeLegadoAudioFilePath(res.workId);
-          bookRow.metadata = {
-            title: bookRow.metadata?.title ?? bookRow.title,
-            author: bookRow.metadata?.author ?? bookRow.author,
-            language: bookRow.metadata?.language ?? '',
-            ...(bookRow.metadata ?? {}),
-            workId: res.workId,
-            filePath: makeLegadoAudioFilePath(res.workId),
-            ...(res.chapterCount ? { chapterCount: res.chapterCount } : {}),
-          };
-        }
-        if (res.metaHash && prior?.metaHash && res.metaHash !== prior.metaHash) {
-          clearServerBookCoverCache();
-        }
-        if (res.metaHash) {
-          bookRow.metaHash = res.metaHash;
-        }
-        if (!bookRow.coverImageUrl && appService) {
-          bookRow.coverImageUrl = await appService
-            .generateCoverImageUrl(bookRow)
-            .catch(() => bookRow?.coverImageUrl ?? '');
-        }
-        if (res.oldHash && res.oldHash !== nextHash) {
-          clearServerBookCoverCache();
-          const filtered = storeState.library.filter((b) => b.hash !== res.oldHash);
-          storeState.setLibrary(filtered);
-        }
-        const importedSize =
-          res.book && typeof (res.book as { size?: unknown }).size === 'number'
-            ? (res.book as { size: number }).size
-            : undefined;
-        if (typeof importedSize === 'number' && Number.isFinite(importedSize) && importedSize > 0) {
-          registerBookSourceMeta(bookRow, {
-            sourceId: PRIMARY_SOURCE_ID,
-            size: importedSize,
-          });
-        }
-        await useLibraryStore.getState().upsertBook(envConfig, bookRow);
+      } else if (prior?.isSerial !== undefined && bookRow.isSerial === undefined) {
+        bookRow.isSerial = prior.isSerial;
       }
+      if (bookRow.format === 'LEGADOAUDIO' && res.workId) {
+        bookRow.filePath = makeLegadoAudioFilePath(res.workId);
+        bookRow.metadata = {
+          title: bookRow.metadata?.title ?? bookRow.title,
+          author: bookRow.metadata?.author ?? bookRow.author,
+          language: bookRow.metadata?.language ?? '',
+          ...(bookRow.metadata ?? {}),
+          workId: res.workId,
+          filePath: makeLegadoAudioFilePath(res.workId),
+          ...(res.chapterCount ? { chapterCount: res.chapterCount } : {}),
+        };
+      }
+      if (res.metaHash && prior?.metaHash && res.metaHash !== prior.metaHash) {
+        clearServerBookCoverCache();
+      }
+      if (res.metaHash) {
+        bookRow.metaHash = res.metaHash;
+      }
+      if (!bookRow.coverImageUrl && appService) {
+        bookRow.coverImageUrl = await appService
+          .generateCoverImageUrl(bookRow)
+          .catch(() => bookRow?.coverImageUrl ?? '');
+      }
+      // Clean up ONLY the local cached file for the superseded hash; never delete cloud copies.
+      if (hashSwapped && oldBookForLocalCleanup && typeof appService?.deleteBook === 'function') {
+        await appService.deleteBook(oldBookForLocalCleanup, 'local').catch(() => {});
+      }
+
+      // Read fresh library store state AFTER all awaits so concurrent syncs are never overwritten.
+      const freshStore = getStore();
+      if (!freshStore) return bookRow;
+
+      if (hashSwapped && res.oldHash) {
+        clearServerBookCoverCache();
+        const filtered = freshStore.library.filter((b) => b.hash !== res.oldHash);
+        freshStore.setLibrary(filtered);
+      }
+      const importedSize =
+        res.book && typeof (res.book as { size?: unknown }).size === 'number'
+          ? (res.book as { size: number }).size
+          : undefined;
+      if (typeof importedSize === 'number' && Number.isFinite(importedSize) && importedSize > 0) {
+        registerBookSourceMeta(bookRow, {
+          sourceId: PRIMARY_SOURCE_ID,
+          size: importedSize,
+        });
+      }
+      await freshStore.upsertBook(envConfig, bookRow);
+      return bookRow;
     },
     [appService, displayAuthor, displayName, envConfig],
   );
@@ -609,9 +749,13 @@ function BookDetailContent() {
       const originBookUrl = activeOrigin.bookUrl;
       const originSnapshot = activeOrigin;
       importAbortRef.current?.abort();
+      recoveryAbortRef.current?.abort();
+      recoveryAbortRef.current = null;
       const controller = new AbortController();
       importAbortRef.current = controller;
       const originKeySnapshot = `${originSourceId}:${originBookUrl}`;
+      const isCurrent = () =>
+        mountedRef.current && activeOriginKeyRef.current === originKeySnapshot;
       const metadataHint = buildMetadataHint(
         matchedBookInfo,
         originSnapshot,
@@ -623,6 +767,7 @@ function BookDetailContent() {
       setErrorInfo(null);
       setNotice(null);
       setImportProgress(null);
+      let importCommitted = false;
       try {
         const res = await importDiscoverBook(
           {
@@ -632,12 +777,19 @@ function BookDetailContent() {
             ...(metadataHint ? { metadataHint } : {}),
           },
           {
-            onProgress: (p: DiscoverImportProgress) => setImportProgress(p),
+            onProgress: (p: DiscoverImportProgress) => {
+              if (isCurrent() && !controller.signal.aborted) {
+                setImportProgress(p);
+              }
+            },
             signal: controller.signal,
           },
         );
+        if (controller.signal.aborted || !isCurrent()) return;
+        importCommitted = true;
         const importedHash = res.bookHash || res.hash;
         await syncImportedBookToStore({ ...res, hash: importedHash });
+        if (controller.signal.aborted || !isCurrent()) return;
         setLoadedOriginKey(originKeySnapshot);
         setBookInfo((prev) =>
           prev
@@ -657,29 +809,33 @@ function BookDetailContent() {
             return;
           }
           let unsubProgress: (() => void) | undefined;
-          const onAbort = () => {
-            try {
-              bookroomOpenBook.abortActiveBookDownload?.(importedHash);
-            } catch {}
-          };
-          controller.signal.addEventListener('abort', onAbort, { once: true });
           try {
             unsubProgress = bookroomOpenBook.subscribeBookDownloadProgress?.(
               importedHash,
-              (progress) =>
-                setImportProgress({
-                  stage: 'download',
-                  current: progress.progress,
-                  total: progress.total,
-                  message: '',
-                }),
+              (progress) => {
+                if (isCurrent() && !controller.signal.aborted) {
+                  setImportProgress({
+                    stage: 'download',
+                    current: progress.progress,
+                    total: progress.total,
+                    message: '',
+                  });
+                }
+              },
             );
           } catch {}
           let ready: Book | null = null;
           try {
-            ready = await bookroomOpenBook.ensureBookRoomBookOnDevice(envConfig, importedHash);
+            ready = await awaitWithAbort(
+              bookroomOpenBook.ensureBookRoomBookOnDevice(
+                envConfig,
+                importedHash,
+                undefined,
+                controller.signal,
+              ),
+              controller.signal,
+            );
           } finally {
-            controller.signal.removeEventListener('abort', onAbort);
             unsubProgress?.();
           }
           if (controller.signal.aborted) {
@@ -687,6 +843,7 @@ function BookDetailContent() {
             abortErr.name = 'AbortError';
             throw abortErr;
           }
+          if (!isCurrent()) return;
           if (!ready) {
             const message = _('Unable to open book');
             setErrorMsg(message);
@@ -699,43 +856,69 @@ function BookDetailContent() {
         }
       } catch (err) {
         if (controller.signal.aborted || (err as Error)?.name === 'AbortError') {
+          if (!isCurrent()) return;
+          if (importCommitted) {
+            setNotice(_('Download cancelled'));
+            return;
+          }
           // Verify actual server state in case import completed just before abort landed.
+          const recoveryController = new AbortController();
+          recoveryAbortRef.current = recoveryController;
           let settledInLibrary = false;
           try {
-            const latestInfo = await fetchDiscoverBookInfo(
-              originSnapshot.sourceId,
-              originSnapshot.bookUrl ?? '',
+            const latestInfo = await awaitWithAbort(
+              fetchDiscoverBookInfo(
+                originSnapshot.sourceId,
+                originSnapshot.bookUrl ?? '',
+                recoveryController.signal,
+              ),
+              recoveryController.signal,
             );
+            if (recoveryController.signal.aborted || !isCurrent()) return;
             if (latestInfo.inLibrary && latestInfo.bookHash) {
               settledInLibrary = true;
               setLoadedOriginKey(originKeySnapshot);
               setBookInfo(latestInfo);
+              invalidateServerSyncBookCache(latestInfo.bookHash);
               const fetched = await fetchServerSyncBook(latestInfo.bookHash);
+              if (recoveryController.signal.aborted || !isCurrent()) return;
               if (fetched && typeof useLibraryStore.getState === 'function') {
                 await useLibraryStore.getState().upsertBook(envConfig, fetched);
               }
+              if (recoveryController.signal.aborted || !isCurrent()) return;
               setNotice(_('Added to bookshelf'));
             }
-          } catch {}
-          if (!settledInLibrary) {
+          } catch {
+            if (recoveryController.signal.aborted || !isCurrent()) return;
+          } finally {
+            if (recoveryAbortRef.current === recoveryController) {
+              recoveryAbortRef.current = null;
+            }
+          }
+          if (!settledInLibrary && isCurrent()) {
             setNotice(_('Import cancelled'));
           }
           return;
         }
+        if (!isCurrent()) return;
         const message = friendlyErrorMessage(_, err);
         const code = err instanceof DiscoverApiError ? err.code : undefined;
         setErrorMsg(message);
         setErrorInfo(err);
-        if (code === 'not_found' && matchedBookInfo?.inLibrary) {
+        if ((code === 'not_found' || code === 'not-found') && matchedBookInfo?.inLibrary) {
           setNotice(_('Already in library'));
         } else {
           void eventDispatcher.dispatch('toast', { type: 'error', message });
         }
         requestAnimationFrame(() => alertRef.current?.scrollIntoView?.({ block: 'nearest' }));
       } finally {
-        if (importAbortRef.current === controller) importAbortRef.current = null;
-        setBusyAction(null);
-        setImportProgress(null);
+        if (importAbortRef.current === controller) {
+          importAbortRef.current = null;
+          if (mountedRef.current) {
+            setBusyAction(null);
+            setImportProgress(null);
+          }
+        }
       }
     },
     [
@@ -752,8 +935,8 @@ function BookDetailContent() {
   );
 
   const cancelImport = useCallback(() => {
+    recoveryAbortRef.current?.abort();
     importAbortRef.current?.abort();
-    importAbortRef.current = null;
   }, []);
 
   const handleAddToBookshelf = useCallback(() => {
@@ -768,8 +951,13 @@ function BookDetailContent() {
         return;
       }
       importAbortRef.current?.abort();
+      recoveryAbortRef.current?.abort();
+      recoveryAbortRef.current = null;
       const controller = new AbortController();
       importAbortRef.current = controller;
+      const originKeySnapshot = activeOriginKeyRef.current;
+      const isCurrent = () =>
+        mountedRef.current && activeOriginKeyRef.current === originKeySnapshot;
       setBusyAction('read');
       setErrorMsg(null);
       setErrorInfo(null);
@@ -779,29 +967,34 @@ function BookDetailContent() {
       // (it was imported on another client). Fetch it before navigating, or
       // the reader would open on a missing file.
       let unsubProgress: (() => void) | undefined;
-      const onAbort = () => {
-        try {
-          bookroomOpenBook.abortActiveBookDownload?.(bookHash);
-        } catch {}
-      };
-      controller.signal.addEventListener('abort', onAbort, { once: true });
       try {
         try {
-          unsubProgress = bookroomOpenBook.subscribeBookDownloadProgress?.(bookHash, (progress) =>
-            setImportProgress({
-              stage: 'download',
-              current: progress.progress,
-              total: progress.total,
-              message: '',
-            }),
-          );
+          unsubProgress = bookroomOpenBook.subscribeBookDownloadProgress?.(bookHash, (progress) => {
+            if (isCurrent() && !controller.signal.aborted) {
+              setImportProgress({
+                stage: 'download',
+                current: progress.progress,
+                total: progress.total,
+                message: '',
+              });
+            }
+          });
         } catch {}
-        const ready = await bookroomOpenBook.ensureBookRoomBookOnDevice(envConfig, bookHash);
+        const ready = await awaitWithAbort(
+          bookroomOpenBook.ensureBookRoomBookOnDevice(
+            envConfig,
+            bookHash,
+            undefined,
+            controller.signal,
+          ),
+          controller.signal,
+        );
         if (controller.signal.aborted) {
           const abortErr = new Error('Aborted');
           abortErr.name = 'AbortError';
           throw abortErr;
         }
+        if (!isCurrent()) return;
         if (!ready) {
           const message = _('Unable to open book');
           setErrorMsg(message);
@@ -810,21 +1003,27 @@ function BookDetailContent() {
         }
       } catch (err) {
         if (controller.signal.aborted || (err as Error)?.name === 'AbortError') {
-          setNotice(_('Download cancelled'));
+          if (isCurrent()) setNotice(_('Download cancelled'));
           return;
         }
+        if (!isCurrent()) return;
         const message = friendlyErrorMessage(_, err);
         setErrorMsg(message);
         void eventDispatcher.dispatch('toast', { type: 'error', message });
         return;
       } finally {
-        controller.signal.removeEventListener('abort', onAbort);
         unsubProgress?.();
-        if (importAbortRef.current === controller) importAbortRef.current = null;
-        setBusyAction(null);
-        setImportProgress(null);
+        if (importAbortRef.current === controller) {
+          importAbortRef.current = null;
+          if (mountedRef.current) {
+            setBusyAction(null);
+            setImportProgress(null);
+          }
+        }
       }
-      navigateToReader(router, [bookHash]);
+      if (isCurrent()) {
+        navigateToReader(router, [bookHash]);
+      }
       return;
     }
     await performImport(isAudioBook ? 'audio' : 'epub', true);
@@ -832,39 +1031,49 @@ function BookDetailContent() {
 
   const handleCheckUpdate = useCallback(async () => {
     if (!workId) return;
+    const originKeySnapshot = activeOriginKeyRef.current;
+    const isCurrent = () => mountedRef.current && activeOriginKeyRef.current === originKeySnapshot;
     setBusyAction('update');
     setErrorMsg(null);
     setNotice(null);
     try {
       const res = await checkWorkUpdate(workId);
+      let synced: Book | null = null;
       if (res.hash) {
-        invalidateServerSyncBookCache(res.hash);
-        const updatedBook = await fetchServerSyncBook(res.hash);
-        if (updatedBook) {
-          if (res.oldHash && res.oldHash !== res.hash) {
-            clearServerBookCoverCache();
-            useLibraryStore
-              .getState()
-              .setLibrary(useLibraryStore.getState().library.filter((b) => b.hash !== res.oldHash));
-          }
-          await useLibraryStore.getState().upsertBook(envConfig, updatedBook);
-        }
+        synced = await syncImportedBookToStore({
+          hash: res.hash,
+          oldHash: res.oldHash,
+          workId,
+          isSerial: res.isSerial,
+          metaHash: res.metaHash,
+        });
       }
-      setNotice(
-        res.addedCount > 0
-          ? _('Updated {{count}} new chapters', { count: res.addedCount })
-          : _('Already up to date'),
-      );
+      if (!isCurrent()) return;
+      if (res.hash && !synced) {
+        setErrorMsg(_('Operation failed'));
+      } else {
+        setNotice(
+          res.addedCount > 0
+            ? _('Updated {{count}} new chapters', { count: res.addedCount })
+            : _('Already up to date'),
+        );
+      }
       await loadInfo();
     } catch (err) {
-      setErrorMsg(friendlyErrorMessage(_, err));
+      if (isCurrent()) {
+        setErrorMsg(friendlyErrorMessage(_, err));
+      }
     } finally {
-      setBusyAction(null);
+      if (mountedRef.current) {
+        setBusyAction(null);
+      }
     }
-  }, [workId, _, loadInfo, envConfig]);
+  }, [workId, _, loadInfo, syncImportedBookToStore]);
 
   const handleConfirmRescrape = useCallback(async () => {
     if (!workId) return;
+    const originKeySnapshot = activeOriginKeyRef.current;
+    const isCurrent = () => mountedRef.current && activeOriginKeyRef.current === originKeySnapshot;
     setConfirmRescrape(false);
     setBusyAction('rescrape');
     setErrorMsg(null);
@@ -872,12 +1081,17 @@ function BookDetailContent() {
     try {
       const res = await rescrapeWork(workId);
       await syncImportedBookToStore(res);
+      if (!isCurrent()) return;
       setNotice(_('Full re-scrape completed'));
       await loadInfo();
     } catch (err) {
-      setErrorMsg(friendlyErrorMessage(_, err));
+      if (isCurrent()) {
+        setErrorMsg(friendlyErrorMessage(_, err));
+      }
     } finally {
-      setBusyAction(null);
+      if (mountedRef.current) {
+        setBusyAction(null);
+      }
     }
   }, [workId, _, loadInfo, syncImportedBookToStore]);
 
@@ -887,14 +1101,31 @@ function BookDetailContent() {
       const isChanged =
         origin.sourceId !== activeOrigin?.sourceId || origin.bookUrl !== activeOrigin?.bookUrl;
       if (isAudioBook && inLibrary && workId && isChanged && origin.bookUrl) {
+        switchOriginAbortRef.current?.abort();
+        const controller = new AbortController();
+        switchOriginAbortRef.current = controller;
+        const originKeySnapshot = activeOriginKeyRef.current;
+        const isCurrent = () =>
+          mountedRef.current &&
+          !controller.signal.aborted &&
+          switchOriginAbortRef.current === controller &&
+          activeOriginKeyRef.current === originKeySnapshot;
         setSwitchingOriginKey(originKey);
         setErrorMsg(null);
         setNotice(null);
         try {
-          const manifest = await switchWorkAudioSource(workId, {
-            sourceId: origin.sourceId,
-            bookUrl: origin.bookUrl,
-          });
+          const manifest = await awaitWithAbort(
+            switchWorkAudioSource(
+              workId,
+              {
+                sourceId: origin.sourceId,
+                bookUrl: origin.bookUrl,
+              },
+              controller.signal,
+            ),
+            controller.signal,
+          );
+          if (!isCurrent()) return;
           const storeState =
             typeof useLibraryStore.getState === 'function' ? useLibraryStore.getState() : null;
           const existing = bookHash ? storeState?.getBookByHash(bookHash) : undefined;
@@ -917,17 +1148,30 @@ function BookDetailContent() {
               metadataUpdatedAt: now,
             });
           }
+          if (!isCurrent()) return;
           setNotice(
             _('Switched source to {{name}}', { name: origin.sourceName || origin.sourceId }),
           );
         } catch (err) {
+          if (
+            controller.signal.aborted ||
+            (err as Error)?.name === 'AbortError' ||
+            !mountedRef.current
+          ) {
+            return;
+          }
           setErrorMsg(friendlyErrorMessage(_, err));
-          setSwitchingOriginKey(null);
           return;
         } finally {
-          setSwitchingOriginKey(null);
+          if (switchOriginAbortRef.current === controller) {
+            switchOriginAbortRef.current = null;
+            if (mountedRef.current) {
+              setSwitchingOriginKey(null);
+            }
+          }
         }
       }
+      if (!mountedRef.current) return;
       infoAbortRef.current?.abort();
       setBookInfo(null);
       setLoadedOriginKey('');
@@ -943,9 +1187,21 @@ function BookDetailContent() {
         url: origin.bookUrl ?? '',
       });
       if (paramKey) params.set('key', paramKey);
+      if (paramMedia) params.set('media', paramMedia);
       router.replace(`/book?${params.toString()}`);
     },
-    [activeOrigin, bookHash, envConfig, inLibrary, isAudioBook, paramKey, router, workId, _],
+    [
+      activeOrigin,
+      bookHash,
+      envConfig,
+      inLibrary,
+      isAudioBook,
+      paramKey,
+      paramMedia,
+      router,
+      workId,
+      _,
+    ],
   );
 
   const hasOverflowMenu = !isLocalOnly;
@@ -975,7 +1231,7 @@ function BookDetailContent() {
               {!isFileSource && !isAudioBook && (
                 <MenuItem
                   label={_('Import as TXT snapshot')}
-                  disabled={Boolean(busyAction)}
+                  disabled={Boolean(busyAction) || loading || detailUnavailable}
                   onClick={() => void performImport('txt', false)}
                 />
               )}
@@ -987,11 +1243,13 @@ function BookDetailContent() {
                     disabled={Boolean(busyAction)}
                     onClick={() => void handleCheckUpdate()}
                   />
-                  <MenuItem
-                    label={_('Full re-scrape')}
-                    disabled={Boolean(busyAction)}
-                    onClick={() => setConfirmRescrape(true)}
-                  />
+                  {canRescrape && (
+                    <MenuItem
+                      label={_('Full re-scrape')}
+                      disabled={Boolean(busyAction)}
+                      onClick={() => setConfirmRescrape(true)}
+                    />
+                  )}
                 </>
               )}
             </>
@@ -999,7 +1257,14 @@ function BookDetailContent() {
         }
       />
 
-      <main className='mx-auto flex w-full max-w-3xl flex-1 flex-col pb-24'>
+      <main
+        className='mx-auto flex w-full max-w-3xl flex-1 flex-col'
+        style={{
+          paddingBottom: safeAreaInsets?.bottom
+            ? `calc(6rem + ${safeAreaInsets.bottom}px)`
+            : '6rem',
+        }}
+      >
         {/* Blurred cover backdrop + header (Legado activity_book_info) */}
         <section className='bg-base-200/70 relative overflow-hidden px-4 py-5'>
           {coverSrc && (
@@ -1241,7 +1506,9 @@ function BookDetailContent() {
       <Dialog
         isOpen={originDialogOpen}
         title={_('Change Origin')}
-        onClose={() => setOriginDialogOpen(false)}
+        onClose={() => {
+          if (!switchingOriginKey) setOriginDialogOpen(false);
+        }}
         boxClassName='max-w-md'
       >
         <ul className='divide-base-200 max-h-80 divide-y overflow-y-auto p-2'>

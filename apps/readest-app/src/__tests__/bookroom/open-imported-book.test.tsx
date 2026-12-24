@@ -117,6 +117,8 @@ describe('BookRoom import → reader', () => {
       expect(mocks.ensureBookRoomBookOnDevice).toHaveBeenCalledWith(
         expect.anything(),
         'imported-hash',
+        undefined,
+        expect.any(AbortSignal),
       ),
     );
     await waitFor(() =>
@@ -152,6 +154,8 @@ describe('BookRoom import → reader', () => {
       expect(mocks.ensureBookRoomBookOnDevice).toHaveBeenCalledWith(
         expect.anything(),
         'fresh-hash',
+        undefined,
+        expect.any(AbortSignal),
       ),
     );
     await waitFor(() => expect(routerMocks.push.mock.calls[0]?.[0]).toBe('/reader?ids=fresh-hash'));

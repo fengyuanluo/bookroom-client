@@ -16,6 +16,7 @@ import { isValidReplacePattern } from '@/components/legado/rules/replaceRules';
 import { useAppRouter } from '@/hooks/useAppRouter';
 import { useTranslation } from '@/hooks/useTranslation';
 import {
+  DiscoverApiError,
   listReplaceRules,
   patchReplaceRule,
   type LegadoReplaceRule,
@@ -23,6 +24,21 @@ import {
 import { friendlyErrorMessage } from '@/services/bookroom/friendlyError';
 
 const DEFAULT_TIMEOUT_MS = 3000;
+
+const isForbiddenError = (err: unknown): boolean =>
+  (typeof DiscoverApiError === 'function' &&
+    err instanceof DiscoverApiError &&
+    err.status === 403) ||
+  (err instanceof Error &&
+    err.name === 'DiscoverApiError' &&
+    (err as { status?: unknown }).status === 403);
+
+function generateReplaceRuleId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `rr_${crypto.randomUUID()}`;
+  }
+  return `rr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
 
 interface FormState {
   name: string;
@@ -60,6 +76,7 @@ function ReplaceEditContent() {
   const [base, setBase] = useState<LegadoReplaceRule | null>(null);
   const [form, setForm] = useState<FormState>(NEW_RULE_FORM);
   const [loading, setLoading] = useState(true);
+  const [forbidden, setForbidden] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [patternInvalid, setPatternInvalid] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -70,6 +87,7 @@ function ReplaceEditContent() {
     listReplaceRules()
       .then((rules) => {
         if (!active) return;
+        setForbidden(false);
         const existing = ruleId ? rules.find((r) => r.id === ruleId) : undefined;
         if (existing) {
           setBase(existing);
@@ -91,15 +109,21 @@ function ReplaceEditContent() {
           // Legado ReplaceEditActivity.save: a new rule goes after the current last one.
           const maxOrder = rules.reduce((max, r) => Math.max(max, r.order ?? 0), 0);
           const existingIds = new Set(rules.map((r) => r.id));
-          let candidateNum = Date.now();
-          while (existingIds.has(String(candidateNum))) {
-            candidateNum += 1;
+          let candidateId = generateReplaceRuleId();
+          while (existingIds.has(candidateId)) {
+            candidateId = generateReplaceRuleId();
           }
-          setBase({ id: String(candidateNum), isEnabled: true, order: maxOrder + 1 });
+          setBase({ id: candidateId, isEnabled: true, order: maxOrder + 1 });
         }
       })
       .catch((err) => {
-        if (active) setError(friendlyErrorMessage(tRef.current, err));
+        if (!active) return;
+        if (isForbiddenError(err)) {
+          setForbidden(true);
+          setError(null);
+        } else {
+          setError(friendlyErrorMessage(tRef.current, err));
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -129,9 +153,9 @@ function ReplaceEditContent() {
       const clampedTimeout = Number.isFinite(parsedTimeout)
         ? Math.min(60_000, Math.max(100, parsedTimeout))
         : DEFAULT_TIMEOUT_MS;
-      // The server upserts on PATCH and replaces every field, so send the whole rule.
-      await patchReplaceRule(base.id, {
-        ...base,
+      // Send only explicit schema fields instead of spreading arbitrary keys from `base`.
+      const payload: LegadoReplaceRule = {
+        id: base.id,
         name: form.name,
         group: form.group,
         pattern: form.pattern,
@@ -143,13 +167,20 @@ function ReplaceEditContent() {
         excludeScope: form.excludeScope,
         timeoutMillisecond: clampedTimeout,
         isEnabled: base.isEnabled ?? true,
-      });
+        ...(base.order !== undefined ? { order: base.order } : {}),
+      };
+      await patchReplaceRule(base.id, payload);
       const state =
         typeof window !== 'undefined' ? (window.history.state as { idx?: number } | null) : null;
       if (typeof state?.idx === 'number' && state.idx > 0) router.back();
       else router.push('/sources/replace');
     } catch (err) {
-      setError(friendlyErrorMessage(_, err));
+      if (isForbiddenError(err)) {
+        setForbidden(true);
+        setError(null);
+      } else {
+        setError(friendlyErrorMessage(_, err));
+      }
       setSaving(false);
     }
   };
@@ -194,25 +225,31 @@ function ReplaceEditContent() {
         title={_('Edit replacement rule')}
         backHref='/sources/replace'
         actions={
-          <button
-            type='button'
-            className='btn btn-primary btn-sm gap-1'
-            aria-label={_('Save')}
-            title={_('Save')}
-            disabled={loading || saving || !base}
-            onClick={() => void handleSave()}
-          >
-            {saving ? (
-              <span className='loading loading-spinner loading-xs' />
-            ) : (
-              <MdSave className='h-4 w-4' />
-            )}
-            <span>{_('Save')}</span>
-          </button>
+          !forbidden ? (
+            <button
+              type='button'
+              className='btn btn-primary btn-sm gap-1'
+              aria-label={_('Save')}
+              title={_('Save')}
+              disabled={loading || saving || !base}
+              onClick={() => void handleSave()}
+            >
+              {saving ? (
+                <span className='loading loading-spinner loading-xs' />
+              ) : (
+                <MdSave className='h-4 w-4' />
+              )}
+              <span>{_('Save')}</span>
+            </button>
+          ) : undefined
         }
       />
       <main className='mx-auto w-full max-w-2xl flex-1 overflow-y-auto p-3'>
-        {loading ? (
+        {forbidden ? (
+          <div className='text-base-content/70 py-10 text-center text-sm'>
+            {_('Administrator permission required')}
+          </div>
+        ) : loading ? (
           <div className='flex justify-center py-10'>
             <span className='loading loading-spinner loading-md' />
           </div>

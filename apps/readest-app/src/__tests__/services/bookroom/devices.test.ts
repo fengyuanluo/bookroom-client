@@ -51,7 +51,7 @@ describe('services/bookroom/devices', () => {
     expect(new Headers(init.headers).get('Authorization')).toBe('Bearer jwt-token');
   });
 
-  it('creates a trimmed device key via POST /api/v1/devices', async () => {
+  it('creates a trimmed device key via POST /api/v1/devices and forwards currentPassword when supplied', async () => {
     const created = {
       device: { id: 'd2', name: 'KOReader', createdAt: '2026-12-02T00:00:00Z' },
       key: 'secret-key-once',
@@ -65,6 +65,13 @@ describe('services/bookroom/devices', () => {
     expect(url).toBe('https://books.example.com/api/v1/devices');
     expect(init.method).toBe('POST');
     expect(init.body).toBe(JSON.stringify({ name: 'KOReader' }));
+
+    mocks.fetch.mockResolvedValueOnce(new Response(JSON.stringify(created), { status: 201 }));
+    await createDeviceKey('KOReader', 'step-up-secret');
+    const [, initWithPw] = mocks.fetch.mock.calls[1] as [string, RequestInit];
+    expect(initWithPw.body).toBe(
+      JSON.stringify({ name: 'KOReader', currentPassword: 'step-up-secret' }),
+    );
   });
 
   it('revokes a device key via DELETE /api/v1/devices/{deviceId}', async () => {

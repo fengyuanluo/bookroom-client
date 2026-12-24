@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createBookFilter } from '@/app/library/utils/libraryUtils';
 import {
+  discoverMergeKey,
   mergeDiscoverSearchWorks,
   streamDiscoverSearch,
   type DiscoverMediaType,
@@ -67,8 +68,14 @@ export interface UseUnifiedSearchResult {
   loadingMore: boolean;
   /** The source reported another page, or page 1 returned hits. */
   hasMore: boolean;
+  /** Whether page 1 has completed at least once (prevents Load more skipping incomplete page 1). */
+  page1Completed: boolean;
+  /** Which operation produced `remoteError` or was stopped (`'search'` vs `'loadMore'`). */
+  lastFailedAction: 'search' | 'loadMore' | null;
   /** Requests the next page and appends its hits below the loaded ones. */
   loadMore: () => void;
+  /** Retries the failed/stopped next-page request without wiping page 1 results. */
+  retryLoadMore: () => void;
   stop: () => void;
   retry: () => void;
 }
@@ -120,6 +127,8 @@ export function useUnifiedSearch({
   const [page, setPage] = useState(1);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
+  const [page1Completed, setPage1Completed] = useState(false);
+  const [lastFailedAction, setLastFailedAction] = useState<'search' | 'loadMore' | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   // Mirrors `rawRemoteWorks` so `done`/`loadMore` can read the accumulated hits without
@@ -198,6 +207,8 @@ export function useUnifiedSearch({
       setPage(1);
       setLoadingMore(false);
       setHasMore(false);
+      setPage1Completed(false);
+      setLastFailedAction(null);
       onProgressRef.current?.(null);
     };
 
@@ -282,6 +293,8 @@ export function useUnifiedSearch({
                 // Page 1 is the only page carrying local-library hits; offer "Load more"
                 // unless the server says this was the last page or nothing was found.
                 const count = rawWorksRef.current.length;
+                setPage1Completed(true);
+                setLastFailedAction(null);
                 setHasMore(evt.hasMore === false ? false : (evt.hasMore ?? count > 0));
                 finish(true);
               }
@@ -298,6 +311,7 @@ export function useUnifiedSearch({
             setRemoteUnauthorized(true);
           } else {
             setRemoteError(err);
+            setLastFailedAction('search');
           }
           finish(false);
         }
@@ -322,7 +336,16 @@ export function useUnifiedSearch({
   ]);
 
   const loadMore = useCallback(() => {
-    if (!enabled || !trimmedQuery || remoteSearching || loadingMore || !hasMore) return;
+    if (
+      !enabled ||
+      !trimmedQuery ||
+      remoteSearching ||
+      loadingMore ||
+      !hasMore ||
+      !page1Completed
+    ) {
+      return;
+    }
     const nextPage = page + 1;
     abortRef.current?.abort();
     const controller = new AbortController();
@@ -330,17 +353,19 @@ export function useUnifiedSearch({
     setLoadingMore(true);
     setStopped(false);
     setRemoteError(null);
+    setLastFailedAction(null);
     onProgressRef.current?.(0);
 
     let addedCount = 0;
     const applyItems = (items: DiscoverMergedWork[]) => {
       const base = rawWorksRef.current;
-      const before = new Map(base.map((w) => [w.key, w.origins?.length ?? 0]));
+      const before = new Map(base.map((w) => [discoverMergeKey(w), w.origins?.length ?? 0]));
       const merged = mergeDiscoverSearchWorks(base, items);
       for (const work of merged) {
-        const prevOrigins = before.get(work.key);
-        // A new work key, or a known work that gained a new origin/book source, counts as a
-        // fresh hit; a page made purely of duplicates stops the "Load more" offer.
+        const prevOrigins = before.get(discoverMergeKey(work));
+        // A new work key (or distinct media variant), or a known work that gained a new
+        // origin/book source, counts as a fresh hit; a page made purely of duplicates stops
+        // the "Load more" offer.
         if (prevOrigins === undefined || (work.origins?.length ?? 0) > prevOrigins) {
           addedCount += 1;
         }
@@ -400,6 +425,7 @@ export function useUnifiedSearch({
               if (evt.availableTotal != null && evt.availableTotal > evt.total) {
                 setCapped(true);
               }
+              setLastFailedAction(null);
               setPage(evt.page && evt.page > 1 ? evt.page : nextPage);
               setHasMore(evt.hasMore !== false && addedCount > 0);
               finish(true);
@@ -417,6 +443,7 @@ export function useUnifiedSearch({
           setRemoteUnauthorized(true);
         } else {
           setRemoteError(err);
+          setLastFailedAction('loadMore');
         }
         finish(false);
       }
@@ -427,12 +454,17 @@ export function useUnifiedSearch({
     remoteSearching,
     loadingMore,
     hasMore,
+    page1Completed,
     page,
     precision,
     scope,
     mediaType,
     replaceRawWorks,
   ]);
+
+  const retryLoadMore = useCallback(() => {
+    loadMore();
+  }, [loadMore]);
 
   const unauthenticated = !isAuthenticated || remoteUnauthorized;
 
@@ -478,7 +510,10 @@ export function useUnifiedSearch({
     page,
     loadingMore,
     hasMore,
+    page1Completed,
+    lastFailedAction,
     loadMore,
+    retryLoadMore,
     stop,
     retry,
   };

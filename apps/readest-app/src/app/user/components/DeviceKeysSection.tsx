@@ -30,7 +30,10 @@ export const DeviceKeysSection: React.FC<DeviceKeysSectionProps> = ({ server }) 
   translateRef.current = _;
   const nameInputId = useId();
   const nameErrorId = useId();
+  const passwordInputId = useId();
+  const passwordErrorId = useId();
   const nameInputRef = useRef<HTMLInputElement>(null);
+  const passwordInputRef = useRef<HTMLInputElement>(null);
 
   const [devices, setDevices] = useState<DeviceKey[]>([]);
   const [loading, setLoading] = useState(true);
@@ -38,6 +41,9 @@ export const DeviceKeysSection: React.FC<DeviceKeysSectionProps> = ({ server }) 
 
   const [deviceName, setDeviceName] = useState('');
   const [nameError, setNameError] = useState('');
+  const [needsStepUp, setNeedsStepUp] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [passwordError, setPasswordError] = useState('');
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState('');
 
@@ -76,12 +82,26 @@ export const DeviceKeysSection: React.FC<DeviceKeysSectionProps> = ({ server }) 
     return () => controller.abort();
   }, [fetchDevices]);
 
+  useEffect(() => {
+    if (needsStepUp) {
+      passwordInputRef.current?.focus();
+    }
+  }, [needsStepUp]);
+
   const validateName = (value: string): string => {
     const trimmed = value.trim();
     if (!trimmed) return _('Enter a device name');
     if (trimmed.length > 100) return _('Device name must be 100 characters or fewer');
     return '';
   };
+
+  const isUnauthorizedError = (cause: unknown): boolean =>
+    Boolean(
+      cause &&
+        typeof cause === 'object' &&
+        'status' in cause &&
+        (cause as { status?: unknown }).status === 401,
+    );
 
   const handleCreate = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -91,20 +111,44 @@ export const DeviceKeysSection: React.FC<DeviceKeysSectionProps> = ({ server }) 
       nameInputRef.current?.focus();
       return;
     }
+    if (needsStepUp && !currentPassword) {
+      setPasswordError(_('Enter your current password'));
+      passwordInputRef.current?.focus();
+      return;
+    }
     setNameError('');
+    setPasswordError('');
     setCreateError('');
     setCreating(true);
     try {
-      const issued = await createDeviceKey(deviceName.trim());
+      const issued = needsStepUp
+        ? await createDeviceKey(deviceName.trim(), currentPassword)
+        : await createDeviceKey(deviceName.trim());
       setCreatedKey(issued);
       setCopiedField(null);
       setDeviceName('');
+      setCurrentPassword('');
+      setNeedsStepUp(false);
+      setPasswordError('');
       setDevices((prev) => [issued.device, ...prev.filter((d) => d.id !== issued.device.id)]);
       eventDispatcher.dispatch('toast', { type: 'success', message: _('Device key created') });
     } catch (cause) {
-      setCreateError(
-        cause instanceof Error && cause.message ? cause.message : _('Failed to create device key'),
-      );
+      if (isUnauthorizedError(cause)) {
+        if (!needsStepUp) {
+          setNeedsStepUp(true);
+        }
+        setCreateError(
+          cause instanceof Error && cause.message
+            ? cause.message
+            : _('Please confirm your current password to create a device key'),
+        );
+      } else {
+        setCreateError(
+          cause instanceof Error && cause.message
+            ? cause.message
+            : _('Failed to create device key'),
+        );
+      }
     } finally {
       setCreating(false);
     }
@@ -208,6 +252,42 @@ export const DeviceKeysSection: React.FC<DeviceKeysSectionProps> = ({ server }) 
         >
           {nameError}
         </p>
+        {needsStepUp && (
+          <div className='flex flex-col gap-1'>
+            <label
+              htmlFor={passwordInputId}
+              className='text-base-content select-none px-0.5 text-sm font-medium'
+            >
+              {_('Current password')}
+            </label>
+            <input
+              ref={passwordInputRef}
+              id={passwordInputId}
+              name='currentPassword'
+              type='password'
+              autoComplete='current-password'
+              value={currentPassword}
+              onChange={(e) => {
+                setCurrentPassword(e.target.value);
+                if (passwordError) setPasswordError('');
+                if (createError) setCreateError('');
+              }}
+              placeholder={_('Enter your current password')}
+              aria-invalid={Boolean(passwordError)}
+              aria-describedby={passwordError ? passwordErrorId : undefined}
+              className={clsx(
+                'input eink-bordered w-full rounded-lg placeholder:text-sm',
+                passwordError && 'input-error',
+              )}
+              disabled={creating}
+            />
+            {passwordError && (
+              <p id={passwordErrorId} role='alert' className='text-error px-0.5 text-xs'>
+                {passwordError}
+              </p>
+            )}
+          </div>
+        )}
         {createError && (
           <div
             role='alert'

@@ -239,10 +239,14 @@ describe('Legado audio UI integration', () => {
     expect(screen.queryByText('Text Src 1')).toBeNull();
     fireEvent.click(screen.getByText('Audio Src 2'));
     await waitFor(() =>
-      expect(discoverMocks.switchWorkAudioSource).toHaveBeenCalledWith('wk_audio_1', {
-        sourceId: 's_a2',
-        bookUrl: 'https://a2/1',
-      }),
+      expect(discoverMocks.switchWorkAudioSource).toHaveBeenCalledWith(
+        'wk_audio_1',
+        {
+          sourceId: 's_a2',
+          bookUrl: 'https://a2/1',
+        },
+        expect.any(AbortSignal),
+      ),
     );
   });
 

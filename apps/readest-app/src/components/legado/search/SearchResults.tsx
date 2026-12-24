@@ -13,10 +13,11 @@ import { useAuth } from '@/context/AuthContext';
 import { useAppRouter } from '@/hooks/useAppRouter';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useUnifiedSearch } from '@/hooks/useUnifiedSearch';
-import type {
-  DiscoverMediaType,
-  DiscoverMergedWork,
-  DiscoverSourceError,
+import {
+  discoverMergeKey,
+  type DiscoverMediaType,
+  type DiscoverMergedWork,
+  type DiscoverSourceError,
 } from '@/services/bookroom/discoverApi';
 import { friendlyCodeMessage, friendlyErrorMessage } from '@/services/bookroom/friendlyError';
 import { isLocalDiscoverWork } from '@/services/bookroom/unifiedSearch';
@@ -92,7 +93,10 @@ const SearchResults: React.FC<SearchResultsProps> = ({
     page,
     loadingMore,
     hasMore,
+    page1Completed,
+    lastFailedAction,
     loadMore,
+    retryLoadMore,
     stop,
     retry,
   } = useUnifiedSearch({
@@ -142,8 +146,13 @@ const SearchResults: React.FC<SearchResultsProps> = ({
     !loadingMore &&
     !remoteError &&
     hasMore &&
+    page1Completed &&
     remoteWorks.length > 0 &&
     (remoteCompleted || stopped);
+  const handleResumeOrRetry =
+    lastFailedAction === 'loadMore' || (stopped && page1Completed && hasMore)
+      ? retryLoadMore
+      : retry;
   const exhausted =
     !remoteSearching &&
     !loadingMore &&
@@ -226,7 +235,7 @@ const SearchResults: React.FC<SearchResultsProps> = ({
           <button
             type='button'
             className='btn btn-primary btn-xs shrink-0 gap-1'
-            onClick={remoteSearching || loadingMore ? stop : retry}
+            onClick={remoteSearching || loadingMore ? stop : handleResumeOrRetry}
             aria-label={remoteSearching || loadingMore ? _('Stop') : _('Start')}
             title={remoteSearching || loadingMore ? _('Stop') : _('Start')}
           >
@@ -337,7 +346,11 @@ const SearchResults: React.FC<SearchResultsProps> = ({
               className='bg-error/10 border-error/30 text-error mx-3 flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs'
             >
               <span>{friendlyErrorMessage(_, remoteError)}</span>
-              <button type='button' onClick={retry} className='btn btn-ghost btn-xs'>
+              <button
+                type='button'
+                onClick={lastFailedAction === 'loadMore' ? retryLoadMore : retry}
+                className='btn btn-ghost btn-xs'
+              >
                 {_('Retry')}
               </button>
             </div>
@@ -394,7 +407,7 @@ const SearchResults: React.FC<SearchResultsProps> = ({
               {localWorks.length > 0 && <div className='border-base-200 mx-3 border-t' />}
               <div className='divide-base-200 divide-y'>
                 {remoteWorks.map((work) => (
-                  <SearchBookRow key={work.key} book={work} onSelect={handleSelect} />
+                  <SearchBookRow key={discoverMergeKey(work)} book={work} onSelect={handleSelect} />
                 ))}
               </div>
               {loadingMore && (

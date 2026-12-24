@@ -120,7 +120,7 @@ describe('ensureBookRoomBookOnDevice', () => {
     const onProgress = vi.fn();
     const book = await ensureBookRoomBookOnDevice(envConfig, 'h-new', onProgress);
 
-    expect(mocks.fetchServerSyncBook).toHaveBeenCalledWith('h-new');
+    expect(mocks.fetchServerSyncBook).toHaveBeenCalledWith('h-new', expect.any(AbortSignal));
     expect(mocks.upsertBook).toHaveBeenCalledWith(envConfig, remote);
     expect(mocks.downloadBook).toHaveBeenCalledWith(
       remote,
@@ -203,7 +203,7 @@ describe('ensureBookRoomBookOnDevice', () => {
     mocks.isBookAvailable.mockResolvedValue(true);
 
     await expect(ensureBookRoomBookOnDevice(envConfig, 'h-stale')).resolves.toBe(fresh);
-    expect(mocks.fetchServerSyncBook).toHaveBeenCalledWith('h-stale');
+    expect(mocks.fetchServerSyncBook).toHaveBeenCalledWith('h-stale', expect.any(AbortSignal));
     expect(mocks.upsertBook).toHaveBeenCalledWith(envConfig, fresh);
   });
 

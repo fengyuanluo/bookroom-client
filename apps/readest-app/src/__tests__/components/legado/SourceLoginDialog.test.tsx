@@ -55,6 +55,7 @@ describe('SourceLoginDialog (P0-C hardening)', () => {
       'src-a',
       { 用户名: 'default-user', 密码: 'secret-pass' },
       '',
+      expect.any(AbortSignal),
     );
 
     // Switch to Source B whose login-ui fails -> old rows/credentials cleared and submit disabled.

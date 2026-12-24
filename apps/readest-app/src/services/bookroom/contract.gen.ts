@@ -3128,6 +3128,8 @@ export interface components {
                 [key: string]: string;
             };
             action?: string;
+            /** @description Zero-based index of the button row in the source's loginUi to execute. */
+            actionIndex?: number;
         };
         LegadoLoginActionResponse: {
             ok: boolean;

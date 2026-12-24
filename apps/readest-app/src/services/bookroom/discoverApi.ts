@@ -132,6 +132,59 @@ export interface DiscoverImportProgress {
 }
 
 const DEFAULT_DISCOVER_TIMEOUT_MS = 30_000;
+const DEFAULT_SSE_CONNECT_TIMEOUT_MS = 30_000;
+const DEFAULT_SSE_IDLE_TIMEOUT_MS = 60_000;
+
+function linkAbortSignals(external?: AbortSignal): {
+  controller: AbortController;
+  cleanup: () => void;
+} {
+  const controller = new AbortController();
+  const onAbort = () => {
+    const abortErr = new Error('Aborted');
+    abortErr.name = 'AbortError';
+    controller.abort(external?.reason ?? abortErr);
+  };
+  if (external) {
+    if (external.aborted) {
+      onAbort();
+    } else {
+      external.addEventListener('abort', onAbort, { once: true });
+    }
+  }
+  return {
+    controller,
+    cleanup: () => {
+      external?.removeEventListener('abort', onAbort);
+    },
+  };
+}
+
+async function fetchSSEHeaders(
+  path: string,
+  init: RequestInit,
+  streamController: AbortController,
+  connectTimeoutMs = DEFAULT_SSE_CONNECT_TIMEOUT_MS,
+): Promise<Response> {
+  let connectTimedOut = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  if (connectTimeoutMs > 0) {
+    timer = setTimeout(() => {
+      connectTimedOut = true;
+      streamController.abort(new DiscoverApiError('Stream connection timed out', 504, 'timeout'));
+    }, connectTimeoutMs);
+  }
+  try {
+    return await authFetch(path, { ...init, signal: streamController.signal }, { timeoutMs: 0 });
+  } catch (err) {
+    if (connectTimedOut) {
+      throw new DiscoverApiError('Stream connection timed out', 504, 'timeout');
+    }
+    throw err;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
 
 function apiBase(): string {
   const configured = bookroomSession.getServerUrl?.();
@@ -188,6 +241,7 @@ async function authFetch(
     if (refreshed && !init.signal?.aborted) {
       const nextToken = await bookroomSession.getValidAccessToken();
       if (nextToken && nextToken !== token) {
+        await res.body?.cancel?.().catch(() => {});
         res = await sendOnce(nextToken);
       }
     }
@@ -209,18 +263,38 @@ async function authFetch(
 
 async function readSSEStream(
   body: ReadableStream<Uint8Array>,
-  onFrame: (event: string, data: string) => void,
+  onFrame: (event: string, data: string) => void | boolean,
+  options?: {
+    signal?: AbortSignal;
+    idleTimeoutMs?: number;
+    onIdleTimeout?: () => void;
+  },
 ): Promise<void> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
+  const signal = options?.signal;
+  const idleTimeoutMs = options?.idleTimeoutMs ?? DEFAULT_SSE_IDLE_TIMEOUT_MS;
   let buffer = '';
+  let pendingCR = false;
   let currentEvent = 'message';
   let dataLines: string[] = [];
+  let stopEarly = false;
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const clearIdleTimer = () => {
+    if (idleTimer !== undefined) {
+      clearTimeout(idleTimer);
+      idleTimer = undefined;
+    }
+  };
 
   const dispatchFrame = () => {
     if (dataLines.length > 0) {
-      onFrame(currentEvent, dataLines.join('\n'));
+      const res = onFrame(currentEvent, dataLines.join('\n'));
       dataLines = [];
+      if (res === false) {
+        stopEarly = true;
+      }
     }
     currentEvent = 'message';
   };
@@ -243,25 +317,103 @@ async function readSSEStream(
     }
   };
 
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    let idx = buffer.indexOf('\n');
-    while (idx >= 0) {
-      const line = buffer.slice(0, idx).replace(/\r$/, '');
-      buffer = buffer.slice(idx + 1);
+  const feedText = (chunk: string, flush: boolean) => {
+    let text = chunk;
+    if (pendingCR) {
+      pendingCR = false;
+      if (text.startsWith('\n')) {
+        text = text.slice(1);
+      }
+    }
+    if (!flush && text.endsWith('\r')) {
+      buffer += text.slice(0, -1);
+      const parts = buffer.split(/\r\n|\r|\n/);
+      buffer = '';
+      pendingCR = true;
+      for (const line of parts) {
+        if (stopEarly) break;
+        processLine(line);
+      }
+      return;
+    }
+    buffer += text;
+    const parts = buffer.split(/\r\n|\r|\n/);
+    buffer = flush ? '' : (parts.pop() ?? '');
+    for (const line of parts) {
+      if (stopEarly) break;
       processLine(line);
-      idx = buffer.indexOf('\n');
     }
-  }
-  buffer += decoder.decode();
-  if (buffer.length > 0) {
-    for (const tail of buffer.split('\n')) {
-      processLine(tail.replace(/\r$/, ''));
+  };
+
+  const readNextWithGuard = (): Promise<ReadableStreamReadResult<Uint8Array>> => {
+    if (signal?.aborted) {
+      const err = new Error('Aborted');
+      err.name = 'AbortError';
+      return Promise.reject(err);
     }
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const cleanup = () => {
+        clearIdleTimer();
+        signal?.removeEventListener('abort', onAbort);
+      };
+      const onAbort = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        void reader.cancel().catch(() => {});
+        const err = new Error('Aborted');
+        err.name = 'AbortError';
+        reject(err);
+      };
+      if (signal) {
+        signal.addEventListener('abort', onAbort, { once: true });
+      }
+      if (idleTimeoutMs > 0) {
+        idleTimer = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          options?.onIdleTimeout?.();
+          void reader.cancel().catch(() => {});
+          reject(new DiscoverApiError('Stream timed out waiting for server data', 504, 'timeout'));
+        }, idleTimeoutMs);
+      }
+      reader.read().then(
+        (result) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          resolve(result);
+        },
+        (err) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          reject(err);
+        },
+      );
+    });
+  };
+
+  try {
+    while (!stopEarly) {
+      const { done, value } = await readNextWithGuard();
+      if (done) break;
+      feedText(decoder.decode(value, { stream: true }), false);
+    }
+    if (!stopEarly) {
+      feedText(decoder.decode(), true);
+      if (!stopEarly) {
+        dispatchFrame();
+      }
+    } else {
+      await reader.cancel().catch(() => {});
+    }
+  } finally {
+    clearIdleTimer();
+    reader.releaseLock();
   }
-  dispatchFrame();
 }
 
 export async function fetchDiscoverCatalog(signal?: AbortSignal): Promise<DiscoverCatalogResponse> {
@@ -319,15 +471,18 @@ const isPlaceholderMetadata = (value: string | undefined): boolean => {
   return !trimmed || trimmed.toLowerCase() === 'unknown';
 };
 
-const isAudioDiscoverWork = (work: DiscoverMergedWork): boolean => {
+export const isAudioDiscoverWork = (
+  work: Pick<DiscoverMergedWork, 'sourceType' | 'format' | 'origins'>,
+): boolean => {
   if (work.sourceType === 1) return true;
   if (work.format?.toUpperCase() === 'LEGADOAUDIO') return true;
   const origins = work.origins ?? [];
   return origins.length > 0 && origins.every((o) => o.sourceType === 1);
 };
 
-const discoverMergeKey = (work: DiscoverMergedWork): string =>
-  `${work.key}\0${isAudioDiscoverWork(work) ? 'audio' : 'text'}`;
+export const discoverMergeKey = (
+  work: Pick<DiscoverMergedWork, 'key' | 'sourceType' | 'format' | 'origins'>,
+): string => `${work.key}\0${isAudioDiscoverWork(work) ? 'audio' : 'text'}`;
 
 /**
  * Merges incoming delta work hits with accumulated search works using BookRoom's 4-bucket
@@ -338,16 +493,19 @@ export function mergeDiscoverSearchWorks(
   existing: DiscoverMergedWork[],
   incoming: DiscoverMergedWork[],
 ): DiscoverMergedWork[] {
+  const safeExisting = Array.isArray(existing) ? existing : [];
+  const safeIncoming = Array.isArray(incoming) ? incoming : [];
   const byKey = new Map<string, DiscoverMergedWork>();
-  for (const w of existing) {
+  for (const w of safeExisting) {
+    if (!w || typeof w.key !== 'string') continue;
     byKey.set(discoverMergeKey(w), {
       ...w,
       origins: (w.origins ?? []).map((o) => ({ ...o })),
     });
   }
-  for (const w of incoming) {
-    const incomingIsAudio = isAudioDiscoverWork(w);
-    const mergeKey = `${w.key}\0${incomingIsAudio ? 'audio' : 'text'}`;
+  for (const w of safeIncoming) {
+    if (!w || typeof w.key !== 'string') continue;
+    const mergeKey = discoverMergeKey(w);
     const cur = byKey.get(mergeKey);
     if (!cur) {
       byKey.set(mergeKey, {
@@ -414,7 +572,10 @@ export function mergeDiscoverSearchWorks(
     }
     const originDiff = (b.origins?.length ?? 0) - (a.origins?.length ?? 0);
     if (originDiff !== 0) return originDiff;
-    return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
+    if (a.key !== b.key) return a.key < b.key ? -1 : 1;
+    const mkA = discoverMergeKey(a);
+    const mkB = discoverMergeKey(b);
+    return mkA < mkB ? -1 : mkA > mkB ? 1 : 0;
   });
   return merged;
 }
@@ -428,6 +589,7 @@ export async function streamDiscoverSearch(
     sourceType?: LegadoSourceTypeFilter;
     page?: number;
     signal?: AbortSignal;
+    idleTimeoutMs?: number;
   },
   onEvent: (event: DiscoverSearchStreamEvent) => void,
 ): Promise<void> {
@@ -437,74 +599,115 @@ export async function streamDiscoverSearch(
   if (options.mediaType && options.mediaType !== 'all') qs.set('mediaType', options.mediaType);
   if (options.sourceType != null) qs.set('sourceType', String(options.sourceType));
   if (options.page && options.page > 1) qs.set('page', String(options.page));
-  const res = await authFetch(`/api/v1/discover/search?${qs.toString()}`, {
-    method: 'GET',
-    headers: { Accept: 'text/event-stream' },
-    signal: options.signal,
-  });
-  if (!res.body) {
-    throw new DiscoverApiError('Empty search response stream', 502, 'incomplete_stream');
-  }
-  let sawDone = false;
-  let streamError: DiscoverApiError | null = null;
-  await readSSEStream(res.body, (event, raw) => {
-    let parsed: Record<string, unknown>;
-    try {
-      parsed = JSON.parse(raw) as Record<string, unknown>;
-    } catch {
-      return; // Ignore SSE heartbeat frames
-    }
-    if (event === 'results') {
-      onEvent({
-        type: 'results',
-        sourceId: String(parsed['sourceId'] ?? ''),
-        delta: Boolean(parsed['delta']),
-        items: (parsed['items'] as DiscoverMergedWork[]) ?? [],
-      });
-    } else if (event === 'progress') {
-      onEvent({
-        type: 'progress',
-        searched: Number(parsed['searched'] ?? 0),
-        total: Number(parsed['total'] ?? 0),
-        availableTotal:
-          parsed['availableTotal'] != null ? Number(parsed['availableTotal']) : undefined,
-        capped: Boolean(parsed['capped']),
-      });
-    } else if (event === 'source_error') {
-      onEvent({
-        type: 'source_error',
-        error: parsed as unknown as DiscoverSourceError,
-      });
-    } else if (event === 'error') {
-      const status = Number(parsed['status'] ?? 0);
-      streamError = new DiscoverApiError(
-        String(parsed['detail'] || parsed['code'] || 'Search failed'),
-        status || 502,
-        parsed['code'] ? String(parsed['code']) : 'search_error',
-      );
-    } else if (event === 'done') {
-      sawDone = true;
-      onEvent({
-        type: 'done',
-        total: Number(parsed['total'] ?? 0),
-        searched: parsed['searched'] != null ? Number(parsed['searched']) : undefined,
-        availableTotal:
-          parsed['availableTotal'] != null ? Number(parsed['availableTotal']) : undefined,
-        truncated: Boolean(parsed['truncated']),
-        page: parsed['page'] != null ? Number(parsed['page']) : undefined,
-        hasMore: typeof parsed['hasMore'] === 'boolean' ? parsed['hasMore'] : undefined,
-      });
-    }
-  });
-  if (streamError) {
-    throw streamError;
-  }
-  if (!options.signal?.aborted && !sawDone) {
-    throw new DiscoverApiError(
-      'Search stream ended unexpectedly before completion',
-      502,
-      'incomplete_stream',
+  const { controller: streamController, cleanup } = linkAbortSignals(options.signal);
+  try {
+    const res = await fetchSSEHeaders(
+      `/api/v1/discover/search?${qs.toString()}`,
+      {
+        method: 'GET',
+        headers: { Accept: 'text/event-stream' },
+      },
+      streamController,
     );
+    const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
+    if (!contentType.includes('text/event-stream')) {
+      await res.body?.cancel?.().catch(() => {});
+      throw new DiscoverApiError(
+        'Unexpected response content type for search stream',
+        502,
+        'invalid_content_type',
+      );
+    }
+    if (!res.body) {
+      throw new DiscoverApiError('Empty search response stream', 502, 'incomplete_stream');
+    }
+    let sawDone = false;
+    let streamError: DiscoverApiError | null = null;
+    await readSSEStream(
+      res.body,
+      (event, raw): boolean | undefined => {
+        let parsed: Record<string, unknown>;
+        try {
+          const decoded: unknown = JSON.parse(raw);
+          if (!decoded || typeof decoded !== 'object' || Array.isArray(decoded)) {
+            return undefined;
+          }
+          parsed = decoded as Record<string, unknown>;
+        } catch {
+          return undefined; // Ignore SSE heartbeat frames
+        }
+        if (event === 'results') {
+          const rawItems = parsed['items'];
+          if (!Array.isArray(rawItems)) {
+            return undefined;
+          }
+          const validItems = rawItems.filter(
+            (item): item is DiscoverMergedWork =>
+              Boolean(item) &&
+              typeof item === 'object' &&
+              typeof (item as { key?: unknown }).key === 'string',
+          );
+          onEvent({
+            type: 'results',
+            sourceId: String(parsed['sourceId'] ?? ''),
+            delta: Boolean(parsed['delta']),
+            items: validItems,
+          });
+        } else if (event === 'progress') {
+          onEvent({
+            type: 'progress',
+            searched: Number(parsed['searched'] ?? 0),
+            total: Number(parsed['total'] ?? 0),
+            availableTotal:
+              parsed['availableTotal'] != null ? Number(parsed['availableTotal']) : undefined,
+            capped: Boolean(parsed['capped']),
+          });
+        } else if (event === 'source_error') {
+          onEvent({
+            type: 'source_error',
+            error: parsed as unknown as DiscoverSourceError,
+          });
+        } else if (event === 'error') {
+          const status = Number(parsed['status'] ?? 0);
+          streamError = new DiscoverApiError(
+            String(parsed['detail'] || parsed['code'] || 'Search failed'),
+            status || 502,
+            parsed['code'] ? String(parsed['code']) : 'search_error',
+          );
+          return false;
+        } else if (event === 'done') {
+          sawDone = true;
+          onEvent({
+            type: 'done',
+            total: Number(parsed['total'] ?? 0),
+            searched: parsed['searched'] != null ? Number(parsed['searched']) : undefined,
+            availableTotal:
+              parsed['availableTotal'] != null ? Number(parsed['availableTotal']) : undefined,
+            truncated: Boolean(parsed['truncated']),
+            page: parsed['page'] != null ? Number(parsed['page']) : undefined,
+            hasMore: typeof parsed['hasMore'] === 'boolean' ? parsed['hasMore'] : undefined,
+          });
+        }
+        return undefined;
+      },
+      {
+        signal: streamController.signal,
+        idleTimeoutMs: options.idleTimeoutMs,
+        onIdleTimeout: () => streamController.abort(),
+      },
+    );
+    if (streamError) {
+      throw streamError;
+    }
+    if (!options.signal?.aborted && !sawDone) {
+      throw new DiscoverApiError(
+        'Search stream ended unexpectedly before completion',
+        502,
+        'incomplete_stream',
+      );
+    }
+  } finally {
+    cleanup();
   }
 }
 
@@ -513,57 +716,106 @@ export async function importDiscoverBook(
   options?: {
     onProgress?: (progress: DiscoverImportProgress) => void;
     signal?: AbortSignal;
+    idleTimeoutMs?: number;
   },
 ): Promise<DiscoverImportResult> {
   const wantStream = Boolean(options?.onProgress);
   const path = wantStream ? '/api/v1/discover/import?stream=true' : '/api/v1/discover/import';
-  const res = await authFetch(path, {
-    method: 'POST',
-    headers: wantStream ? { Accept: 'text/event-stream' } : undefined,
-    body: JSON.stringify(req),
-    signal: options?.signal,
-  });
-
-  const contentType = res.headers.get('content-type') ?? '';
-  if (!wantStream || !contentType.includes('text/event-stream') || !res.body) {
+  if (!wantStream) {
+    const res = await authFetch(path, {
+      method: 'POST',
+      body: JSON.stringify(req),
+      signal: options?.signal,
+    });
     return (await res.json()) as DiscoverImportResult;
   }
 
-  let finalResult: DiscoverImportResult | null = null;
-  let streamError: DiscoverApiError | null = null;
+  const { controller: streamController, cleanup } = linkAbortSignals(options?.signal);
+  try {
+    const res = await fetchSSEHeaders(
+      path,
+      {
+        method: 'POST',
+        headers: { Accept: 'text/event-stream' },
+        body: JSON.stringify(req),
+      },
+      streamController,
+    );
 
-  await readSSEStream(res.body, (event, raw) => {
-    try {
-      const parsed = JSON.parse(raw) as Record<string, unknown>;
-      if (event === 'progress') {
-        options?.onProgress?.({
-          stage: String(parsed['stage'] ?? ''),
-          current: Number(parsed['current'] ?? 0),
-          total: Number(parsed['total'] ?? 0),
-          message: String(parsed['message'] ?? ''),
-        });
-      } else if (event === 'done') {
-        finalResult = parsed as unknown as DiscoverImportResult;
-      } else if (event === 'error') {
-        const status = Number(parsed['status'] ?? 0);
-        streamError = new DiscoverApiError(
-          String(parsed['detail'] || parsed['code'] || 'Import failed'),
-          status || 502,
-          String(parsed['code'] || 'import_error'),
-        );
+    const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
+    if (!contentType.includes('text/event-stream')) {
+      if (contentType.includes('application/json')) {
+        return (await res.json()) as DiscoverImportResult;
       }
-    } catch {
-      // Ignore malformed heartbeat frames
+      await res.body?.cancel?.().catch(() => {});
+      throw new DiscoverApiError(
+        'Unexpected response content type for import stream',
+        502,
+        'invalid_content_type',
+      );
     }
-  });
+    if (!res.body) {
+      throw new DiscoverApiError('Empty import response stream', 502, 'incomplete_stream');
+    }
 
-  if (streamError) {
-    throw streamError;
+    let finalResult: DiscoverImportResult | null = null;
+    let streamError: DiscoverApiError | null = null;
+
+    await readSSEStream(
+      res.body,
+      (event, raw): boolean | undefined => {
+        let parsed: Record<string, unknown>;
+        try {
+          const decoded: unknown = JSON.parse(raw);
+          if (!decoded || typeof decoded !== 'object' || Array.isArray(decoded)) {
+            return undefined;
+          }
+          parsed = decoded as Record<string, unknown>;
+        } catch {
+          // Ignore malformed heartbeat frames
+          return undefined;
+        }
+        if (event === 'progress') {
+          options?.onProgress?.({
+            stage: String(parsed['stage'] ?? ''),
+            current: Number(parsed['current'] ?? 0),
+            total: Number(parsed['total'] ?? 0),
+            message: String(parsed['message'] ?? ''),
+          });
+        } else if (event === 'done') {
+          finalResult = parsed as unknown as DiscoverImportResult;
+        } else if (event === 'error') {
+          const status = Number(parsed['status'] ?? 0);
+          streamError = new DiscoverApiError(
+            String(parsed['detail'] || parsed['code'] || 'Import failed'),
+            status || 502,
+            String(parsed['code'] || 'import_error'),
+          );
+          return false;
+        }
+        return undefined;
+      },
+      {
+        signal: streamController.signal,
+        idleTimeoutMs: options?.idleTimeoutMs,
+        onIdleTimeout: () => streamController.abort(),
+      },
+    );
+
+    if (streamError) {
+      throw streamError;
+    }
+    if (!finalResult) {
+      throw new DiscoverApiError(
+        'Import stream ended without a completion result',
+        502,
+        'incomplete_stream',
+      );
+    }
+    return finalResult;
+  } finally {
+    cleanup();
   }
-  if (!finalResult) {
-    throw new Error('Import stream ended without a completion result');
-  }
-  return finalResult;
 }
 
 export async function checkWorkUpdate(
@@ -801,51 +1053,82 @@ export async function streamLegadoSourceCheck(
   req: LegadoSourceCheckRequest,
   onEvent: (event: LegadoSourceCheckEvent) => void,
   signal?: AbortSignal,
+  options?: { idleTimeoutMs?: number },
 ): Promise<void> {
-  const res = await authFetch('/api/v1/legado/sources/check', {
-    method: 'POST',
-    headers: { Accept: 'text/event-stream' },
-    body: JSON.stringify(req),
-    signal,
-  });
-  if (!res.body) {
-    throw new DiscoverApiError('Empty check response stream', 502, 'incomplete_stream');
-  }
-  let sawDone = false;
-  let streamError: DiscoverApiError | null = null;
-  await readSSEStream(res.body, (event, raw) => {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(raw);
-    } catch {
-      return; // heartbeat
-    }
-    if (event === 'progress') {
-      onEvent({ type: 'progress', ...(parsed as LegadoSourceCheckProgress) });
-    } else if (event === 'result') {
-      onEvent({ type: 'result', ...(parsed as LegadoSourceCheckResult) });
-    } else if (event === 'error') {
-      const errObj = parsed as Record<string, unknown>;
-      const status = Number(errObj['status'] ?? 0);
-      streamError = new DiscoverApiError(
-        String(errObj['detail'] || errObj['code'] || 'Source check failed'),
-        status || 502,
-        errObj['code'] ? String(errObj['code']) : 'check_error',
-      );
-    } else if (event === 'done') {
-      sawDone = true;
-      onEvent({ type: 'done', ...(parsed as LegadoSourceCheckDone) });
-    }
-  });
-  if (streamError) {
-    throw streamError;
-  }
-  if (!signal?.aborted && !sawDone) {
-    throw new DiscoverApiError(
-      'Source check stream ended unexpectedly before completion',
-      502,
-      'incomplete_stream',
+  const { controller: streamController, cleanup } = linkAbortSignals(signal);
+  try {
+    const res = await fetchSSEHeaders(
+      '/api/v1/legado/sources/check',
+      {
+        method: 'POST',
+        headers: { Accept: 'text/event-stream' },
+        body: JSON.stringify(req),
+      },
+      streamController,
     );
+    const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
+    if (!contentType.includes('text/event-stream')) {
+      await res.body?.cancel?.().catch(() => {});
+      throw new DiscoverApiError(
+        'Unexpected response content type for source check stream',
+        502,
+        'invalid_content_type',
+      );
+    }
+    if (!res.body) {
+      throw new DiscoverApiError('Empty check response stream', 502, 'incomplete_stream');
+    }
+    let sawDone = false;
+    let streamError: DiscoverApiError | null = null;
+    await readSSEStream(
+      res.body,
+      (event, raw): boolean | undefined => {
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(raw);
+        } catch {
+          return undefined; // heartbeat
+        }
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          return undefined;
+        }
+        if (event === 'progress') {
+          onEvent({ type: 'progress', ...(parsed as LegadoSourceCheckProgress) });
+        } else if (event === 'result') {
+          onEvent({ type: 'result', ...(parsed as LegadoSourceCheckResult) });
+        } else if (event === 'error') {
+          const errObj = parsed as Record<string, unknown>;
+          const status = Number(errObj['status'] ?? 0);
+          streamError = new DiscoverApiError(
+            String(errObj['detail'] || errObj['code'] || 'Source check failed'),
+            status || 502,
+            errObj['code'] ? String(errObj['code']) : 'check_error',
+          );
+          return false;
+        } else if (event === 'done') {
+          sawDone = true;
+          onEvent({ type: 'done', ...(parsed as LegadoSourceCheckDone) });
+        }
+        return undefined;
+      },
+      {
+        signal: streamController.signal,
+        idleTimeoutMs: options?.idleTimeoutMs,
+        onIdleTimeout: () => streamController.abort(),
+      },
+    );
+    if (streamError) {
+      throw streamError;
+    }
+    if (!signal?.aborted && !sawDone) {
+      throw new DiscoverApiError(
+        'Source check stream ended unexpectedly before completion',
+        502,
+        'incomplete_stream',
+      );
+    }
+  } finally {
+    cleanup();
   }
 }
 
@@ -859,16 +1142,33 @@ export async function getLegadoLoginUI(
   return (await res.json()) as LoginUIResponse;
 }
 
+export interface RunLegadoLoginActionOptions {
+  action?: string;
+  actionIndex?: number;
+  signal?: AbortSignal;
+}
+
 export async function runLegadoLoginAction(
   sourceId: string,
   infoMap: Record<string, string>,
-  action = '',
+  actionOrOptions: string | RunLegadoLoginActionOptions = '',
+  signal?: AbortSignal,
 ): Promise<LegadoLoginActionResponse> {
+  const opts: RunLegadoLoginActionOptions =
+    typeof actionOrOptions === 'string'
+      ? { action: actionOrOptions, signal }
+      : { ...actionOrOptions, signal: actionOrOptions.signal ?? signal };
+  const payload: LegadoLoginActionRequest & { actionIndex?: number } = {
+    infoMap,
+    action: opts.action ?? '',
+    ...(opts.actionIndex !== undefined ? { actionIndex: opts.actionIndex } : {}),
+  };
   const res = await authFetch(
     `/api/v1/legado/sources/${encodeURIComponent(sourceId)}/login-action`,
     {
       method: 'POST',
-      body: JSON.stringify({ infoMap, action } satisfies LegadoLoginActionRequest),
+      body: JSON.stringify(payload),
+      signal: opts.signal,
     },
   );
   return (await res.json()) as LegadoLoginActionResponse;

@@ -110,6 +110,26 @@ async function removeOpfsEntry(fp: string, recursive = false): Promise<void> {
   } catch {}
 }
 
+export class WebStreamDownloadError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = 'WebStreamDownloadError';
+  }
+}
+
+let webStreamTempSeq = 0;
+
+const createTempPartSuffix = (): string => {
+  webStreamTempSeq += 1;
+  if (typeof globalThis.crypto?.randomUUID === 'function') {
+    return `${globalThis.crypto.randomUUID()}-${webStreamTempSeq}`;
+  }
+  return `${Date.now()}-${webStreamTempSeq}-${Math.random().toString(36).slice(2, 10)}`;
+};
+
 /**
  * Stream a Web download straight into OPFS chunk-by-chunk (bypassing giant JS
  * Blob / ArrayBuffer buffering), committing an `{ __opfs: true, size }` index
@@ -142,21 +162,26 @@ export async function writeWebStreamToFile(
     throw err;
   }
   if (!response.ok) {
-    if (response.status === 401 || response.status === 403) {
-      throw new Error('Unauthorized access');
+    if (response.status === 401) {
+      throw new WebStreamDownloadError('Unauthorized access', 401);
     }
-    throw new Error('File download failed');
+    if (response.status === 403) {
+      throw new WebStreamDownloadError('Forbidden', 403);
+    }
+    throw new WebStreamDownloadError(`File download failed (${response.status})`, response.status);
   }
   if (!response.body) return null;
 
   const responseHeaders = Object.fromEntries(response.headers.entries());
+  const contentEncoding = (response.headers.get('Content-Encoding') || '').trim().toLowerCase();
+  const isCompressed = Boolean(contentEncoding && contentEncoding !== 'identity');
   const contentLength =
     response.headers.get('Content-Length') || response.headers.get('X-Content-Length');
   const parsedLength = parseInt(contentLength || '0', 10);
   const totalSize = Number.isFinite(parsedLength) && parsedLength > 0 ? parsedLength : 0;
 
   let writable: FileSystemWritableFileStream;
-  const tmpFp = `${fp}.part-${Date.now()}`;
+  const tmpFp = `${fp}.part-${createTempPartSuffix()}`;
   const tmpHandle = await getOpfsFileHandle(tmpFp, true);
   if (!tmpHandle) return null;
   try {
@@ -191,6 +216,24 @@ export async function writeWebStreamToFile(
     }
     await writable.close();
 
+    if (signal?.aborted) {
+      const abortErr = new Error('Aborted');
+      abortErr.name = 'AbortError';
+      throw abortErr;
+    }
+
+    // Verify full entity transfer BEFORE replacing dst or writing the IDB OPFS pointer.
+    if (!isCompressed && totalSize > 0 && receivedSize !== totalSize) {
+      throw new Error(`Downloaded stream truncated (${receivedSize} != ${totalSize}) for '${fp}'`);
+    }
+
+    const writtenFile = await tmpHandle.getFile();
+    if (writtenFile.size !== receivedSize) {
+      throw new Error(
+        `Staged OPFS file size mismatch (${writtenFile.size} != ${receivedSize}) for '${fp}'`,
+      );
+    }
+
     const move = (
       tmpHandle as FileSystemFileHandle & { move?: (dst: unknown, name?: string) => Promise<void> }
     ).move;
@@ -213,7 +256,8 @@ export async function writeWebStreamToFile(
     if (!committed) {
       const finalHandle = await getOpfsFileHandle(fp, true);
       if (!finalHandle) throw new Error('Failed to open OPFS destination file');
-      const writtenFile = await tmpHandle.getFile();
+      // FileSystemWritableFileStream stages into a browser-managed swap file and
+      // only swaps onto `fp` on close; aborting on error preserves any prior `fp`.
       const dstWritable = await finalHandle.createWritable();
       try {
         await writtenFile.stream().pipeTo(dstWritable);

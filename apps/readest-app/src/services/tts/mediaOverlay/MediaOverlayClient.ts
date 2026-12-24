@@ -743,10 +743,33 @@ export class MediaOverlayClient implements TTSClient {
       try {
         await audio.play();
       } catch (e) {
-        // An autoplay rejection is terminal for this attempt; the session's
-        // gesture-time unblockAudio() is what normally prevents it.
-        yield { code: 'error', message: e instanceof Error ? e.message : 'Playback blocked' };
-        return;
+        const isAutoplayBlocked = (e as { name?: string } | null)?.name === 'NotAllowedError';
+        const fallbackUrl =
+          !isAutoplayBlocked && !signal.aborted && audio instanceof HTMLAudioElement
+            ? await this.#source?.resolveFallbackUrl?.(run.audioHref).catch(() => null)
+            : null;
+        if (fallbackUrl && audio instanceof HTMLAudioElement && !signal.aborted) {
+          const resumeTime =
+            requestedPosition !== null
+              ? requestedPosition
+              : Number.isFinite(audio.currentTime) && audio.currentTime > 0
+                ? audio.currentTime
+                : first.clipBegin;
+          try {
+            await this.#switchHtmlAudioToFallback(audio, fallbackUrl, resumeTime, signal);
+          } catch (fallbackErr) {
+            yield {
+              code: 'error',
+              message: fallbackErr instanceof Error ? fallbackErr.message : 'Playback blocked',
+            };
+            return;
+          }
+        } else {
+          // An autoplay rejection is terminal for this attempt; the session's
+          // gesture-time unblockAudio() is what normally prevents it.
+          yield { code: 'error', message: e instanceof Error ? e.message : 'Playback blocked' };
+          return;
+        }
       }
 
       for (const par of run.pars) {
@@ -783,12 +806,8 @@ export class MediaOverlayClient implements TTSClient {
             .catch(() => null);
           if (fallbackUrl && audio instanceof HTMLAudioElement && !signal.aborted) {
             const resumeTime = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
-            audio.src = fallbackUrl;
-            audio.load();
-            audio.playbackRate = this.#rate;
-            if (resumeTime > 0) audio.currentTime = resumeTime;
             try {
-              await audio.play();
+              await this.#switchHtmlAudioToFallback(audio, fallbackUrl, resumeTime, signal);
               const retryOutcome = await this.#waitUntil(
                 audio,
                 par.clipEnd,
@@ -994,5 +1013,46 @@ export class MediaOverlayClient implements TTSClient {
     this.#section = null;
     this.#source = null;
     this.#nextChunkPosition = null;
+  }
+
+  async #switchHtmlAudioToFallback(
+    audio: HTMLAudioElement,
+    fallbackUrl: string,
+    resumeTime: number,
+    signal: AbortSignal,
+  ): Promise<void> {
+    audio.src = fallbackUrl;
+    audio.load();
+    audio.playbackRate = this.#rate;
+    if (resumeTime <= 0) {
+      await audio.play();
+      return;
+    }
+
+    let sought = false;
+    const applySeek = () => {
+      if (sought || signal.aborted) return;
+      if (audio.readyState >= 1) {
+        sought = true;
+        audio.currentTime = resumeTime;
+      }
+    };
+
+    if (audio.readyState >= 1) {
+      applySeek();
+      await audio.play();
+      return;
+    }
+
+    const onLoadedMetadata = () => {
+      applySeek();
+    };
+    audio.addEventListener('loadedmetadata', onLoadedMetadata, { once: true });
+    try {
+      await audio.play();
+      applySeek();
+    } finally {
+      audio.removeEventListener('loadedmetadata', onLoadedMetadata);
+    }
   }
 }

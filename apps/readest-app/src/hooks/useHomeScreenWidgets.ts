@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { addPluginListener, type PluginListener } from '@tauri-apps/api/core';
 import { useEnv } from '@/context/EnvContext';
 import { useLibraryStore } from '@/store/libraryStore';
+import { useSettingsStore } from '@/store/settingsStore';
 import { refreshBookshelfWidget } from '@/services/widget/bookshelfWidget';
 import { refreshReadingWidget } from '@/services/widget/readingWidget';
 import { debounce } from '@/utils/debounce';
@@ -24,7 +25,9 @@ export function useHomeScreenWidgets() {
   const _ = useTranslation();
   const { appService } = useEnv();
   const libraryLoaded = useLibraryStore((s) => s.libraryLoaded);
+  const hiddenShelvesKey = useSettingsStore((s) => (s.settings.hiddenShelves ?? []).join('\0'));
   const ttsRef = useRef({ active: false, playing: false, bookHash: '' });
+  const prevHiddenShelvesKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!appService?.isMobileApp) return;
@@ -91,4 +94,23 @@ export function useHomeScreenWidgets() {
       publish.cancel();
     };
   }, [appService, libraryLoaded, _]);
+
+  useEffect(() => {
+    if (!appService?.isMobileApp || !libraryLoaded) {
+      prevHiddenShelvesKeyRef.current = hiddenShelvesKey;
+      return;
+    }
+    if (prevHiddenShelvesKeyRef.current === null) {
+      prevHiddenShelvesKeyRef.current = hiddenShelvesKey;
+      return;
+    }
+    if (prevHiddenShelvesKeyRef.current === hiddenShelvesKey) return;
+    prevHiddenShelvesKeyRef.current = hiddenShelvesKey;
+    const tts = ttsRef.current;
+    const playback = tts.active
+      ? { active: true, playing: tts.playing, bookHash: tts.bookHash }
+      : undefined;
+    void refreshBookshelfWidget(appService, _, playback);
+    void refreshReadingWidget(appService, _, playback);
+  }, [appService, libraryLoaded, hiddenShelvesKey, _]);
 }

@@ -26,6 +26,7 @@ import { useEnv } from '@/context/EnvContext';
 import { useAppRouter } from '@/hooks/useAppRouter';
 import { useTranslation } from '@/hooks/useTranslation';
 import {
+  DiscoverApiError,
   batchReplaceRules,
   deleteReplaceRule,
   exportSelectedReplaceRules,
@@ -40,6 +41,14 @@ import { eventDispatcher } from '@/utils/event';
 
 type RuleWithId = LegadoReplaceRule & { id: string };
 
+const isForbiddenError = (err: unknown): boolean =>
+  (typeof DiscoverApiError === 'function' &&
+    err instanceof DiscoverApiError &&
+    err.status === 403) ||
+  (err instanceof Error &&
+    err.name === 'DiscoverApiError' &&
+    (err as { status?: unknown }).status === 403);
+
 export default function ReplaceRulePage() {
   const _ = useTranslation();
   const tRef = useRef(_);
@@ -50,6 +59,7 @@ export default function ReplaceRulePage() {
   const [rules, setRules] = useState<RuleWithId[]>([]);
   const [groups, setGroups] = useState<LegadoGroupCount[]>([]);
   const [loading, setLoading] = useState(true);
+  const [forbidden, setForbidden] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
@@ -57,6 +67,7 @@ export default function ReplaceRulePage() {
   const [groupManageOpen, setGroupManageOpen] = useState(false);
   const [importMode, setImportMode] = useState<'file' | 'url' | null>(null);
   const reloadSeqRef = useRef(0);
+  const toggleQueuesRef = useRef<Map<string, Promise<void>>>(new Map());
 
   const reload = useCallback(async () => {
     const seq = ++reloadSeqRef.current;
@@ -72,6 +83,10 @@ export default function ReplaceRulePage() {
       setRules(nextRules);
       const validIds = new Set(nextRules.map((r) => r.id));
       setSelected((prev) => new Set([...prev].filter((id) => validIds.has(id))));
+      setForbidden(false);
+      setLoadError(null);
+    } else if (isForbiddenError(rulesRes.reason)) {
+      setForbidden(true);
       setLoadError(null);
     } else {
       const msg = friendlyErrorMessage(tRef.current, rulesRes.reason);
@@ -99,16 +114,31 @@ export default function ReplaceRulePage() {
   // Legado's adapter selection only counts rows currently shown, in list order.
   const selection = useMemo(() => visible.filter((r) => selected.has(r.id)), [visible, selected]);
 
+  const handleQueryChange = useCallback((nextQuery: string) => {
+    setQuery(nextQuery);
+    setSelected(new Set());
+  }, []);
+
   const runMutation = useCallback(
-    async (op: () => Promise<unknown>) => {
+    async (op: () => Promise<unknown>): Promise<boolean> => {
+      let ok = false;
       try {
         await op();
+        ok = true;
       } catch (err) {
-        eventDispatcher.dispatch('toast', { type: 'error', message: friendlyErrorMessage(_, err) });
+        if (isForbiddenError(err)) {
+          setForbidden(true);
+        } else {
+          eventDispatcher.dispatch('toast', {
+            type: 'error',
+            message: friendlyErrorMessage(tRef.current, err),
+          });
+        }
       }
       await reload();
+      return ok;
     },
-    [_, reload],
+    [reload],
   );
 
   const runBatch = useCallback(
@@ -129,9 +159,39 @@ export default function ReplaceRulePage() {
   const handleToggleEnabled = useCallback(
     (rule: RuleWithId, enabled: boolean) => {
       setRules((prev) => prev.map((r) => (r.id === rule.id ? { ...r, isEnabled: enabled } : r)));
-      void runBatch([rule.id], enabled ? 'enable' : 'disable');
+      const prevChain = toggleQueuesRef.current.get(rule.id) ?? Promise.resolve();
+      const nextChain = prevChain
+        .catch(() => {})
+        .then(async () => {
+          try {
+            await batchReplaceRules([rule.id], enabled ? 'enable' : 'disable');
+          } catch (err) {
+            if (isForbiddenError(err)) {
+              setForbidden(true);
+            } else {
+              if (toggleQueuesRef.current.get(rule.id) === nextChain) {
+                setRules((prev) =>
+                  prev.map((r) => (r.id === rule.id ? { ...r, isEnabled: !enabled } : r)),
+                );
+              }
+              eventDispatcher.dispatch('toast', {
+                type: 'error',
+                message: friendlyErrorMessage(tRef.current, err),
+              });
+            }
+          }
+        })
+        .finally(() => {
+          if (toggleQueuesRef.current.get(rule.id) === nextChain) {
+            toggleQueuesRef.current.delete(rule.id);
+            if (toggleQueuesRef.current.size === 0) {
+              void reload();
+            }
+          }
+        });
+      toggleQueuesRef.current.set(rule.id, nextChain);
     },
-    [runBatch],
+    [reload],
   );
 
   const handleEdit = useCallback(
@@ -151,7 +211,7 @@ export default function ReplaceRulePage() {
     if (!confirmDelete) return;
     const targets = confirmDelete;
     setConfirmDelete(null);
-    await runMutation(() =>
+    const ok = await runMutation(() =>
       targets.length === 1
         ? deleteReplaceRule(targets[0]!.id)
         : batchReplaceRules(
@@ -159,6 +219,7 @@ export default function ReplaceRulePage() {
             'delete',
           ),
     );
+    if (!ok) return;
     setSelected((prev) => {
       const next = new Set(prev);
       for (const r of targets) next.delete(r.id);
@@ -209,19 +270,19 @@ export default function ReplaceRulePage() {
           label={_('Enabled')}
           transient
           toggled={query === queryKeys.enabled}
-          onClick={() => setQuery(queryKeys.enabled)}
+          onClick={() => handleQueryChange(queryKeys.enabled)}
         />
         <MenuItem
           label={_('Disabled')}
           transient
           toggled={query === queryKeys.disabled}
-          onClick={() => setQuery(queryKeys.disabled)}
+          onClick={() => handleQueryChange(queryKeys.disabled)}
         />
         <MenuItem
           label={_('Ungrouped')}
           transient
           toggled={query === queryKeys.noGroup}
-          onClick={() => setQuery(queryKeys.noGroup)}
+          onClick={() => handleQueryChange(queryKeys.noGroup)}
         />
         {groups.map((g) => (
           <MenuItem
@@ -229,7 +290,7 @@ export default function ReplaceRulePage() {
             label={g.name}
             transient
             toggled={query === `${GROUP_QUERY_PREFIX}${g.name}`}
-            onClick={() => setQuery(`${GROUP_QUERY_PREFIX}${g.name}`)}
+            onClick={() => handleQueryChange(`${GROUP_QUERY_PREFIX}${g.name}`)}
           />
         ))}
       </MenuItem>
@@ -244,13 +305,24 @@ export default function ReplaceRulePage() {
     </>
   );
 
+  if (forbidden) {
+    return (
+      <div className='bg-base-100 text-base-content flex h-dvh flex-col'>
+        <LegadoToolbar title={_('Replacement')} backHref='/sources' />
+        <div className='text-base-content/70 flex flex-1 items-center justify-center p-6 text-center text-sm'>
+          {_('Administrator permission required')}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className='bg-base-100 text-base-content flex h-dvh flex-col'>
       <LegadoToolbar title={_('Replacement')} backHref='/sources' menu={menu}>
         <input
           type='search'
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => handleQueryChange(e.target.value)}
           placeholder={_('Search Replacement')}
           aria-label={_('Search Replacement')}
           className='input input-sm input-bordered w-full min-w-0 max-w-xs'

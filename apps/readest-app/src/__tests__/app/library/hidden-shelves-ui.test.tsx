@@ -241,4 +241,20 @@ describe('Quick-hide UI shortcuts', () => {
     expect(handleHideGroup).toHaveBeenCalledWith('Private');
     void rerender;
   });
+
+  it('normalizes unnormalized manual shelf paths in findSelectedManualGroups (C4-14)', async () => {
+    const { findSelectedManualGroups } = await import('@/app/library/utils/libraryUtils');
+    const { md5Fingerprint } = await import('@/utils/md5');
+    const b1 = mkBook('h1', '  Private / Sub  ');
+    const group: BooksGroup = {
+      id: md5Fingerprint('Private'),
+      name: 'Private',
+      displayName: 'Private',
+      books: [b1],
+      updatedAt: 1000,
+    };
+    const matched = findSelectedManualGroups(['h1'], [group]);
+    expect(matched).toHaveLength(1);
+    expect(matched[0]?.name).toBe('Private');
+  });
 });

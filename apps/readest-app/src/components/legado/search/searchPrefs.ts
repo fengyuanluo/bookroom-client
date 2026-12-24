@@ -10,9 +10,16 @@ import type { DiscoverSourceSummary } from '@/services/bookroom/discoverApi';
 
 const PRECISION_KEY = 'legado-precision-search';
 
-const getPrefsScopeSuffix = (): string => {
+const normalizeScopeBase = (raw: string | null | undefined): string => {
+  if (!raw) return 'local';
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  return trimmed || 'local';
+};
+
+export const getPrefsScopeSuffix = (): string => {
   const uid = bookroomSession.getSession?.()?.user?.id || 'anon';
-  const base = getBaseUrl?.() || 'local';
+  const configured = bookroomSession.getServerUrl?.();
+  const base = normalizeScopeBase(configured || getBaseUrl?.());
   return `:${uid}@${base}`;
 };
 
@@ -39,9 +46,7 @@ export function collectSourceGroups(sources: ReadonlyArray<DiscoverSourceSummary
 export function loadPrecisionSearch(): boolean {
   try {
     const scopedKey = `${PRECISION_KEY}${getPrefsScopeSuffix()}`;
-    const raw = localStorage.getItem(scopedKey);
-    if (raw !== null) return raw === '1';
-    return localStorage.getItem(PRECISION_KEY) === '1';
+    return localStorage.getItem(scopedKey) === '1';
   } catch {
     return false;
   }
@@ -59,10 +64,11 @@ export function savePrecisionSearch(value: boolean): void {
 
 /** Persisted Legado "Precise search" toggle (post-mount localStorage load avoids SSR hydration mismatch). */
 export function usePrecisionSearch(): [boolean, (value: boolean) => void] {
+  const scope = getPrefsScopeSuffix();
   const [precision, setPrecisionState] = useState(false);
   useEffect(() => {
     setPrecisionState(loadPrecisionSearch());
-  }, []);
+  }, [scope]);
   const setPrecision = useCallback((value: boolean) => {
     savePrecisionSearch(value);
     setPrecisionState(value);
@@ -92,11 +98,21 @@ const MAX_HISTORY_ITEMS = 30;
 export function loadSearchHistory(): string[] {
   try {
     const scopedKey = `${HISTORY_STORAGE_KEY}${getPrefsScopeSuffix()}`;
-    const raw = localStorage.getItem(scopedKey) ?? localStorage.getItem(HISTORY_STORAGE_KEY);
+    const raw = localStorage.getItem(scopedKey);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter((x): x is string => typeof x === 'string' && x.trim().length > 0);
+    const seen = new Set<string>();
+    const deduped: string[] = [];
+    for (const item of parsed) {
+      if (typeof item !== 'string') continue;
+      const clean = item.trim();
+      if (!clean || seen.has(clean)) continue;
+      seen.add(clean);
+      deduped.push(clean);
+      if (deduped.length >= MAX_HISTORY_ITEMS) break;
+    }
+    return deduped;
   } catch {
     return [];
   }

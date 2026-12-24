@@ -20,13 +20,43 @@ function parseArgs(argv) {
   return opts;
 }
 
+function findCaseInsensitiveSiblingSpec(siblingName, relSpecPath) {
+  const parentDir = path.resolve(repoRoot, '..');
+  const targetLower = siblingName.toLowerCase();
+  try {
+    for (const entry of fs.readdirSync(parentDir, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      if (entry.name.toLowerCase() !== targetLower) continue;
+      const candidate = path.join(parentDir, entry.name, relSpecPath);
+      if (fs.existsSync(candidate)) return candidate;
+    }
+  } catch {}
+  return null;
+}
+
 function resolveSpec(explicit, envName, candidates) {
   const all = [explicit, process.env[envName], ...candidates].filter(Boolean);
   for (const candidate of all) {
     const abs = path.resolve(appRoot, candidate);
     if (fs.existsSync(abs)) return abs;
   }
+  const caseInsensitive = findCaseInsensitiveSiblingSpec('bookroom', 'api/openapi.yaml');
+  if (caseInsensitive) return caseInsensitive;
   throw new Error(`Could not locate OpenAPI spec (${envName}); tried: ${all.join(', ')}`);
+}
+
+function resolveOpenApiTypescriptCommand() {
+  const binName = process.platform === 'win32' ? 'openapi-typescript.cmd' : 'openapi-typescript';
+  const localCandidates = [
+    path.join(appRoot, 'node_modules/.bin', binName),
+    path.join(repoRoot, 'node_modules/.bin', binName),
+  ];
+  for (const candidate of localCandidates) {
+    if (fs.existsSync(candidate)) {
+      return { cmd: candidate, argsPrefix: [] };
+    }
+  }
+  return { cmd: 'npx', argsPrefix: ['--yes', 'openapi-typescript'] };
 }
 
 function loadYamlAsJson(filePath) {
@@ -164,6 +194,7 @@ const EXPORTED_ALIASES = [
 function main() {
   const opts = parseArgs(process.argv.slice(2));
   const srvSpec = resolveSpec(opts.srv, 'BOOKROOM_SRV_OPENAPI', [
+    path.join(repoRoot, '../bookroom/api/openapi.yaml'),
     path.join(repoRoot, '../BookRoom/api/openapi.yaml'),
   ]);
 
@@ -174,7 +205,8 @@ function main() {
 
   try {
     fs.writeFileSync(specPath, JSON.stringify(filtered, null, 2));
-    execFileSync('npx', ['--yes', 'openapi-typescript', specPath, '-o', rawTsPath], {
+    const openApiCmd = resolveOpenApiTypescriptCommand();
+    execFileSync(openApiCmd.cmd, [...openApiCmd.argsPrefix, specPath, '-o', rawTsPath], {
       cwd: appRoot,
       stdio: ['ignore', 'pipe', 'pipe'],
     });

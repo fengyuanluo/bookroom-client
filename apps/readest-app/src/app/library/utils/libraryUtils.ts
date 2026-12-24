@@ -19,6 +19,7 @@ import {
 } from '@/utils/book';
 import { matchesFieldedQuery, parseFieldedQuery, regexMatcher } from './fieldedQuery';
 import { calibreFieldKind, getBookshelfField, textList } from '@/services/bookshelves/fields';
+import { normalizeShelfPath } from '@/services/bookshelves/hiddenShelves';
 import { code6392to6391, normalizedLangCode } from '@/utils/lang';
 import { md5Fingerprint } from '@/utils/md5';
 import type { TranslationFunc } from '@/hooks/useTranslation';
@@ -251,15 +252,22 @@ export const findSelectedManualGroup = (
 ): BooksGroup | undefined => {
   const selected = new Set(ids);
   return items.find((item): item is BooksGroup => {
-    if (!('books' in item) || item.id !== md5Fingerprint(item.name)) return false;
+    if (!('books' in item)) return false;
+    const normItemName = normalizeShelfPath(item.name);
+    if (
+      !normItemName ||
+      (item.id !== md5Fingerprint(item.name) && item.id !== md5Fingerprint(normItemName))
+    ) {
+      return false;
+    }
     const books = item.books.filter((book) => !book.deletedAt);
     return (
       books.length === selected.size &&
-      books.every(
-        (book) =>
-          selected.has(book.hash) &&
-          (book.groupName === item.name || !!book.groupName?.startsWith(`${item.name}/`)),
-      )
+      books.every((book) => {
+        if (!selected.has(book.hash)) return false;
+        const normBookGroup = book.groupName ? normalizeShelfPath(book.groupName) : '';
+        return normBookGroup === normItemName || normBookGroup.startsWith(`${normItemName}/`);
+      })
     );
   });
 };
@@ -278,16 +286,24 @@ export const findSelectedManualGroups = (
   const coveredHashes = new Set<string>();
 
   for (const item of items) {
-    if (!('books' in item) || item.id !== md5Fingerprint(item.name)) continue;
+    if (!('books' in item)) continue;
+    const normItemName = normalizeShelfPath(item.name);
+    if (
+      !normItemName ||
+      (item.id !== md5Fingerprint(item.name) && item.id !== md5Fingerprint(normItemName))
+    ) {
+      continue;
+    }
     const books = item.books.filter((book) => !book.deletedAt);
     if (books.length === 0) continue;
-    const isManualFolder = books.every(
-      (book) => book.groupName === item.name || !!book.groupName?.startsWith(`${item.name}/`),
-    );
+    const isManualFolder = books.every((book) => {
+      const normBookGroup = book.groupName ? normalizeShelfPath(book.groupName) : '';
+      return normBookGroup === normItemName || normBookGroup.startsWith(`${normItemName}/`);
+    });
     if (!isManualFolder) continue;
     if (!books.every((book) => selected.has(book.hash))) continue;
-    if (!matchedByName.has(item.name)) {
-      matchedByName.set(item.name, item);
+    if (!matchedByName.has(normItemName)) {
+      matchedByName.set(normItemName, item);
     }
     for (const book of books) {
       coveredHashes.add(book.hash);

@@ -17,6 +17,7 @@ import {
   getProgressPercentage,
   getDisplayedTimeRemaining,
 } from '@/app/library/utils/libraryUtils';
+import { isBookInHiddenShelf } from '@/services/bookshelves/hiddenShelves';
 import { formatDurationAndPagesLeft, formatDurationLeft } from '@/utils/duration';
 import { getReferencePageInfo, type ReferencePageInfo } from '@/utils/progress';
 import { StatisticsDb } from '@/services/statistics/statisticsDb';
@@ -93,7 +94,10 @@ const refreshReadingWidgetImpl = async (
   const library = useLibraryStore.getState().library;
   const { settings } = useSettingsStore.getState();
   const isEink = !!settings.globalViewSettings?.isEink;
-  const book = selectRecentShelfBooks(library, 1)[0];
+  const visibleLibrary = settings.hiddenShelves?.length
+    ? library.filter((book) => !isBookInHiddenShelf(book, settings.hiddenShelves))
+    : library;
+  const book = selectRecentShelfBooks(visibleLibrary, 1)[0];
 
   let hash = '';
   let title = '';

@@ -15,24 +15,32 @@ import {
   normalizeShelfPath,
   renameHiddenShelfPaths,
   renameHiddenShelves,
+  resetHiddenShelvesSyncState,
+  ShelfMutationError,
   syncHiddenShelvesFromServer,
 } from '@/services/bookshelves/hiddenShelves';
 
 const mocks = vi.hoisted(() => ({
   getSession: vi.fn(),
+  getServerUrl: vi.fn(() => 'https://br.example.com'),
   fetchServerShelfList: vi.fn(),
   setServerShelfVisibility: vi.fn(),
+  renameServerShelf: undefined as ReturnType<typeof vi.fn> | undefined,
   dispatch: vi.fn(),
   saveSettings: vi.fn(),
 }));
 
 vi.mock('@/services/bookroom/session', () => ({
   getSession: mocks.getSession,
+  getServerUrl: mocks.getServerUrl,
 }));
 
 vi.mock('@/services/bookroom/api', () => ({
   fetchServerShelfList: mocks.fetchServerShelfList,
   setServerShelfVisibility: mocks.setServerShelfVisibility,
+  get renameServerShelf() {
+    return mocks.renameServerShelf;
+  },
 }));
 
 vi.mock('@/utils/event', () => ({
@@ -59,7 +67,10 @@ const mkBook = (hash: string, groupName?: string, deletedAt?: number): Book =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  resetHiddenShelvesSyncState();
   mocks.getSession.mockReturnValue(null);
+  mocks.getServerUrl.mockReturnValue('https://br.example.com');
+  mocks.renameServerShelf = undefined;
   mocks.saveSettings.mockResolvedValue(undefined);
   useSettingsStore.setState({
     settings: { hiddenShelves: [] } as unknown as SystemSettings,
@@ -266,5 +277,111 @@ describe('hiddenShelves state mutations & server sync', () => {
       ['Old', false],
       ['Old/Sub', false],
     ]);
+  });
+
+  it('rolls back both shelves on concurrent dual failure without resurrecting stale optimistic state (E2-01)', async () => {
+    mocks.getSession.mockReturnValue({ user: { id: 'u1' } });
+    mocks.setServerShelfVisibility.mockImplementation(
+      (path: string) =>
+        new Promise((_resolve, reject) => {
+          setTimeout(() => reject(new Error(`failed ${path}`)), path === 'ShelfA' ? 30 : 15);
+        }),
+    );
+
+    const [ok1, ok2] = await Promise.all([
+      applyShelfVisibilityChange(envConfig, 'ShelfA', true),
+      applyShelfVisibilityChange(envConfig, 'ShelfB', true),
+    ]);
+
+    expect(ok1).toBe(false);
+    expect(ok2).toBe(false);
+    expect(useSettingsStore.getState().settings.hiddenShelves).toEqual([]);
+  });
+
+  it('uses atomic renameServerShelf when available, rolls back and throws ShelfMutationError on failure (C4-11)', async () => {
+    mocks.getSession.mockReturnValue({ user: { id: 'u1' } });
+    const renameFn = vi.fn().mockResolvedValueOnce({ moved: 2 });
+    mocks.renameServerShelf = renameFn;
+    useSettingsStore.setState({
+      settings: { hiddenShelves: ['Secret', 'Secret/Sub'] } as unknown as SystemSettings,
+      saveSettings: mocks.saveSettings,
+    });
+
+    const renamed = await renameHiddenShelves(envConfig, 'Secret', 'Archive');
+    expect(renameFn).toHaveBeenCalledWith('Secret', 'Archive', undefined);
+    expect(renamed).toEqual(['Archive', 'Archive/Sub']);
+    expect(mocks.setServerShelfVisibility).not.toHaveBeenCalled();
+
+    renameFn.mockRejectedValueOnce(new Error('cannot move a shelf into itself'));
+    await expect(
+      renameHiddenShelves(envConfig, 'Archive', 'Target', { throwOnError: true }),
+    ).rejects.toBeInstanceOf(ShelfMutationError);
+    expect(useSettingsStore.getState().settings.hiddenShelves).toEqual(['Archive', 'Archive/Sub']);
+    expect(mocks.dispatch).toHaveBeenCalledWith('toast', {
+      type: 'error',
+      message: 'cannot move a shelf into itself',
+    });
+  });
+
+  it('rejects >512 UTF-8 byte paths client-side, forwards error.message, and stays silent on AbortError (C4-12)', async () => {
+    mocks.getSession.mockReturnValue({ user: { id: 'u1' } });
+    const longCjk = '书'.repeat(175); // 525 UTF-8 bytes
+    const tooLongOk = await applyShelfVisibilityChange(envConfig, longCjk, true);
+    expect(tooLongOk).toBe(false);
+    expect(mocks.setServerShelfVisibility).not.toHaveBeenCalled();
+    expect(mocks.dispatch).toHaveBeenLastCalledWith('toast', {
+      type: 'error',
+      message: expect.stringMatching(/512|too long/i),
+    });
+
+    mocks.dispatch.mockClear();
+    mocks.setServerShelfVisibility.mockRejectedValueOnce(new Error('quota exceeded'));
+    const detailOk = await applyShelfVisibilityChange(envConfig, 'Normal', true, {
+      fallbackErrorMessage: 'Generic fallback',
+    });
+    expect(detailOk).toBe(false);
+    expect(mocks.dispatch).toHaveBeenCalledWith('toast', {
+      type: 'error',
+      message: 'quota exceeded',
+    });
+
+    mocks.dispatch.mockClear();
+    const abort = new AbortController();
+    mocks.setServerShelfVisibility.mockImplementationOnce(async () => {
+      abort.abort();
+      const err = new Error('Aborted');
+      err.name = 'AbortError';
+      throw err;
+    });
+    const abortOk = await applyShelfVisibilityChange(envConfig, 'Temp', true, {
+      signal: abort.signal,
+    });
+    expect(abortOk).toBe(false);
+    expect(mocks.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('drops queued Account A mutations after account switch (C4-08b)', async () => {
+    mocks.getSession.mockReturnValue({ user: { id: 'user-a' } });
+    let releaseFirst!: () => void;
+    mocks.setServerShelfVisibility.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          releaseFirst = () => resolve({ path: 'First', hidden: true, hiddenPaths: ['First'] });
+        }),
+    );
+
+    const p1 = applyShelfVisibilityChange(envConfig, 'First', true);
+    const p2 = applyShelfVisibilityChange(envConfig, 'PrivateA', true);
+    await new Promise((r) => setTimeout(r, 10));
+
+    // Switch to Account B while p2 is queued.
+    mocks.getSession.mockReturnValue({ user: { id: 'user-b' } });
+    resetHiddenShelvesSyncState();
+    releaseFirst();
+    const [ok1, ok2] = await Promise.all([p1, p2]);
+
+    expect(ok1).toBe(false);
+    expect(ok2).toBe(false);
+    expect(mocks.setServerShelfVisibility).toHaveBeenCalledTimes(1);
   });
 });

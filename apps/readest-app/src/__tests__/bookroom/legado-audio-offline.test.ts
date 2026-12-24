@@ -20,12 +20,14 @@ vi.mock('@/services/bookroom/discoverApi', async (importOriginal) => {
 });
 
 import {
+  abortLegadoAudioDownloads,
   clearLegadoOfflineCache,
   deleteLegadoOfflineChapter,
   downloadLegadoAudioChapter,
   downloadLegadoAudioChapters,
   getLegadoOfflineCachedIndices,
   getLegadoOfflineChapterUrl,
+  loadLegadoOfflineIndex,
 } from '@/services/bookroom/legadoAudioOffline';
 
 function makeMemoryAppService(appPlatform: 'web' | 'tauri' = 'web', isIOSApp = false) {
@@ -183,5 +185,85 @@ describe('legadoAudioOffline', () => {
 
     await clearLegadoOfflineCache(svc as never, 'h_batch');
     expect((await getLegadoOfflineCachedIndices(svc as never, 'h_batch', 'src_1')).size).toBe(0);
+  });
+
+  it('tracks bookUrl isolation, rejects corrupted size mismatch, and aborts via abortLegadoAudioDownloads (C4-03d, C4-06)', async () => {
+    const svc = makeMemoryAppService('web', false);
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(new Uint8Array([1, 2, 3, 4]).buffer, {
+          status: 200,
+          headers: { 'Content-Type': 'audio/mpeg' },
+        }),
+    );
+
+    await downloadLegadoAudioChapter(svc as never, {
+      bookHash: 'h_iso',
+      workId: 'wk_iso',
+      sourceId: 'src_shared',
+      bookUrl: 'https://src/book-a',
+      chapterIndex: 0,
+      playback: {
+        chapterIndex: 0,
+        title: 'Ch 1',
+        audioUrl: 'https://cdn.example.com/0.mp3',
+        method: 'GET',
+        headers: {},
+        preferRelay: false,
+        relayUrl: '/api/v1/audio/stream/0',
+        expiresAt: Date.now() + 300_000,
+      },
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    const idx = await loadLegadoOfflineIndex(svc as never, 'h_iso');
+    expect(idx?.bookUrl).toBe('https://src/book-a');
+    expect(
+      await getLegadoOfflineChapterUrl(svc as never, 'h_iso', 0, {
+        sourceId: 'src_shared',
+        bookUrl: 'https://src/book-b',
+      }),
+    ).toBeNull();
+
+    // Corrupt cached file by truncating bytes -> must return null instead of corrupted blob.
+    svc.files.set('h_iso/legado-audio-offline/0.audio', new Uint8Array([1]).buffer);
+    expect(
+      await getLegadoOfflineChapterUrl(svc as never, 'h_iso', 0, {
+        sourceId: 'src_shared',
+        bookUrl: 'https://src/book-a',
+      }),
+    ).toBeNull();
+
+    // Active download can be cancelled externally by workId via abortLegadoAudioDownloads.
+    const slowFetch = vi.fn(
+      (_url: string | URL | Request, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            const err = new Error('Aborted');
+            err.name = 'AbortError';
+            reject(err);
+          });
+        }),
+    );
+    const pending = downloadLegadoAudioChapter(svc as never, {
+      bookHash: 'h_abort',
+      workId: 'wk_abort',
+      sourceId: 'src_1',
+      chapterIndex: 0,
+      playback: {
+        chapterIndex: 0,
+        title: 'Ch 1',
+        audioUrl: 'https://cdn.example.com/0.mp3',
+        method: 'GET',
+        headers: {},
+        preferRelay: false,
+        relayUrl: '/api/v1/audio/stream/0',
+        expiresAt: Date.now() + 300_000,
+      },
+      fetchImpl: slowFetch as unknown as typeof fetch,
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    abortLegadoAudioDownloads('wk_abort');
+    await expect(pending).rejects.toThrow();
   });
 });

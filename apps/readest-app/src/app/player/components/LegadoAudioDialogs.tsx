@@ -52,6 +52,8 @@ export function LegadoChaptersSheet({
   const [busyChapters, setBusyChapters] = useState<Set<number>>(() => new Set());
   const [batchProgress, setBatchProgress] = useState<LegadoOfflineBatchProgress | null>(null);
   const batchAbortRef = useRef<AbortController | null>(null);
+  const singleAbortsRef = useRef<Map<number, AbortController>>(new Map());
+  const activeTasksRef = useRef<Set<Promise<unknown>>>(new Set());
 
   const getAppService = useCallback(
     async () => appService ?? (await envConfig.getAppService()),
@@ -61,51 +63,84 @@ export function LegadoChaptersSheet({
   const refreshCached = useCallback(async () => {
     try {
       const svc = await getAppService();
-      const cached = await getLegadoOfflineCachedIndices(svc, bookHash, manifest.sourceId);
+      const cached = await getLegadoOfflineCachedIndices(
+        svc,
+        bookHash,
+        manifest.sourceId,
+        manifest.bookUrl,
+      );
       setCachedIndices(cached);
     } catch {
       // Ignore storage read failures when displaying badges.
     }
-  }, [bookHash, getAppService, manifest.sourceId]);
+  }, [bookHash, getAppService, manifest.sourceId, manifest.bookUrl]);
 
   useEffect(() => {
     void refreshCached();
   }, [refreshCached]);
 
-  useEffect(() => () => batchAbortRef.current?.abort(), []);
+  useEffect(() => {
+    const singleAborts = singleAbortsRef.current;
+    return () => {
+      batchAbortRef.current?.abort();
+      for (const abort of singleAborts.values()) {
+        abort.abort();
+      }
+      singleAborts.clear();
+    };
+  }, []);
 
   const handleToggleChapterCache = async (chapterIndex: number) => {
     if (busyChapters.has(chapterIndex)) return;
     setBusyChapters((prev) => new Set(prev).add(chapterIndex));
-    try {
-      const svc = await getAppService();
-      if (cachedIndices.has(chapterIndex)) {
-        await deleteLegadoOfflineChapter(svc, bookHash, chapterIndex);
-        setCachedIndices((prev) => {
+    const abort = new AbortController();
+    const task = (async () => {
+      try {
+        const svc = await getAppService();
+        if (cachedIndices.has(chapterIndex)) {
+          await deleteLegadoOfflineChapter(svc, bookHash, chapterIndex);
+          setCachedIndices((prev) => {
+            const next = new Set(prev);
+            next.delete(chapterIndex);
+            return next;
+          });
+        } else {
+          singleAbortsRef.current.set(chapterIndex, abort);
+          await downloadLegadoAudioChapter(svc, {
+            bookHash,
+            workId: manifest.workId,
+            sourceId: manifest.sourceId,
+            bookUrl: manifest.bookUrl,
+            chapterIndex,
+            signal: abort.signal,
+          });
+          if (!abort.signal.aborted) {
+            setCachedIndices((prev) => new Set(prev).add(chapterIndex));
+          }
+        }
+      } catch (err) {
+        if (!abort.signal.aborted && (err as Error)?.name !== 'AbortError') {
+          eventDispatcher.dispatch('toast', {
+            type: 'error',
+            message: friendlyErrorMessage(_, err),
+          });
+        }
+      } finally {
+        if (singleAbortsRef.current.get(chapterIndex) === abort) {
+          singleAbortsRef.current.delete(chapterIndex);
+        }
+        setBusyChapters((prev) => {
           const next = new Set(prev);
           next.delete(chapterIndex);
           return next;
         });
-      } else {
-        await downloadLegadoAudioChapter(svc, {
-          bookHash,
-          workId: manifest.workId,
-          sourceId: manifest.sourceId,
-          chapterIndex,
-        });
-        setCachedIndices((prev) => new Set(prev).add(chapterIndex));
       }
-    } catch (err) {
-      eventDispatcher.dispatch('toast', {
-        type: 'error',
-        message: friendlyErrorMessage(_, err),
-      });
+    })();
+    activeTasksRef.current.add(task);
+    try {
+      await task;
     } finally {
-      setBusyChapters((prev) => {
-        const next = new Set(prev);
-        next.delete(chapterIndex);
-        return next;
-      });
+      activeTasksRef.current.delete(task);
     }
   };
 
@@ -119,42 +154,58 @@ export function LegadoChaptersSheet({
       failed: 0,
       currentChapter: indices[0] ?? 0,
     });
-    try {
-      const svc = await getAppService();
-      const result = await downloadLegadoAudioChapters(svc, {
-        bookHash,
-        workId: manifest.workId,
-        sourceId: manifest.sourceId,
-        chapterIndices: indices,
-        signal: abort.signal,
-        onProgress: (p) => setBatchProgress(p),
-      });
-      await refreshCached();
-      eventDispatcher.dispatch('toast', {
-        type: result.failed.length > 0 ? 'warning' : 'info',
-        message:
-          result.failed.length > 0
-            ? _('Cached {{saved}} chapters ({{failed}} failed)', {
-                saved: result.saved.length,
-                failed: result.failed.length,
-              })
-            : _('Cached {{count}} chapters', { count: result.saved.length }),
-      });
-    } catch (err) {
-      if (!abort.signal.aborted) {
-        eventDispatcher.dispatch('toast', {
-          type: 'error',
-          message: friendlyErrorMessage(_, err),
+    const task = (async () => {
+      try {
+        const svc = await getAppService();
+        const result = await downloadLegadoAudioChapters(svc, {
+          bookHash,
+          workId: manifest.workId,
+          sourceId: manifest.sourceId,
+          bookUrl: manifest.bookUrl,
+          chapterIndices: indices,
+          signal: abort.signal,
+          onProgress: (p) => setBatchProgress(p),
         });
+        await refreshCached();
+        eventDispatcher.dispatch('toast', {
+          type: result.failed.length > 0 ? 'warning' : 'info',
+          message:
+            result.failed.length > 0
+              ? _('Cached {{saved}} chapters ({{failed}} failed)', {
+                  saved: result.saved.length,
+                  failed: result.failed.length,
+                })
+              : _('Cached {{count}} chapters', { count: result.saved.length }),
+        });
+      } catch (err) {
+        if (!abort.signal.aborted) {
+          eventDispatcher.dispatch('toast', {
+            type: 'error',
+            message: friendlyErrorMessage(_, err),
+          });
+        }
+      } finally {
+        if (batchAbortRef.current === abort) batchAbortRef.current = null;
+        setBatchProgress(null);
       }
+    })();
+    activeTasksRef.current.add(task);
+    try {
+      await task;
     } finally {
-      if (batchAbortRef.current === abort) batchAbortRef.current = null;
-      setBatchProgress(null);
+      activeTasksRef.current.delete(task);
     }
   };
 
   const handleClearCache = async () => {
     batchAbortRef.current?.abort();
+    for (const abort of singleAbortsRef.current.values()) {
+      abort.abort();
+    }
+    singleAbortsRef.current.clear();
+    if (activeTasksRef.current.size > 0) {
+      await Promise.allSettled([...activeTasksRef.current]);
+    }
     try {
       const svc = await getAppService();
       await clearLegadoOfflineCache(svc, bookHash);
@@ -171,7 +222,11 @@ export function LegadoChaptersSheet({
     }
   };
 
-  const next20Indices = chapters.slice(activeIndex, activeIndex + 20).map((ch) => ch.index);
+  const activePos = Math.max(
+    0,
+    chapters.findIndex((ch) => ch.index === activeIndex),
+  );
+  const next20Indices = chapters.slice(activePos, activePos + 20).map((ch) => ch.index);
   const allIndices = chapters.map((ch) => ch.index);
 
   return (
@@ -233,7 +288,7 @@ export function LegadoChaptersSheet({
         <Virtuoso
           style={{ height: '50vh', minHeight: 240 }}
           totalCount={chapters.length}
-          initialTopMostItemIndex={Math.max(0, activeIndex - 2)}
+          initialTopMostItemIndex={Math.max(0, activePos - 2)}
           itemContent={(idx) => {
             const chapter = chapters[idx];
             if (!chapter) return null;
@@ -320,6 +375,8 @@ export function LegadoSwitchSourceDialog({
   onClose,
 }: LegadoSwitchSourceDialogProps) {
   const _ = useTranslation();
+  const translateRef = useRef(_);
+  translateRef.current = _;
   const [candidates, setCandidates] = useState<AudioSourceCandidate[]>([]);
   const [loading, setLoading] = useState(false);
   const [switchingKey, setSwitchingKey] = useState<string | null>(null);
@@ -330,11 +387,14 @@ export function LegadoSwitchSourceDialog({
   useEffect(() => {
     if (!isOpen) return;
     const query = bookTitle.trim();
-    if (!query) return;
-    const abort = new AbortController();
-    let works: DiscoverMergedWork[] = [];
     setCandidates([]);
     setErrorMsg(null);
+    if (!query) {
+      setLoading(false);
+      return;
+    }
+    const abort = new AbortController();
+    let works: DiscoverMergedWork[] = [];
     setLoading(true);
 
     const collect = (items: DiscoverMergedWork[]): AudioSourceCandidate[] => {
@@ -372,14 +432,14 @@ export function LegadoSwitchSourceDialog({
     )
       .catch((err) => {
         if (abort.signal.aborted || (err as Error)?.name === 'AbortError') return;
-        setErrorMsg(friendlyErrorMessage(_, err));
+        setErrorMsg(friendlyErrorMessage(translateRef.current, err));
       })
       .finally(() => {
         if (!abort.signal.aborted) setLoading(false);
       });
 
     return () => abort.abort();
-  }, [isOpen, bookTitle, _]);
+  }, [isOpen, bookTitle]);
 
   const handlePick = async (candidate: AudioSourceCandidate) => {
     const key = `${candidate.sourceId}\0${candidate.bookUrl}`;

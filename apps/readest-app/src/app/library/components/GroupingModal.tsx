@@ -12,7 +12,11 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { useLibraryStore } from '@/store/libraryStore';
 import { useSettingsStore } from '@/store/settingsStore';
 import { readBookshelves } from '@/services/bookshelves/state';
-import { isShelfHidden, renameHiddenShelves } from '@/services/bookshelves/hiddenShelves';
+import {
+  isShelfHidden,
+  renameHiddenShelves,
+  ShelfMutationError,
+} from '@/services/bookshelves/hiddenShelves';
 import { saveBookshelfGroupChanges } from '@/services/bookshelves/groupChanges';
 import {
   renameBookshelfGroupOrder,
@@ -212,12 +216,17 @@ const GroupingModal: React.FC<GroupingModalProps> = ({
         savingRef.current = true;
         try {
           await saveBookshelfGroupChanges(envConfig, base, draft, changed);
-          await renameHiddenShelves(envConfig, oldGroupName, groupName);
-        } catch {
-          eventDispatcher.dispatch('toast', {
-            type: 'error',
-            message: _('Failed to save bookshelves.'),
+          await renameHiddenShelves(envConfig, oldGroupName, groupName, {
+            throwOnError: true,
+            fallbackErrorMessage: _('Failed to update shelf visibility.'),
           });
+        } catch (error) {
+          if (!(error instanceof ShelfMutationError && error.toasted)) {
+            eventDispatcher.dispatch('toast', {
+              type: 'error',
+              message: _('Failed to save bookshelves.'),
+            });
+          }
           return;
         } finally {
           savingRef.current = false;

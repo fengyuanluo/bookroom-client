@@ -11,6 +11,8 @@ import {
   resolveWorkAudioChapter,
   type WorkAudioManifest,
 } from '@/services/bookroom/discoverApi';
+import { getLegadoOfflineChapterUrl } from '@/services/bookroom/legadoAudioOffline';
+import * as bookroomSession from '@/services/bookroom/session';
 import type {
   AudiobookChapter,
   AudiobookFile,
@@ -97,19 +99,94 @@ export const loadLegadoPairingSource = async (book: Book): Promise<LegadoPairing
   return buildLegadoPairingSource(manifest);
 };
 
-// Track the last object URL created for an offline web chapter during Read-Along
-// so it is revoked cleanly when moving to the next chapter.
-let activeNarrationRevoke: (() => void) | null = null;
-const lastFallbacks = new Map<string, string>();
+const FALLBACK_EXPIRY_MARGIN_MS = 30_000;
+const MAX_ACTIVE_NARRATION_REVOKES = 16;
 
-const releaseActiveNarrationUrl = (): void => {
-  if (activeNarrationRevoke) {
-    try {
-      activeNarrationRevoke();
-    } catch {}
-    activeNarrationRevoke = null;
+interface CachedFallbackEntry {
+  url: string;
+  expiresAt: number;
+}
+
+// Track object URLs created for offline web chapters per account+chapter key so
+// previewing or resolving another chapter/book never revokes an active session.
+const activeNarrationRevokes = new Map<string, () => void>();
+const lastFallbacks = new Map<string, CachedFallbackEntry>();
+
+const getOptionalSessionExport = <T>(key: string): T | undefined => {
+  try {
+    if (!(key in bookroomSession)) return undefined;
+    return (bookroomSession as Record<string, unknown>)[key] as T;
+  } catch {
+    return undefined;
   }
 };
+
+const getAccountScope = (): string => {
+  const getServerUrlFn =
+    getOptionalSessionExport<typeof bookroomSession.getServerUrl>('getServerUrl');
+  const getSessionFn = getOptionalSessionExport<typeof bookroomSession.getSession>('getSession');
+  const server = typeof getServerUrlFn === 'function' ? (getServerUrlFn() ?? '') : '';
+  const userId = typeof getSessionFn === 'function' ? (getSessionFn()?.user?.id ?? '') : '';
+  return `${server}\0${userId}`;
+};
+
+const makeFallbackKey = (source: PairedAudiobookLegadoAudioSource, href: string): string =>
+  `${getAccountScope()}\0${source.sourceId ?? ''}\0${href}`;
+
+const makeRevokeKey = (source: PairedAudiobookLegadoAudioSource, href: string): string =>
+  `${getAccountScope()}\0${source.bookHash}\0${href}`;
+
+const safeRevoke = (fn?: (() => void) | null): void => {
+  if (!fn) return;
+  try {
+    fn();
+  } catch {}
+};
+
+const trackNarrationRevoke = (key: string, revoke?: () => void): void => {
+  const previous = activeNarrationRevokes.get(key);
+  if (previous) {
+    activeNarrationRevokes.delete(key);
+    safeRevoke(previous);
+  }
+  if (!revoke) return;
+  activeNarrationRevokes.set(key, revoke);
+  while (activeNarrationRevokes.size > MAX_ACTIVE_NARRATION_REVOKES) {
+    const oldestKey = activeNarrationRevokes.keys().next().value;
+    if (oldestKey === undefined) break;
+    const oldestRevoke = activeNarrationRevokes.get(oldestKey);
+    activeNarrationRevokes.delete(oldestKey);
+    safeRevoke(oldestRevoke);
+  }
+};
+
+export const revokeLegadoNarrationUrls = (bookHash?: string): void => {
+  if (!bookHash) {
+    for (const revoke of activeNarrationRevokes.values()) {
+      safeRevoke(revoke);
+    }
+    activeNarrationRevokes.clear();
+    return;
+  }
+  const needle = `\0${bookHash}\0`;
+  for (const [key, revoke] of [...activeNarrationRevokes.entries()]) {
+    if (key.includes(needle)) {
+      activeNarrationRevokes.delete(key);
+      safeRevoke(revoke);
+    }
+  }
+};
+
+const resetPairingSessionState = (): void => {
+  lastFallbacks.clear();
+  revokeLegadoNarrationUrls();
+};
+
+const onAccountResetFn =
+  getOptionalSessionExport<typeof bookroomSession.onAccountReset>('onAccountReset');
+if (typeof onAccountResetFn === 'function') {
+  onAccountResetFn(resetPairingSessionState);
+}
 
 export const resolveLegadoNarrationUrl = async (
   appService: Pick<
@@ -123,11 +200,32 @@ export const resolveLegadoNarrationUrl = async (
   const parsed = parseLegadoPairedChapterHref(href);
   if (!parsed) throw new Error('Invalid Legado audio chapter reference');
 
+  const fallbackKey = makeFallbackKey(source, href);
+  const revokeKey = makeRevokeKey(source, href);
+
   if (options?.forceRelay) {
-    const cachedRelay = lastFallbacks.get(href);
+    const cachedRelay = lastFallbacks.get(fallbackKey);
     if (cachedRelay) {
-      lastFallbacks.delete(href);
-      return cachedRelay;
+      lastFallbacks.delete(fallbackKey);
+      if (cachedRelay.url && Date.now() < cachedRelay.expiresAt - FALLBACK_EXPIRY_MARGIN_MS) {
+        return cachedRelay.url;
+      }
+    }
+  } else {
+    // Check offline cache BEFORE network resolve so offline Read-Along works without connectivity.
+    const offline = await getLegadoOfflineChapterUrl(
+      appService,
+      source.bookHash,
+      parsed.chapterIndex,
+      {
+        sourceId: source.sourceId,
+        preferFilePath: Boolean(appService.isIOSApp),
+      },
+    ).catch(() => null);
+    if (offline?.url) {
+      trackNarrationRevoke(revokeKey, offline.revoke);
+      lastFallbacks.delete(fallbackKey);
+      return offline.url;
     }
   }
 
@@ -143,15 +241,18 @@ export const resolveLegadoNarrationUrl = async (
     playback,
     sourceId: source.sourceId,
     forceRelay: options?.forceRelay,
+    skipOffline: Boolean(options?.forceRelay),
   });
 
-  releaseActiveNarrationUrl();
-  activeNarrationRevoke = resolved.revoke ?? null;
+  trackNarrationRevoke(revokeKey, resolved.revoke);
 
   if (resolved.fallbackUrl) {
-    lastFallbacks.set(href, resolved.fallbackUrl);
+    lastFallbacks.set(fallbackKey, {
+      url: resolved.fallbackUrl,
+      expiresAt: playback.expiresAt,
+    });
   } else {
-    lastFallbacks.delete(href);
+    lastFallbacks.delete(fallbackKey);
   }
   return resolved.primaryUrl;
 };
@@ -164,10 +265,13 @@ export const resolveLegadoNarrationFallbackUrl = async (
   source: PairedAudiobookLegadoAudioSource,
   href: string,
 ): Promise<string | null> => {
-  const cached = lastFallbacks.get(href);
+  const fallbackKey = makeFallbackKey(source, href);
+  const cached = lastFallbacks.get(fallbackKey);
   if (cached) {
-    lastFallbacks.delete(href);
-    return cached;
+    lastFallbacks.delete(fallbackKey);
+    if (cached.url && Date.now() < cached.expiresAt - FALLBACK_EXPIRY_MARGIN_MS) {
+      return cached.url;
+    }
   }
   const parsed = parseLegadoPairedChapterHref(href);
   if (!parsed) return null;

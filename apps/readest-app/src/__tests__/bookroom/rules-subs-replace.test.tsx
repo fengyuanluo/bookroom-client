@@ -244,7 +244,7 @@ describe('ReplaceEditPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(mocks.patchReplaceRule).toHaveBeenCalledTimes(1));
     const [id, rule] = mocks.patchReplaceRule.mock.calls[0]!;
-    expect(id).toMatch(/^\d{13}$/);
+    expect(id).toMatch(/^rr_[0-9a-z-]+$/i);
     expect(rule).toMatchObject({
       id,
       pattern: '(unclosed',

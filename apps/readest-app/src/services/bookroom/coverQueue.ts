@@ -10,7 +10,7 @@ interface CoverQueueItem {
   priorityRank: number;
   signal?: AbortSignal;
   run: () => Promise<void>;
-  reject: (err: unknown) => void;
+  cancel: () => void;
 }
 
 interface SourceCoverQueueState {
@@ -60,7 +60,7 @@ export function createCoverQueue(maxConcurrencyPerSource = 6): CoverTaskQueue {
     while (q.active < maxConcurrencyPerSource && q.pending.length > 0) {
       const next = q.pending.shift()!;
       if (next.signal?.aborted) {
-        next.reject(new DOMException('Aborted', 'AbortError'));
+        next.cancel();
         continue;
       }
       q.active += 1;
@@ -72,6 +72,9 @@ export function createCoverQueue(maxConcurrencyPerSource = 6): CoverTaskQueue {
           pump(sourceId);
         }
       });
+    }
+    if (q.active === 0 && q.pending.length === 0) {
+      queues.delete(sourceId);
     }
   };
 
@@ -88,27 +91,31 @@ export function createCoverQueue(maxConcurrencyPerSource = 6): CoverTaskQueue {
       return new Promise<T>((resolve, reject) => {
         const q = getQueue(sourceId);
         let settled = false;
-        const onAbort = () => {
-          const idx = q.pending.indexOf(item);
-          if (idx >= 0) {
-            q.pending.splice(idx, 1);
-          }
+        const detach = () => {
+          signal?.removeEventListener('abort', onAbort);
+        };
+        const cancel = () => {
+          detach();
           if (!settled) {
             settled = true;
             reject(new DOMException('Aborted', 'AbortError'));
           }
         };
+        const onAbort = () => {
+          const idx = q.pending.indexOf(item);
+          if (idx >= 0) {
+            q.pending.splice(idx, 1);
+          }
+          cancel();
+        };
         const item: CoverQueueItem = {
           priorityRank: PRIORITY_RANK[priority],
           signal,
-          reject,
+          cancel,
           run: async () => {
-            signal?.removeEventListener('abort', onAbort);
+            detach();
             if (signal?.aborted) {
-              if (!settled) {
-                settled = true;
-                reject(new DOMException('Aborted', 'AbortError'));
-              }
+              cancel();
               return;
             }
             try {
@@ -132,10 +139,13 @@ export function createCoverQueue(maxConcurrencyPerSource = 6): CoverTaskQueue {
     },
 
     clearPending() {
-      for (const q of queues.values()) {
+      for (const [sourceId, q] of queues.entries()) {
         const pending = q.pending.splice(0, q.pending.length);
         for (const item of pending) {
-          item.reject(new DOMException('Aborted', 'AbortError'));
+          item.cancel();
+        }
+        if (q.active === 0 && q.pending.length === 0) {
+          queues.delete(sourceId);
         }
       }
     },

@@ -345,6 +345,133 @@ export const login = async (
   return session;
 };
 
+const REFRESH_LOCK_NAME = 'bookroom-auth-refresh';
+const REFRESH_LEASE_KEY = 'bookroom:refreshLease';
+const REFRESH_LEASE_TTL_MS = 5_000;
+const REFRESH_FALLBACK_POLL_MS = 50;
+const REFRESH_FALLBACK_MAX_WAIT_MS = 3_000;
+const GLOBAL_REFRESH_LOCK_KEY = Symbol.for('bookroom.auth.refreshLockQueue');
+const TAB_INSTANCE_ID =
+  typeof globalThis.crypto?.randomUUID === 'function'
+    ? globalThis.crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+
+type RefreshLockHost = typeof globalThis & {
+  [GLOBAL_REFRESH_LOCK_KEY]?: Promise<void>;
+};
+
+const withInProcessRefreshLock = <T>(fn: () => Promise<T>): Promise<T> => {
+  const host = globalThis as RefreshLockHost;
+  const prev = host[GLOBAL_REFRESH_LOCK_KEY];
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const tail = prev ? prev.catch(() => {}).then(() => gate) : gate;
+  host[GLOBAL_REFRESH_LOCK_KEY] = tail;
+
+  const invoke = (): Promise<T> => {
+    let result: Promise<T>;
+    try {
+      result = fn();
+    } catch (err) {
+      release();
+      if (host[GLOBAL_REFRESH_LOCK_KEY] === tail) {
+        delete host[GLOBAL_REFRESH_LOCK_KEY];
+      }
+      return Promise.reject(err);
+    }
+    return result.finally(() => {
+      release();
+      if (host[GLOBAL_REFRESH_LOCK_KEY] === tail) {
+        delete host[GLOBAL_REFRESH_LOCK_KEY];
+      }
+    });
+  };
+
+  if (!prev) {
+    return invoke();
+  }
+  return prev.catch(() => {}).then(invoke);
+};
+
+const readForeignRefreshLease = (): number | null => {
+  const raw = storage()?.getItem(REFRESH_LEASE_KEY);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as { owner?: string; expiresAt?: number };
+    if (
+      parsed &&
+      parsed.owner !== TAB_INSTANCE_ID &&
+      typeof parsed.expiresAt === 'number' &&
+      parsed.expiresAt > Date.now()
+    ) {
+      return parsed.expiresAt;
+    }
+  } catch {}
+  return null;
+};
+
+const withCrossTabRefreshLock = <T>(
+  expectedRefreshToken: string,
+  fn: () => Promise<T>,
+): Promise<T> => {
+  const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+  if (locks && typeof locks.request === 'function') {
+    return withInProcessRefreshLock(() => locks.request(REFRESH_LOCK_NAME, fn) as Promise<T>);
+  }
+  // Fallback when Web Locks API is unavailable: serialize in-process and wait
+  // briefly if another tab holds a live localStorage lease.
+  return withInProcessRefreshLock(() => {
+    const foreignUntil = readForeignRefreshLease();
+    if (foreignUntil === null) {
+      try {
+        storage()?.setItem(
+          REFRESH_LEASE_KEY,
+          JSON.stringify({ owner: TAB_INSTANCE_ID, expiresAt: Date.now() + REFRESH_LEASE_TTL_MS }),
+        );
+      } catch {}
+      return fn().finally(() => {
+        try {
+          const raw = storage()?.getItem(REFRESH_LEASE_KEY);
+          if (raw && raw.includes(TAB_INSTANCE_ID)) {
+            storage()?.removeItem(REFRESH_LEASE_KEY);
+          }
+        } catch {}
+      });
+    }
+    return (async () => {
+      const deadline = Math.min(foreignUntil, Date.now() + REFRESH_FALLBACK_MAX_WAIT_MS);
+      while (Date.now() < deadline) {
+        const latest = getSession();
+        if (!latest || latest.refreshToken !== expectedRefreshToken) {
+          break;
+        }
+        if (readForeignRefreshLease() === null) {
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, REFRESH_FALLBACK_POLL_MS));
+      }
+      try {
+        storage()?.setItem(
+          REFRESH_LEASE_KEY,
+          JSON.stringify({ owner: TAB_INSTANCE_ID, expiresAt: Date.now() + REFRESH_LEASE_TTL_MS }),
+        );
+      } catch {}
+      try {
+        return await fn();
+      } finally {
+        try {
+          const raw = storage()?.getItem(REFRESH_LEASE_KEY);
+          if (raw && raw.includes(TAB_INSTANCE_ID)) {
+            storage()?.removeItem(REFRESH_LEASE_KEY);
+          }
+        } catch {}
+      }
+    })();
+  });
+};
+
 let refreshing: Promise<BookRoomSession | null> | null = null;
 
 const refresh = (current: BookRoomSession): Promise<BookRoomSession | null> => {
@@ -356,45 +483,61 @@ const refresh = (current: BookRoomSession): Promise<BookRoomSession | null> => {
   }
   if (refreshing) return refreshing;
   const gen = sessionGeneration;
-  const inFlight = authRequest(server, 'refresh', { refreshToken: current.refreshToken })
-    .then(async (response) => {
-      const session = toSession((await response.json()) as TokenPair);
-      if (gen !== sessionGeneration) return null;
-      if (!isValidSessionShape(session) || !Number.isFinite(session.expiresAt)) {
-        return null;
-      }
-      saveSession(session);
-      return session;
-    })
-    .catch((error: unknown) => {
-      if (gen !== sessionGeneration) return null;
-      const stored = getSession();
-      // Refresh tokens are single-use: a 401 after another tab already rotated
-      // this one just means that tab's pair is the current one.
-      if (stored && stored.refreshToken !== current.refreshToken) return stored;
-      // A rejected refresh token is final: the session was revoked or expired.
-      if (error instanceof BookRoomAuthError && (error.status === 401 || error.status === 403)) {
-        saveSession(null);
-        return null;
-      }
-      // On transient/network failure keep storage intact and schedule exponential backoff,
-      // but never return an already-expired access token as valid.
-      refreshFailureCount += 1;
-      const backoffMs = Math.min(
-        MAX_REFRESH_BACKOFF_MS,
-        REFRESH_BACKOFF_BASE_MS * 2 ** Math.min(refreshFailureCount - 1, 4),
-      );
-      if (stored) {
-        scheduleRefresh(stored, backoffMs);
-        if (Number.isFinite(stored.expiresAt) && stored.expiresAt > Date.now()) {
-          return stored;
+  const inFlight = withCrossTabRefreshLock(current.refreshToken, () => {
+    if (gen !== sessionGeneration) return Promise.resolve(null);
+    const latestServer = getServerUrl();
+    if (!latestServer) return Promise.resolve(null);
+    // Re-read persisted session inside the lock: if another tab rotated the
+    // single-use refresh token while we waited, adopt it without presenting
+    // the consumed token again (which would trigger server family revocation).
+    const latest = getSession();
+    if (!latest) return Promise.resolve(null);
+    if (latest.refreshToken !== current.refreshToken) {
+      scheduleRefresh(latest);
+      return Promise.resolve(latest);
+    }
+    const { refreshToken } = latest;
+    return authRequest(latestServer, 'refresh', { refreshToken })
+      .then(async (response) => {
+        const session = toSession((await response.json()) as TokenPair);
+        if (gen !== sessionGeneration) return null;
+        if (!isValidSessionShape(session) || !Number.isFinite(session.expiresAt)) {
+          return null;
         }
-      }
-      return null;
-    })
-    .finally(() => {
-      if (refreshing === inFlight) refreshing = null;
-    });
+        saveSession(session);
+        return session;
+      })
+      .catch((error: unknown) => {
+        if (gen !== sessionGeneration) return null;
+        const stored = getSession();
+        // Refresh tokens are single-use: a 401 after another tab already rotated
+        // this one just means that tab's pair is the current one.
+        if (stored && stored.refreshToken !== latest.refreshToken) return stored;
+        // A rejected refresh token is final: the session was revoked or expired.
+        if (error instanceof BookRoomAuthError && (error.status === 401 || error.status === 403)) {
+          saveSession(null);
+          setLastAccountIdentity(null);
+          runAccountCleanup();
+          return null;
+        }
+        // On transient/network failure keep storage intact and schedule exponential backoff,
+        // but never return an already-expired access token as valid.
+        refreshFailureCount += 1;
+        const backoffMs = Math.min(
+          MAX_REFRESH_BACKOFF_MS,
+          REFRESH_BACKOFF_BASE_MS * 2 ** Math.min(refreshFailureCount - 1, 4),
+        );
+        if (stored) {
+          scheduleRefresh(stored, backoffMs);
+          if (Number.isFinite(stored.expiresAt) && stored.expiresAt > Date.now()) {
+            return stored;
+          }
+        }
+        return null;
+      });
+  }).finally(() => {
+    if (refreshing === inFlight) refreshing = null;
+  });
   refreshing = inFlight;
   return inFlight;
 };

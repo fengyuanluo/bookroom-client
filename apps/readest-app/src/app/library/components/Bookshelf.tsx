@@ -1,7 +1,7 @@
 import LibraryEmptyState from './LibraryEmptyState';
 import LibraryImportButton from './LibraryImportButton';
 import clsx from 'clsx';
-import { MdManageSearch } from 'react-icons/md';
+import { MdManageSearch, MdVisibilityOff } from 'react-icons/md';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PiPlus } from 'react-icons/pi';
@@ -65,6 +65,7 @@ import {
   applyShelfVisibilityChange,
   isBookInHiddenShelf,
   isShelfHidden,
+  renameHiddenShelves,
 } from '@/services/bookshelves/hiddenShelves';
 import { updateBookshelf } from '@/services/bookshelves/persistence';
 import { saveBookshelfGroupChanges } from '@/services/bookshelves/groupChanges';
@@ -1085,7 +1086,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   const handleHideGroup = useCallback(
     async (groupName: string) => {
       await applyShelfVisibilityChange(envConfig, groupName, true, {
-        errorMessage: _('Failed to update shelf visibility.'),
+        fallbackErrorMessage: _('Failed to update shelf visibility.'),
       });
     },
     [envConfig, _],
@@ -1094,11 +1095,13 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   const hideSelectedGroups = useCallback(async () => {
     if (selectedManualGroups.length === 0) return;
     handleSetSelectMode(false);
-    for (const group of selectedManualGroups) {
-      await applyShelfVisibilityChange(envConfig, group.name, true, {
-        errorMessage: _('Failed to update shelf visibility.'),
-      });
-    }
+    await Promise.all(
+      selectedManualGroups.map((group) =>
+        applyShelfVisibilityChange(envConfig, group.name, true, {
+          fallbackErrorMessage: _('Failed to update shelf visibility.'),
+        }),
+      ),
+    );
   }, [selectedManualGroups, handleSetSelectMode, envConfig, _]);
 
   // Bulk download (#5244): a selected group stands in for every book it shows,
@@ -1254,6 +1257,9 @@ const Bookshelf: React.FC<BookshelfProps> = ({
           });
           parentAfterMove.current = { groupId, parent: moved.parent };
           await saveBookshelfGroupChanges(envConfig, base, draft, moved.books);
+          if (moved.oldGroupName) {
+            await renameHiddenShelves(envConfig, moved.oldGroupName, moved.newGroupName ?? '');
+          }
           return;
         }
         const grouped =
@@ -1426,7 +1432,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
   const coverOnly = !!lastShelf?.coverOnly;
   const importTile =
     !queryTerm &&
-    visibleBooks.length > 0 &&
+    shelfVisibleBooks.length > 0 &&
     (lastShelf?.layout === 'grid' || lastShelf?.layout === 'masonry') ? (
       <div
         className='bookshelf-import-item mx-0 my-2 sm:mx-4 sm:my-4'
@@ -1491,6 +1497,28 @@ const Bookshelf: React.FC<BookshelfProps> = ({
             onImport={handleImportBooks}
             onBrowseServerLibrary={onBrowseServerLibrary}
           />
+        </div>
+      ) : !shelfVisibleBooks.length && visibleBooks.length > 0 && !queryTerm ? (
+        <div
+          role='status'
+          className='flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center'
+        >
+          <MdVisibilityOff aria-hidden='true' className='text-base-content/50 size-12' />
+          <p className='text-base-content/85 text-base font-medium'>
+            {_('All shelves are hidden')}
+          </p>
+          <p className='text-base-content/60 max-w-sm text-sm'>
+            {_(
+              'Hidden shelves are removed from the home screen and widgets, but remain searchable.',
+            )}
+          </p>
+          <button
+            type='button'
+            onClick={() => eventDispatcher.dispatch('show-hidden-shelves')}
+            className='btn btn-primary btn-sm mt-1'
+          >
+            {_('Manage hidden shelves')}
+          </button>
         </div>
       ) : contentSearch?.query.trim() && appService ? (
         <LibrarySearchResults

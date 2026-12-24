@@ -212,11 +212,13 @@ fn request(
 
 const SAFE_REDIRECT_HEADERS: &[&str] = &[
     "accept",
+    "accept-encoding",
     "accept-language",
     "range",
     "user-agent",
     "if-modified-since",
     "if-none-match",
+    "if-range",
     "content-type",
 ];
 
@@ -419,6 +421,10 @@ fn download_client() -> reqwest::ClientBuilder {
         .redirect(reqwest::redirect::Policy::none())
 }
 
+fn range_download_client() -> reqwest::ClientBuilder {
+    download_client().no_gzip()
+}
+
 fn shared_verified_client() -> Result<&'static reqwest::Client> {
     static VERIFIED_CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
     if let Some(client) = VERIFIED_CLIENT.get() {
@@ -427,6 +433,80 @@ fn shared_verified_client() -> Result<&'static reqwest::Client> {
     let client = download_client().build()?;
     let _ = VERIFIED_CLIENT.set(client);
     Ok(VERIFIED_CLIENT.get().expect("client initialized"))
+}
+
+fn shared_verified_range_client() -> Result<&'static reqwest::Client> {
+    static VERIFIED_RANGE_CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    if let Some(client) = VERIFIED_RANGE_CLIENT.get() {
+        return Ok(client);
+    }
+    let client = range_download_client().build()?;
+    let _ = VERIFIED_RANGE_CLIENT.set(client);
+    Ok(VERIFIED_RANGE_CLIENT
+        .get()
+        .expect("range client initialized"))
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum RangeValidator {
+    StrongEtag(String),
+    LastModified(String),
+}
+
+impl RangeValidator {
+    fn as_str(&self) -> &str {
+        match self {
+            Self::StrongEtag(value) | Self::LastModified(value) => value.as_str(),
+        }
+    }
+}
+
+fn is_strong_etag(value: &str) -> bool {
+    let trimmed = value.trim();
+    trimmed.len() >= 2 && trimmed.starts_with('"') && trimmed.ends_with('"')
+}
+
+fn extract_range_validator(headers: &reqwest::header::HeaderMap) -> Option<RangeValidator> {
+    if let Some(etag) = headers
+        .get(reqwest::header::ETAG)
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|v| is_strong_etag(v))
+    {
+        return Some(RangeValidator::StrongEtag(etag.to_string()));
+    }
+    if let Some(last_modified) = headers
+        .get(reqwest::header::LAST_MODIFIED)
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+    {
+        return Some(RangeValidator::LastModified(last_modified.to_string()));
+    }
+    None
+}
+
+fn response_matches_validator(
+    headers: &reqwest::header::HeaderMap,
+    validator: &RangeValidator,
+) -> bool {
+    match validator {
+        RangeValidator::StrongEtag(expected) => headers
+            .get(reqwest::header::ETAG)
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim)
+            .is_none_or(|actual| actual == expected),
+        RangeValidator::LastModified(expected) => headers
+            .get(reqwest::header::LAST_MODIFIED)
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim)
+            .is_none_or(|actual| actual == expected),
+    }
+}
+
+fn set_header_case_insensitive(headers: &mut HashMap<String, String>, name: &str, value: String) {
+    headers.retain(|k, _| !k.eq_ignore_ascii_case(name));
+    headers.insert(name.to_string(), value);
 }
 
 #[cfg(not(test))]
@@ -449,6 +529,11 @@ async fn stream_response_to_file(
         }
     }
 
+    let is_compressed = resp_headers.iter().any(|(k, v)| {
+        k.eq_ignore_ascii_case("content-encoding")
+            && !v.trim().is_empty()
+            && !v.trim().eq_ignore_ascii_case("identity")
+    });
     let total = response.content_length().unwrap_or(0);
     let mut file = BufWriter::new(file);
     let mut stream = response.bytes_stream();
@@ -464,6 +549,13 @@ async fn stream_response_to_file(
         });
     }
     file.flush().await?;
+
+    if !is_compressed && total > 0 && stats.total_transferred != total {
+        let transferred = stats.total_transferred;
+        return Err(Error::ContentLength(format!(
+            "download stream truncated ({transferred} != {total})"
+        )));
+    }
 
     Ok(resp_headers)
 }
@@ -487,9 +579,12 @@ async fn download_into_file(
 ) -> Result<HashMap<String, String>> {
     let relaxed = skip_ssl_verification.unwrap_or(false);
     let pooled_verified = shared_verified_client()?;
+    let pooled_verified_range = shared_verified_range_client()?;
     if !relaxed {
         return download_into_file_with_client(
             pooled_verified,
+            None,
+            pooled_verified_range,
             None,
             url,
             file,
@@ -508,6 +603,8 @@ async fn download_into_file(
     download_into_file_with_client(
         &client,
         Some(pooled_verified),
+        &client,
+        Some(pooled_verified_range),
         url,
         file,
         headers,
@@ -522,6 +619,8 @@ async fn download_into_file(
 async fn download_into_file_with_client(
     client: &reqwest::Client,
     verified: Option<&reqwest::Client>,
+    range_client: &reqwest::Client,
+    verified_range: Option<&reqwest::Client>,
     url: &str,
     file: File,
     headers: HashMap<String, String>,
@@ -531,6 +630,7 @@ async fn download_into_file_with_client(
 ) -> Result<HashMap<String, String>> {
     use futures::stream;
     use std::cmp::min;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use tokio::io::AsyncSeekExt;
 
     let force_single = single_threaded.unwrap_or(false) || body.is_some();
@@ -566,10 +666,12 @@ async fn download_into_file_with_client(
             .await;
     }
 
-    // Check if server supports range requests
+    // Check if server supports range requests using a no-gzip client and explicit
+    // `Accept-Encoding: identity` so byte ranges are never transparently re-encoded.
     let mut range_headers = headers.clone();
-    range_headers.insert("Range".into(), "bytes=0-0".into());
-    let range_resp = send(client, verified, url, None, &range_headers).await?;
+    set_header_case_insensitive(&mut range_headers, "Range", "bytes=0-0".into());
+    set_header_case_insensitive(&mut range_headers, "Accept-Encoding", "identity".into());
+    let range_resp = send(range_client, verified_range, url, None, &range_headers).await?;
     // If server ignores Range and returns 200 OK for a GET request, stream this response body
     // directly instead of dropping it and making a duplicate request.
     if body.is_none() && range_resp.status() == reqwest::StatusCode::OK {
@@ -588,6 +690,7 @@ async fn download_into_file_with_client(
         .and_then(|v| v.to_str().ok())
         .and_then(content_range);
     let total = probe_range.map(|(_, _, total)| total).unwrap_or(0);
+    let validator = extract_range_validator(range_resp.headers());
 
     let mut resp_headers = HashMap::new();
     for (key, value) in range_resp.headers().iter() {
@@ -617,13 +720,16 @@ async fn download_into_file_with_client(
 
     let file = Arc::new(tokio::sync::Mutex::new(file));
     let progress = Arc::new(tokio::sync::Mutex::new(TransferStats::default()));
+    let entity_changed = Arc::new(AtomicBool::new(false));
 
-    stream::iter((0..part_count).map(Ok::<_, Error>))
+    let multipart_result = stream::iter((0..part_count).map(Ok::<_, Error>))
         .try_for_each_concurrent(MULTIPART_CONCURRENCY, |i| {
-            let client = client.clone();
-            let verified = verified.cloned();
+            let range_client = range_client.clone();
+            let verified_range = verified_range.cloned();
             let file = Arc::clone(&file);
             let progress = Arc::clone(&progress);
+            let entity_changed = Arc::clone(&entity_changed);
+            let validator = validator.clone();
             let headers = headers.clone();
             let url = url.to_string();
             let on_progress = on_progress.clone();
@@ -634,18 +740,50 @@ async fn download_into_file_with_client(
                 let range_header = format!("bytes={start}-{end}");
 
                 let mut part_headers = headers;
-                part_headers.insert("Range".into(), range_header);
+                set_header_case_insensitive(&mut part_headers, "Range", range_header);
+                set_header_case_insensitive(
+                    &mut part_headers,
+                    "Accept-Encoding",
+                    "identity".into(),
+                );
+                if let Some(ref expected) = validator {
+                    set_header_case_insensitive(
+                        &mut part_headers,
+                        "If-Range",
+                        expected.as_str().to_string(),
+                    );
+                }
 
                 let mut attempt = 0;
                 let bytes = loop {
                     attempt += 1;
                     let res = async {
-                        let resp =
-                            send(&client, verified.as_ref(), &url, None, &part_headers).await?;
+                        let resp = send(
+                            &range_client,
+                            verified_range.as_ref(),
+                            &url,
+                            None,
+                            &part_headers,
+                        )
+                        .await?;
+                        if validator.is_some() && resp.status() == reqwest::StatusCode::OK {
+                            entity_changed.store(true, Ordering::SeqCst);
+                            return Err(Error::ContentLength(
+                                "remote file changed during multipart download".into(),
+                            ));
+                        }
                         if resp.status() != reqwest::StatusCode::PARTIAL_CONTENT {
                             return Err(Error::HttpErrorCode(
                                 resp.status().as_u16(),
                                 "expected a partial-content download response".into(),
+                            ));
+                        }
+                        if validator.as_ref().is_some_and(|expected| {
+                            !response_matches_validator(resp.headers(), expected)
+                        }) {
+                            entity_changed.store(true, Ordering::SeqCst);
+                            return Err(Error::ContentLength(
+                                "remote file validator changed during multipart download".into(),
                             ));
                         }
                         if resp
@@ -697,7 +835,30 @@ async fn download_into_file_with_client(
                 Ok(())
             }
         })
-        .await?;
+        .await;
+
+    if let Err(err) = multipart_result {
+        if entity_changed.load(Ordering::SeqCst) {
+            let mut file = match Arc::try_unwrap(file) {
+                Ok(mutex) => mutex.into_inner(),
+                Err(_) => return Err(err),
+            };
+            file.set_len(0).await?;
+            file.seek(std::io::SeekFrom::Start(0)).await?;
+            return single_threaded_download(
+                client,
+                verified,
+                url,
+                file,
+                &headers,
+                &body,
+                on_progress,
+            )
+            .await;
+        }
+        return Err(err);
+    }
+
     file.lock().await.flush().await?;
 
     Ok(resp_headers)
@@ -1844,5 +2005,190 @@ mod tests {
             Some("application/epub+zip")
         );
         assert_eq!(std::fs::read(&path).unwrap(), expected);
+    }
+
+    #[tokio::test]
+    async fn multipart_range_requests_send_identity_and_if_range_validator() {
+        let dir = TestDir::new();
+        let path = dir.join("validated.epub");
+        let (port, server) = serve(|_| {
+            vec![
+                "HTTP/1.1 206 Partial Content\r\nAccept-Ranges: bytes\r\nETag: \"v1\"\r\nContent-Range: bytes 0-0/4\r\nContent-Length: 1\r\nConnection: close\r\n\r\nb".into(),
+                "HTTP/1.1 206 Partial Content\r\nAccept-Ranges: bytes\r\nETag: \"v1\"\r\nContent-Range: bytes 0-3/4\r\nContent-Length: 4\r\nConnection: close\r\n\r\nbook".into(),
+            ]
+        })
+        .await;
+
+        download_to_path(
+            &format!("http://127.0.0.1:{port}/book"),
+            &path,
+            HashMap::new(),
+            None,
+            None,
+            Some(false),
+            tauri::ipc::Channel::new(|_| Ok(())),
+        )
+        .await
+        .unwrap();
+
+        let requests = finish_fixture(server).await;
+        assert_eq!(requests.len(), 2);
+        for req in &requests {
+            assert!(
+                req.contains("accept-encoding: identity\r\n"),
+                "range request must disable gzip encoding: {req}"
+            );
+            assert!(
+                !req.contains("accept-encoding: gzip"),
+                "range request must not advertise gzip: {req}"
+            );
+        }
+        assert!(
+            requests[1].contains("if-range: \"v1\"\r\n"),
+            "part request must carry strong ETag in If-Range: {}",
+            requests[1]
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), b"book");
+    }
+
+    #[tokio::test]
+    async fn multipart_falls_back_to_single_threaded_when_if_range_returns_200() {
+        let dir = TestDir::new();
+        let path = dir.join("changed-200.epub");
+        let written = std::sync::Arc::new(tokio::sync::Notify::new());
+        let notified = written.clone();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            let mut tasks = Vec::new();
+            for _ in 0..4 {
+                let (mut stream, _) =
+                    tokio::time::timeout(std::time::Duration::from_secs(5), listener.accept())
+                        .await
+                        .unwrap()
+                        .unwrap();
+                let written = written.clone();
+                tasks.push(tokio::spawn(async move {
+                    let request = read_request(&mut stream).await;
+                    if request.contains("range: bytes=0-0\r\n") {
+                        let resp = "HTTP/1.1 206 Partial Content\r\nAccept-Ranges: bytes\r\nETag: \"v1\"\r\nContent-Range: bytes 0-0/2097152\r\nContent-Length: 1\r\nConnection: close\r\n\r\na";
+                        stream.write_all(resp.as_bytes()).await.unwrap();
+                    } else if request.contains("range: bytes=0-1048575\r\n") {
+                        assert!(request.contains("if-range: \"v1\"\r\n"), "{request}");
+                        let body = vec![b'a'; 1024 * 1024];
+                        let header = format!(
+                            "HTTP/1.1 206 Partial Content\r\nAccept-Ranges: bytes\r\nETag: \"v1\"\r\nContent-Range: bytes 0-1048575/2097152\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            body.len()
+                        );
+                        stream.write_all(header.as_bytes()).await.unwrap();
+                        stream.write_all(&body).await.unwrap();
+                    } else if request.contains("range: bytes=1048576-2097151\r\n") {
+                        assert!(request.contains("if-range: \"v1\"\r\n"), "{request}");
+                        tokio::time::timeout(std::time::Duration::from_secs(5), written.notified())
+                            .await
+                            .expect("first part must complete before second part triggers fallback");
+                        let resp = "HTTP/1.1 200 OK\r\nETag: \"v2\"\r\nContent-Length: 8\r\nConnection: close\r\n\r\nfresh-v2";
+                        stream.write_all(resp.as_bytes()).await.unwrap();
+                    } else {
+                        assert!(!request.contains("range:"), "{request}");
+                        let resp = "HTTP/1.1 200 OK\r\nETag: \"v2\"\r\nContent-Length: 8\r\nConnection: close\r\n\r\nfresh-v2";
+                        stream.write_all(resp.as_bytes()).await.unwrap();
+                    }
+                }));
+            }
+            for task in tasks {
+                finish_fixture(task).await;
+            }
+        });
+
+        download_to_path(
+            &format!("http://127.0.0.1:{port}/book"),
+            &path,
+            HashMap::new(),
+            None,
+            None,
+            Some(false),
+            tauri::ipc::Channel::new(move |_| {
+                notified.notify_one();
+                Ok(())
+            }),
+        )
+        .await
+        .unwrap();
+
+        finish_fixture(server).await;
+        assert_eq!(std::fs::read(&path).unwrap(), b"fresh-v2");
+    }
+
+    #[tokio::test]
+    async fn multipart_falls_back_when_part_206_etag_mismatches_probe() {
+        let dir = TestDir::new();
+        let path = dir.join("changed-etag.epub");
+        let written = std::sync::Arc::new(tokio::sync::Notify::new());
+        let notified = written.clone();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            let mut tasks = Vec::new();
+            for _ in 0..4 {
+                let (mut stream, _) =
+                    tokio::time::timeout(std::time::Duration::from_secs(5), listener.accept())
+                        .await
+                        .unwrap()
+                        .unwrap();
+                let written = written.clone();
+                tasks.push(tokio::spawn(async move {
+                    let request = read_request(&mut stream).await;
+                    if request.contains("range: bytes=0-0\r\n") {
+                        let resp = "HTTP/1.1 206 Partial Content\r\nAccept-Ranges: bytes\r\nETag: \"v1\"\r\nContent-Range: bytes 0-0/2097152\r\nContent-Length: 1\r\nConnection: close\r\n\r\na";
+                        stream.write_all(resp.as_bytes()).await.unwrap();
+                    } else if request.contains("range: bytes=0-1048575\r\n") {
+                        let body = vec![b'a'; 1024 * 1024];
+                        let header = format!(
+                            "HTTP/1.1 206 Partial Content\r\nAccept-Ranges: bytes\r\nETag: \"v1\"\r\nContent-Range: bytes 0-1048575/2097152\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            body.len()
+                        );
+                        stream.write_all(header.as_bytes()).await.unwrap();
+                        stream.write_all(&body).await.unwrap();
+                    } else if request.contains("range: bytes=1048576-2097151\r\n") {
+                        tokio::time::timeout(std::time::Duration::from_secs(5), written.notified())
+                            .await
+                            .expect("first part must complete before mismatched ETag part");
+                        let body = vec![b'b'; 1024 * 1024];
+                        let header = format!(
+                            "HTTP/1.1 206 Partial Content\r\nAccept-Ranges: bytes\r\nETag: \"v2\"\r\nContent-Range: bytes 1048576-2097151/2097152\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            body.len()
+                        );
+                        stream.write_all(header.as_bytes()).await.unwrap();
+                        stream.write_all(&body).await.unwrap();
+                    } else {
+                        assert!(!request.contains("range:"), "{request}");
+                        let resp = "HTTP/1.1 200 OK\r\nETag: \"v2\"\r\nContent-Length: 8\r\nConnection: close\r\n\r\nfresh-v2";
+                        stream.write_all(resp.as_bytes()).await.unwrap();
+                    }
+                }));
+            }
+            for task in tasks {
+                finish_fixture(task).await;
+            }
+        });
+
+        download_to_path(
+            &format!("http://127.0.0.1:{port}/book"),
+            &path,
+            HashMap::new(),
+            None,
+            None,
+            Some(false),
+            tauri::ipc::Channel::new(move |_| {
+                notified.notify_one();
+                Ok(())
+            }),
+        )
+        .await
+        .unwrap();
+
+        finish_fixture(server).await;
+        assert_eq!(std::fs::read(&path).unwrap(), b"fresh-v2");
     }
 }

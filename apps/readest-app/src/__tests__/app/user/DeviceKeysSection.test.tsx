@@ -127,4 +127,32 @@ describe('DeviceKeysSection', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('Kindle')).toBeTruthy();
   });
+
+  it('prompts for currentPassword step-up on 401 and retries creation with password', async () => {
+    mocks.listDeviceKeys.mockResolvedValueOnce([]);
+    const stepUpErr = Object.assign(new Error('current password required to create a device key'), {
+      status: 401,
+    });
+    mocks.createDeviceKey.mockRejectedValueOnce(stepUpErr).mockResolvedValueOnce({
+      device: { id: 'dev-3', name: 'KOReader', createdAt: '2026-12-03T00:00:00Z' },
+      key: 'br_stepup_key',
+      kosyncUsername: 'alice',
+    });
+
+    render(<DeviceKeysSection server='https://books.example.com' />);
+    await screen.findByText('No device keys yet');
+
+    fireEvent.change(screen.getByLabelText('Device name'), { target: { value: 'KOReader' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Issue Key' }));
+
+    const passwordInput = await screen.findByLabelText('Current password');
+    expect(passwordInput.getAttribute('type')).toBe('password');
+
+    fireEvent.change(passwordInput, { target: { value: 'alice-secret' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Issue Key' }));
+
+    expect(await screen.findByText('br_stepup_key')).toBeTruthy();
+    expect(mocks.createDeviceKey).toHaveBeenNthCalledWith(1, 'KOReader');
+    expect(mocks.createDeviceKey).toHaveBeenNthCalledWith(2, 'KOReader', 'alice-secret');
+  });
 });

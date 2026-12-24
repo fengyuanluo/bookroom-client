@@ -43,6 +43,7 @@ const ReplaceGroupManageDialog: React.FC<ReplaceGroupManageDialogProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [prompt, setPrompt] = useState<Prompt | null>(null);
   const [promptValue, setPromptValue] = useState('');
+  const [promptError, setPromptError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<LegadoGroupCount | null>(null);
 
   const load = useCallback(async () => {
@@ -73,21 +74,24 @@ const ReplaceGroupManageDialog: React.FC<ReplaceGroupManageDialogProps> = ({
   };
 
   const submitPrompt = () => {
-    if (!prompt) return;
+    if (!prompt || busy) return;
     const value = promptValue.trim();
     if (GROUP_DELIMITER_RE.test(value)) {
-      setError(_('Group name cannot contain commas or semicolons'));
+      setPromptError(_('Group name cannot contain commas or semicolons'));
       return;
     }
     if (prompt.kind === 'add' && !value) {
-      setError(_('Group name cannot be empty'));
+      setPromptError(_('Group name cannot be empty'));
       return;
     }
+    if (prompt.kind === 'add' && ungroupedIds.length === 0) {
+      setPromptError(_('No ungrouped rules to add'));
+      return;
+    }
+    setPromptError(null);
     setPrompt(null);
     if (prompt.kind === 'add') {
-      if (value && ungroupedIds.length > 0) {
-        void mutate(() => batchReplaceRules(ungroupedIds, 'addGroup', value));
-      }
+      void mutate(() => batchReplaceRules(ungroupedIds, 'addGroup', value));
     } else if (value !== prompt.from) {
       // Legado `upGroup` with an empty name drops the group from its rules.
       void mutate(() =>
@@ -112,6 +116,7 @@ const ReplaceGroupManageDialog: React.FC<ReplaceGroupManageDialogProps> = ({
             disabled={busy}
             onClick={() => {
               setPromptValue('');
+              setPromptError(null);
               setError(null);
               setPrompt({ kind: 'add' });
             }}
@@ -134,6 +139,7 @@ const ReplaceGroupManageDialog: React.FC<ReplaceGroupManageDialogProps> = ({
               disabled={busy}
               onClick={() => {
                 setPromptValue(g.name);
+                setPromptError(null);
                 setError(null);
                 setPrompt({ kind: 'edit', from: g.name });
               }}
@@ -156,33 +162,54 @@ const ReplaceGroupManageDialog: React.FC<ReplaceGroupManageDialogProps> = ({
       {prompt && (
         <Dialog
           isOpen
-          onClose={() => setPrompt(null)}
+          onClose={() => {
+            setPrompt(null);
+            setPromptError(null);
+          }}
           title={prompt.kind === 'add' ? _('Add to Groups') : _('Group editing')}
           aboveKeyboard
           boxClassName='sm:w-[380px]! sm:max-w-[380px]! sm:h-auto!'
         >
-          <div className='flex flex-col gap-3 pt-2 pb-5'>
+          <form
+            className='flex flex-col gap-3 pt-2 pb-5'
+            onSubmit={(e) => {
+              e.preventDefault();
+              submitPrompt();
+            }}
+          >
             <input
               type='text'
               value={promptValue}
               autoFocus
-              onChange={(e) => setPromptValue(e.target.value)}
+              onChange={(e) => {
+                setPromptError(null);
+                setPromptValue(e.target.value);
+              }}
               placeholder={_('Group name')}
               className='input input-sm input-bordered w-full'
             />
+            {promptError && (
+              <p role='alert' className='text-error text-xs'>
+                {promptError}
+              </p>
+            )}
             <div className='border-base-200 bg-base-100 sticky bottom-0 z-10 -mx-6 mt-1 flex justify-end gap-2 border-t px-6 py-4'>
               <button
                 type='button'
                 className='btn btn-ghost btn-sm'
-                onClick={() => setPrompt(null)}
+                disabled={busy}
+                onClick={() => {
+                  setPrompt(null);
+                  setPromptError(null);
+                }}
               >
                 {_('Cancel')}
               </button>
-              <button type='button' className='btn btn-primary btn-sm' onClick={submitPrompt}>
+              <button type='submit' className='btn btn-primary btn-sm' disabled={busy}>
                 {_('OK')}
               </button>
             </div>
-          </div>
+          </form>
         </Dialog>
       )}
       {confirmDelete && (
@@ -203,6 +230,7 @@ const ReplaceGroupManageDialog: React.FC<ReplaceGroupManageDialogProps> = ({
               <button
                 type='button'
                 className='btn btn-ghost btn-sm'
+                disabled={busy}
                 onClick={() => setConfirmDelete(null)}
               >
                 {_('Cancel')}
@@ -210,6 +238,7 @@ const ReplaceGroupManageDialog: React.FC<ReplaceGroupManageDialogProps> = ({
               <button
                 type='button'
                 className='btn btn-error btn-sm'
+                disabled={busy}
                 onClick={() => {
                   const target = confirmDelete.name;
                   setConfirmDelete(null);

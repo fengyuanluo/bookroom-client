@@ -8,7 +8,7 @@
 // keep-enabled / show-comment toggles. Tapping a row only toggles it (no code editor).
 
 import clsx from 'clsx';
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MdExpandLess, MdExpandMore, MdMoreVert } from 'react-icons/md';
 import Dialog from '@/components/Dialog';
 import Dropdown from '@/components/Dropdown';
@@ -50,7 +50,28 @@ interface ImportPreviewDialogProps {
 }
 
 const PREF_PREFIX = 'bookroom:legado:import:';
-const MAX_IMPORT_FILE_BYTES = 20 * 1024 * 1024;
+const MAX_IMPORT_BYTES = 16 * 1024 * 1024;
+const PREVIEW_PAGE_SIZE = 100;
+const GROUP_DELIMITER_RE = /[,;，；]/;
+
+function exceedsMaxImportBytes(str: string): boolean {
+  if (str.length > MAX_IMPORT_BYTES) return true;
+  if (str.length * 3 <= MAX_IMPORT_BYTES) return false;
+  let bytes = 0;
+  for (let i = 0; i < str.length; i += 1) {
+    const code = str.charCodeAt(i);
+    if (code < 0x80) bytes += 1;
+    else if (code < 0x800) bytes += 2;
+    else if (code >= 0xd800 && code <= 0xdbff && i + 1 < str.length) {
+      bytes += 4;
+      i += 1;
+    } else {
+      bytes += 3;
+    }
+    if (bytes > MAX_IMPORT_BYTES) return true;
+  }
+  return false;
+}
 const readPref = (key: string) => {
   try {
     return (
@@ -78,6 +99,7 @@ const ImportPreviewDialog: React.FC<ImportPreviewDialogProps> = ({
   const _ = useTranslation();
   const isSource = kind === 'source';
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const fileSeqRef = useRef(0);
   const previewSeqRef = useRef(0);
   const isOpenRef = useRef(isOpen);
   isOpenRef.current = isOpen;
@@ -88,8 +110,10 @@ const ImportPreviewDialog: React.FC<ImportPreviewDialogProps> = ({
   const [fileName, setFileName] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [commitErrors, setCommitErrors] = useState<string[] | null>(null);
 
   const [rows, setRows] = useState<PreviewRow[] | null>(null);
+  const [visibleCount, setVisibleCount] = useState(PREVIEW_PAGE_SIZE);
   const [selected, setSelected] = useState<boolean[]>([]);
   const [skipped, setSkipped] = useState<LegadoSkippedImport[]>([]);
   const [showSkipped, setShowSkipped] = useState(false);
@@ -102,19 +126,34 @@ const ImportPreviewDialog: React.FC<ImportPreviewDialogProps> = ({
   const [customGroup, setCustomGroup] = useState('');
   const [appendGroup, setAppendGroup] = useState(false);
   const [groupPrompt, setGroupPrompt] = useState<{ name: string; append: boolean } | null>(null);
+  const [groupPromptError, setGroupPromptError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) {
+      fileSeqRef.current += 1;
+      previewSeqRef.current += 1;
+      setLoading(false);
+    }
+  }, [isOpen]);
 
   const reset = useCallback(() => {
+    fileSeqRef.current += 1;
     previewSeqRef.current += 1;
+    setLoading(false);
     setRows(null);
+    setVisibleCount(PREVIEW_PAGE_SIZE);
     setSelected([]);
     setSkipped([]);
     setShowSkipped(false);
     setError(null);
+    setCommitErrors(null);
     setText('');
     setUrl('');
     setFileName('');
     setCustomGroup('');
     setAppendGroup(false);
+    setGroupPrompt(null);
+    setGroupPromptError(null);
   }, []);
 
   const close = () => {
@@ -126,6 +165,7 @@ const ImportPreviewDialog: React.FC<ImportPreviewDialogProps> = ({
     const seq = ++previewSeqRef.current;
     setLoading(true);
     setError(null);
+    setCommitErrors(null);
     try {
       if (isSource) {
         const res = await previewLegadoSourceImport(req);
@@ -138,6 +178,7 @@ const ImportPreviewDialog: React.FC<ImportPreviewDialogProps> = ({
           payload: it.source,
         }));
         setRows(next);
+        setVisibleCount(PREVIEW_PAGE_SIZE);
         setSelected(next.map((r) => r.status !== 'existing'));
         setSkipped(res.skipped ?? []);
       } else {
@@ -151,6 +192,7 @@ const ImportPreviewDialog: React.FC<ImportPreviewDialogProps> = ({
           payload: it.rule,
         }));
         setRows(next);
+        setVisibleCount(PREVIEW_PAGE_SIZE);
         setSelected(next.map((r) => r.status !== 'existing'));
         setSkipped(res.skipped ?? []);
       }
@@ -169,19 +211,40 @@ const ImportPreviewDialog: React.FC<ImportPreviewDialogProps> = ({
     if (mode === 'url') {
       if (url.trim()) void runPreview({ url: url.trim() });
     } else if (text.trim()) {
+      if (exceedsMaxImportBytes(text)) {
+        setError(_('Import content exceeds maximum allowed size (16 MB)'));
+        return;
+      }
       void runPreview({ text });
     }
   };
 
   const handleFile = async (file: File | undefined) => {
+    const seq = ++fileSeqRef.current;
     if (!file) return;
-    if (file.size > MAX_IMPORT_FILE_BYTES) {
-      setError(_('File exceeds maximum allowed size (20 MB)'));
+    if (file.size > MAX_IMPORT_BYTES) {
+      setError(_('Import content exceeds maximum allowed size (16 MB)'));
+      setFileName('');
+      setText('');
       return;
     }
     setError(null);
     setFileName(file.name);
-    setText(await file.text());
+    setText('');
+    try {
+      const content = await file.text();
+      if (seq !== fileSeqRef.current || !isOpenRef.current) return;
+      if (exceedsMaxImportBytes(content)) {
+        setError(_('Import content exceeds maximum allowed size (16 MB)'));
+        setText('');
+        return;
+      }
+      setText(content);
+    } catch (err) {
+      if (seq === fileSeqRef.current && isOpenRef.current) {
+        setError(friendlyErrorMessage(_, err));
+      }
+    }
   };
 
   const selectedCount = selected.filter(Boolean).length;
@@ -196,11 +259,13 @@ const ImportPreviewDialog: React.FC<ImportPreviewDialogProps> = ({
   };
 
   const handleImport = async () => {
-    if (!rows) return;
+    if (!rows || loading) return;
     const picked = rows.filter((_r, i) => selected[i]).map((r) => r.payload);
     if (picked.length === 0) return;
+    const seq = ++previewSeqRef.current;
     setLoading(true);
     setError(null);
+    setCommitErrors(null);
     try {
       const group = customGroup.trim() || undefined;
       const res = isSource
@@ -217,12 +282,34 @@ const ImportPreviewDialog: React.FC<ImportPreviewDialogProps> = ({
             customGroup: group,
             appendGroup,
           });
+      if (seq !== previewSeqRef.current || !isOpenRef.current) return;
+      const failed = res.failed ?? 0;
+      if (failed > 0) {
+        if (res.imported > 0) {
+          onImported(res.imported);
+        }
+        const details = (res.errors ?? [])
+          .slice(0, 5)
+          .map((e) => `#${e.index + 1}: ${String(e.error ?? '').slice(0, 120)}`);
+        setError(
+          _('Imported {{imported}}, failed {{failed}}', {
+            imported: res.imported,
+            failed,
+          }),
+        );
+        setCommitErrors(details);
+        return;
+      }
       onImported(res.imported);
       close();
     } catch (err) {
-      setError(friendlyErrorMessage(_, err));
+      if (seq === previewSeqRef.current && isOpenRef.current) {
+        setError(friendlyErrorMessage(_, err));
+      }
     } finally {
-      setLoading(false);
+      if (seq === previewSeqRef.current) {
+        setLoading(false);
+      }
     }
   };
 
@@ -236,7 +323,10 @@ const ImportPreviewDialog: React.FC<ImportPreviewDialogProps> = ({
     <Menu className='dropdown-content w-60'>
       <MenuItem
         label={groupMenuLabel}
-        onClick={() => setGroupPrompt({ name: customGroup, append: appendGroup })}
+        onClick={() => {
+          setGroupPromptError(null);
+          setGroupPrompt({ name: customGroup, append: appendGroup });
+        }}
       />
       <MenuItem label={_('Select new source')} onClick={() => toggleWhere('new')} />
       <MenuItem label={_('Select update source')} onClick={() => toggleWhere('update')} />
@@ -285,6 +375,7 @@ const ImportPreviewDialog: React.FC<ImportPreviewDialogProps> = ({
     <Dialog
       isOpen={isOpen}
       onClose={close}
+      suspended={groupPrompt !== null}
       title={title}
       boxClassName='sm:w-[560px]! sm:max-w-[560px]! sm:h-auto! sm:max-h-[85vh]!'
     >
@@ -427,7 +518,7 @@ const ImportPreviewDialog: React.FC<ImportPreviewDialogProps> = ({
                   {_('Nothing to import')}
                 </li>
               )}
-              {rows.map((row, i) => (
+              {rows.slice(0, visibleCount).map((row, i) => (
                 <li key={`${row.name}-${i}`}>
                   <div
                     role='checkbox'
@@ -481,9 +572,34 @@ const ImportPreviewDialog: React.FC<ImportPreviewDialogProps> = ({
                   )}
                 </li>
               ))}
+              {rows.length > visibleCount && (
+                <li className='flex justify-center py-2'>
+                  <button
+                    type='button'
+                    className='btn btn-ghost btn-xs'
+                    onClick={() => setVisibleCount((n) => n + PREVIEW_PAGE_SIZE)}
+                  >
+                    {_('Show more ({{shown}}/{{total}})', {
+                      shown: Math.min(visibleCount, rows.length),
+                      total: rows.length,
+                    })}
+                  </button>
+                </li>
+              )}
             </ul>
 
-            {error && <div className='text-error text-sm'>{error}</div>}
+            {error && (
+              <div role='alert' className='text-error flex flex-col gap-1 text-sm'>
+                <span>{error}</span>
+                {commitErrors && commitErrors.length > 0 && (
+                  <ul className='max-h-24 list-disc space-y-0.5 overflow-y-auto ps-5 text-xs'>
+                    {commitErrors.map((detail) => (
+                      <li key={detail}>{detail}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
 
             <div className='border-base-200 bg-base-100 sticky bottom-0 z-10 -mx-6 mt-1 flex flex-wrap items-center justify-between gap-2 border-t px-6 py-4'>
               <button
@@ -520,18 +636,43 @@ const ImportPreviewDialog: React.FC<ImportPreviewDialogProps> = ({
       {groupPrompt && (
         <Dialog
           isOpen
-          onClose={() => setGroupPrompt(null)}
+          onClose={() => {
+            setGroupPrompt(null);
+            setGroupPromptError(null);
+          }}
           title={_('Enter the custom source group name')}
           boxClassName='sm:w-[380px]! sm:max-w-[380px]! sm:h-auto!'
         >
-          <div className='flex flex-col gap-3 pt-2 pb-5'>
+          <form
+            className='flex flex-col gap-3 pt-2 pb-5'
+            onSubmit={(e) => {
+              e.preventDefault();
+              const trimmed = groupPrompt.name.trim();
+              if (trimmed && GROUP_DELIMITER_RE.test(trimmed)) {
+                setGroupPromptError(_('Group name cannot contain commas or semicolons'));
+                return;
+              }
+              setGroupPromptError(null);
+              setCustomGroup(trimmed);
+              setAppendGroup(groupPrompt.append);
+              setGroupPrompt(null);
+            }}
+          >
             <input
               type='text'
               value={groupPrompt.name}
-              onChange={(e) => setGroupPrompt({ ...groupPrompt, name: e.target.value })}
+              onChange={(e) => {
+                setGroupPromptError(null);
+                setGroupPrompt({ ...groupPrompt, name: e.target.value });
+              }}
               placeholder={_('Group name')}
               className='input input-sm input-bordered w-full'
             />
+            {groupPromptError && (
+              <p role='alert' className='text-error text-xs'>
+                {groupPromptError}
+              </p>
+            )}
             <label className='flex cursor-pointer items-center justify-between text-sm'>
               <span>{_('Append to the original group')}</span>
               <input
@@ -545,23 +686,18 @@ const ImportPreviewDialog: React.FC<ImportPreviewDialogProps> = ({
               <button
                 type='button'
                 className='btn btn-ghost btn-sm'
-                onClick={() => setGroupPrompt(null)}
+                onClick={() => {
+                  setGroupPrompt(null);
+                  setGroupPromptError(null);
+                }}
               >
                 {_('Cancel')}
               </button>
-              <button
-                type='button'
-                className='btn btn-primary btn-sm'
-                onClick={() => {
-                  setCustomGroup(groupPrompt.name);
-                  setAppendGroup(groupPrompt.append);
-                  setGroupPrompt(null);
-                }}
-              >
+              <button type='submit' className='btn btn-primary btn-sm'>
                 {_('OK')}
               </button>
             </div>
-          </div>
+          </form>
         </Dialog>
       )}
     </Dialog>
