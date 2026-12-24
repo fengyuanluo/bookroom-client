@@ -6,7 +6,14 @@ import { collectSourceGroups } from './searchPrefs';
 
 const CATALOG_CACHE_TTL_MS = process.env.NODE_ENV === 'test' ? 0 : 10_000;
 const catalogCache = new Map<string, { sources: DiscoverSourceSummary[]; fetchedAt: number }>();
-const catalogInFlight = new Map<string, Promise<DiscoverSourceSummary[]>>();
+
+interface InFlightCatalog {
+  promise: Promise<DiscoverSourceSummary[]>;
+  controller: AbortController;
+  subscribers: number;
+}
+
+const catalogInFlight = new Map<string, InFlightCatalog>();
 
 export function invalidateCatalogSourcesCache(): void {
   catalogCache.clear();
@@ -23,9 +30,16 @@ const getFreshCachedCatalog = (scope: string): DiscoverSourceSummary[] | null =>
   return entry.sources;
 };
 
+const normalizeScopeBase = (raw: string | null | undefined): string => {
+  if (!raw) return 'local';
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  return trimmed || 'local';
+};
+
 const getCatalogScope = (): string => {
   const uid = bookroomSession.getSession?.()?.user?.id || 'anon';
-  const base = getBaseUrl?.() || 'local';
+  const configured = bookroomSession.getServerUrl?.();
+  const base = normalizeScopeBase(configured || getBaseUrl?.());
   return `${uid}@${base}`;
 };
 
@@ -33,6 +47,9 @@ try {
   if (typeof bookroomSession.onAccountReset === 'function') {
     bookroomSession.onAccountReset(() => {
       catalogCache.clear();
+      for (const entry of catalogInFlight.values()) {
+        entry.controller.abort();
+      }
       catalogInFlight.clear();
     });
   }
@@ -69,11 +86,12 @@ export function useCatalogSources(enabled: boolean): {
 
   useEffect(() => {
     if (!enabled) return;
-    const currentScope = getCatalogScope();
+    const currentScope = scope;
     const cached = getFreshCachedCatalog(currentScope);
     if (cached) {
       setSources(cached);
       setError(null);
+      setLoading(false);
       return;
     }
 
@@ -81,40 +99,69 @@ export function useCatalogSources(enabled: boolean): {
     setLoading(true);
     setError(null);
 
-    let promise = catalogInFlight.get(currentScope);
-    if (!promise) {
-      promise = fetchDiscoverCatalog()
+    let entry = catalogInFlight.get(currentScope);
+    if (!entry) {
+      const controller = new AbortController();
+      const created: InFlightCatalog = {
+        promise: Promise.resolve([]),
+        controller,
+        subscribers: 0,
+      };
+      created.promise = fetchDiscoverCatalog(controller.signal)
         .then((res) => {
           const list = res.sources ?? [];
-          if (CATALOG_CACHE_TTL_MS > 0) {
+          if (!controller.signal.aborted && CATALOG_CACHE_TTL_MS > 0) {
             catalogCache.set(currentScope, { sources: list, fetchedAt: Date.now() });
           }
           return list;
         })
         .finally(() => {
-          if (catalogInFlight.get(currentScope) === promise) {
+          if (catalogInFlight.get(currentScope) === created) {
             catalogInFlight.delete(currentScope);
           }
         });
-      catalogInFlight.set(currentScope, promise);
+      catalogInFlight.set(currentScope, created);
+      entry = created;
     }
 
-    promise
+    const activeEntry = entry;
+    activeEntry.subscribers += 1;
+    let released = false;
+    const releaseSubscriber = () => {
+      if (released) return;
+      released = true;
+      activeEntry.subscribers = Math.max(0, activeEntry.subscribers - 1);
+      if (activeEntry.subscribers === 0) {
+        activeEntry.controller.abort();
+        if (catalogInFlight.get(currentScope) === activeEntry) {
+          catalogInFlight.delete(currentScope);
+        }
+      }
+    };
+
+    activeEntry.promise
       .then((list) => {
         if (!alive) return;
         setSources(list);
         setLoading(false);
       })
       .catch((err: unknown) => {
-        if (!alive) return;
+        if (
+          !alive ||
+          activeEntry.controller.signal.aborted ||
+          (err as Error)?.name === 'AbortError'
+        ) {
+          return;
+        }
         setError(err);
         setLoading(false);
       });
 
     return () => {
       alive = false;
+      releaseSubscriber();
     };
-  }, [enabled, reloadNonce]);
+  }, [enabled, reloadNonce, scope]);
 
   const list = useMemo(() => sources ?? [], [sources]);
   const groups = useMemo(() => collectSourceGroups(list), [list]);

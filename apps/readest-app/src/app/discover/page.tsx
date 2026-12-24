@@ -17,6 +17,7 @@ import LegadoToolbar from '@/components/legado/LegadoToolbar';
 import SourceLoginDialog from '@/components/legado/SourceLoginDialog';
 import { LIBRARY_SOURCE_ID } from '@/components/legado/search/bookHandoff';
 import { collectSourceGroups, splitSourceGroups } from '@/components/legado/search/searchPrefs';
+import { invalidateCatalogSourcesCache } from '@/components/legado/search/useCatalogSources';
 import Menu from '@/components/Menu';
 import MenuItem from '@/components/MenuItem';
 import { useAppRouter } from '@/hooks/useAppRouter';
@@ -30,6 +31,7 @@ import {
   type ExploreKind,
 } from '@/services/bookroom/discoverApi';
 import { friendlyErrorMessage } from '@/services/bookroom/friendlyError';
+import { useThemeStore } from '@/store/themeStore';
 
 function flexStyleFromKind(kind: ExploreKind): React.CSSProperties {
   const s = kind.style as (ExploreKind['style'] & { layout_justifySelf?: string }) | undefined;
@@ -73,6 +75,7 @@ export default function DiscoverPage() {
   const tRef = useRef(_);
   tRef.current = _;
   const router = useAppRouter();
+  const safeAreaInsets = useThemeStore((s) => s.safeAreaInsets);
 
   const [sources, setSources] = useState<DiscoverSourceSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -94,8 +97,18 @@ export default function DiscoverPage() {
   const catalogSeqRef = useRef(0);
   const catalogAbortRef = useRef<AbortController | null>(null);
   const kindsSeqRef = useRef<Map<string, number>>(new Map());
+  const kindsAbortRef = useRef<Map<string, AbortController>>(new Map());
 
-  useEffect(() => () => catalogAbortRef.current?.abort(), []);
+  useEffect(
+    () => () => {
+      catalogAbortRef.current?.abort();
+      for (const controller of kindsAbortRef.current.values()) {
+        controller.abort();
+      }
+      kindsAbortRef.current.clear();
+    },
+    [],
+  );
 
   const loadCatalog = useCallback(async () => {
     catalogAbortRef.current?.abort();
@@ -151,24 +164,36 @@ export default function DiscoverPage() {
 
   const ensureKindsLoaded = useCallback(async (source: DiscoverSourceSummary, refresh = false) => {
     if (!refresh && !source.needsKindsLoad && (source.kinds?.length ?? 0) > 0) return;
+    kindsAbortRef.current.get(source.id)?.abort();
+    const controller = new AbortController();
+    kindsAbortRef.current.set(source.id, controller);
     const nextSeq = (kindsSeqRef.current.get(source.id) ?? 0) + 1;
     kindsSeqRef.current.set(source.id, nextSeq);
     setLoadingKindsId(source.id);
     setKindsErrorId((cur) => (cur === source.id ? null : cur));
     setNotice(null);
     try {
-      const res = await fetchDiscoverSourceKinds(source.id, refresh);
-      if (kindsSeqRef.current.get(source.id) !== nextSeq) return;
+      const res = await fetchDiscoverSourceKinds(source.id, refresh, controller.signal);
+      if (kindsSeqRef.current.get(source.id) !== nextSeq || controller.signal.aborted) return;
       setSources((prev) =>
         prev.map((s) =>
           s.id === source.id ? { ...s, kinds: res.kinds ?? [], needsKindsLoad: false } : s,
         ),
       );
     } catch (err) {
-      if (kindsSeqRef.current.get(source.id) !== nextSeq) return;
+      if (
+        kindsSeqRef.current.get(source.id) !== nextSeq ||
+        controller.signal.aborted ||
+        (err as Error)?.name === 'AbortError'
+      ) {
+        return;
+      }
       setKindsErrorId(source.id);
       setNotice(friendlyErrorMessage(tRef.current, err));
     } finally {
+      if (kindsAbortRef.current.get(source.id) === controller) {
+        kindsAbortRef.current.delete(source.id);
+      }
       if (kindsSeqRef.current.get(source.id) === nextSeq) {
         setLoadingKindsId((cur) => (cur === source.id ? null : cur));
       }
@@ -177,29 +202,60 @@ export default function DiscoverPage() {
 
   const handleToggleExpand = useCallback(
     (source: DiscoverSourceSummary) => {
-      setExpandedId((prev) => {
-        const next = prev === source.id ? null : source.id;
-        if (next === source.id && source.needsKindsLoad) {
-          void ensureKindsLoaded(source, false);
-        }
-        return next;
-      });
+      const next = expandedId === source.id ? null : source.id;
+      setExpandedId(next);
+      if (next === source.id && source.needsKindsLoad) {
+        void ensureKindsLoaded(source, false);
+      }
     },
-    [ensureKindsLoaded],
+    [expandedId, ensureKindsLoaded],
   );
 
   const handleOpenKind = useCallback(
     (source: DiscoverSourceSummary, kind: ExploreKind) => {
-      const url = kind.url?.trim();
-      if (!url) return;
+      let resolvedUrl = kind.url?.trim() ?? '';
+      if (!resolvedUrl) return;
+      const sourceKinds = source.kinds ?? [];
+      const extraParams: Array<[string, string]> = [];
+      for (let idx = 0; idx < sourceKinds.length; idx++) {
+        const k = sourceKinds[idx];
+        if (!k) continue;
+        const kType = (k.type || 'url').toLowerCase();
+        const kKey = `${source.id}:${idx}:${k.title}`;
+        const placeholder = `{{${k.title}}}`;
+        if (kType === 'toggle') {
+          const on = toggleStates[kKey] ?? false;
+          if (resolvedUrl.includes(placeholder)) {
+            resolvedUrl = resolvedUrl.split(placeholder).join(on ? k.url || '1' : '');
+          } else if (on) {
+            extraParams.push([k.title, k.url || '1']);
+          }
+        } else if (kType === 'select' && k.chars?.length) {
+          const defaultVal = k.default ?? k.chars[0] ?? '';
+          const curVal = selectStates[kKey] ?? defaultVal;
+          if (resolvedUrl.includes(placeholder)) {
+            resolvedUrl = resolvedUrl.split(placeholder).join(curVal);
+          } else if (selectStates[kKey] !== undefined && curVal) {
+            extraParams.push([k.title, curVal]);
+          }
+        }
+      }
+      if (extraParams.length > 0) {
+        const extraQs = new URLSearchParams();
+        for (const [k, v] of extraParams) {
+          extraQs.set(k, v);
+        }
+        const sep = resolvedUrl.includes('?') ? '&' : '?';
+        resolvedUrl = `${resolvedUrl}${sep}${extraQs.toString()}`;
+      }
       const params = new URLSearchParams({
         source: source.id,
-        url,
+        url: resolvedUrl,
         title: kind.title || source.name,
       });
       router.push(`/discover/show?${params.toString()}`);
     },
-    [router],
+    [router, toggleStates, selectStates],
   );
 
   const handleToTop = useCallback(
@@ -207,6 +263,7 @@ export default function DiscoverPage() {
       setNotice(null);
       try {
         await batchLegadoSources([source.id], 'toTop');
+        invalidateCatalogSourcesCache();
         await loadCatalog();
       } catch (err) {
         setNotice(friendlyErrorMessage(_, err));
@@ -221,6 +278,7 @@ export default function DiscoverPage() {
     setNotice(null);
     try {
       await deleteLegadoSource(deleteTarget.id);
+      invalidateCatalogSourcesCache();
       setSources((prev) => prev.filter((s) => s.id !== deleteTarget.id));
       setDeleteTarget(null);
     } catch (err) {
@@ -289,7 +347,14 @@ export default function DiscoverPage() {
         </label>
       </LegadoToolbar>
 
-      <main className='mx-auto flex w-full max-w-5xl flex-1 flex-col px-3 py-3'>
+      <main
+        className='mx-auto flex w-full max-w-5xl flex-1 flex-col px-3 py-3'
+        style={{
+          paddingBottom: safeAreaInsets?.bottom
+            ? `calc(0.75rem + ${safeAreaInsets.bottom}px)`
+            : undefined,
+        }}
+      >
         {selectedGroup && (
           <div className='mb-2 flex items-center gap-2 text-xs'>
             <span className='badge badge-primary badge-sm gap-1'>

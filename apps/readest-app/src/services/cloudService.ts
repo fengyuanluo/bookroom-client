@@ -20,7 +20,11 @@ import { ClosableFile } from '@/utils/file';
 import { ProgressHandler } from '@/utils/transfer';
 import { CLOUD_BOOKS_SUBDIR, CLOUD_REPLICAS_SUBDIR } from './constants';
 import { isBookFileContentSource, resolveBookContentSource } from './bookContent';
-import { getAbsOfflineDir, getLegadoAudioOfflineDir } from '@/utils/audiobook';
+import {
+  getAbsOfflineDir,
+  getLegadoAudioOfflineDir,
+  getLegadoAudioWorkId,
+} from '@/utils/audiobook';
 import { isBookDataFileKey } from '@/utils/bookDataKey';
 import { getBaseUrl } from '@/services/environment';
 import { getServerBookSize, isServerBookCoverKnownAbsent } from '@/services/bookroom/api';
@@ -86,6 +90,27 @@ const makeAbortError = () => {
   const err = new Error('Aborted');
   err.name = 'AbortError';
   return err;
+};
+
+/**
+ * Extract an explicit HTTP status code from a typed download error (`status` property)
+ * or a Tauri `transfer_file::Error::HttpErrorCode` string ("request failed with status code NNN").
+ * Avoids substring false positives such as byte counts containing "401".
+ */
+const extractDownloadHttpStatus = (error: unknown): number | null => {
+  if (error && typeof error === 'object' && 'status' in error) {
+    const status = (error as { status?: unknown }).status;
+    if (typeof status === 'number' && Number.isInteger(status) && status >= 100 && status <= 599) {
+      return status;
+    }
+  }
+  const message = typeof error === 'string' ? error : error instanceof Error ? error.message : '';
+  const tauriMatch = /\bstatus code (\d{3})\b/i.exec(message);
+  if (tauriMatch) {
+    const parsed = Number(tauriMatch[1]);
+    if (parsed >= 100 && parsed <= 599) return parsed;
+  }
+  return null;
 };
 
 const shouldUseSingleThreadedDownload = (book: Book): boolean => {
@@ -159,6 +184,21 @@ export async function deleteBook(
   deleteAction: DeleteAction,
 ): Promise<void> {
   if (deleteAction === 'local' || deleteAction === 'both' || deleteAction === 'purge') {
+    // Cancel any in-flight Legado offline audio downloads before deleting the book
+    // or wiping its offline cache directory so an active download cannot recreate files.
+    if (book.format === 'LEGADOAUDIO') {
+      try {
+        const mod = (await import('@/services/bookroom/legadoAudioOffline')) as {
+          abortLegadoAudioDownloads?: (key: string) => void;
+        };
+        const workId = getLegadoAudioWorkId(book);
+        if (workId) mod.abortLegadoAudioDownloads?.(workId);
+        if (book.hash && book.hash !== workId) mod.abortLegadoAudioDownloads?.(book.hash);
+      } catch {
+        // Best-effort abort; ignore if module cannot load in isolated test environments.
+      }
+    }
+
     // Purge removes the whole folder below. For other deletions, remove only
     // Readest's copy, never the user's original file opened in place.
     const source = deleteAction === 'purge' ? null : await resolveBookContentSource(fs, book);
@@ -502,9 +542,7 @@ const downloadDirectBookRoomPath = async (
     });
   } catch (error) {
     if (isAbortError(error) || signal?.aborted) throw error;
-    const isUnauthorized =
-      error instanceof Error &&
-      (error.message.includes('Unauthorized') || error.message.includes('401'));
+    const isUnauthorized = extractDownloadHttpStatus(error) === 401;
     if (isUnauthorized && typeof bookroomSession.refreshSession === 'function') {
       const refreshed = await bookroomSession.refreshSession(token);
       if (refreshed && !signal?.aborted) {
@@ -547,10 +585,10 @@ export async function downloadBook(
   const needDownCover =
     !isServerBookCoverKnownAbsent(book) &&
     (!(await fs.exists(getCoverFilename(book), 'Books')) || redownload);
+  const hasExistingBookFile =
+    book.format !== 'LEGADOAUDIO' && (await fs.exists(getLocalBookFilename(book), 'Books'));
   const needDownBook =
-    book.format === 'LEGADOAUDIO'
-      ? false
-      : (!onlyCover && !(await fs.exists(getLocalBookFilename(book), 'Books'))) || redownload;
+    book.format === 'LEGADOAUDIO' ? false : (!onlyCover && !hasExistingBookFile) || redownload;
   const progressFilesCount = needDownBook ? 1 : needDownCover && onlyCover ? 1 : 0;
   const handleProgress = createProgressHandler(
     Math.max(1, progressFilesCount),
@@ -569,6 +607,7 @@ export async function downloadBook(
     const lfp = getLocalBookFilename(book);
     const cfp = `${CLOUD_BOOKS_SUBDIR}/${getRemoteBookFilename(book)}`;
     const dst = `${localBooksDir}/${lfp}`;
+    const hadExistingFile = hasExistingBookFile || (await fs.exists(dst, 'None'));
     const singleThreaded = shouldUseSingleThreadedDownload(book);
     let responseHeaders: Record<string, string> | undefined;
     try {
@@ -587,7 +626,10 @@ export async function downloadBook(
           if (isAbortError(directError) || signal?.aborted) {
             throw directError;
           }
-          // Fall back to storage signed URL (e.g., per-user uploaded objects on 404).
+          // Fall back to storage signed URL ONLY on 404 (e.g., per-user uploaded objects).
+          if (extractDownloadHttpStatus(directError) !== 404) {
+            throw directError;
+          }
           responseHeaders = await downloadCloudFile(
             appService,
             localBooksDir,
@@ -640,7 +682,7 @@ export async function downloadBook(
       bookDownloaded = true;
       completedFiles.count++;
     } catch (error) {
-      if (isAbortError(error) || signal?.aborted) {
+      if ((isAbortError(error) || signal?.aborted) && !hadExistingFile) {
         await fs.removeFile(dst, 'None').catch(() => {});
       }
       throw error;

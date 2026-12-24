@@ -147,15 +147,7 @@ export default function SourcesPage() {
   const { appService } = useEnv();
 
   const [searchText, setSearchText] = useState('');
-  const [query, setQuery] = useState<ListQuery>({
-    q: '',
-    filter: null,
-    sourceType: null,
-    group: null,
-    subId: null,
-    sort: 'manual',
-    order: 'asc',
-  });
+  const [query, setQuery] = useState<ListQuery>(initialListQuery);
   const [groupByDomain, setGroupByDomain] = useState(false);
 
   const [items, setItems] = useState<LegadoSourceSummary[]>([]);
@@ -188,7 +180,10 @@ export default function SourcesPage() {
   const queryRef = useRef(query);
   const querySeqRef = useRef(0);
   const selectionSeqRef = useRef(0);
+  const busyRef = useRef(false);
+  const unmountedRef = useRef(false);
   const patchQueuesRef = useRef<Map<string, Promise<void>>>(new Map());
+  const pendingPatchesRef = useRef<Map<string, LegadoSourcePatch>>(new Map());
   const checkAbortRef = useRef<AbortController | null>(null);
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
@@ -202,6 +197,14 @@ export default function SourcesPage() {
   const commitItems = useCallback((next: LegadoSourceSummary[]) => {
     itemsRef.current = next;
     setItems(next);
+  }, []);
+
+  const applyPendingPatches = useCallback((list: LegadoSourceSummary[]): LegadoSourceSummary[] => {
+    if (pendingPatchesRef.current.size === 0) return list;
+    return list.map((item) => {
+      const patch = pendingPatchesRef.current.get(item.sourceId);
+      return patch ? { ...item, ...patch } : item;
+    });
   }, []);
 
   const load = useCallback(
@@ -238,16 +241,18 @@ export default function SourcesPage() {
             sort: q.sort,
             order: q.order,
           });
-          if (reqId !== reqRef.current) return null;
+          if (unmountedRef.current || reqId !== reqRef.current) return null;
           latestTotal = res.total;
           if (res.items.length === 0) break;
           fetched.push(...res.items);
           cursor += res.items.length;
           if (singlePage || res.items.length < batchLimit) break;
         }
-        const next = dedupeById(fresh ? fetched : [...itemsRef.current, ...fetched]);
+        const next = applyPendingPatches(
+          dedupeById(fresh ? fetched : [...itemsRef.current, ...fetched]),
+        );
         const nextTotal = latestTotal ?? next.length;
-        dirtyRef.current = false;
+        dirtyRef.current = patchQueuesRef.current.size > 0;
         offsetRef.current = cursor;
         commitItems(next);
         setTotal(nextTotal);
@@ -256,7 +261,7 @@ export default function SourcesPage() {
         setError(null);
         return next;
       } catch (err) {
-        if (reqId === reqRef.current) {
+        if (!unmountedRef.current && reqId === reqRef.current) {
           const msg = friendlyErrorMessage(tRef.current, err);
           if (err instanceof DiscoverApiError && err.status === 403) {
             setForbidden(true);
@@ -270,39 +275,35 @@ export default function SourcesPage() {
         }
         return null;
       } finally {
-        if (reqId === reqRef.current) {
+        if (!unmountedRef.current && reqId === reqRef.current) {
           setLoadingMore(false);
           setLoading(false);
         }
       }
     },
-    [commitItems, toast],
+    [applyPendingPatches, commitItems, toast],
   );
 
   const refreshGroups = useCallback(async () => {
     try {
-      setGroups(await listLegadoSourceGroups());
+      const next = await listLegadoSourceGroups();
+      if (unmountedRef.current) return;
+      setGroups((prev) =>
+        prev.length === next.length &&
+        prev.every((g, i) => g.name === next[i]?.name && g.count === next[i]?.count)
+          ? prev
+          : next,
+      );
     } catch {
       // The Groups submenu keeps its last list; the page itself reports load failures.
     }
   }, []);
 
   useEffect(() => {
-    const deepLink = initialListQuery();
-    setQuery((prev) =>
-      prev.subId === deepLink.subId &&
-      prev.filter === deepLink.filter &&
-      prev.sourceType === deepLink.sourceType
-        ? prev
-        : deepLink,
-    );
-  }, []);
-
-  useEffect(() => {
     querySeqRef.current += 1;
     selectionSeqRef.current += 1;
     queryRef.current = query;
-    setSelected(new Set());
+    setSelected((prev) => (prev.size === 0 ? prev : new Set()));
     void load('reset');
   }, [query, load]);
 
@@ -317,7 +318,13 @@ export default function SourcesPage() {
     return () => clearTimeout(timer);
   }, [searchText]);
 
-  useEffect(() => () => checkAbortRef.current?.abort(), []);
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+      checkAbortRef.current?.abort();
+    };
+  }, []);
 
   const loadMore = useCallback(() => {
     void load('more');
@@ -454,26 +461,47 @@ export default function SourcesPage() {
     });
   }, []);
 
+  const toSourceListQuery = (q: ListQuery) => ({
+    q: q.q.trim() || undefined,
+    filter: q.filter ?? undefined,
+    sourceType: q.sourceType ?? undefined,
+    group: q.group ?? undefined,
+    subId: q.subId ?? undefined,
+    sort: q.sort,
+    order: q.order,
+  });
+
   const enqueueSourcePatch = useCallback(
     (sourceId: string, patch: LegadoSourcePatch, rollback: LegadoSourcePatch) => {
+      pendingPatchesRef.current.set(sourceId, {
+        ...pendingPatchesRef.current.get(sourceId),
+        ...patch,
+      });
       const prevChain = patchQueuesRef.current.get(sourceId) ?? Promise.resolve();
       const nextChain = prevChain
         .catch(() => {})
         .then(async () => {
           try {
             const updated = await patchLegadoSource(sourceId, patch);
-            updateItem(sourceId, {
-              enabled: updated.enabled,
-              enabledExplore: updated.enabledExplore,
-            });
+            if (!unmountedRef.current && patchQueuesRef.current.get(sourceId) === nextChain) {
+              updateItem(sourceId, {
+                enabled: updated.enabled,
+                enabledExplore: updated.enabledExplore,
+              });
+            }
           } catch (err) {
-            updateItem(sourceId, rollback);
-            toast(friendlyErrorMessage(tRef.current, err), 'error');
+            if (!unmountedRef.current) {
+              if (patchQueuesRef.current.get(sourceId) === nextChain) {
+                updateItem(sourceId, rollback);
+              }
+              toast(friendlyErrorMessage(tRef.current, err), 'error');
+            }
           }
         })
         .finally(() => {
           if (patchQueuesRef.current.get(sourceId) === nextChain) {
             patchQueuesRef.current.delete(sourceId);
+            pendingPatchesRef.current.delete(sourceId);
           }
         });
       patchQueuesRef.current.set(sourceId, nextChain);
@@ -484,6 +512,7 @@ export default function SourcesPage() {
 
   const handleToggleEnabled = useCallback(
     (source: LegadoSourceSummary, enabled: boolean) => {
+      if (busyRef.current) return;
       dirtyRef.current = true;
       updateItem(source.sourceId, { enabled });
       void enqueueSourcePatch(source.sourceId, { enabled }, { enabled: !enabled });
@@ -493,11 +522,20 @@ export default function SourcesPage() {
 
   const runBatch = useCallback(
     async (ids: string[], action: LegadoSourceBatchAction, group?: string) => {
-      if (ids.length === 0) return;
+      if (ids.length === 0 || busyRef.current) return;
+      busyRef.current = true;
       setBusy(true);
+      const qSeq = querySeqRef.current;
       try {
+        const inFlight = ids
+          .map((id) => patchQueuesRef.current.get(id))
+          .filter((p): p is Promise<void> => Boolean(p));
+        if (inFlight.length > 0) {
+          await Promise.allSettled(inFlight);
+        }
+        if (unmountedRef.current || qSeq !== querySeqRef.current) return;
         await batchLegadoSources(ids, action, group);
-        const refreshed = await load('window');
+        if (unmountedRef.current || qSeq !== querySeqRef.current) return;
         const membershipChanged =
           action === 'delete' ||
           action === 'enable' ||
@@ -507,16 +545,34 @@ export default function SourcesPage() {
           action === 'addGroup' ||
           action === 'removeGroup' ||
           action === 'clearInvalidGroups';
+        const activeFilter = queryRef.current.filter || queryRef.current.group;
+        const idsPromise =
+          action !== 'delete' && membershipChanged && activeFilter
+            ? listLegadoSourceIds(toSourceListQuery(queryRef.current)).catch(() => null)
+            : Promise.resolve(null);
+        const [refreshed, idRes] = await Promise.all([load('window'), idsPromise]);
+        if (unmountedRef.current || qSeq !== querySeqRef.current) return;
         if (action === 'delete') {
           const deletedSet = new Set(ids);
-          setSelected((prev) => new Set([...prev].filter((id) => !deletedSet.has(id))));
+          setSelected((prev) => {
+            const kept = [...prev].filter((id) => !deletedSet.has(id));
+            return kept.length === prev.size ? prev : new Set(kept);
+          });
         } else if (membershipChanged) {
-          const activeFilter = queryRef.current.filter || queryRef.current.group;
-          if (activeFilter && refreshed) {
-            const visibleIds = new Set(refreshed.map((s) => s.sourceId));
-            setSelected((prev) => new Set([...prev].filter((id) => visibleIds.has(id))));
+          if (activeFilter) {
+            const matchingIds = idRes
+              ? new Set(idRes.ids)
+              : refreshed
+                ? new Set(refreshed.map((s) => s.sourceId))
+                : null;
+            if (matchingIds) {
+              setSelected((prev) => {
+                const kept = [...prev].filter((id) => matchingIds.has(id));
+                return kept.length === prev.size ? prev : new Set(kept);
+              });
+            }
           } else {
-            setSelected(new Set());
+            setSelected((prev) => (prev.size === 0 ? prev : new Set()));
           }
         }
         if (
@@ -528,9 +584,14 @@ export default function SourcesPage() {
           void refreshGroups();
         }
       } catch (err) {
-        toast(friendlyErrorMessage(tRef.current, err), 'error');
+        if (!unmountedRef.current) {
+          toast(friendlyErrorMessage(tRef.current, err), 'error');
+        }
       } finally {
-        setBusy(false);
+        busyRef.current = false;
+        if (!unmountedRef.current) {
+          setBusy(false);
+        }
       }
     },
     [load, refreshGroups, toast],
@@ -538,8 +599,15 @@ export default function SourcesPage() {
 
   const deleteOne = useCallback(
     async (source: LegadoSourceSummary) => {
+      if (busyRef.current) return;
       try {
+        const pendingPatch = patchQueuesRef.current.get(source.sourceId);
+        if (pendingPatch) await pendingPatch.catch(() => {});
         await deleteLegadoSource(source.sourceId);
+        // Invalidate any in-flight list/load-more request so a stale page never resurrects this row.
+        reqRef.current += 1;
+        if (unmountedRef.current) return;
+        setLoadingMore(false);
         commitItems(itemsRef.current.filter((s) => s.sourceId !== source.sourceId));
         offsetRef.current = Math.max(0, offsetRef.current - 1);
         setTotal((t) => Math.max(0, t - 1));
@@ -551,7 +619,9 @@ export default function SourcesPage() {
         });
         void refreshGroups();
       } catch (err) {
-        toast(friendlyErrorMessage(tRef.current, err), 'error');
+        if (!unmountedRef.current) {
+          toast(friendlyErrorMessage(tRef.current, err), 'error');
+        }
       }
     },
     [commitItems, refreshGroups, toast],
@@ -609,16 +679,6 @@ export default function SourcesPage() {
     return [...onPage, ...[...selected].filter((id) => !onPageIds.has(id))];
   }, [items, selected]);
 
-  const toSourceListQuery = (q: ListQuery) => ({
-    q: q.q.trim() || undefined,
-    filter: q.filter ?? undefined,
-    sourceType: q.sourceType ?? undefined,
-    group: q.group ?? undefined,
-    subId: q.subId ?? undefined,
-    sort: q.sort,
-    order: q.order,
-  });
-
   const handleSelectAll = useCallback(
     async (selectAll: boolean) => {
       selectionSeqRef.current += 1;
@@ -666,21 +726,42 @@ export default function SourcesPage() {
 
   const exportSelected = useCallback(
     async (ids: string[]) => {
+      if (busyRef.current) return;
+      busyRef.current = true;
       setBusy(true);
       try {
         const text = await exportSelectedLegadoSources(ids);
         const saved = await appService?.saveFile('bookSource.json', text, {
           mimeType: 'application/json',
         });
-        if (saved) toast(tRef.current('export success'));
+        if (saved && !unmountedRef.current) toast(tRef.current('export success'));
       } catch (err) {
-        toast(friendlyErrorMessage(tRef.current, err), 'error');
+        if (!unmountedRef.current) toast(friendlyErrorMessage(tRef.current, err), 'error');
       } finally {
-        setBusy(false);
+        busyRef.current = false;
+        if (!unmountedRef.current) setBusy(false);
       }
     },
     [appService, toast],
   );
+
+  const handleSelectInterval = useCallback(async () => {
+    const qSeq = querySeqRef.current;
+    let list = itemsRef.current;
+    if (dirtyRef.current) {
+      const refreshed = await load('window');
+      if (!refreshed || unmountedRef.current || qSeq !== querySeqRef.current) return;
+      list = refreshed;
+    }
+    setSelected((prev) => {
+      const first = list.findIndex((s) => prev.has(s.sourceId));
+      if (first < 0) return prev;
+      const last = list.findLastIndex((s) => prev.has(s.sourceId));
+      const next = new Set(prev);
+      for (const s of list.slice(first, last + 1)) next.add(s.sourceId);
+      return next;
+    });
+  }, [load]);
 
   const handleSelectionAction = useCallback(
     (action: SourceSelectionAction) => {
@@ -707,20 +788,12 @@ export default function SourcesPage() {
           void runBatch(selectedIds, 'clearInvalidGroups');
           break;
         case 'selectInterval': {
-          const list = itemsRef.current;
-          const first = list.findIndex((s) => selected.has(s.sourceId));
-          if (first < 0) break;
-          const last = list.findLastIndex((s) => selected.has(s.sourceId));
-          setSelected((prev) => {
-            const next = new Set(prev);
-            for (const s of list.slice(first, last + 1)) next.add(s.sourceId);
-            return next;
-          });
+          void handleSelectInterval();
           break;
         }
       }
     },
-    [runBatch, selectedIds, exportSelected, selected],
+    [runBatch, selectedIds, exportSelected, handleSelectInterval],
   );
 
   // ───────────── check (CheckSourceService) ─────────────
@@ -736,11 +809,20 @@ export default function SourcesPage() {
       const idSet = new Set(ids);
       const pending = new Map<string, BookSourceCheckBadge>();
       let progress: CheckProgress = { ids: idSet, done: 0, total: ids.length, name: '' };
-      const outcome: { summary?: { passed: number; failed: number } } = {};
+      const outcome: {
+        summary?: {
+          passed: number;
+          failed: number;
+          truncated?: boolean;
+          remaining?: number;
+          failedPersist?: number;
+        };
+      } = {};
       setCheckResults((prev) => new Map([...prev].filter(([id]) => !idSet.has(id))));
       setCheckProgress(progress);
       // Legado refreshes check messages every 300 ms rather than per event.
       const flush = () => {
+        if (unmountedRef.current) return;
         setCheckProgress(progress);
         if (pending.size === 0) return;
         const batch = new Map(pending);
@@ -762,23 +844,50 @@ export default function SourcesPage() {
             } else if (event.type === 'result') {
               pending.set(event.sourceId, { ok: event.ok, invalidGroups: event.invalidGroups });
             } else {
-              outcome.summary = { passed: event.passed, failed: event.failed };
+              outcome.summary = {
+                passed: event.passed,
+                failed: event.failed,
+                truncated: event.truncated,
+                remaining: event.remaining,
+                failedPersist: event.failedPersist,
+              };
             }
           },
           controller.signal,
         );
       } catch (err) {
-        if (!controller.signal.aborted) toast(friendlyErrorMessage(tRef.current, err), 'error');
+        if (!controller.signal.aborted && !unmountedRef.current) {
+          toast(friendlyErrorMessage(tRef.current, err), 'error');
+        }
       } finally {
         clearInterval(timer);
-        flush();
         if (checkAbortRef.current === controller) checkAbortRef.current = null;
-        setCheckProgress(null);
+        if (!unmountedRef.current) {
+          flush();
+          setCheckProgress(null);
+        }
       }
+      if (unmountedRef.current) return;
       if (outcome.summary) {
-        toast(
-          tRef.current('Check finished: {{passed}} passed, {{failed}} failed', outcome.summary),
-        );
+        const { passed, failed, truncated, remaining, failedPersist } = outcome.summary;
+        const parts = [
+          tRef.current('Check finished: {{passed}} passed, {{failed}} failed', {
+            passed,
+            failed,
+          }),
+        ];
+        const hasWarning = Boolean(truncated || (remaining ?? 0) > 0 || (failedPersist ?? 0) > 0);
+        if (truncated || (remaining ?? 0) > 0) {
+          parts.push(
+            (remaining ?? 0) > 0
+              ? tRef.current('{{count}} remaining (stopped early)', { count: remaining ?? 0 })
+              : tRef.current('Stopped early (truncated)'),
+          );
+        }
+        if ((failedPersist ?? 0) > 0) {
+          parts.push(tRef.current('{{count}} failed to save', { count: failedPersist ?? 0 }));
+        }
+        toast(parts.join('; '), hasWarning ? 'error' : 'info');
       }
       void load('window');
       void refreshGroups();
@@ -925,6 +1034,7 @@ export default function SourcesPage() {
                     !checkResults.has(source.sourceId)
                   }
                   checkResult={checkResults.get(source.sourceId)}
+                  disabled={busy}
                   onToggleSelect={handleToggleSelect}
                   onToggleEnabled={handleToggleEnabled}
                   onAction={handleRowAction}

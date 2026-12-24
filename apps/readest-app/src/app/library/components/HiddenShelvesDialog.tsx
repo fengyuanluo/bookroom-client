@@ -60,7 +60,7 @@ const HiddenShelvesDialog: React.FC<HiddenShelvesDialogProps> = ({ isOpen, onClo
       });
       try {
         await applyShelfVisibilityChange(envConfig, entry.path, !entry.hiddenDirectly, {
-          errorMessage: _('Failed to update shelf visibility.'),
+          fallbackErrorMessage: _('Failed to update shelf visibility.'),
         });
       } finally {
         setPendingPaths((prev) => {

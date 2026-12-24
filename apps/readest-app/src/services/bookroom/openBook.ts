@@ -45,8 +45,10 @@ export function subscribeBookDownloadProgress(hash: string, cb: ProgressHandler)
 
 export function abortBookDownloadsForAccount(): void {
   downloadAccountGeneration += 1;
-  for (const entry of activeDownloads.values()) {
+  const clearBookProgress = useDirectTransferProgressStore.getState?.()?.clearBookProgress;
+  for (const [hash, entry] of activeDownloads.entries()) {
     entry.controller.abort();
+    clearBookProgress?.(hash);
   }
   activeDownloads.clear();
 }
@@ -66,6 +68,7 @@ export function abortActiveBookDownload(hash: string): void {
   if (!entry) return;
   entry.controller.abort();
   activeDownloads.delete(hash);
+  useDirectTransferProgressStore.getState?.()?.clearBookProgress?.(hash);
 }
 
 /**
@@ -123,8 +126,8 @@ export function coalesceBookDownload<T>(
     const promise = executor(controller.signal, emitProgress).finally(() => {
       if (activeDownloads.get(hash) === created) {
         activeDownloads.delete(hash);
+        useDirectTransferProgressStore.getState?.()?.clearBookProgress?.(hash);
       }
-      useDirectTransferProgressStore.getState?.()?.clearBookProgress?.(hash);
     });
     created.promise = promise;
     activeDownloads.set(hash, created as InFlightBookDownload<unknown>);
@@ -155,6 +158,7 @@ export function coalesceBookDownload<T>(
         entry.controller.abort();
         if (activeDownloads.get(hash) === entry) {
           activeDownloads.delete(hash);
+          useDirectTransferProgressStore.getState?.()?.clearBookProgress?.(hash);
         }
       }
       const err = new Error('Aborted');
@@ -227,9 +231,7 @@ export async function ensureBookRoomBookOnDevice(
       if (!book || book.deletedAt || needsMetadataRefresh) {
         const token = await bookroomSession.getValidAccessToken();
         if (token && !isStale()) {
-          const remote = signal
-            ? await fetchServerSyncBook(hash, sharedSignal)
-            : await fetchServerSyncBook(hash);
+          const remote = await fetchServerSyncBook(hash, sharedSignal);
           if (isStale()) return null;
           if (remote) {
             book = remote;

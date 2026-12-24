@@ -45,6 +45,7 @@ interface BookSourceRowProps {
   hostHeader?: string;
   checkPending: boolean;
   checkResult?: BookSourceCheckBadge;
+  disabled?: boolean;
   onToggleSelect: (sourceId: string) => void;
   onToggleEnabled: (source: LegadoSourceSummary, enabled: boolean) => void;
   onAction: (action: BookSourceRowAction, source: LegadoSourceSummary) => void;
@@ -57,6 +58,7 @@ const BookSourceRow: React.FC<BookSourceRowProps> = ({
   hostHeader,
   checkPending,
   checkResult,
+  disabled = false,
   onToggleSelect,
   onToggleEnabled,
   onAction,
@@ -65,12 +67,14 @@ const BookSourceRow: React.FC<BookSourceRowProps> = ({
   const displayName = source.bookSourceName.trim() || source.sourceId;
   const groups = visibleSourceGroups(source.bookSourceGroup).filter((g) => g !== displayName);
   // Badge tokens come from the row itself and, right after a check, from the
-  // check result: dedupe so a refreshed row never shows one twice.
-  const invalidTokens = Array.from(
-    new Set([
-      ...invalidSourceGroups(source.bookSourceGroup),
-      ...(checkResult?.invalidGroups ?? []),
-    ]),
+  // check result: map every token through invalidGroupLabel and dedupe so a
+  // refreshed row never shows one twice or echoes raw internal errors.
+  const invalidLabels = Array.from(
+    new Set(
+      [...invalidSourceGroups(source.bookSourceGroup), ...(checkResult?.invalidGroups ?? [])].map(
+        (token) => invalidGroupLabel(_, token),
+      ),
+    ),
   );
   return (
     <li className='border-base-200 eink:border-base-content border-b'>
@@ -84,6 +88,7 @@ const BookSourceRow: React.FC<BookSourceRowProps> = ({
           type='checkbox'
           className='checkbox checkbox-sm shrink-0'
           checked={selected}
+          disabled={disabled}
           aria-label={displayName}
           onChange={() => onToggleSelect(source.sourceId)}
         />
@@ -96,7 +101,7 @@ const BookSourceRow: React.FC<BookSourceRowProps> = ({
           {(source.bookSourceType === 1 ||
             source.bookSourceType === 3 ||
             groups.length > 0 ||
-            invalidTokens.length > 0) && (
+            invalidLabels.length > 0) && (
             <span className='mt-0.5 flex min-w-0 flex-wrap items-center gap-1'>
               {source.bookSourceType === 1 && (
                 <span className='badge badge-secondary badge-xs eink:badge-outline shrink-0'>
@@ -111,12 +116,12 @@ const BookSourceRow: React.FC<BookSourceRowProps> = ({
               {groups.length > 0 && (
                 <span className='text-base-content/60 truncate text-xs'>{groups.join(' · ')}</span>
               )}
-              {invalidTokens.map((token) => (
+              {invalidLabels.map((label) => (
                 <span
-                  key={token}
+                  key={label}
                   className='badge badge-error badge-xs eink:badge-outline shrink-0'
                 >
-                  {invalidGroupLabel(_, token)}
+                  {label}
                 </span>
               ))}
             </span>
@@ -126,12 +131,14 @@ const BookSourceRow: React.FC<BookSourceRowProps> = ({
           type='checkbox'
           className='toggle toggle-sm toggle-primary shrink-0'
           checked={source.enabled}
+          disabled={disabled}
           aria-label={_('Enable {{name}}', { name: displayName })}
           title={_('Enable')}
           onChange={(e) => onToggleEnabled(source, e.target.checked)}
         />
         <Dropdown
           label={_('More menu')}
+          disabled={disabled}
           className='dropdown-bottom dropdown-end'
           buttonClassName='btn btn-ghost btn-sm btn-circle'
           toggleButton={<MdMoreVert className='h-5 w-5' />}
@@ -142,6 +149,7 @@ const BookSourceRow: React.FC<BookSourceRowProps> = ({
                 label={_('To Top')}
                 noIcon
                 transient
+                disabled={disabled}
                 onClick={() => onAction('toTop', source)}
               />
             )}
@@ -150,6 +158,7 @@ const BookSourceRow: React.FC<BookSourceRowProps> = ({
                 label={_('To Bottom')}
                 noIcon
                 transient
+                disabled={disabled}
                 onClick={() => onAction('toBottom', source)}
               />
             )}
@@ -158,6 +167,7 @@ const BookSourceRow: React.FC<BookSourceRowProps> = ({
                 label={_('Login')}
                 noIcon
                 transient
+                disabled={disabled}
                 onClick={() => onAction('login', source)}
               />
             )}
@@ -171,12 +181,14 @@ const BookSourceRow: React.FC<BookSourceRowProps> = ({
               label={_('Delete')}
               noIcon
               transient
+              disabled={disabled}
               onClick={() => onAction('delete', source)}
             />
             <MenuItem
               label={source.enabledExplore ? _('Disable Discovery') : _('Enable Discovery')}
               noIcon
               transient
+              disabled={disabled}
               onClick={() => onAction('toggleExplore', source)}
             />
             {invalidSourceGroups(source.bookSourceGroup).length > 0 && (
@@ -184,13 +196,14 @@ const BookSourceRow: React.FC<BookSourceRowProps> = ({
                 label={_('Clear invalid tags')}
                 noIcon
                 transient
+                disabled={disabled}
                 onClick={() => onAction('clearInvalidGroups', source)}
               />
             )}
           </Menu>
         </Dropdown>
       </div>
-      {checkResult && (checkResult.ok || invalidTokens.length === 0) && (
+      {checkResult && (checkResult.ok || invalidLabels.length === 0) && (
         <div className='flex flex-wrap items-center gap-1 ps-11 pe-4 pb-2'>
           <span
             className={

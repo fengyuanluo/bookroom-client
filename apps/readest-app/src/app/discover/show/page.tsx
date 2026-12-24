@@ -12,9 +12,14 @@ import SearchBookRow from '@/components/legado/SearchBookRow';
 import { openBookInfo } from '@/components/legado/search/bookHandoff';
 import { useAppRouter } from '@/hooks/useAppRouter';
 import { useTranslation } from '@/hooks/useTranslation';
-import { fetchDiscoverBooks, type DiscoverMergedWork } from '@/services/bookroom/discoverApi';
+import {
+  discoverMergeKey,
+  fetchDiscoverBooks,
+  type DiscoverMergedWork,
+} from '@/services/bookroom/discoverApi';
 import { friendlyErrorMessage } from '@/services/bookroom/friendlyError';
 import { isLocalDiscoverWork } from '@/services/bookroom/unifiedSearch';
+import { useThemeStore } from '@/store/themeStore';
 import { navigateToPlayer, navigateToReader } from '@/utils/nav';
 
 function DiscoverShowContent() {
@@ -22,6 +27,7 @@ function DiscoverShowContent() {
   const tRef = useRef(_);
   tRef.current = _;
   const router = useAppRouter();
+  const safeAreaInsets = useThemeStore((s) => s.safeAreaInsets);
   const searchParams = useSearchParams();
   const sourceId = searchParams?.get('source') ?? '';
   const exploreUrl = searchParams?.get('url') ?? '';
@@ -65,12 +71,13 @@ function DiscoverShowContent() {
         if (seq !== requestSeqRef.current || controller.signal.aborted) return;
         const incoming = res.items ?? [];
         const base = append ? booksRef.current : [];
-        const seen = new Set(base.map((b) => b.key));
+        const seen = new Set(base.map((b) => discoverMergeKey(b)));
         const nextList = [...base];
         let addedCount = 0;
         for (const item of incoming) {
-          if (!seen.has(item.key)) {
-            seen.add(item.key);
+          const mk = discoverMergeKey(item);
+          if (!seen.has(mk)) {
+            seen.add(mk);
             nextList.push(item);
             addedCount += 1;
           }
@@ -156,7 +163,12 @@ function DiscoverShowContent() {
     <div className='bg-base-100 text-base-content flex min-h-dvh flex-col font-sans'>
       <LegadoToolbar title={title} backHref='/discover' />
 
-      <main className='mx-auto flex w-full max-w-5xl flex-1 flex-col'>
+      <main
+        className='mx-auto flex w-full max-w-5xl flex-1 flex-col'
+        style={{
+          paddingBottom: safeAreaInsets?.bottom ? `${safeAreaInsets.bottom}px` : undefined,
+        }}
+      >
         {errorMsg && (
           <div
             className='alert alert-error m-3 flex items-center justify-between gap-2 py-2 text-sm'
@@ -184,7 +196,7 @@ function DiscoverShowContent() {
         ) : (
           <div className='divide-base-200 eink:divide-base-content/30 divide-y'>
             {books.map((book) => (
-              <SearchBookRow key={book.key} book={book} onSelect={handleSelectBook} />
+              <SearchBookRow key={discoverMergeKey(book)} book={book} onSelect={handleSelectBook} />
             ))}
           </div>
         )}

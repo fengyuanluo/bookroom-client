@@ -18,6 +18,7 @@ import {
   addSearchHistoryEntry,
   clearSearchHistory,
   describeSearchScope,
+  getPrefsScopeSuffix,
   loadSearchHistory,
   removeSearchHistoryEntry,
   usePrecisionSearch,
@@ -28,10 +29,13 @@ import { useEnv } from '@/context/EnvContext';
 import { useAppRouter } from '@/hooks/useAppRouter';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { DiscoverMediaType } from '@/services/bookroom/discoverApi';
+import { friendlyErrorMessage } from '@/services/bookroom/friendlyError';
 import { ensureBookRoomBookOnDevice } from '@/services/bookroom/openBook';
 import { useLibraryStore } from '@/store/libraryStore';
+import { useThemeStore } from '@/store/themeStore';
 import type { Book } from '@/types/book';
 import { isAudiobook } from '@/utils/audiobook';
+import { eventDispatcher } from '@/utils/event';
 import { navigateToPlayer, navigateToReader } from '@/utils/nav';
 
 const parseMediaTypeParam = (raw: string | null): DiscoverMediaType => {
@@ -43,6 +47,7 @@ function SearchPageContent() {
   const _ = useTranslation();
   const router = useAppRouter();
   const { envConfig, appService } = useEnv();
+  const safeAreaInsets = useThemeStore((s) => s.safeAreaInsets);
   const searchParams = useSearchParams();
   const initialKey = searchParams?.get('key') ?? '';
   const initialScope = searchParams?.get('scope') ?? '';
@@ -60,16 +65,28 @@ function SearchPageContent() {
   const [scopeDialogOpen, setScopeDialogOpen] = useState(false);
   const [history, setHistory] = useState<string[]>([]);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+  const [openingBookHash, setOpeningBookHash] = useState<string | null>(null);
+  const [openBookError, setOpenBookError] = useState<string | null>(null);
+  const openBookAbortRef = useRef<AbortController | null>(null);
   const syncedUrlKeyRef = useRef<string | null>(null);
   const syncedUrlScopeRef = useRef<string | null>(null);
   const syncedUrlMediaTypeRef = useRef<DiscoverMediaType | null>(null);
+  const prefsScope = getPrefsScopeSuffix();
 
   const { sources } = useCatalogSources(Boolean(scope));
   const scopeLabel = scope ? describeSearchScope(scope, sources).name : '';
 
   useEffect(() => {
     setHistory(loadSearchHistory());
-  }, []);
+  }, [prefsScope]);
+
+  useEffect(
+    () => () => {
+      openBookAbortRef.current?.abort();
+      openBookAbortRef.current = null;
+    },
+    [],
+  );
 
   useEffect(() => {
     if (syncedUrlKeyRef.current === initialKey) {
@@ -158,13 +175,42 @@ function SearchPageContent() {
         navigateToPlayer(router, book.hash);
         return;
       }
-      if (book.remote === 'bookroom' && appService && !(await appService.isBookAvailable(book))) {
-        const ready = await ensureBookRoomBookOnDevice(envConfig, book.hash).catch(() => null);
-        if (!ready) return;
+      openBookAbortRef.current?.abort();
+      const controller = new AbortController();
+      openBookAbortRef.current = controller;
+      setOpeningBookHash(book.hash);
+      setOpenBookError(null);
+      try {
+        if (book.remote === 'bookroom' && appService && !(await appService.isBookAvailable(book))) {
+          const ready = await ensureBookRoomBookOnDevice(
+            envConfig,
+            book.hash,
+            undefined,
+            controller.signal,
+          );
+          if (controller.signal.aborted) return;
+          if (!ready) {
+            const message = _('Unable to open book');
+            setOpenBookError(message);
+            void eventDispatcher.dispatch('toast', { type: 'error', message });
+            return;
+          }
+        }
+        if (controller.signal.aborted) return;
+        navigateToReader(router, [book.hash]);
+      } catch (err) {
+        if (controller.signal.aborted || (err as Error)?.name === 'AbortError') return;
+        const message = friendlyErrorMessage(_, err);
+        setOpenBookError(message);
+        void eventDispatcher.dispatch('toast', { type: 'error', message });
+      } finally {
+        if (openBookAbortRef.current === controller) {
+          openBookAbortRef.current = null;
+          setOpeningBookHash(null);
+        }
       }
-      navigateToReader(router, [book.hash]);
     },
-    [appService, envConfig, router],
+    [appService, envConfig, router, _],
   );
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -173,7 +219,7 @@ function SearchPageContent() {
   };
 
   return (
-    <div className='bg-base-100 text-base-content flex min-h-dvh flex-col font-sans'>
+    <div className='bg-base-100 text-base-content flex h-dvh flex-col overflow-hidden font-sans'>
       <LegadoToolbar
         title={_('Search')}
         backHref='/discover'
@@ -232,9 +278,9 @@ function SearchPageContent() {
         </form>
       </LegadoToolbar>
 
-      <main className='mx-auto flex w-full max-w-5xl flex-1 flex-col'>
+      <main className='mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col overflow-hidden'>
         {scopeLabel && (
-          <div className='border-base-200 flex items-center gap-2 border-b px-3 py-1.5 text-xs'>
+          <div className='border-base-200 flex shrink-0 items-center gap-2 border-b px-3 py-1.5 text-xs'>
             <button
               type='button'
               className='badge badge-primary badge-sm gap-1'
@@ -252,8 +298,42 @@ function SearchPageContent() {
           </div>
         )}
 
+        {openingBookHash && (
+          <div
+            role='status'
+            className='border-base-200 bg-base-200/60 flex shrink-0 items-center gap-2 border-b px-3 py-1.5 text-xs'
+          >
+            <span className='loading loading-spinner loading-xs' aria-hidden='true' />
+            <span>{_('Preparing book...')}</span>
+          </div>
+        )}
+
+        {openBookError && (
+          <div
+            role='alert'
+            className='alert alert-error mx-3 mt-2 flex shrink-0 items-center justify-between gap-2 py-2 text-xs'
+          >
+            <span>{openBookError}</span>
+            <button
+              type='button'
+              className='btn btn-ghost btn-xs btn-circle'
+              aria-label={_('Close')}
+              onClick={() => setOpenBookError(null)}
+            >
+              <RiCloseLine className='h-3.5 w-3.5' />
+            </button>
+          </div>
+        )}
+
         {!submittedQuery ? (
-          <div className='flex flex-col gap-4 p-4'>
+          <div
+            className='flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4'
+            style={{
+              paddingBottom: safeAreaInsets?.bottom
+                ? `calc(1rem + ${safeAreaInsets.bottom}px)`
+                : undefined,
+            }}
+          >
             {history.length > 0 && (
               <section aria-label={_('Search history')}>
                 <div className='mb-2 flex items-center justify-between'>
@@ -306,9 +386,13 @@ function SearchPageContent() {
                     <button
                       key={b.hash}
                       type='button'
-                      onClick={() => handleOpenLocalBook(b)}
+                      disabled={openingBookHash === b.hash}
+                      onClick={() => void handleOpenLocalBook(b)}
                       className='btn btn-xs btn-ghost bg-base-200/70 max-w-48 truncate font-normal'
                     >
+                      {openingBookHash === b.hash && (
+                        <span className='loading loading-spinner loading-xs' aria-hidden='true' />
+                      )}
                       {b.title}
                     </button>
                   ))}

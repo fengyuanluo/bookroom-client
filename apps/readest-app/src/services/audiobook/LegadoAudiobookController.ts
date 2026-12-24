@@ -57,7 +57,9 @@ export interface ResolveLegadoUrlsOptions {
   chapterIndex: number;
   playback: AudioChapterPlayback;
   sourceId?: string;
+  bookUrl?: string;
   forceRelay?: boolean;
+  skipOffline?: boolean;
   /** Override platform detection in unit tests. */
   isTauri?: boolean;
   getProxyBase?: typeof getMediaProxyBase;
@@ -75,15 +77,25 @@ const hasHeaders = (headers?: Record<string, string>): boolean =>
 export async function resolveLegadoChapterUrls(
   opts: ResolveLegadoUrlsOptions,
 ): Promise<LegadoResolvedUrls> {
-  const { appService, bookHash, chapterIndex, playback, sourceId, forceRelay = false } = opts;
+  const {
+    appService,
+    bookHash,
+    chapterIndex,
+    playback,
+    sourceId,
+    bookUrl,
+    forceRelay = false,
+    skipOffline = false,
+  } = opts;
   const isIOSNative = Boolean(appService.isIOSApp);
   const isTauri = opts.isTauri ?? appService.appPlatform === 'tauri';
   const relayUrl = resolveAbsoluteRelayUrl(playback.relayUrl);
 
   // Tier 1: offline chapter cache always wins when available for the current source.
-  if (!forceRelay) {
+  if (!forceRelay && !skipOffline) {
     const offline = await getLegadoOfflineChapterUrl(appService, bookHash, chapterIndex, {
       sourceId,
+      bookUrl,
       preferFilePath: isIOSNative,
     }).catch(() => null);
     if (offline?.url) {
@@ -128,6 +140,9 @@ export async function resolveLegadoChapterUrls(
   }
 
   // Tier 3: BookRoom server HMAC-signed relay stream.
+  if (!relayUrl || !relayUrl.trim()) {
+    throw new Error('No playable audio URL available');
+  }
   return {
     primaryUrl: relayUrl,
     fallbackUrl: null,
@@ -166,6 +181,7 @@ interface ActiveAttempt {
   seq: number;
   chapterIndex: number;
   tier: LegadoPlaybackTier;
+  primaryUrl: string;
   fallbackUrl: string | null;
   playback: AudioChapterPlayback | null;
   retriedRelay: boolean;
@@ -197,7 +213,7 @@ export class LegadoAudiobookController extends EventTarget implements PlaybackSo
   #resolvedCache = new Map<number, AudioChapterPlayback>();
   #prefetchInFlight = new Map<number, Promise<AudioChapterPlayback | null>>();
   #activeAttempt: ActiveAttempt | null = null;
-  #errorResumeAt: { chapterIndex: number; offsetSec: number } | null = null;
+  #errorResumeAt: { chapterIndex: number; offsetSec: number; skipOffline?: boolean } | null = null;
   #recoveringError = false;
 
   #onEnded = (): void => {
@@ -213,10 +229,20 @@ export class LegadoAudiobookController extends EventTarget implements PlaybackSo
     }
     const nextIndex = this.#chapterIndex + 1;
     const wasPlaying = this.#state === 'playing';
+    const pauses = this.#pauses;
     void this.#loadChapter(nextIndex, 0)
-      .then(async () => {
-        if (this.#terminated || !wasPlaying || this.#state !== 'playing') return;
+      .then(async (loaded) => {
+        if (
+          !loaded ||
+          this.#terminated ||
+          !wasPlaying ||
+          this.#state !== 'playing' ||
+          this.#pauses !== pauses
+        ) {
+          return;
+        }
         await this.#clock.play();
+        if (this.#terminated || this.#state !== 'playing' || this.#pauses !== pauses) return;
         this.#prefetchChapter(nextIndex + 1);
       })
       .catch(() => this.#handlePlaybackError());
@@ -328,10 +354,12 @@ export class LegadoAudiobookController extends EventTarget implements PlaybackSo
 
   async start(): Promise<void> {
     if (this.#terminated) return;
+    const pauses = this.#pauses;
     if (!this.#started) {
       this.#started = true;
       try {
-        await this.#loadChapter(this.#chapterIndex, this.#initialOffsetSec);
+        const loaded = await this.#loadChapter(this.#chapterIndex, this.#initialOffsetSec);
+        if (!loaded || this.#terminated || this.#pauses !== pauses) return;
       } catch {
         this.#finish('error');
         return;
@@ -340,13 +368,31 @@ export class LegadoAudiobookController extends EventTarget implements PlaybackSo
       const resume = this.#errorResumeAt;
       this.#errorResumeAt = null;
       try {
-        await this.#loadChapter(resume.chapterIndex, resume.offsetSec, { forceRefresh: true });
+        const loaded = await this.#loadChapter(resume.chapterIndex, resume.offsetSec, {
+          forceRefresh: true,
+          skipOffline: resume.skipOffline,
+        });
+        if (!loaded || this.#terminated || this.#pauses !== pauses) return;
+      } catch {
+        this.#setState('paused');
+        return;
+      }
+    } else if (
+      this.#activeAttempt?.playback &&
+      Date.now() >= this.#activeAttempt.playback.expiresAt - EXPIRY_MARGIN_MS
+    ) {
+      const resumeAt = Math.max(0, this.#safeCurrentTime() || this.#lastKnownOffset);
+      try {
+        const loaded = await this.#loadChapter(this.#chapterIndex, resumeAt, {
+          forceRefresh: true,
+          forceRelay: this.#activeAttempt.retriedRelay,
+        });
+        if (!loaded || this.#terminated || this.#pauses !== pauses) return;
       } catch {
         this.#setState('paused');
         return;
       }
     }
-    const pauses = this.#pauses;
     try {
       await this.#clock.play();
     } catch {
@@ -414,10 +460,10 @@ export class LegadoAudiobookController extends EventTarget implements PlaybackSo
     if (this.#terminated) return;
     if (index < 0 || index >= this.#manifest.chapters.length) return;
     const shouldPlay = this.#state === 'playing' || !this.#started;
-    await this.#loadChapter(index, 0);
-    if (this.#terminated) return;
-    if (shouldPlay) {
-      const pauses = this.#pauses;
+    const pauses = this.#pauses;
+    const loaded = await this.#loadChapter(index, 0);
+    if (!loaded || this.#terminated) return;
+    if (shouldPlay && this.#pauses === pauses) {
       try {
         await this.#clock.play();
         if (this.#pauses === pauses && !this.#terminated) {
@@ -452,6 +498,7 @@ export class LegadoAudiobookController extends EventTarget implements PlaybackSo
     options?: { reloadCurrent?: boolean; resetCache?: boolean },
   ): void {
     this.#manifest = nextManifest;
+    this.#errorResumeAt = null;
     if (options?.resetCache) {
       this.#resolvedCache.clear();
       this.#prefetchInFlight.clear();
@@ -465,10 +512,20 @@ export class LegadoAudiobookController extends EventTarget implements PlaybackSo
 
     if (options?.reloadCurrent && !this.#terminated && nextManifest.chapters.length > 0) {
       const shouldResume = this.#state === 'playing';
+      const pauses = this.#pauses;
       void this.#loadChapter(this.#chapterIndex, 0, { forceRefresh: true })
-        .then(async () => {
-          if (this.#terminated || !shouldResume) return;
+        .then(async (loaded) => {
+          if (
+            !loaded ||
+            this.#terminated ||
+            !shouldResume ||
+            this.#state !== 'playing' ||
+            this.#pauses !== pauses
+          ) {
+            return;
+          }
           await this.#clock.play();
+          if (this.#terminated || this.#state !== 'playing' || this.#pauses !== pauses) return;
           this.#prefetchChapter(this.#chapterIndex + 1);
         })
         .catch(() => this.#handlePlaybackError());
@@ -479,7 +536,9 @@ export class LegadoAudiobookController extends EventTarget implements PlaybackSo
     const refreshFn = this.#deps.refreshWork ?? checkWorkUpdate;
     const manifestFn = this.#deps.fetchManifest ?? fetchWorkAudioManifest;
     await refreshFn(this.#manifest.workId);
+    if (this.#terminated) return this.#manifest;
     const updated = await manifestFn(this.#manifest.workId);
+    if (this.#terminated) return updated;
     this.applyManifest(updated, { reloadCurrent: false, resetCache: false });
     return updated;
   }
@@ -488,7 +547,9 @@ export class LegadoAudiobookController extends EventTarget implements PlaybackSo
     const switchFn = this.#deps.switchSourceApi ?? switchWorkAudioSource;
     const clearFn = this.#deps.clearOfflineCache ?? clearLegadoOfflineCache;
     const updated = await switchFn(this.#manifest.workId, { sourceId, bookUrl });
+    if (this.#terminated) return updated;
     await clearFn(this.#deps.appService, this.#deps.bookHash).catch(() => {});
+    if (this.#terminated) return updated;
     this.applyManifest(updated, { reloadCurrent: true, resetCache: true });
     return updated;
   }
@@ -589,28 +650,34 @@ export class LegadoAudiobookController extends EventTarget implements PlaybackSo
   async #loadChapter(
     chapterIndex: number,
     offsetSec: number,
-    options?: { forceRefresh?: boolean; forceRelay?: boolean },
-  ): Promise<void> {
+    options?: {
+      forceRefresh?: boolean;
+      forceRelay?: boolean;
+      skipOffline?: boolean;
+      rejectIdenticalUrl?: string;
+    },
+  ): Promise<boolean> {
     const seq = ++this.#loadSeq;
     const resolver = this.#deps.resolveUrls ?? resolveLegadoChapterUrls;
 
-    // Check offline cache first when not forcing relay so cached chapters play without network resolve!
+    // Check offline cache first when not forcing relay or skipping offline cache.
     let resolvedUrls: LegadoResolvedUrls | null = null;
     let playback: AudioChapterPlayback | null = null;
 
-    if (!options?.forceRelay) {
+    if (!options?.forceRelay && !options?.skipOffline) {
       const offline = await getLegadoOfflineChapterUrl(
         this.#deps.appService,
         this.#deps.bookHash,
         chapterIndex,
         {
           sourceId: this.#manifest.sourceId,
+          bookUrl: this.#manifest.bookUrl,
           preferFilePath: Boolean(this.#deps.appService.isIOSApp),
         },
       ).catch(() => null);
       if (seq !== this.#loadSeq || this.#terminated) {
         offline?.revoke?.();
-        return;
+        return false;
       }
       if (offline?.url) {
         resolvedUrls = {
@@ -624,20 +691,32 @@ export class LegadoAudiobookController extends EventTarget implements PlaybackSo
 
     if (!resolvedUrls) {
       playback = await this.#getPlaybackDescriptor(chapterIndex, Boolean(options?.forceRefresh));
-      if (seq !== this.#loadSeq || this.#terminated) return;
+      if (seq !== this.#loadSeq || this.#terminated) return false;
       resolvedUrls = await resolver({
         appService: this.#deps.appService,
         bookHash: this.#deps.bookHash,
         chapterIndex,
         playback,
         sourceId: this.#manifest.sourceId,
+        bookUrl: this.#manifest.bookUrl,
         forceRelay: options?.forceRelay,
+        skipOffline: options?.skipOffline,
         getProxyBase: this.#deps.getProxyBase,
       });
       if (seq !== this.#loadSeq || this.#terminated) {
         resolvedUrls.revoke?.();
-        return;
+        return false;
       }
+    }
+
+    if (!resolvedUrls.primaryUrl || !resolvedUrls.primaryUrl.trim()) {
+      resolvedUrls.revoke?.();
+      throw new Error('No playable audio URL available');
+    }
+
+    if (options?.rejectIdenticalUrl && resolvedUrls.primaryUrl === options.rejectIdenticalUrl) {
+      resolvedUrls.revoke?.();
+      throw new Error('Refreshed playback URL is identical to failed URL');
     }
 
     this.#chapterIndex = chapterIndex;
@@ -651,6 +730,7 @@ export class LegadoAudiobookController extends EventTarget implements PlaybackSo
       seq,
       chapterIndex,
       tier: resolvedUrls.tier,
+      primaryUrl: resolvedUrls.primaryUrl,
       fallbackUrl: resolvedUrls.fallbackUrl,
       playback,
       retriedRelay: resolvedUrls.tier === 'relay',
@@ -661,12 +741,13 @@ export class LegadoAudiobookController extends EventTarget implements PlaybackSo
     try {
       await this.#clock.load(resolvedUrls.primaryUrl, offsetSec);
     } catch (err) {
-      if (seq !== this.#loadSeq || this.#terminated) return;
+      if (seq !== this.#loadSeq || this.#terminated) return false;
       // Seamless Tier 3 relay fallback on synchronous load rejection.
-      if (attempt.fallbackUrl && !attempt.retriedRelay) {
+      if (attempt.fallbackUrl && attempt.fallbackUrl.trim() && !attempt.retriedRelay) {
         attempt.retriedRelay = true;
         attempt.tier = 'relay';
         const relayUrl = attempt.fallbackUrl;
+        attempt.primaryUrl = relayUrl;
         attempt.fallbackUrl = null;
         await this.#clock.load(relayUrl, offsetSec);
       } else {
@@ -674,11 +755,12 @@ export class LegadoAudiobookController extends EventTarget implements PlaybackSo
       }
     }
 
-    if (seq !== this.#loadSeq || this.#terminated) return;
+    if (seq !== this.#loadSeq || this.#terminated) return false;
     this.#loaded = true;
     this.#currentDuration = this.#clock.duration ?? 0;
     this.#emitMark();
     this.#persistProgress(offsetSec, true);
+    return true;
   }
 
   async #handlePlaybackError(): Promise<void> {
@@ -686,19 +768,21 @@ export class LegadoAudiobookController extends EventTarget implements PlaybackSo
     const attempt = this.#activeAttempt;
     const resumeAt = Math.max(0, this.#safeCurrentTime() || this.#lastKnownOffset);
     const wasPlaying = this.#state === 'playing';
+    const pauses = this.#pauses;
 
     // Tier 2 -> Tier 3 seamless fallback without failing or toasting.
-    if (attempt && attempt.fallbackUrl && !attempt.retriedRelay) {
+    if (attempt && attempt.fallbackUrl && attempt.fallbackUrl.trim() && !attempt.retriedRelay) {
       this.#recoveringError = true;
       const relayUrl = attempt.fallbackUrl;
       attempt.retriedRelay = true;
       attempt.tier = 'relay';
+      attempt.primaryUrl = relayUrl;
       attempt.fallbackUrl = null;
       try {
         await this.#clock.load(relayUrl, resumeAt);
         if (this.#terminated || this.#activeAttempt !== attempt) return;
         this.#loaded = true;
-        if (wasPlaying) {
+        if (wasPlaying && this.#state === 'playing' && this.#pauses === pauses) {
           await this.#clock.play();
         }
         return;
@@ -709,21 +793,40 @@ export class LegadoAudiobookController extends EventTarget implements PlaybackSo
       }
     }
 
-    // Expired descriptor retry with forceRefresh.
-    if (
-      attempt &&
-      attempt.playback &&
-      !attempt.retriedRefresh &&
-      Date.now() >= attempt.playback.expiresAt - EXPIRY_MARGIN_MS
-    ) {
+    // Corrupted offline cache recovery: retry once from network while keeping Tier 2 priority.
+    if (attempt && attempt.tier === 'offline' && !attempt.retriedRefresh) {
       this.#recoveringError = true;
       try {
-        await this.#loadChapter(attempt.chapterIndex, resumeAt, {
+        const loaded = await this.#loadChapter(attempt.chapterIndex, resumeAt, {
+          forceRefresh: true,
+          skipOffline: true,
+        });
+        if (!loaded || this.#terminated) return;
+        if (wasPlaying && this.#state === 'playing' && this.#pauses === pauses) {
+          await this.#clock.play();
+        }
+        return;
+      } catch {
+        // Fall through to paused state + toast, remembering skipOffline for user retry.
+      } finally {
+        this.#recoveringError = false;
+      }
+    }
+
+    // Automatic single forceRefresh retry: covers expired descriptors as well as
+    // server restarts, LRU grant eviction, and short-TTL CDN links failing before expiresAt.
+    if (attempt && attempt.playback && !attempt.retriedRefresh) {
+      const isExpired = Date.now() >= attempt.playback.expiresAt - EXPIRY_MARGIN_MS;
+      this.#recoveringError = true;
+      try {
+        const loaded = await this.#loadChapter(attempt.chapterIndex, resumeAt, {
           forceRefresh: true,
           forceRelay: attempt.retriedRelay,
+          skipOffline: true,
+          rejectIdenticalUrl: isExpired ? undefined : attempt.primaryUrl,
         });
-        if (this.#terminated) return;
-        if (wasPlaying) {
+        if (!loaded || this.#terminated) return;
+        if (wasPlaying && this.#state === 'playing' && this.#pauses === pauses) {
           await this.#clock.play();
         }
         return;
@@ -734,7 +837,11 @@ export class LegadoAudiobookController extends EventTarget implements PlaybackSo
       }
     }
 
-    this.#errorResumeAt = { chapterIndex: this.#chapterIndex, offsetSec: resumeAt };
+    this.#errorResumeAt = {
+      chapterIndex: this.#chapterIndex,
+      offsetSec: resumeAt,
+      ...(attempt?.tier === 'offline' ? { skipOffline: true } : {}),
+    };
     this.#stopTicking();
     this.#clock.pause();
     this.#setState('paused');

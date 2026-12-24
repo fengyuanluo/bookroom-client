@@ -37,7 +37,7 @@ const SearchBookRow: React.FC<SearchBookRowProps> = ({ book, onSelect }) => {
   const local = isLocalDiscoverWork(book);
   const primaryOrigin = book.origins[0];
   const remoteCover = useDiscoverCover(
-    primaryOrigin?.sourceId ?? 'library',
+    primaryOrigin?.sourceId ?? '',
     local ? undefined : book.coverUrl,
     'normal',
   );

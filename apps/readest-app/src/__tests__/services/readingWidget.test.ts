@@ -4,7 +4,12 @@ import type { Book } from '@/types/book';
 import type { AppService } from '@/types/system';
 import type { ReadingWidgetInstance } from '@/utils/bridge';
 
-const mocks = vi.hoisted(() => ({ library: [] as Book[], isEink: false, referencePageCount: 0 }));
+const mocks = vi.hoisted(() => ({
+  library: [] as Book[],
+  isEink: false,
+  referencePageCount: 0,
+  hiddenShelves: [] as string[],
+}));
 
 vi.mock('@/utils/bridge', () => ({
   updateReadingWidget: vi.fn().mockResolvedValue({ failed: 0 }),
@@ -15,7 +20,12 @@ vi.mock('@/store/libraryStore', () => ({
 }));
 vi.mock('@/store/settingsStore', () => ({
   useSettingsStore: {
-    getState: () => ({ settings: { globalViewSettings: { isEink: mocks.isEink } } }),
+    getState: () => ({
+      settings: {
+        globalViewSettings: { isEink: mocks.isEink },
+        hiddenShelves: mocks.hiddenShelves,
+      },
+    }),
   },
 }));
 vi.mock('@/services/statistics/statisticsDb', () => ({
@@ -44,6 +54,7 @@ describe('refreshReadingWidget', () => {
     mocks.library = [];
     mocks.isEink = false;
     mocks.referencePageCount = 0;
+    mocks.hiddenShelves = [];
   });
 
   const androidAppService = {
@@ -260,5 +271,34 @@ describe('refreshReadingWidget', () => {
     mocks.library = [mk({ hash: 'a', readingStatus: 'reading', progress: [5, 10], updatedAt: 1 })];
     await refreshWith();
     expect(updateReadingWidget).toHaveBeenCalledTimes(2);
+  });
+
+  it('excludes books in hiddenShelves and nested hidden sub-shelves (C4-09)', async () => {
+    const { updateReadingWidget, getReadingWidgetInstances } = await bridge();
+    mocks.hiddenShelves = ['Private'];
+    mocks.library = [
+      mk({
+        hash: 'hidden-book',
+        title: 'Secret',
+        groupName: 'Private/Diary',
+        readingStatus: 'reading',
+        progress: [5, 10],
+        updatedAt: 20,
+      }),
+      mk({
+        hash: 'visible-book',
+        title: 'Public',
+        groupName: 'Fiction',
+        readingStatus: 'reading',
+        progress: [2, 10],
+        updatedAt: 10,
+      }),
+    ];
+    vi.mocked(getReadingWidgetInstances).mockResolvedValueOnce({ instances: [instance(1)] });
+
+    await refreshReadingWidget(androidAppService, _);
+    expect(updateReadingWidget).toHaveBeenCalledWith(
+      expect.objectContaining({ hash: 'visible-book', title: 'Public' }),
+    );
   });
 });

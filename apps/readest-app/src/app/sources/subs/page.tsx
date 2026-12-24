@@ -20,6 +20,7 @@ import { Toast } from '@/components/Toast';
 import { useAppRouter } from '@/hooks/useAppRouter';
 import { useTranslation, type TranslationFunc } from '@/hooks/useTranslation';
 import {
+  DiscoverApiError,
   batchLegadoSources,
   listRuleSubs,
   refreshRuleSub,
@@ -29,19 +30,34 @@ import type { LegadoRuleSubRefreshResponse } from '@/services/bookroom/contract.
 import { friendlyErrorMessage } from '@/services/bookroom/friendlyError';
 import { eventDispatcher } from '@/utils/event';
 
+const isForbiddenError = (err: unknown): boolean =>
+  (typeof DiscoverApiError === 'function' &&
+    err instanceof DiscoverApiError &&
+    err.status === 403) ||
+  (err instanceof Error &&
+    err.name === 'DiscoverApiError' &&
+    (err as { status?: unknown }).status === 403);
+
 function refreshSummary(_: TranslationFunc, res: LegadoRuleSubRefreshResponse): string {
   if (res.notModified) return _('Already up to date');
-  const summary = _(
-    'Imported {{imported}}, updated {{updated}}, unchanged {{unchanged}}, failed {{failed}}',
-    {
+  const parts = [
+    _('Imported {{imported}}, updated {{updated}}, unchanged {{unchanged}}, failed {{failed}}', {
       imported: res.imported,
       updated: res.updated ?? 0,
       unchanged: res.unchanged ?? 0,
       failed: res.failed ?? 0,
-    },
-  );
-  if (!res.pruned) return summary;
-  return `${summary}. ${_('Removed {{count}} disabled sources', { count: res.pruned })}`;
+    }),
+  ];
+  if ((res.skipped ?? 0) > 0) {
+    parts.push(_('skipped {{count}}', { count: res.skipped ?? 0 }));
+  }
+  if ((res.conflicts ?? 0) > 0) {
+    parts.push(_('conflicts {{count}}', { count: res.conflicts ?? 0 }));
+  }
+  if ((res.pruned ?? 0) > 0) {
+    parts.push(_('Removed {{count}} disabled sources', { count: res.pruned ?? 0 }));
+  }
+  return parts.join('. ');
 }
 
 export default function RuleSubPage() {
@@ -51,6 +67,7 @@ export default function RuleSubPage() {
   const router = useAppRouter();
   const [subs, setSubs] = useState<LegadoRuleSub[]>([]);
   const [loading, setLoading] = useState(true);
+  const [forbidden, setForbidden] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [refreshingIds, setRefreshingIds] = useState<Set<string>>(() => new Set());
   const [editing, setEditing] = useState<LegadoRuleSub | null>(null);
@@ -65,10 +82,16 @@ export default function RuleSubPage() {
       const next = await listRuleSubs();
       if (seq !== reloadSeqRef.current) return;
       setSubs(next);
+      setForbidden(false);
       setLoadError(null);
     } catch (err) {
       if (seq !== reloadSeqRef.current) return;
-      setLoadError(friendlyErrorMessage(tRef.current, err));
+      if (isForbiddenError(err)) {
+        setForbidden(true);
+        setLoadError(null);
+      } else {
+        setLoadError(friendlyErrorMessage(tRef.current, err));
+      }
     } finally {
       if (seq === reloadSeqRef.current) {
         setLoading(false);
@@ -107,7 +130,7 @@ export default function RuleSubPage() {
           return next;
         });
         eventDispatcher.dispatch('toast', {
-          type: (res.failed ?? 0) > 0 ? 'warning' : 'success',
+          type: (res.failed ?? 0) > 0 || (res.conflicts ?? 0) > 0 ? 'warning' : 'success',
           message: refreshSummary(tRef.current, res),
         });
       } catch (err) {
@@ -185,7 +208,24 @@ export default function RuleSubPage() {
     writePrunePref(subId, false);
     setDeleting(null);
     setSubs((prev) => prev.filter((s) => s.id !== subId));
+    setOrphans((prev) => {
+      if (!(subId in prev)) return prev;
+      const next = { ...prev };
+      delete next[subId];
+      return next;
+    });
   }, []);
+
+  if (forbidden) {
+    return (
+      <div className='bg-base-100 text-base-content flex h-dvh flex-col'>
+        <LegadoToolbar title={_('Rule Subscription')} backHref='/sources' />
+        <div className='text-base-content/70 flex flex-1 items-center justify-center p-6 text-center text-sm'>
+          {_('Administrator permission required')}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className='bg-base-100 text-base-content flex h-dvh flex-col'>

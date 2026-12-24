@@ -2,24 +2,17 @@
 // Device keys authenticate KOSync (`/kosync`) and OPDS (`/opds`) clients
 // per device so each device can be revoked without rotating the account password.
 import { sendAuthedRequest } from '@/services/bookroom/api';
+import type { components } from '@/services/bookroom/contract.gen';
 import { BookRoomAuthError } from '@/services/bookroom/session';
 
-export interface DeviceKey {
-  id: string;
-  name: string;
-  createdAt: string;
-  lastUsedAt?: string;
-}
+export type Device = components['schemas']['Device'];
+export type DeviceList = components['schemas']['DeviceList'];
+export type DeviceCreated = components['schemas']['DeviceCreated'];
+export type CreateDeviceRequest = components['schemas']['CreateDeviceRequest'];
 
-export interface DeviceKeyList {
-  items: DeviceKey[];
-}
-
-export interface CreatedDeviceKey {
-  device: DeviceKey;
-  key: string;
-  kosyncUsername: string;
-}
+export type DeviceKey = Device;
+export type DeviceKeyList = DeviceList;
+export type CreatedDeviceKey = DeviceCreated;
 
 const requestDevicesApi = async (path: string, init: RequestInit = {}): Promise<Response> => {
   const headerMap: Record<string, string> = { Accept: 'application/json' };
@@ -51,12 +44,19 @@ export const listDeviceKeys = async (signal?: AbortSignal): Promise<DeviceKey[]>
   return data.items ?? [];
 };
 
-export const createDeviceKey = async (name: string): Promise<CreatedDeviceKey> => {
+export const createDeviceKey = async (
+  name: string,
+  currentPassword?: string,
+): Promise<CreatedDeviceKey> => {
   const trimmed = name.trim();
+  const body: CreateDeviceRequest = { name: trimmed };
+  if (currentPassword !== undefined && currentPassword.length > 0) {
+    body.currentPassword = currentPassword;
+  }
   const response = await requestDevicesApi('/api/v1/devices', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name: trimmed }),
+    body: JSON.stringify(body),
   });
   return (await response.json()) as CreatedDeviceKey;
 };

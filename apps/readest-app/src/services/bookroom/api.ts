@@ -71,23 +71,34 @@ const COVER_FETCH_TIMEOUT_MS = 15_000;
 const NEGATIVE_COVER_TTL_MS = 30_000;
 const SYNC_BOOK_CACHE_TTL_MS = 5_000;
 
+interface InFlightSyncBookEntry {
+  promise: Promise<ServerSyncBookFetchResult>;
+  controller: AbortController;
+  subscribers: number;
+}
+
 const serverCoverCache = new Map<string, CachedCoverEntry>();
 const serverCoverInFlight = new Map<string, InFlightCoverEntry>();
 const serverCoverNegativeCache = new Map<string, number>();
 const primaryCoverQueue = createCoverQueue(MAX_PRIMARY_COVER_CONCURRENCY);
 let coverCacheEpoch = 0;
 let cacheStorageEstimatedCount: number | null = null;
+let syncBookCacheEpoch = 0;
 const syncBookStatusCache = new Map<
   string,
   { result: ServerSyncBookFetchResult; expiresAt: number }
 >();
-const syncBookStatusInFlight = new Map<string, Promise<ServerSyncBookFetchResult>>();
+const syncBookStatusInFlight = new Map<string, InFlightSyncBookEntry>();
 
 try {
   if (typeof bookroomSession.onAccountReset === 'function') {
     bookroomSession.onAccountReset(() => {
       clearServerBookCoverCache();
+      syncBookCacheEpoch += 1;
       syncBookStatusCache.clear();
+      for (const entry of syncBookStatusInFlight.values()) {
+        entry.controller.abort();
+      }
       syncBookStatusInFlight.clear();
     });
   }
@@ -139,13 +150,16 @@ const writeCoverToCacheStorage = async (
   if (typeof caches === 'undefined' || !blob.size || epoch !== coverCacheEpoch) return;
   try {
     const cache = await caches.open(COVER_CACHE_STORAGE_NAME);
+    if (epoch !== coverCacheEpoch) return;
     const headers = new Headers({
       'Content-Type': blob.type || 'image/jpeg',
       'Cache-Control': 'private, max-age=31536000, immutable',
     });
     await cache.put(cacheUrl, new Response(blob, { status: 200, headers }));
+    if (epoch !== coverCacheEpoch) return;
     if (cacheStorageEstimatedCount === null) {
       const keys = await cache.keys();
+      if (epoch !== coverCacheEpoch) return;
       cacheStorageEstimatedCount = keys.length;
     } else {
       cacheStorageEstimatedCount += 1;
@@ -153,11 +167,14 @@ const writeCoverToCacheStorage = async (
     // Bound CacheStorage size to SERVER_COVER_CACHE_MAX (2,000 entries FIFO) without O(N) scans on every put.
     if (cacheStorageEstimatedCount > SERVER_COVER_CACHE_MAX) {
       const keys = await cache.keys();
+      if (epoch !== coverCacheEpoch) return;
       cacheStorageEstimatedCount = keys.length;
       if (keys.length > SERVER_COVER_CACHE_MAX) {
         const excess = keys.slice(0, keys.length - SERVER_COVER_CACHE_MAX);
         await Promise.all(excess.map((req) => cache.delete(req)));
-        cacheStorageEstimatedCount = SERVER_COVER_CACHE_MAX;
+        if (epoch === coverCacheEpoch) {
+          cacheStorageEstimatedCount = SERVER_COVER_CACHE_MAX;
+        }
       }
     }
   } catch {}
@@ -468,7 +485,11 @@ export async function fetchServerBookCoverUrl(
             });
             if (!response) return null;
             if (!response.ok) {
-              if (response.status === 404 || response.status === 401 || response.status === 403) {
+              // Never negatively cache transient 401 responses (e.g. token rotation races).
+              if (
+                (response.status === 404 || response.status === 403) &&
+                epoch === coverCacheEpoch
+              ) {
                 serverCoverNegativeCache.set(negativeKey, Date.now() + NEGATIVE_COVER_TTL_MS);
               }
               return null;
@@ -563,9 +584,31 @@ export interface ServerShelfVisibilityResult {
   hiddenPaths: string[];
 }
 
+export class BookRoomApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code?: string,
+  ) {
+    super(message);
+    this.name = 'BookRoomApiError';
+  }
+}
+
+async function throwBookRoomApiError(response: Response): Promise<never> {
+  const problem = (await response.json().catch(() => null)) as Partial<Problem> | null;
+  const detail =
+    (typeof problem?.detail === 'string' && problem.detail.trim()) ||
+    (typeof problem?.title === 'string' && problem.title.trim()) ||
+    response.statusText ||
+    `HTTP ${response.status}`;
+  const code = typeof problem?.code === 'string' && problem.code ? problem.code : undefined;
+  throw new BookRoomApiError(detail, response.status, code);
+}
+
 export type ServerTag = ContractTag;
 
-export type ServerLibrarySort = 'added' | 'updated' | 'title' | 'author' | 'lastRead';
+export type ServerLibrarySort = 'added' | 'updated' | 'title' | 'author' | 'lastRead' | 'relevance';
 export type ServerLibraryOrder = 'asc' | 'desc';
 
 export interface LibraryBooksQuery {
@@ -575,6 +618,8 @@ export interface LibraryBooksQuery {
   recursive?: boolean;
   tag?: string;
   format?: string;
+  status?: ReadingStatus;
+  workType?: WorkType;
   sort?: ServerLibrarySort;
   order?: ServerLibraryOrder;
   cursor?: string;
@@ -683,6 +728,12 @@ export async function listLibraryBooks(opts?: LibraryBooksQuery): Promise<Server
   if (opts?.format) {
     params.set('format', opts.format);
   }
+  if (opts?.status) {
+    params.set('status', opts.status);
+  }
+  if (opts?.workType) {
+    params.set('workType', opts.workType);
+  }
   if (opts?.sort) {
     params.set('sort', opts.sort);
   }
@@ -702,8 +753,7 @@ export async function listLibraryBooks(opts?: LibraryBooksQuery): Promise<Server
   });
   if (!response) return null;
   if (!response.ok) {
-    const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
-    throw new Error(problem?.detail || response.statusText);
+    await throwBookRoomApiError(response);
   }
   return (await response.json()) as ServerBookPage;
 }
@@ -719,8 +769,7 @@ export async function fetchServerShelfList(signal?: AbortSignal): Promise<Server
   });
   if (!response) return null;
   if (!response.ok) {
-    const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
-    throw new Error(problem?.detail || response.statusText);
+    await throwBookRoomApiError(response);
   }
   const data = (await response.json()) as { items?: ServerShelf[]; hiddenPaths?: string[] };
   const hasHiddenPaths = Array.isArray(data.hiddenPaths);
@@ -755,8 +804,7 @@ export async function setServerShelfVisibility(
   });
   if (!response) return null;
   if (!response.ok) {
-    const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
-    throw new Error(problem?.detail || response.statusText);
+    await throwBookRoomApiError(response);
   }
   const data = (await response.json()) as {
     path?: string;
@@ -771,6 +819,30 @@ export async function setServerShelfVisibility(
 }
 
 /**
+ * Atomically rename or move a shelf (and all nested sub-shelves) on BookRoom (`POST /api/v1/shelves/rename`).
+ * Passing an empty `to` unshelves matching works.
+ */
+export async function renameServerShelf(
+  from: string,
+  to: string,
+  signal?: AbortSignal,
+): Promise<{ moved: number } | null> {
+  const response = await sendAuthedRequest('/api/v1/shelves/rename', {
+    method: 'POST',
+    headers: { Accept: 'application/json' },
+    body: { from, to },
+    signal,
+  });
+  if (!response) return null;
+  if (!response.ok) {
+    await throwBookRoomApiError(response);
+  }
+  const data = (await response.json().catch(() => null)) as { moved?: unknown } | null;
+  const moved = typeof data?.moved === 'number' && Number.isFinite(data.moved) ? data.moved : 0;
+  return { moved };
+}
+
+/**
  * List the shared library's tags with work counts on BookRoom (`GET /api/v1/tags`).
  */
 export async function listServerTags(signal?: AbortSignal): Promise<ServerTag[] | null> {
@@ -781,8 +853,7 @@ export async function listServerTags(signal?: AbortSignal): Promise<ServerTag[] 
   });
   if (!response) return null;
   if (!response.ok) {
-    const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
-    throw new Error(problem?.detail || response.statusText);
+    await throwBookRoomApiError(response);
   }
   const data = (await response.json()) as { items?: ServerTag[] };
   return data.items ?? [];
@@ -816,8 +887,7 @@ export async function setServerBookState(
   });
   if (!response) return null;
   if (!response.ok) {
-    const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
-    throw new Error(problem?.detail || response.statusText);
+    await throwBookRoomApiError(response);
   }
   return (await response.json()) as ServerBook;
 }
@@ -863,8 +933,7 @@ export async function searchLibraryBooks(
     });
     if (!response) return null;
     if (!response.ok) {
-      const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
-      throw new Error(problem?.detail || response.statusText);
+      await throwBookRoomApiError(response);
     }
     const page = (await response.json()) as ServerBookPage;
     total = page.total;
@@ -895,6 +964,7 @@ export async function searchLibraryBooks(
 
 export function invalidateServerSyncBookCache(hash?: string): void {
   if (!hash) {
+    syncBookCacheEpoch += 1;
     syncBookStatusCache.clear();
     return;
   }
@@ -922,28 +992,43 @@ async function fetchServerSyncBookWithStatus(
     return cached.result;
   }
 
-  let promise = syncBookStatusInFlight.get(cacheKey);
-  if (!promise) {
-    promise = (async (): Promise<ServerSyncBookFetchResult> => {
+  let entry = syncBookStatusInFlight.get(cacheKey);
+  if (!entry) {
+    const controller = new AbortController();
+    const epoch = syncBookCacheEpoch;
+    const created: InFlightSyncBookEntry = {
+      promise: Promise.resolve({ status: 'error' }),
+      controller,
+      subscribers: 0,
+    };
+    const promise = (async (): Promise<ServerSyncBookFetchResult> => {
       try {
         const response = await sendAuthedRequest(
           `/api/sync?since=0&type=books&book=${encodeURIComponent(hash)}`,
           {
             method: 'GET',
             headers: { Accept: 'application/json' },
-            signal,
+            signal: controller.signal,
           },
         );
+        if (epoch !== syncBookCacheEpoch || controller.signal.aborted) {
+          return { status: 'error' };
+        }
         if (!response || !response.ok) return { status: 'error' };
         const data = (await response.json().catch(() => null)) as { books?: DBBook[] } | null;
+        if (epoch !== syncBookCacheEpoch || controller.signal.aborted) {
+          return { status: 'error' };
+        }
         if (!data || !Array.isArray(data.books)) return { status: 'error' };
         const row = data.books.find((b) => b.book_hash === hash);
         if (!row) {
           const notFound: ServerSyncBookFetchResult = { status: 'not_found' };
-          syncBookStatusCache.set(cacheKey, {
-            result: notFound,
-            expiresAt: Date.now() + SYNC_BOOK_CACHE_TTL_MS,
-          });
+          if (epoch === syncBookCacheEpoch) {
+            syncBookStatusCache.set(cacheKey, {
+              result: notFound,
+              expiresAt: Date.now() + SYNC_BOOK_CACHE_TTL_MS,
+            });
+          }
           return notFound;
         }
         const hydrated = transformBookFromDB(row);
@@ -953,35 +1038,52 @@ async function fetchServerSyncBookWithStatus(
           hydrated.primaryLanguage = getPrimaryLanguage(hydrated.metadata.language);
         }
         const found: ServerSyncBookFetchResult = { status: 'found', book: hydrated };
-        syncBookStatusCache.set(cacheKey, {
-          result: found,
-          expiresAt: Date.now() + SYNC_BOOK_CACHE_TTL_MS,
-        });
+        if (epoch === syncBookCacheEpoch) {
+          syncBookStatusCache.set(cacheKey, {
+            result: found,
+            expiresAt: Date.now() + SYNC_BOOK_CACHE_TTL_MS,
+          });
+        }
         return found;
       } catch {
         return { status: 'error' };
       } finally {
-        if (syncBookStatusInFlight.get(cacheKey) === promise) {
+        if (syncBookStatusInFlight.get(cacheKey) === created) {
           syncBookStatusInFlight.delete(cacheKey);
         }
       }
     })();
-    syncBookStatusInFlight.set(cacheKey, promise);
+    created.promise = promise;
+    syncBookStatusInFlight.set(cacheKey, created);
+    entry = created;
   }
 
-  if (!signal) return promise;
+  entry.subscribers += 1;
+  if (!signal) {
+    return entry.promise.finally(() => {
+      if (entry.subscribers > 0) entry.subscribers -= 1;
+    });
+  }
   return new Promise<ServerSyncBookFetchResult>((resolve) => {
     let settled = false;
     const onAbort = () => {
       if (settled) return;
       settled = true;
+      entry.subscribers = Math.max(0, entry.subscribers - 1);
+      if (entry.subscribers <= 0) {
+        entry.controller.abort();
+        if (syncBookStatusInFlight.get(cacheKey) === entry) {
+          syncBookStatusInFlight.delete(cacheKey);
+        }
+      }
       resolve({ status: 'error' });
     };
     signal.addEventListener('abort', onAbort, { once: true });
-    void promise.then((res) => {
+    void entry.promise.then((res) => {
       signal.removeEventListener('abort', onAbort);
       if (settled) return;
       settled = true;
+      entry.subscribers = Math.max(0, entry.subscribers - 1);
       resolve(res);
     });
   });
@@ -1076,7 +1178,7 @@ export async function hydrateServerBook(
  * separately so BookCover can load the authed cover endpoint on demand.
  */
 export function serverBookToBook(item: ServerBook): Book {
-  const author = item.authors.join(', ');
+  const author = Array.isArray(item.authors) ? item.authors.join(', ') : '';
   const metadata: BookMetadata = {
     title: item.title,
     author,

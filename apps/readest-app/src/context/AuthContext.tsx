@@ -11,6 +11,7 @@ import {
   useRef,
 } from 'react';
 import {
+  getServerUrl,
   getSession,
   logout as endSession,
   onAccountReset,
@@ -64,13 +65,16 @@ export const cleanupBookRoomAccountData = () => {
       (settings.lastSyncedAtConfigs ?? 0) !== 0 ||
       (settings.lastSyncedAtNotes ?? 0) !== 0 ||
       (settings.lastSyncedAtReplicas && Object.keys(settings.lastSyncedAtReplicas).length > 0);
-    if (hasCursors) {
+    const hasHiddenShelves =
+      Array.isArray(settings.hiddenShelves) && settings.hiddenShelves.length > 0;
+    if (hasCursors || hasHiddenShelves) {
       const nextSettings = {
         ...settings,
         lastSyncedAtBooks: 0,
         lastSyncedAtConfigs: 0,
         lastSyncedAtNotes: 0,
         lastSyncedAtReplicas: {},
+        hiddenShelves: [],
       };
       settingsStore.setSettings?.(nextSettings);
       if (appService && nextSettings.version) {
@@ -127,20 +131,26 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+const getAccountKey = (next: BookRoomSession | null): string | null => {
+  const userId = next?.user?.id ?? null;
+  if (!userId) return null;
+  return `${getServerUrl() ?? ''}\0${userId}`;
+};
+
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [session, setSession] = useState<BookRoomSession | null>(() => getSession());
-  const activeUserIdRef = useRef<string | null>(session?.user?.id ?? null);
+  const activeUserIdRef = useRef<string | null>(getAccountKey(session));
 
   // The session store is shared by every window and refreshes itself; follow
   // it rather than keeping a second copy that could drift.
   useEffect(() => {
     const sync = () => {
       const next = getSession();
-      const nextUserId = next?.user?.id ?? null;
-      if (activeUserIdRef.current && nextUserId && activeUserIdRef.current !== nextUserId) {
+      const nextAccountKey = getAccountKey(next);
+      if (activeUserIdRef.current && activeUserIdRef.current !== nextAccountKey) {
         cleanupBookRoomAccountData();
       }
-      activeUserIdRef.current = nextUserId;
+      activeUserIdRef.current = nextAccountKey;
       setSession(next);
     };
     const onStorage = (event: StorageEvent) => {
@@ -155,13 +165,13 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   }, []);
 
   const login = useCallback((next: BookRoomSession) => {
-    const nextUserId = next?.user?.id ?? null;
-    if (activeUserIdRef.current && nextUserId && activeUserIdRef.current !== nextUserId) {
+    const nextAccountKey = getAccountKey(next);
+    if (activeUserIdRef.current && activeUserIdRef.current !== nextAccountKey) {
       cleanupBookRoomAccountData();
     } else {
       cleanupGeneration += 1;
     }
-    activeUserIdRef.current = nextUserId;
+    activeUserIdRef.current = nextAccountKey;
     setSession(next);
   }, []);
   const logout = useCallback(async () => {

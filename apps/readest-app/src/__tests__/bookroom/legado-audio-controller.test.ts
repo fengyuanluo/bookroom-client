@@ -328,4 +328,89 @@ describe('LegadoAudiobookController', () => {
     expect(controller.state).toBe('paused');
     await controller.shutdown();
   });
+
+  it('skips corrupted offline cache on playback failure while preserving Tier 2 direct CDN priority (C4-01)', async () => {
+    offlineMocks.getLegadoOfflineChapterUrl.mockResolvedValue({ url: 'blob:corrupt-0' });
+    const clock = new FakeClock();
+    const resolveChapter = vi.fn(async (_w: string, idx: number) => makePlayback(idx));
+
+    const controller = new LegadoAudiobookController(makeManifest(2), clock, {
+      appService: fakeAppService('web'),
+      bookHash: 'h_1',
+      initialChapterIndex: 0,
+      initialOffsetSec: 15,
+      resolveChapter,
+    });
+
+    await controller.start();
+    expect(controller.getCurrentTier()).toBe('offline');
+    clock.emit('error');
+    await new Promise((r) => setTimeout(r, 15));
+
+    expect(resolveChapter).toHaveBeenCalledWith('wk_1', 0, { forceRefresh: true });
+    expect(controller.getCurrentTier()).toBe('direct');
+    expect(clock.loadedUrls.at(-1)).toEqual({
+      url: 'https://cdn.example.com/ch-0.mp3',
+      startAt: 15,
+    });
+    await controller.shutdown();
+  });
+
+  it('auto-refreshes evicted relay token before expiresAt and proactively refreshes on start() after expiry (C4-02)', async () => {
+    let now = 1_000_000;
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+      const clock = new FakeClock();
+      let refreshCount = 0;
+      const resolveChapter = vi.fn(
+        async (_w: string, idx: number, body?: { forceRefresh?: boolean }) => {
+          if (body?.forceRefresh) refreshCount += 1;
+          return makePlayback(idx, {
+            preferRelay: true,
+            relayUrl: `/api/v1/audio/stream/tok-${idx}-r${refreshCount}`,
+            expiresAt: now + 7_200_000,
+          });
+        },
+      );
+
+      const controller = new LegadoAudiobookController(makeManifest(2), clock, {
+        appService: fakeAppService('web'),
+        bookHash: 'h_1',
+        initialChapterIndex: 0,
+        initialOffsetSec: 0,
+        resolveChapter,
+      });
+
+      await controller.start();
+      clock.currentTime = 25;
+      clock.emit('error');
+      await new Promise((r) => setTimeout(r, 15));
+      expect(clock.loadedUrls.at(-1)).toEqual({
+        url: 'https://br.example.com/api/v1/audio/stream/tok-0-r1',
+        startAt: 25,
+      });
+
+      await controller.pause();
+      now += 7_200_000 + 60_000;
+      await controller.start();
+      expect(clock.loadedUrls.at(-1)).toEqual({
+        url: 'https://br.example.com/api/v1/audio/stream/tok-0-r2',
+        startAt: 25,
+      });
+      await controller.shutdown();
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it('rejects empty relayUrl instead of passing empty string to clock.load (C4-07)', async () => {
+    await expect(
+      resolveLegadoChapterUrls({
+        appService: fakeAppService('web'),
+        bookHash: 'h_1',
+        chapterIndex: 0,
+        playback: makePlayback(0, { preferRelay: true, audioUrl: '', relayUrl: '' }),
+      }),
+    ).rejects.toThrow(/No playable audio URL/i);
+  });
 });

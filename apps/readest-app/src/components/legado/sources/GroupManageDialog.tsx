@@ -14,7 +14,6 @@ import {
   type LegadoGroupCount,
 } from '@/services/bookroom/discoverApi';
 import { friendlyErrorMessage } from '@/services/bookroom/friendlyError';
-import SourceGroupPromptDialog from './SourceGroupPromptDialog';
 
 const GROUP_DELIMITER_RE = /[,;，；]/;
 
@@ -34,6 +33,8 @@ const GroupManageDialog: React.FC<GroupManageDialogProps> = ({ isOpen, onClose, 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
+  const [editValue, setEditValue] = useState('');
+  const [promptError, setPromptError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<LegadoGroupCount | null>(null);
 
   const refresh = useCallback(async () => {
@@ -69,9 +70,10 @@ const GroupManageDialog: React.FC<GroupManageDialogProps> = ({ isOpen, onClose, 
   const handleRename = (from: string, to: string) => {
     const trimmed = to.trim();
     if (!trimmed || GROUP_DELIMITER_RE.test(trimmed)) {
-      setError(_('Group name cannot be empty or contain commas/semicolons'));
+      setPromptError(_('Group name cannot be empty or contain commas/semicolons'));
       return;
     }
+    setPromptError(null);
     setEditing(null);
     if (trimmed === from) return;
     void mutate(() => renameLegadoSourceGroup(from, trimmed));
@@ -106,7 +108,11 @@ const GroupManageDialog: React.FC<GroupManageDialogProps> = ({ isOpen, onClose, 
                   type='button'
                   className='btn btn-ghost btn-xs'
                   disabled={busy}
-                  onClick={() => setEditing(group.name)}
+                  onClick={() => {
+                    setEditValue(group.name);
+                    setPromptError(null);
+                    setEditing(group.name);
+                  }}
                 >
                   {_('Edit')}
                 </button>
@@ -124,13 +130,58 @@ const GroupManageDialog: React.FC<GroupManageDialogProps> = ({ isOpen, onClose, 
         </div>
       </Dialog>
       {editing !== null && (
-        <SourceGroupPromptDialog
+        <Dialog
+          isOpen
+          onClose={() => {
+            setEditing(null);
+            setPromptError(null);
+          }}
           title={_('Group editing')}
-          initialValue={editing}
-          suggestions={[]}
-          onClose={() => setEditing(null)}
-          onConfirm={(to) => handleRename(editing, to)}
-        />
+          aboveKeyboard
+          boxClassName='sm:w-[400px]! sm:max-w-[400px]! sm:h-auto!'
+        >
+          <form
+            className='flex flex-col gap-3 pt-2 pb-5'
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleRename(editing, editValue);
+            }}
+          >
+            <input
+              type='text'
+              value={editValue}
+              autoFocus
+              placeholder={_('Group name')}
+              aria-label={_('Group name')}
+              onChange={(e) => {
+                setPromptError(null);
+                setEditValue(e.target.value);
+              }}
+              className='input input-sm input-bordered w-full'
+            />
+            {promptError && (
+              <p role='alert' className='text-error text-xs'>
+                {promptError}
+              </p>
+            )}
+            <div className='flex justify-end gap-2'>
+              <button
+                type='button'
+                className='btn btn-ghost btn-sm'
+                disabled={busy}
+                onClick={() => {
+                  setEditing(null);
+                  setPromptError(null);
+                }}
+              >
+                {_('Cancel')}
+              </button>
+              <button type='submit' className='btn btn-primary btn-sm' disabled={busy}>
+                {_('OK')}
+              </button>
+            </div>
+          </form>
+        </Dialog>
       )}
       {confirmDelete && (
         <Dialog
@@ -150,6 +201,7 @@ const GroupManageDialog: React.FC<GroupManageDialogProps> = ({ isOpen, onClose, 
               <button
                 type='button'
                 className='btn btn-ghost btn-sm'
+                disabled={busy}
                 onClick={() => setConfirmDelete(null)}
               >
                 {_('Cancel')}
@@ -157,6 +209,7 @@ const GroupManageDialog: React.FC<GroupManageDialogProps> = ({ isOpen, onClose, 
               <button
                 type='button'
                 className='btn btn-error btn-sm'
+                disabled={busy}
                 onClick={() => {
                   const target = confirmDelete.name;
                   setConfirmDelete(null);

@@ -36,6 +36,20 @@ export function writePrunePref(subId: string, value: boolean): void {
   } catch {}
 }
 
+function validateSubscriptionUrl(raw: string): 'empty' | 'invalid' | 'userinfo' | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return 'empty';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return 'invalid';
+    if (!parsed.hostname) return 'invalid';
+    if (parsed.username || parsed.password) return 'userinfo';
+    return null;
+  } catch {
+    return 'invalid';
+  }
+}
+
 interface RuleSubEditDialogProps {
   /** The subscription being edited; a new one has no `id`. */
   sub: LegadoRuleSub;
@@ -91,8 +105,17 @@ const RuleSubEditDialog: React.FC<RuleSubEditDialogProps> = ({
 
   const handleSave = async () => {
     const trimmedUrl = url.trim();
-    if (!trimmedUrl) {
+    const urlErr = validateSubscriptionUrl(trimmedUrl);
+    if (urlErr === 'empty') {
       setError(_('Null url'));
+      return;
+    }
+    if (urlErr === 'invalid') {
+      setError(_('Please enter a valid http:// or https:// URL'));
+      return;
+    }
+    if (urlErr === 'userinfo') {
+      setError(_('Subscription URL cannot include a username or password'));
       return;
     }
     const dup = existing.find((s) => s.url === trimmedUrl && s.id !== sub.id);
@@ -131,7 +154,14 @@ const RuleSubEditDialog: React.FC<RuleSubEditDialogProps> = ({
       aboveKeyboard
       boxClassName='sm:w-[440px]! sm:max-w-[440px]! sm:h-auto! sm:max-h-[85vh]!'
     >
-      <div className='flex flex-col gap-3 pt-2 pb-5 text-sm'>
+      <form
+        className='flex flex-col gap-3 pt-2 pb-5 text-sm'
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          void handleSave();
+        }}
+      >
         <label className='flex items-center gap-2'>
           <span className='text-primary'>{_('Type:')}</span>
           <select
@@ -211,28 +241,27 @@ const RuleSubEditDialog: React.FC<RuleSubEditDialogProps> = ({
             <ToggleRow
               label={_('Prune removed disabled sources when syncing')}
               hint={_(
-                'Sources dropped by the subscription are deleted if you have not enabled them',
+                'Sources dropped by the subscription are deleted if you have not enabled them (saved on this device, manual sync only)',
               )}
               checked={prune}
               onChange={setPrune}
             />
           </>
         )}
-        {error && <p className='text-error text-xs'>{error}</p>}
+        {error && (
+          <p role='alert' className='text-error text-xs'>
+            {error}
+          </p>
+        )}
         <div className='border-base-200 bg-base-100 sticky bottom-0 z-10 -mx-6 mt-1 flex justify-end gap-2 border-t px-6 py-4'>
           <button type='button' className='btn btn-ghost btn-sm' onClick={onClose}>
             {_('Cancel')}
           </button>
-          <button
-            type='button'
-            className='btn btn-primary btn-sm'
-            disabled={saving}
-            onClick={() => void handleSave()}
-          >
+          <button type='submit' className='btn btn-primary btn-sm' disabled={saving}>
             {saving ? <span className='loading loading-spinner loading-xs' /> : _('OK')}
           </button>
         </div>
-      </div>
+      </form>
     </Dialog>
   );
 };
