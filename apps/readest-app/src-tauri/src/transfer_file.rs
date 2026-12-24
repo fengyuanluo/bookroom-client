@@ -596,18 +596,14 @@ async fn download_into_file(
         .await;
     }
 
-    let build_relaxed = |builder: reqwest::ClientBuilder| {
-        builder
-            .danger_accept_invalid_certs(relaxed)
-            .danger_accept_invalid_hostnames(relaxed)
-            .build()
-    };
-    let client = build_relaxed(download_client())?;
-    let range_client = build_relaxed(range_download_client())?;
+    let client = download_client()
+        .danger_accept_invalid_certs(relaxed)
+        .danger_accept_invalid_hostnames(relaxed)
+        .build()?;
     download_into_file_with_client(
         &client,
         Some(pooled_verified),
-        &range_client,
+        &client,
         Some(pooled_verified_range),
         url,
         file,
