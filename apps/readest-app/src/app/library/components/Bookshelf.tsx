@@ -66,6 +66,7 @@ import {
   isBookInHiddenShelf,
   isShelfHidden,
   renameHiddenShelves,
+  ShelfMutationError,
 } from '@/services/bookshelves/hiddenShelves';
 import { updateBookshelf } from '@/services/bookshelves/persistence';
 import { saveBookshelfGroupChanges } from '@/services/bookshelves/groupChanges';
@@ -1182,12 +1183,13 @@ const Bookshelf: React.FC<BookshelfProps> = ({
         const scope = bookshelfOrderScope(grouping, parent);
         if (mode === 'parent') {
           if (grouping !== 'group' || !manualGroupName) return;
-          const moved = moveBookshelfItemToParent(
-            source,
-            manualGroupName,
-            useLibraryStore.getState().library,
-          );
+          const liveLibrary = useLibraryStore.getState().library;
+          const moved = moveBookshelfItemToParent(source, manualGroupName, liveLibrary);
           if (!moved?.books.length) return;
+          const movedHashes = new Set(moved.books.map((book) => book.hash));
+          const prevBooks = liveLibrary
+            .filter((book) => movedHashes.has(book.hash))
+            .map((book) => ({ ...book }));
           const parentScope = bookshelfOrderScope('group', moved.parent);
           const result = unscopedGroup
             ? {
@@ -1258,7 +1260,21 @@ const Bookshelf: React.FC<BookshelfProps> = ({
           parentAfterMove.current = { groupId, parent: moved.parent };
           await saveBookshelfGroupChanges(envConfig, base, draft, moved.books);
           if (moved.oldGroupName) {
-            await renameHiddenShelves(envConfig, moved.oldGroupName, moved.newGroupName ?? '');
+            try {
+              await renameHiddenShelves(envConfig, moved.oldGroupName, moved.newGroupName ?? '', {
+                throwOnError: true,
+                fallbackErrorMessage: _('Failed to update shelf visibility.'),
+              });
+            } catch (error) {
+              parentAfterMove.current = null;
+              await saveBookshelfGroupChanges(envConfig, draft, base, prevBooks).catch((rbErr) => {
+                console.error(
+                  'Failed to roll back bookshelf move after hidden shelf error:',
+                  rbErr,
+                );
+              });
+              throw error;
+            }
           }
           return;
         }
@@ -1311,12 +1327,14 @@ const Bookshelf: React.FC<BookshelfProps> = ({
           );
           await saveBookshelfGroupChanges(envConfig, base, draft, grouped.books);
         } else await updateBookshelf(envConfig, shelf.id, update);
-      } catch {
+      } catch (error) {
         parentAfterMove.current = null;
-        eventDispatcher.dispatch('toast', {
-          type: 'error',
-          message: _('Failed to save bookshelves.'),
-        });
+        if (!(error instanceof ShelfMutationError && error.toasted)) {
+          eventDispatcher.dispatch('toast', {
+            type: 'error',
+            message: _('Failed to save bookshelves.'),
+          });
+        }
       } finally {
         dropPending.current = false;
         setSavingOrder(false);

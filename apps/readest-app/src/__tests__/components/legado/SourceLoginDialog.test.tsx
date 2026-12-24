@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import SourceLoginDialog from '@/components/legado/SourceLoginDialog';
@@ -114,5 +115,44 @@ describe('SourceLoginDialog (P0-C hardening)', () => {
 
     expect(screen.queryByText('Stale A')).toBeNull();
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('loads cleanly under React StrictMode without hanging (R2-C4-01)', async () => {
+    mocks.getLegadoLoginUI.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          setTimeout(
+            () =>
+              resolve({
+                rows: [{ name: 'Token', type: 'text' }],
+              }),
+            0,
+          );
+        }),
+    );
+
+    render(
+      <StrictMode>
+        <SourceLoginDialog sourceId='src-strict' sourceName='Strict' onClose={vi.fn()} />
+      </StrictMode>,
+    );
+
+    expect(await screen.findByLabelText('Token')).toBeTruthy();
+  });
+
+  it('ignores prototype property names in fieldLabel lookup (R2-C4-02)', async () => {
+    mocks.getLegadoLoginUI.mockResolvedValueOnce({
+      rows: [
+        { name: 'constructor', type: 'text' },
+        { name: 'toString', type: 'text' },
+        { name: '__proto__', type: 'text' },
+      ],
+    });
+
+    render(<SourceLoginDialog sourceId='src-proto' sourceName='Proto' onClose={vi.fn()} />);
+
+    expect(await screen.findByLabelText('constructor')).toBeTruthy();
+    expect(screen.getByLabelText('toString')).toBeTruthy();
+    expect(screen.getByLabelText('__proto__')).toBeTruthy();
   });
 });

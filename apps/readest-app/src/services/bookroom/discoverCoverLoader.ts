@@ -101,6 +101,8 @@ function isSafeInlineRasterDataUrl(url: string): boolean {
   return url.length <= MAX_INLINE_DATA_URL_LENGTH && SAFE_INLINE_RASTER_DATA_RE.test(url);
 }
 
+const TRUSTED_LIBRARY_COVER_PATH_RE = /^\/api\/v1\/books\/([^/?#]+)\/cover(?:\?[^#]*)?$/;
+
 function isHttpOrHttpsUrl(url: string): boolean {
   try {
     const parsed = new URL(url);
@@ -108,6 +110,22 @@ function isHttpOrHttpsUrl(url: string): boolean {
   } catch {
     return false;
   }
+}
+
+export function isTrustedLibraryCoverPath(sourceId: string, url: string): boolean {
+  if (sourceId !== 'library') return false;
+  const trimmed = url.trim();
+  const match = TRUSTED_LIBRARY_COVER_PATH_RE.exec(trimmed);
+  if (!match) return false;
+  const bookId = match[1]!;
+  const lower = bookId.toLowerCase();
+  return (
+    bookId !== '.' &&
+    bookId !== '..' &&
+    !lower.includes('%2e') &&
+    !lower.includes('%2f') &&
+    !lower.includes('%5c')
+  );
 }
 
 export function buildDiscoverCoverProxyUrl(
@@ -331,7 +349,8 @@ export async function acquireDiscoverCover(
 ): Promise<AcquiredDiscoverCover> {
   const { sourceId, url, priority = 'normal', signal } = opts;
   const trimmedUrl = url.trim();
-  if (!isHttpOrHttpsUrl(trimmedUrl)) {
+  const isLibraryCover = isTrustedLibraryCoverPath(sourceId, trimmedUrl);
+  if (!isHttpOrHttpsUrl(trimmedUrl) && !isLibraryCover) {
     throw new Error('cover URL must be http or https');
   }
   const scope = resolveCoverAccountScope(opts.serverUrl);
@@ -350,7 +369,9 @@ export async function acquireDiscoverCover(
     throw err;
   }
 
-  const proxyUrl = buildDiscoverCoverProxyUrl(sourceId, trimmedUrl, opts.serverUrl);
+  const fetchUrl = isLibraryCover
+    ? `${resolveApiOrigin(opts.serverUrl)}${trimmedUrl}`
+    : buildDiscoverCoverProxyUrl(sourceId, trimmedUrl, opts.serverUrl);
   const cacheKey = `https://bookroom-cover.local/${encodeURIComponent(scope)}/${encodeURIComponent(sourceId)}/${encodeURIComponent(trimmedUrl)}`;
 
   let entry = inFlight.get(key);
@@ -381,7 +402,7 @@ export async function acquireDiscoverCover(
             if (bearer) {
               headers.set('Authorization', `Bearer ${bearer}`);
             }
-            return fetchImpl(proxyUrl, {
+            return fetchImpl(fetchUrl, {
               method: 'GET',
               headers,
               signal: sharedController.signal,
@@ -543,8 +564,10 @@ export async function resetDiscoverCoverLoaderForTests(): Promise<void> {
 /**
  * React hook that acquires a COEP-safe same-origin cover Blob URL and
  * automatically releases/revokes it when the card unmounts or the URL changes.
- * Only allows `http(s):` URLs (through the authenticated cover proxy) or small
- * inline raster `data:image/(png|jpeg|webp|gif)` payloads; blocks `/`, `blob:`,
+ * Only allows `http(s):` URLs (through the authenticated cover proxy),
+ * relative `/api/v1/books/<id>/cover` paths from the trusted `'library'`
+ * source (fetched directly with Bearer auth), or small inline raster
+ * `data:image/(png|jpeg|webp|gif)` payloads; blocks untrusted `/`, `blob:`,
  * and `data:image/svg+xml` passthrough from remote sources.
  */
 export function useDiscoverCover(
@@ -564,7 +587,10 @@ export function useDiscoverCover(
       setSrc(trimmed);
       return;
     }
-    if (!sourceId || !isHttpOrHttpsUrl(trimmed)) {
+    if (
+      !sourceId ||
+      (!isHttpOrHttpsUrl(trimmed) && !isTrustedLibraryCoverPath(sourceId, trimmed))
+    ) {
       return;
     }
 

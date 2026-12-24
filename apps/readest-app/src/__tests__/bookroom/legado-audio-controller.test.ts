@@ -15,6 +15,7 @@ const offlineMocks = vi.hoisted(() => ({
     async () => null as { url: string; revoke?: () => void } | null,
   ),
   clearLegadoOfflineCache: vi.fn(async () => {}),
+  deleteLegadoOfflineChapter: vi.fn(async () => {}),
 }));
 
 vi.mock('@/services/bookroom/legadoAudioOffline', () => offlineMocks);
@@ -412,5 +413,51 @@ describe('LegadoAudiobookController', () => {
         playback: makePlayback(0, { preferRelay: true, audioUrl: '', relayUrl: '' }),
       }),
     ).rejects.toThrow(/No playable audio URL/i);
+  });
+
+  it('quarantines corrupt offline chapter and preserves errorResumeAt across failed manual retries (R2-C5-02)', async () => {
+    offlineMocks.getLegadoOfflineChapterUrl.mockResolvedValue({ url: 'blob:corrupt-0' });
+    const deleteOfflineChapter = vi.fn(async () => {});
+    const clock = new FakeClock();
+    let failResolve = true;
+    const resolveChapter = vi.fn(async (_w: string, idx: number) => {
+      if (failResolve) throw new Error('temporary network outage');
+      return makePlayback(idx);
+    });
+
+    const controller = new LegadoAudiobookController(makeManifest(2), clock, {
+      appService: fakeAppService('web'),
+      bookHash: 'h_1',
+      initialChapterIndex: 0,
+      initialOffsetSec: 22,
+      resolveChapter,
+      deleteOfflineChapter,
+    });
+
+    await controller.start();
+    expect(controller.getCurrentTier()).toBe('offline');
+
+    // Trigger offline failure while network is down: corrupt file is quarantined
+    // and #errorResumeAt remembers offset=22 + skipOffline=true.
+    clock.currentTime = 22;
+    clock.emit('error');
+    await new Promise((r) => setTimeout(r, 15));
+    expect(deleteOfflineChapter).toHaveBeenCalledWith(expect.anything(), 'h_1', 0);
+    expect(controller.state).toBe('paused');
+
+    // First manual retry fails: must preserve #errorResumeAt (offset=22, skipOffline=true).
+    await controller.start();
+    expect(controller.state).toBe('paused');
+
+    // Second manual retry succeeds: must STILL skip offline and resume at 22s.
+    failResolve = false;
+    await controller.start();
+    expect(controller.state).toBe('playing');
+    expect(controller.getCurrentTier()).toBe('direct');
+    expect(clock.loadedUrls.at(-1)).toEqual({
+      url: 'https://cdn.example.com/ch-0.mp3',
+      startAt: 22,
+    });
+    await controller.shutdown();
   });
 });

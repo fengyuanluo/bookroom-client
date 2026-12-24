@@ -19,6 +19,7 @@ import {
 } from '@/services/bookroom/discoverApi';
 import {
   clearLegadoOfflineCache,
+  deleteLegadoOfflineChapter,
   getLegadoOfflineChapterUrl,
 } from '@/services/bookroom/legadoAudioOffline';
 import {
@@ -164,7 +165,8 @@ export interface LegadoAudiobookDeps {
   appService: Pick<
     AppService,
     'exists' | 'readFile' | 'resolveFilePath' | 'deleteDir' | 'appPlatform' | 'isIOSApp'
-  >;
+  > &
+    Partial<Pick<AppService, 'writeFile' | 'createDir' | 'deleteFile'>>;
   bookHash: string;
   initialChapterIndex: number;
   initialOffsetSec: number;
@@ -173,6 +175,7 @@ export interface LegadoAudiobookDeps {
   refreshWork?: typeof checkWorkUpdate;
   switchSourceApi?: typeof switchWorkAudioSource;
   clearOfflineCache?: typeof clearLegadoOfflineCache;
+  deleteOfflineChapter?: typeof deleteLegadoOfflineChapter;
   resolveUrls?: (opts: ResolveLegadoUrlsOptions) => Promise<LegadoResolvedUrls>;
   getProxyBase?: typeof getMediaProxyBase;
 }
@@ -366,14 +369,23 @@ export class LegadoAudiobookController extends EventTarget implements PlaybackSo
       }
     } else if (this.#errorResumeAt !== null) {
       const resume = this.#errorResumeAt;
+      const expectedSeq = this.#loadSeq + 1;
       this.#errorResumeAt = null;
       try {
         const loaded = await this.#loadChapter(resume.chapterIndex, resume.offsetSec, {
           forceRefresh: true,
           skipOffline: resume.skipOffline,
         });
-        if (!loaded || this.#terminated || this.#pauses !== pauses) return;
+        if (!loaded || this.#terminated || this.#pauses !== pauses) {
+          if (!loaded && !this.#terminated && this.#loadSeq === expectedSeq) {
+            this.#errorResumeAt = resume;
+          }
+          return;
+        }
       } catch {
+        if (!this.#terminated && this.#loadSeq === expectedSeq) {
+          this.#errorResumeAt = resume;
+        }
         this.#setState('paused');
         return;
       }
@@ -793,8 +805,10 @@ export class LegadoAudiobookController extends EventTarget implements PlaybackSo
       }
     }
 
-    // Corrupted offline cache recovery: retry once from network while keeping Tier 2 priority.
+    // Corrupted offline cache recovery: quarantine the corrupt cached file and
+    // retry once from network while keeping Tier 2 priority.
     if (attempt && attempt.tier === 'offline' && !attempt.retriedRefresh) {
+      this.#quarantineOfflineChapter(attempt.chapterIndex);
       this.#recoveringError = true;
       try {
         const loaded = await this.#loadChapter(attempt.chapterIndex, resumeAt, {
@@ -850,6 +864,37 @@ export class LegadoAudiobookController extends EventTarget implements PlaybackSo
       message: _('Playback interrupted, tap play to retry'),
       type: 'error',
     });
+  }
+
+  #quarantineOfflineChapter(chapterIndex: number): void {
+    const appService = this.#deps.appService;
+    if (this.#deps.deleteOfflineChapter) {
+      void this.#deps
+        .deleteOfflineChapter(
+          appService as Pick<
+            AppService,
+            'exists' | 'readFile' | 'writeFile' | 'createDir' | 'deleteFile'
+          >,
+          this.#deps.bookHash,
+          chapterIndex,
+        )
+        .catch(() => {});
+      return;
+    }
+    if (
+      typeof appService.writeFile === 'function' &&
+      typeof appService.createDir === 'function' &&
+      typeof appService.deleteFile === 'function'
+    ) {
+      void deleteLegadoOfflineChapter(
+        appService as Pick<
+          AppService,
+          'exists' | 'readFile' | 'writeFile' | 'createDir' | 'deleteFile'
+        >,
+        this.#deps.bookHash,
+        chapterIndex,
+      ).catch(() => {});
+    }
   }
 
   #setState(next: PlaybackState): void {

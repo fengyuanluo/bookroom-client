@@ -145,5 +145,13 @@ describe('Slice D hiddenShelves integration (C4-11 GroupingModal, C4-14 widgets)
     expect(onConfirm).not.toHaveBeenCalled();
     // ShelfMutationError({ toasted: true }) must not emit a duplicate generic toast.
     expect(mocks.dispatch).not.toHaveBeenCalled();
+    // R2-C6-01: Must roll back saveBookshelfGroupChanges with pre-rename book metadata.
+    expect(mocks.saveBookshelfGroupChanges).toHaveBeenCalledTimes(2);
+    expect(mocks.saveBookshelfGroupChanges).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      [expect.objectContaining({ hash: 'b1', groupName: 'Secret' })],
+    );
   });
 });

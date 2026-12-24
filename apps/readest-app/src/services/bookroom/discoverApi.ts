@@ -132,6 +132,7 @@ export interface DiscoverImportProgress {
 }
 
 const DEFAULT_DISCOVER_TIMEOUT_MS = 30_000;
+const SERIAL_WORK_TIMEOUT_MS = 30 * 60_000;
 const DEFAULT_SSE_CONNECT_TIMEOUT_MS = 30_000;
 const DEFAULT_SSE_IDLE_TIMEOUT_MS = 60_000;
 
@@ -822,10 +823,14 @@ export async function checkWorkUpdate(
   workId: string,
   signal?: AbortSignal,
 ): Promise<CheckUpdateResult> {
-  const res = await authFetch(`/api/v1/works/${encodeURIComponent(workId)}/check-update`, {
-    method: 'POST',
-    signal,
-  });
+  const res = await authFetch(
+    `/api/v1/works/${encodeURIComponent(workId)}/check-update`,
+    {
+      method: 'POST',
+      signal,
+    },
+    { timeoutMs: SERIAL_WORK_TIMEOUT_MS },
+  );
   return (await res.json()) as CheckUpdateResult;
 }
 
@@ -833,10 +838,14 @@ export async function rescrapeWork(
   workId: string,
   signal?: AbortSignal,
 ): Promise<DiscoverImportResult> {
-  const res = await authFetch(`/api/v1/works/${encodeURIComponent(workId)}/rescrape`, {
-    method: 'POST',
-    signal,
-  });
+  const res = await authFetch(
+    `/api/v1/works/${encodeURIComponent(workId)}/rescrape`,
+    {
+      method: 'POST',
+      signal,
+    },
+    { timeoutMs: SERIAL_WORK_TIMEOUT_MS },
+  );
   return (await res.json()) as DiscoverImportResult;
 }
 

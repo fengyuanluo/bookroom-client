@@ -287,4 +287,57 @@ describe('downloadBook integrity verification', () => {
       }),
     );
   });
+
+  test('allows larger decompressed file when Content-Encoding is omitted (CORS-stripped), but rejects explicit identity mismatch (R2-C2-03)', async () => {
+    const bookCors = createMockBook({ hash: 'corshash' });
+    const dstCors = `${localBooksDir}/${bookCors.hash}/${bookCors.title}.epub`;
+    const fsCors = createMockFs(dstCors, 300);
+    mocks.downloadFile.mockImplementationOnce(async () => {
+      (fsCors as unknown as { _markWritten: () => void })._markWritten();
+      return { 'content-length': '100' };
+    });
+
+    await downloadBook(mockAppService, fsCors, localBooksDir, bookCors);
+    expect(fsCors.removeFile).not.toHaveBeenCalled();
+    expect(bookCors.downloadedAt).toBeTypeOf('number');
+
+    const bookId = createMockBook({ hash: 'idhash' });
+    const dstId = `${localBooksDir}/${bookId.hash}/${bookId.title}.epub`;
+    const fsId = createMockFs(dstId, 300);
+    mocks.downloadFile.mockImplementationOnce(async () => {
+      (fsId as unknown as { _markWritten: () => void })._markWritten();
+      return { 'content-encoding': 'identity', 'content-length': '100' };
+    });
+
+    await expect(downloadBook(mockAppService, fsId, localBooksDir, bookId)).rejects.toThrow(
+      'Downloaded book file truncated (300 != 100)',
+    );
+    expect(fsId.removeFile).toHaveBeenCalledWith(dstId, 'None');
+  });
+
+  test('always calls endForegroundDownload even when fs.exists throws before transfer starts (R2-C2-01)', async () => {
+    const book = createMockBook({ hash: 'existsthrow' });
+    const dst = `${localBooksDir}/${book.hash}/${book.title}.epub`;
+    const fs = createMockFs(dst, 100);
+    (fs.exists as ReturnType<typeof vi.fn>).mockImplementation(async (p: string, base: string) => {
+      if (base === 'Books' && p.endsWith('/cover.png')) return true;
+      if (base === 'Books' && !p.includes('/')) return true;
+      if (base === 'None' && p === dst) throw new Error('disk probe failed');
+      return false;
+    });
+
+    await expect(downloadBook(mockAppService, fs, localBooksDir, book)).rejects.toThrow(
+      'disk probe failed',
+    );
+    // Subsequent download on same module must not deadlock or leave activeForegroundDownloads > 0.
+    const bookOk = createMockBook({ hash: 'afterthrow' });
+    const dstOk = `${localBooksDir}/${bookOk.hash}/${bookOk.title}.epub`;
+    const fsOk = createMockFs(dstOk, 50);
+    mocks.downloadFile.mockImplementationOnce(async () => {
+      (fsOk as unknown as { _markWritten: () => void })._markWritten();
+      return { 'content-length': '50' };
+    });
+    await downloadBook(mockAppService, fsOk, localBooksDir, bookOk);
+    expect(bookOk.downloadedAt).toBeTypeOf('number');
+  });
 });

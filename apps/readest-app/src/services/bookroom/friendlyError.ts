@@ -47,7 +47,15 @@ export function friendlyErrorMessage(_: TranslationFunc, err: unknown): string {
     }
     if (typeof candidate.code === 'string' && candidate.code) {
       code = candidate.code;
+    } else if (candidate.name === 'TimeoutError') {
+      code = 'timeout';
     }
+  } else if (
+    typeof DOMException !== 'undefined' &&
+    err instanceof DOMException &&
+    err.name === 'TimeoutError'
+  ) {
+    code = 'timeout';
   }
   return friendlyCodeMessage(_, code, status, isNetworkTypeError(err));
 }

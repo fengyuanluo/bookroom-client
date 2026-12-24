@@ -182,4 +182,98 @@ describe('bookroom/session hardening (SEC-P1-5 & FN-P1-2)', () => {
       unsub();
     }
   });
+
+  it('adopts a cross-tab rotated refresh token inside the lock even after storage bumps sessionGeneration (R2-C1-02)', async () => {
+    const exp1 = new Date(Date.now() + 30_000).toISOString();
+    mockFetch.mockResolvedValueOnce(
+      authPayload({
+        accessToken: 'acc-1',
+        refreshToken: 'ref-1',
+        expiresAt: exp1,
+        user: { id: 'u1', username: 'alice' },
+      }),
+    );
+    await login('https://a.example.com', 'alice', 'pw');
+
+    const origLocks = navigator.locks;
+    let releaseLock!: () => void;
+    Object.defineProperty(navigator, 'locks', {
+      configurable: true,
+      value: {
+        request: (_name: string, fn: () => Promise<unknown>) =>
+          new Promise((resolve) => {
+            releaseLock = () => {
+              resolve(fn());
+            };
+          }),
+      },
+    });
+
+    try {
+      const refreshPromise = refreshSession();
+      // Simulate Tab A rotating the token for the same account and firing storage event.
+      const rotated = {
+        accessToken: 'acc-2',
+        refreshToken: 'ref-2',
+        expiresAt: Date.now() + 3600_000,
+        issuedAt: Date.now(),
+        user: { id: 'u1', username: 'alice' },
+      };
+      localStorage.setItem('bookroom:session', JSON.stringify(rotated));
+      window.dispatchEvent(new StorageEvent('storage', { key: 'bookroom:session' }));
+
+      // Now Tab B enters the lock callback after sessionGeneration was bumped.
+      releaseLock();
+      const ok = await refreshPromise;
+      expect(ok).toBe(true);
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(getSession()?.accessToken).toBe('acc-2');
+      expect(getSession()?.refreshToken).toBe('ref-2');
+    } finally {
+      Object.defineProperty(navigator, 'locks', { configurable: true, value: origLocks });
+    }
+  });
+
+  it('invokes onAccountReset on cross-tab logout or switch but NOT on same-account rotation (R2-C1-04)', async () => {
+    const resetSpy = vi.fn();
+    const unsub = onAccountReset(resetSpy);
+    try {
+      mockFetch.mockResolvedValueOnce(authPayload({ user: { id: 'u1', username: 'alice' } }));
+      await login('https://a.example.com', 'alice', 'pw');
+      expect(resetSpy).not.toHaveBeenCalled();
+
+      // Same-account token rotation via storage event must NOT trigger cleanup.
+      localStorage.setItem(
+        'bookroom:session',
+        JSON.stringify({
+          accessToken: 'acc-rot',
+          refreshToken: 'ref-rot',
+          expiresAt: Date.now() + 3600_000,
+          user: { id: 'u1', username: 'alice' },
+        }),
+      );
+      window.dispatchEvent(new StorageEvent('storage', { key: 'bookroom:session' }));
+      expect(resetSpy).not.toHaveBeenCalled();
+
+      // Cross-tab switch to another user must trigger cleanup.
+      localStorage.setItem(
+        'bookroom:session',
+        JSON.stringify({
+          accessToken: 'acc-u2',
+          refreshToken: 'ref-u2',
+          expiresAt: Date.now() + 3600_000,
+          user: { id: 'u2', username: 'bob' },
+        }),
+      );
+      window.dispatchEvent(new StorageEvent('storage', { key: 'bookroom:session' }));
+      expect(resetSpy).toHaveBeenCalledTimes(1);
+
+      // Cross-tab logout must trigger cleanup.
+      localStorage.removeItem('bookroom:session');
+      window.dispatchEvent(new StorageEvent('storage', { key: 'bookroom:session' }));
+      expect(resetSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      unsub();
+    }
+  });
 });

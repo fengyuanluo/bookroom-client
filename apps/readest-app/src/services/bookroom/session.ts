@@ -244,7 +244,7 @@ const scheduleRefresh = (session: BookRoomSession | null, overrideDelayMs?: numb
   refreshTimer = setTimeout(() => void refresh(session), delay);
 };
 
-const saveSession = (session: BookRoomSession | null) => {
+const saveSession = (session: BookRoomSession | null, notifyChange = true) => {
   if (session) {
     refreshFailureCount = 0;
     storage()?.setItem(SESSION_KEY, JSON.stringify(session));
@@ -255,8 +255,24 @@ const saveSession = (session: BookRoomSession | null) => {
     storage()?.removeItem(SESSION_KEY);
   }
   scheduleRefresh(session);
-  notify();
+  if (notifyChange) notify();
 };
+
+const isSameAccountSession = (
+  candidate: BookRoomSession | null,
+  candidateServer: string | null,
+  expectedServer: string,
+  expectedUserId: string | undefined,
+): candidate is BookRoomSession =>
+  Boolean(
+    candidate &&
+      candidateServer === expectedServer &&
+      expectedUserId &&
+      candidate.user?.id === expectedUserId,
+  );
+
+let activeAccountIdentity: string | null =
+  accountIdentity(getServerUrl(), getSession()?.user?.id) ?? getLastAccountIdentity();
 
 const toSession = (pair: TokenPair): BookRoomSession => ({
   accessToken: pair.accessToken,
@@ -340,6 +356,7 @@ export const login = async (
   refreshing = null;
   storage()?.setItem(SERVER_KEY, server);
   setLastAccountIdentity(nextIdentity);
+  activeAccountIdentity = nextIdentity;
   saveSession(session);
   runPostLoginHandlers(session);
   return session;
@@ -484,23 +501,47 @@ const refresh = (current: BookRoomSession): Promise<BookRoomSession | null> => {
   if (refreshing) return refreshing;
   const gen = sessionGeneration;
   const inFlight = withCrossTabRefreshLock(current.refreshToken, () => {
-    if (gen !== sessionGeneration) return Promise.resolve(null);
     const latestServer = getServerUrl();
-    if (!latestServer) return Promise.resolve(null);
     // Re-read persisted session inside the lock: if another tab rotated the
-    // single-use refresh token while we waited, adopt it without presenting
-    // the consumed token again (which would trigger server family revocation).
+    // single-use refresh token while we waited (even if its storage event
+    // already bumped `sessionGeneration`), adopt it without presenting the
+    // consumed token again (which would trigger server family revocation).
     const latest = getSession();
-    if (!latest) return Promise.resolve(null);
+    if (gen !== sessionGeneration) {
+      if (
+        latestServer &&
+        isSameAccountSession(latest, latestServer, server, current.user?.id) &&
+        latest.refreshToken !== current.refreshToken
+      ) {
+        scheduleRefresh(latest);
+        return Promise.resolve(latest);
+      }
+      return Promise.resolve(null);
+    }
+    if (!latestServer || !latest) return Promise.resolve(null);
     if (latest.refreshToken !== current.refreshToken) {
-      scheduleRefresh(latest);
-      return Promise.resolve(latest);
+      if (isSameAccountSession(latest, latestServer, server, current.user?.id)) {
+        scheduleRefresh(latest);
+        return Promise.resolve(latest);
+      }
+      return Promise.resolve(null);
     }
     const { refreshToken } = latest;
     return authRequest(latestServer, 'refresh', { refreshToken })
       .then(async (response) => {
         const session = toSession((await response.json()) as TokenPair);
-        if (gen !== sessionGeneration) return null;
+        if (gen !== sessionGeneration) {
+          const stored = getSession();
+          const storedServer = getServerUrl();
+          if (
+            isSameAccountSession(stored, storedServer, latestServer, current.user?.id) &&
+            stored.refreshToken !== latest.refreshToken
+          ) {
+            scheduleRefresh(stored);
+            return stored;
+          }
+          return null;
+        }
         if (!isValidSessionShape(session) || !Number.isFinite(session.expiresAt)) {
           return null;
         }
@@ -508,16 +549,34 @@ const refresh = (current: BookRoomSession): Promise<BookRoomSession | null> => {
         return session;
       })
       .catch((error: unknown) => {
-        if (gen !== sessionGeneration) return null;
         const stored = getSession();
+        const storedServer = getServerUrl();
+        if (gen !== sessionGeneration) {
+          if (
+            isSameAccountSession(stored, storedServer, latestServer, current.user?.id) &&
+            stored.refreshToken !== latest.refreshToken
+          ) {
+            scheduleRefresh(stored);
+            return stored;
+          }
+          return null;
+        }
         // Refresh tokens are single-use: a 401 after another tab already rotated
         // this one just means that tab's pair is the current one.
-        if (stored && stored.refreshToken !== latest.refreshToken) return stored;
+        if (
+          isSameAccountSession(stored, storedServer, latestServer, current.user?.id) &&
+          stored.refreshToken !== latest.refreshToken
+        ) {
+          scheduleRefresh(stored);
+          return stored;
+        }
         // A rejected refresh token is final: the session was revoked or expired.
         if (error instanceof BookRoomAuthError && (error.status === 401 || error.status === 403)) {
-          saveSession(null);
+          saveSession(null, false);
           setLastAccountIdentity(null);
+          activeAccountIdentity = null;
           runAccountCleanup();
+          notify();
           return null;
         }
         // On transient/network failure keep storage intact and schedule exponential backoff,
@@ -582,9 +641,11 @@ export const logout = async () => {
   sessionGeneration += 1;
   refreshFailureCount = 0;
   refreshing = null;
-  saveSession(null);
+  saveSession(null, false);
   setLastAccountIdentity(null);
+  activeAccountIdentity = null;
   runAccountCleanup();
+  notify();
   if (session && server) {
     await authRequest(
       server,
@@ -635,7 +696,15 @@ if (typeof window !== 'undefined') {
     if (event.key === null || event.key === SESSION_KEY || event.key === SERVER_KEY) {
       sessionGeneration += 1;
       refreshing = null;
-      scheduleRefresh(getSession());
+      const nextSession = getSession();
+      const nextIdentity = accountIdentity(getServerUrl(), nextSession?.user?.id);
+      if (activeAccountIdentity && activeAccountIdentity !== nextIdentity) {
+        activeAccountIdentity = nextIdentity;
+        runAccountCleanup();
+      } else {
+        activeAccountIdentity = nextIdentity;
+      }
+      scheduleRefresh(nextSession);
     }
   });
 }

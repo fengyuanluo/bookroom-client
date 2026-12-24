@@ -142,6 +142,7 @@ const SourceLoginDialog: React.FC<SourceLoginDialogProps> = ({ sourceId, sourceN
   translateRef.current = _;
 
   useEffect(() => {
+    activeSourceIdRef.current = sourceId || null;
     runSeqRef.current += 1;
     runAbortRef.current?.abort();
     runAbortRef.current = null;
@@ -224,7 +225,7 @@ const SourceLoginDialog: React.FC<SourceLoginDialogProps> = ({ sourceId, sourceN
 
   const fieldLabel = (row: LoginRowUI) => {
     const raw = (row.viewName || row.name || '').trim();
-    const key = FIELD_LABEL_KEYS[raw];
+    const key = Object.hasOwn(FIELD_LABEL_KEYS, raw) ? FIELD_LABEL_KEYS[raw] : undefined;
     return key ? _(key) : raw;
   };
 
