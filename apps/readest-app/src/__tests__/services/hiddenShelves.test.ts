@@ -384,4 +384,25 @@ describe('hiddenShelves state mutations & server sync', () => {
     expect(ok2).toBe(false);
     expect(mocks.setServerShelfVisibility).toHaveBeenCalledTimes(1);
   });
+
+  it('allows unhiding legacy >512-byte shelf paths while still blocking hiding them (R2-C6-03)', async () => {
+    mocks.getSession.mockReturnValue({ user: { id: 'u1' } });
+    const longCjk = '书'.repeat(175); // 525 UTF-8 bytes
+    useSettingsStore.setState({
+      settings: { hiddenShelves: [longCjk] } as unknown as SystemSettings,
+      saveSettings: mocks.saveSettings,
+    });
+
+    expect(await applyShelfVisibilityChange(envConfig, longCjk, true)).toBe(false);
+    expect(mocks.setServerShelfVisibility).not.toHaveBeenCalled();
+
+    mocks.setServerShelfVisibility.mockResolvedValueOnce({
+      path: longCjk,
+      hidden: false,
+      hiddenPaths: [],
+    });
+    expect(await applyShelfVisibilityChange(envConfig, longCjk, false)).toBe(true);
+    expect(mocks.setServerShelfVisibility).toHaveBeenCalledWith(longCjk, false, undefined);
+    expect(useSettingsStore.getState().settings.hiddenShelves).toEqual([]);
+  });
 });

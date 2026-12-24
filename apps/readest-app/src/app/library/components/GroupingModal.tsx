@@ -200,27 +200,38 @@ const GroupingModal: React.FC<GroupingModalProps> = ({
                 ),
               };
         });
-        const changed = useLibraryStore
+        const matchingBooks = useLibraryStore
           .getState()
           .library.filter(
             (book) =>
               !book.deletedAt &&
               (book.groupName === oldGroupName || book.groupName?.startsWith(oldGroupName + '/')),
-          )
-          .map((book) => {
-            const next = { ...book };
-            const newName = groupName + book.groupName!.slice(oldGroupName.length);
-            setBookGroup(next, getGroupId(newName), newName);
-            return next;
-          });
+          );
+        const prevBooks = matchingBooks.map((book) => ({ ...book }));
+        const changed = matchingBooks.map((book) => {
+          const next = { ...book };
+          const newName = groupName + book.groupName!.slice(oldGroupName.length);
+          setBookGroup(next, getGroupId(newName), newName);
+          return next;
+        });
         savingRef.current = true;
+        let groupChangesSaved = false;
         try {
           await saveBookshelfGroupChanges(envConfig, base, draft, changed);
+          groupChangesSaved = true;
           await renameHiddenShelves(envConfig, oldGroupName, groupName, {
             throwOnError: true,
             fallbackErrorMessage: _('Failed to update shelf visibility.'),
           });
         } catch (error) {
+          if (groupChangesSaved) {
+            await saveBookshelfGroupChanges(envConfig, draft, base, prevBooks).catch((rbErr) => {
+              console.error(
+                'Failed to roll back bookshelf rename after hidden shelf error:',
+                rbErr,
+              );
+            });
+          }
           if (!(error instanceof ShelfMutationError && error.toasted)) {
             eventDispatcher.dispatch('toast', {
               type: 'error',

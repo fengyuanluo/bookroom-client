@@ -603,14 +603,15 @@ export async function downloadBook(
   const isBookRoomBook = (book.remote ?? 'bookroom') === 'bookroom' || book.remote === 'bookroom';
 
   if (needDownBook) {
-    beginForegroundDownload();
     const lfp = getLocalBookFilename(book);
     const cfp = `${CLOUD_BOOKS_SUBDIR}/${getRemoteBookFilename(book)}`;
     const dst = `${localBooksDir}/${lfp}`;
-    const hadExistingFile = hasExistingBookFile || (await fs.exists(dst, 'None'));
     const singleThreaded = shouldUseSingleThreadedDownload(book);
+    let hadExistingFile = hasExistingBookFile;
     let responseHeaders: Record<string, string> | undefined;
+    beginForegroundDownload();
     try {
+      hadExistingFile = hasExistingBookFile || (await fs.exists(dst, 'None'));
       if (isBookRoomBook && getBaseUrl?.() && (await bookroomSession.getValidAccessToken?.())) {
         try {
           responseHeaders = await downloadDirectBookRoomPath(
@@ -668,12 +669,17 @@ export async function downloadBook(
       const contentEncoding =
         getHeaderValue(responseHeaders, 'content-encoding')?.trim().toLowerCase() || '';
       const expectedLength = parseExpectedEntityLength(responseHeaders);
-      if (
+      const isIdentity = contentEncoding === 'identity';
+      // Cross-origin CORS safelists Content-Length but hides Content-Encoding, so
+      // when Content-Encoding is absent the downloaded file may be transparently
+      // decompressed and larger than Content-Length. Only require exact equality
+      // when identity encoding is explicitly declared.
+      const isTruncated =
         stat &&
-        (!contentEncoding || contentEncoding === 'identity') &&
+        (!contentEncoding || isIdentity) &&
         expectedLength !== null &&
-        stat.size !== expectedLength
-      ) {
+        (isIdentity ? stat.size !== expectedLength : stat.size < expectedLength);
+      if (isTruncated) {
         await fs.removeFile(dst, 'None').catch(() => {});
         throw new Error(
           `Downloaded book file truncated (${stat.size} != ${expectedLength}) at '${dst}'`,

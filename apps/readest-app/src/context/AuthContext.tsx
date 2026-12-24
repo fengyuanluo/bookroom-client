@@ -45,7 +45,6 @@ let cleanupPersistChain: Promise<void> = Promise.resolve();
  * account. Non-BookRoom books (local, file-sync, OPDS) are preserved intact.
  */
 export const cleanupBookRoomAccountData = () => {
-  const gen = ++cleanupGeneration;
   clearServerBookCoverCache();
   clearLibrarySwrSnapshots();
   cryptoSession.lock();
@@ -95,13 +94,25 @@ export const cleanupBookRoomAccountData = () => {
   }
 
   if (appService && (settingsToPersist || libraryToPersist)) {
+    const gen = ++cleanupGeneration;
     cleanupPersistChain = cleanupPersistChain
       .then(async () => {
         if (gen !== cleanupGeneration) return;
         if (settingsToPersist) {
-          await appService.saveSettings(settingsToPersist).catch((err) => {
-            console.warn('Failed to persist reset sync cursors on account switch:', err);
-          });
+          const liveSettings = useSettingsStore.getState?.()?.settings;
+          const liveHasNewData =
+            liveSettings &&
+            ((liveSettings.lastSyncedAtBooks ?? 0) !== 0 ||
+              (liveSettings.lastSyncedAtConfigs ?? 0) !== 0 ||
+              (liveSettings.lastSyncedAtNotes ?? 0) !== 0 ||
+              (liveSettings.lastSyncedAtReplicas &&
+                Object.keys(liveSettings.lastSyncedAtReplicas).length > 0) ||
+              (Array.isArray(liveSettings.hiddenShelves) && liveSettings.hiddenShelves.length > 0));
+          if (!liveHasNewData) {
+            await appService.saveSettings(settingsToPersist).catch((err) => {
+              console.warn('Failed to persist reset sync cursors on account switch:', err);
+            });
+          }
         }
         if (gen !== cleanupGeneration) return;
         if (libraryToPersist) {
@@ -116,7 +127,8 @@ export const cleanupBookRoomAccountData = () => {
   }
 };
 
-if (typeof onAccountReset === 'function') {
+const accountResetRegistered = typeof onAccountReset === 'function';
+if (accountResetRegistered) {
   onAccountReset(cleanupBookRoomAccountData);
 }
 
@@ -147,7 +159,11 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     const sync = () => {
       const next = getSession();
       const nextAccountKey = getAccountKey(next);
-      if (activeUserIdRef.current && activeUserIdRef.current !== nextAccountKey) {
+      if (
+        !accountResetRegistered &&
+        activeUserIdRef.current &&
+        activeUserIdRef.current !== nextAccountKey
+      ) {
         cleanupBookRoomAccountData();
       }
       activeUserIdRef.current = nextAccountKey;
@@ -168,8 +184,6 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     const nextAccountKey = getAccountKey(next);
     if (activeUserIdRef.current && activeUserIdRef.current !== nextAccountKey) {
       cleanupBookRoomAccountData();
-    } else {
-      cleanupGeneration += 1;
     }
     activeUserIdRef.current = nextAccountKey;
     setSession(next);

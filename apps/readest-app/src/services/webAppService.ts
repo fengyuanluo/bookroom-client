@@ -223,8 +223,17 @@ export async function writeWebStreamToFile(
     }
 
     // Verify full entity transfer BEFORE replacing dst or writing the IDB OPFS pointer.
-    if (!isCompressed && totalSize > 0 && receivedSize !== totalSize) {
-      throw new Error(`Downloaded stream truncated (${receivedSize} != ${totalSize}) for '${fp}'`);
+    // Cross-origin CORS safelists Content-Length but hides Content-Encoding, so
+    // when Content-Encoding is absent the stream may be transparently decompressed
+    // and larger than Content-Length. Only require exact equality for explicit identity.
+    if (!isCompressed && totalSize > 0) {
+      const lengthMismatch =
+        contentEncoding === 'identity' ? receivedSize !== totalSize : receivedSize < totalSize;
+      if (lengthMismatch) {
+        throw new Error(
+          `Downloaded stream truncated (${receivedSize} != ${totalSize}) for '${fp}'`,
+        );
+      }
     }
 
     const writtenFile = await tmpHandle.getFile();

@@ -424,7 +424,7 @@ export const applyShelfVisibilityChange = async (
   const norm = normalizeShelfPath(path);
   if (!norm) return false;
 
-  if (utf8ByteLength(norm) > MAX_SHELF_PATH_BYTES) {
+  if (hidden && utf8ByteLength(norm) > MAX_SHELF_PATH_BYTES) {
     eventDispatcher.dispatch('toast', {
       type: 'error',
       message: _('Shelf path is too long (max 512 bytes).'),
