@@ -210,4 +210,47 @@ describe('fetchWithAuth', () => {
       '502 Bad Gateway',
     );
   });
+
+  it('refreshes and retries once on Readest 403 Not authenticated responses', async () => {
+    const bookroomSession = await import('@/services/bookroom/session');
+    const refreshSpy = vi.spyOn(bookroomSession, 'refreshSession').mockResolvedValueOnce(true);
+    vi.mocked(getAccessToken)
+      .mockResolvedValueOnce('stale-token')
+      .mockResolvedValueOnce('fresh-token');
+    mockFetch
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: 'Not authenticated' }), {
+          status: 403,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+
+    const res = await fetchWithAuth('https://api.example.com/api/storage/download', {
+      method: 'POST',
+    });
+
+    expect(res.status).toBe(200);
+    expect(refreshSpy).toHaveBeenCalledWith('stale-token');
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    expect(mockFetch.mock.calls[1]![1].headers.Authorization).toBe('Bearer fresh-token');
+  });
+
+  it('does not refresh on non-auth 403 Forbidden responses', async () => {
+    const bookroomSession = await import('@/services/bookroom/session');
+    const refreshSpy = vi.spyOn(bookroomSession, 'refreshSession').mockResolvedValueOnce(true);
+    vi.mocked(getAccessToken).mockResolvedValueOnce('valid-token');
+    mockFetch.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: 'Access denied' }), {
+        status: 403,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    await expect(
+      fetchWithAuth('https://api.example.com/api/v1/admin', { method: 'GET' }),
+    ).rejects.toThrow('Access denied');
+    expect(refreshSpy).not.toHaveBeenCalled();
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
 });

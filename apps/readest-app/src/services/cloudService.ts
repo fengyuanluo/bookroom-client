@@ -17,6 +17,7 @@ import {
   batchGetDownloadUrls,
 } from '@/libs/storage';
 import { ClosableFile } from '@/utils/file';
+import { partialMD5 } from '@/utils/md5';
 import { ProgressHandler } from '@/utils/transfer';
 import { CLOUD_BOOKS_SUBDIR, CLOUD_REPLICAS_SUBDIR } from './constants';
 import { isBookFileContentSource, resolveBookContentSource } from './bookContent';
@@ -465,32 +466,71 @@ export async function downloadBookCovers(
   books: Book[],
 ): Promise<void> {
   if (books.length === 0) return;
+
+  // Skip books whose server metadata explicitly says no cover exists, and for
+  // never-downloaded entries skip network transfers when the exact cover file
+  // (matching remote coverHash) is already present on disk.
+  const booksToDownload: Book[] = [];
+  for (const book of books) {
+    if (isServerBookCoverKnownAbsent(book)) continue;
+    if (
+      !book.coverDownloadedAt &&
+      typeof book.coverHash === 'string' &&
+      book.coverHash.length > 0
+    ) {
+      try {
+        const lfp = getCoverFilename(book);
+        if (await fs.exists(lfp, 'Books')) {
+          const coverFile = await fs.openFile(lfp, 'Books');
+          try {
+            const localHash = await partialMD5(coverFile);
+            if (localHash && localHash === book.coverHash) {
+              book.coverDownloadedAt = Date.now();
+              continue;
+            }
+          } finally {
+            const closable = coverFile as ClosableFile;
+            if (closable && closable.close) {
+              await closable.close().catch(() => {});
+            }
+          }
+        }
+      } catch {
+        // Fall through to remote download if local hash check fails.
+      }
+    }
+    booksToDownload.push(book);
+  }
+  if (booksToDownload.length === 0) return;
+
   const booksLfps = new Map(
-    books.map((book) => {
+    booksToDownload.map((book) => {
       const lfp = getCoverFilename(book);
       return [lfp, book];
     }),
   );
-  const filePaths = books.map((book) => ({
+  const filePaths = booksToDownload.map((book) => ({
     lfp: getCoverFilename(book),
     cfp: `${CLOUD_BOOKS_SUBDIR}/${getCoverFilename(book)}`,
   }));
   const downloadUrls = await batchGetDownloadUrls(filePaths);
   const knownDirs = new Set<string>();
-  for (const book of books) {
-    const dir = getDir(book);
-    if (knownDirs.has(dir)) continue;
-    knownDirs.add(dir);
-    if (!(await fs.exists(dir, 'Books'))) {
-      await fs.createDir(dir, 'Books');
-    }
-  }
   await Promise.all(
     downloadUrls.map((file) =>
       withBoundedCoverSlot(async () => {
         try {
-          const dst = `${localBooksDir}/${file.lfp}`;
           if (!file.downloadUrl) return;
+          const book = booksLfps.get(file.lfp);
+          if (book) {
+            const dir = getDir(book);
+            if (!knownDirs.has(dir)) {
+              knownDirs.add(dir);
+              if (!(await fs.exists(dir, 'Books'))) {
+                await fs.createDir(dir, 'Books');
+              }
+            }
+          }
+          const dst = `${localBooksDir}/${file.lfp}`;
           await downloadFile({
             appService,
             dst,
@@ -498,7 +538,6 @@ export async function downloadBookCovers(
             url: file.downloadUrl,
             singleThreaded: true,
           });
-          const book = booksLfps.get(file.lfp);
           if (book && !book.coverDownloadedAt) {
             book.coverDownloadedAt = Date.now();
           }

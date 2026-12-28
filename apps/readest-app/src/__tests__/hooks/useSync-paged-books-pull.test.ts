@@ -128,4 +128,58 @@ describe('pullBooksPaged', () => {
     expect(records).toHaveLength(3);
     expect(calls).toEqual([0, 3000]);
   });
+
+  it('retries transient page errors up to pageRetries and reports partial error when exhausted', async () => {
+    let page2Attempts = 0;
+    const partialErrors: unknown[] = [];
+    const records = await pullBooksPaged(
+      async (since) => {
+        if (since === 0) return [row('a', 1000), row('b', 2000)];
+        page2Attempts += 1;
+        if (page2Attempts === 1) throw new Error('Request timed out');
+        return [row('c', 3000)];
+      },
+      0,
+      undefined,
+      2,
+      undefined,
+      {
+        pageRetries: 2,
+        pageRetryDelayMs: 0,
+        onPartialError: (err) => partialErrors.push(err),
+      },
+    );
+
+    expect(page2Attempts).toBe(2);
+    expect(records.map((r) => r.book_hash)).toEqual(['a', 'b', 'c']);
+    expect(partialErrors).toHaveLength(0);
+
+    // Exhausted retries on page 2 preserve page 1 and report partial error.
+    let failAttempts = 0;
+    const exhaustedErrors: unknown[] = [];
+    let completedFlag = true;
+    const partial = await pullBooksPaged(
+      async (since) => {
+        if (since === 0) return [row('a', 1000), row('b', 2000)];
+        failAttempts += 1;
+        throw new Error('Request timed out');
+      },
+      0,
+      undefined,
+      2,
+      (complete) => {
+        completedFlag = complete;
+      },
+      {
+        pageRetries: 2,
+        pageRetryDelayMs: 0,
+        onPartialError: (err) => exhaustedErrors.push(err),
+      },
+    );
+
+    expect(failAttempts).toBe(3);
+    expect(completedFlag).toBe(false);
+    expect(partial.map((r) => r.book_hash)).toEqual(['a', 'b']);
+    expect(exhaustedErrors).toHaveLength(1);
+  });
 });

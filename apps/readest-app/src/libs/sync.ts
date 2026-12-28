@@ -1,7 +1,8 @@
 import { Book, BookConfig, BookNote, BookDataRecord } from '@/types/book';
 import { getAPIBaseUrl } from '@/services/environment';
+import * as bookroomSession from '@/services/bookroom/session';
 import { getAccessToken } from '@/utils/access';
-import { fetchWithTimeout } from '@/utils/fetch';
+import { fetchWithTimeout, isAuthFailureResponse, missingAccessTokenError } from '@/utils/fetch';
 
 // Resolved per call: the server is chosen at sign-in, after this module loads.
 const syncUrl = () => `${getAPIBaseUrl()}/sync`;
@@ -13,7 +14,7 @@ const syncUrl = () => `${getAPIBaseUrl()}/sync`;
  * updated) and failed on every sync. 100 books stay well under it.
  */
 export const BOOKS_PUSH_BATCH_SIZE = 100;
-export const SYNC_REQUEST_TIMEOUT_MS = 15_000;
+export const SYNC_REQUEST_TIMEOUT_MS = 30_000;
 
 export type SyncType = 'books' | 'configs' | 'notes' | 'stats';
 export type SyncOp = 'push' | 'pull' | 'both';
@@ -88,25 +89,50 @@ export class SyncClient {
       throw err;
     }
     const token = await getAccessToken();
-    if (!token) throw new Error('Not authenticated');
+    if (!token) throw missingAccessTokenError();
 
     const limitParam = limit && limit > 0 ? `&limit=${encodeURIComponent(limit)}` : '';
     const url = `${syncUrl()}?since=${encodeURIComponent(since)}&type=${type ?? ''}&book=${book ?? ''}&meta_hash=${metaHash ?? ''}${limitParam}`;
-    const res = await fetchWithTimeout(
-      url,
-      {
-        headers: {
-          Authorization: `Bearer ${token}`,
+    const send = (bearer: string) =>
+      fetchWithTimeout(
+        url,
+        {
+          headers: {
+            Authorization: `Bearer ${bearer}`,
+          },
+          signal,
         },
-        signal,
-      },
-      SYNC_REQUEST_TIMEOUT_MS,
-    );
+        SYNC_REQUEST_TIMEOUT_MS,
+      );
+
+    let res = await send(token);
+    let error: { error?: string; detail?: string } | null = null;
+    if (!res.ok) {
+      error = (await res.json().catch(() => null)) as { error?: string; detail?: string } | null;
+      if (
+        !signal?.aborted &&
+        typeof bookroomSession.refreshSession === 'function' &&
+        (await isAuthFailureResponse(res, error))
+      ) {
+        const refreshed = await bookroomSession.refreshSession(token);
+        if (refreshed && !signal?.aborted) {
+          const nextToken = await getAccessToken();
+          if (nextToken && nextToken !== token) {
+            res = await send(nextToken);
+            error = res.ok
+              ? null
+              : ((await res.json().catch(() => null)) as {
+                  error?: string;
+                  detail?: string;
+                } | null);
+          }
+        }
+      }
+    }
 
     if (!res.ok) {
-      const error = (await res.json().catch(() => null)) as { error?: string } | null;
       const fallback = [res.status, res.statusText].filter(Boolean).join(' ') || 'Request failed';
-      throw new Error(`Failed to pull changes: ${error?.error || fallback}`);
+      throw new Error(`Failed to pull changes: ${error?.error || error?.detail || fallback}`);
     }
 
     return res.json();
@@ -133,25 +159,50 @@ export class SyncClient {
 
   private async pushRequest(payload: SyncData): Promise<SyncResult> {
     const token = await getAccessToken();
-    if (!token) throw new Error('Not authenticated');
+    if (!token) throw missingAccessTokenError();
 
-    const res = await fetchWithTimeout(
-      syncUrl(),
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
+    const body = JSON.stringify(payload);
+    const send = (bearer: string) =>
+      fetchWithTimeout(
+        syncUrl(),
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${bearer}`,
+          },
+          body,
         },
-        body: JSON.stringify(payload),
-      },
-      15000,
-    );
+        SYNC_REQUEST_TIMEOUT_MS,
+      );
+
+    let res = await send(token);
+    let error: { error?: string; detail?: string } | null = null;
+    if (!res.ok) {
+      error = (await res.json().catch(() => null)) as { error?: string; detail?: string } | null;
+      if (
+        typeof bookroomSession.refreshSession === 'function' &&
+        (await isAuthFailureResponse(res, error))
+      ) {
+        const refreshed = await bookroomSession.refreshSession(token);
+        if (refreshed) {
+          const nextToken = await getAccessToken();
+          if (nextToken && nextToken !== token) {
+            res = await send(nextToken);
+            error = res.ok
+              ? null
+              : ((await res.json().catch(() => null)) as {
+                  error?: string;
+                  detail?: string;
+                } | null);
+          }
+        }
+      }
+    }
 
     if (!res.ok) {
-      const error = (await res.json().catch(() => null)) as { error?: string } | null;
       const fallback = [res.status, res.statusText].filter(Boolean).join(' ') || 'Request failed';
-      throw new Error(`Failed to push changes: ${error?.error || fallback}`);
+      throw new Error(`Failed to push changes: ${error?.error || error?.detail || fallback}`);
     }
 
     return res.json();

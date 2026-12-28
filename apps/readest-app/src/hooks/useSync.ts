@@ -93,7 +93,34 @@ export interface PullBooksPagedOptions {
   getTotalCount?: () => number | null;
   /** Allow widening `limit` on same-timestamp full pages (enabled for streaming sync passes). */
   widenSameTimestamp?: boolean;
+  /** Retry count per page on transient (non-abort, non-auth) failures (default 0). */
+  pageRetries?: number;
+  /** Base delay in ms between page retries (default 500). */
+  pageRetryDelayMs?: number;
+  /** Called when a non-first page still fails after retries and the pull ends partially. */
+  onPartialError?: (error: unknown) => void;
 }
+
+const waitWithAbort = (ms: number, signal?: AbortSignal): Promise<void> =>
+  new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      const err = new Error('Aborted');
+      err.name = 'AbortError';
+      reject(err);
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      const err = new Error('Aborted');
+      err.name = 'AbortError';
+      reject(err);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
 
 /**
  * Pull the books delta in bounded pages (default 150 rows/batch): keeps each
@@ -124,6 +151,8 @@ export async function pullBooksPaged(
     options?.widenSameTimestamp ?? Boolean(options?.onBatch || options?.getTotalCount);
   const signal = options?.signal;
   const shouldYield = options?.yieldBetweenBatches ?? Boolean(options?.onBatch);
+  const maxPageRetries = Math.max(0, options?.pageRetries ?? 0);
+  const pageRetryDelayMs = Math.max(0, options?.pageRetryDelayMs ?? 500);
 
   for (;;) {
     if (signal?.aborted) {
@@ -132,22 +161,35 @@ export async function pullBooksPaged(
       throw err;
     }
     const requestedLimit = effectiveLimit;
-    let page: BookDataRecord[];
-    try {
-      page = (await pull(cursor, requestedLimit, signal)) ?? [];
-    } catch (err) {
-      if (isAbortError(err) || signal?.aborted) {
-        throw err;
+    let page: BookDataRecord[] = [];
+    let pageFailed = false;
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        page = (await pull(cursor, requestedLimit, signal)) ?? [];
+        break;
+      } catch (err) {
+        if (isAbortError(err) || signal?.aborted) {
+          throw err;
+        }
+        const isAuthErr = err instanceof Error && err.message.includes('Not authenticated');
+        if (!isAuthErr && attempt < maxPageRetries) {
+          await waitWithAbort(pageRetryDelayMs * 2 ** attempt, signal);
+          continue;
+        }
+        // A failed FIRST page delivered nothing — let the caller handle it
+        // (auth redirect, error surface). A failed LATER page must not discard
+        // the pages already pulled: the cursor persisted by onPage has advanced
+        // past them, so dropping them here would skip their rows forever. Keep
+        // the partial delta — it matches the cursor — and notify the caller so
+        // UI state surfaces an error/retry instead of claiming idle completion.
+        if (cursor === since) throw err;
+        options?.onPartialError?.(err);
+        completed = false;
+        pageFailed = true;
+        break;
       }
-      // A failed FIRST page delivered nothing — let the caller handle it
-      // (auth redirect, error surface). A failed LATER page must not discard
-      // the pages already pulled: the cursor persisted by onPage has advanced
-      // past them, so dropping them here would skip their rows forever. Keep
-      // the partial delta — it matches the cursor — and resume next sync.
-      if (cursor === since) throw err;
-      completed = false;
-      break;
     }
+    if (pageFailed) break;
 
     const unseenPage: BookDataRecord[] = [];
     for (const rec of page) {
@@ -427,7 +469,7 @@ export function useSync(bookKey?: string) {
       if (err instanceof Error) {
         // Read live store settings, not the stale hook closure (see below).
         const latest = useSettingsStore.getState().settings;
-        if (err.message.includes('Not authenticated') && latest.keepLogin) {
+        if (err.message.includes('Not authenticated') && !getSession() && latest.keepLogin) {
           latest.keepLogin = false;
           setSettings(latest);
           navigateToLogin(router);
@@ -615,6 +657,7 @@ export function useSync(bookKey?: string) {
       let isPullComplete = false;
       let latestTotalCount: number | null = null;
       let batchCount = 0;
+      let partialError: string | null = null;
 
       try {
         const records = await pullBooksPaged(
@@ -633,7 +676,9 @@ export function useSync(bookKey?: string) {
                 : typeof result.total === 'number'
                   ? result.total
                   : null;
-            if (hintedTotal !== null && hintedTotal >= 0) {
+            // Pin the overall denominator from the first page; later pages with
+            // advancing `since` cursors report only the remaining count.
+            if (latestTotalCount === null && hintedTotal !== null && hintedTotal >= 0) {
               latestTotalCount = hintedTotal;
             }
             return result.books;
@@ -653,7 +698,11 @@ export function useSync(bookKey?: string) {
           {
             signal: options?.signal,
             yieldBetweenBatches: true,
+            pageRetries: 2,
             getTotalCount: () => latestTotalCount,
+            onPartialError: (err) => {
+              partialError = err instanceof Error ? err.message : 'Error pulling books';
+            },
             onBatch: async (pageRecords, info) => {
               batchCount = info.batchIndex;
               const transformed = pageRecords.map((dbBook) =>
@@ -666,7 +715,12 @@ export function useSync(bookKey?: string) {
 
         const seenUpTo = lastSeenAt('books');
         const newRecords = records.filter((rec) => computeMaxTimestamp([rec]) > seenUpTo);
-        recordCloudFlow('pull', 'books', countSyncedRecords('books', newRecords));
+        recordCloudFlow(
+          'pull',
+          'books',
+          countSyncedRecords('books', newRecords),
+          partialError ?? undefined,
+        );
 
         if (isPullComplete && !(effectiveSince > 1000 && records.length === 0)) {
           const maxTime = records.length ? computeMaxTimestamp(records) : Date.now();
@@ -682,12 +736,17 @@ export function useSync(bookKey?: string) {
           if (h) hashes.add(h);
         }
 
+        if (partialError) {
+          setSyncError(partialError);
+        }
+
         return {
           syncedCount: countSyncedRecords('books', records),
           complete: isCompleteFullBooksPull,
           batchCount,
           hashes,
           cancelled: false,
+          ...(partialError ? { error: partialError } : {}),
         };
       } catch (err: unknown) {
         if (isAbortError(err) || options?.signal?.aborted) {
@@ -704,7 +763,7 @@ export function useSync(bookKey?: string) {
         recordCloudFlow('pull', 'books', 0, msg);
         if (err instanceof Error) {
           const latest = useSettingsStore.getState().settings;
-          if (err.message.includes('Not authenticated') && latest.keepLogin) {
+          if (err.message.includes('Not authenticated') && !getSession() && latest.keepLogin) {
             latest.keepLogin = false;
             setSettings(latest);
             navigateToLogin(router);

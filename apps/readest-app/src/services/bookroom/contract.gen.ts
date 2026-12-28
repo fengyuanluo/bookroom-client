@@ -2580,6 +2580,8 @@ export interface components {
         };
         ReadestPullResponse: {
             books: components["schemas"]["ReadestBookRow"][];
+            /** @description Total book rows matching the pull cursor on the initial (unqualified) page, used by clients to display determinate bookshelf sync progress. */
+            books_total?: number;
             configs: components["schemas"]["ReadestConfigRow"][];
             notes: components["schemas"]["ReadestNoteRow"][];
             statBooks: components["schemas"]["ReadestStatBook"][];

@@ -3,6 +3,53 @@ import { getAccessToken } from './access';
 
 const DEFAULT_AUTH_FETCH_TIMEOUT_MS = 30_000;
 
+const AUTH_ERROR_PATTERNS = [
+  'not authenticated',
+  'invalid or expired access token',
+  'access token has been revoked',
+  'invalid access token',
+  'access token missing',
+  'token has no subject',
+  'user no longer exists',
+];
+
+export const isAuthFailureMessage = (message: string | undefined | null): boolean => {
+  if (!message) return false;
+  const lower = message.trim().toLowerCase();
+  return AUTH_ERROR_PATTERNS.some((pattern) => lower.includes(pattern));
+};
+
+/**
+ * True when an HTTP response indicates an expired/invalid access token.
+ * BookRoom returns 401 on `/api/v1/*`, while the Readest-compatible `/api/sync`
+ * and `/api/storage/*` routes map auth failures to `403 {"error":"Not authenticated"}`.
+ */
+export const isAuthFailureResponse = async (
+  response: Response,
+  parsedError?: { error?: string; detail?: string } | null,
+): Promise<boolean> => {
+  if (response.status === 401) return true;
+  if (response.status !== 403) return false;
+  let data = parsedError;
+  if (data === undefined) {
+    try {
+      const target = typeof response.clone === 'function' ? response.clone() : response;
+      data = (await target.json()) as { error?: string; detail?: string } | null;
+    } catch {
+      return false;
+    }
+  }
+  return isAuthFailureMessage(data?.error) || isAuthFailureMessage(data?.detail);
+};
+
+export const missingAccessTokenError = (): Error => {
+  const hasStoredSession =
+    typeof bookroomSession.getSession === 'function' && Boolean(bookroomSession.getSession());
+  return new Error(
+    hasStoredSession ? 'Authentication temporarily unavailable' : 'Not authenticated',
+  );
+};
+
 export const fetchWithTimeout = (url: string, options: RequestInit = {}, timeout = 10000) => {
   const controller = new AbortController();
   const externalSignal = options.signal;
@@ -40,7 +87,7 @@ export const fetchWithAuth = async (
 ) => {
   const token = await getAccessToken();
   if (!token) {
-    throw new Error('Not authenticated');
+    throw missingAccessTokenError();
   }
   const send = (bearer: string) =>
     fetchWithTimeout(
@@ -56,7 +103,11 @@ export const fetchWithAuth = async (
     );
 
   let response = await send(token);
-  if (response.status === 401 && typeof bookroomSession.refreshSession === 'function') {
+  if (
+    !response.ok &&
+    typeof bookroomSession.refreshSession === 'function' &&
+    (await isAuthFailureResponse(response))
+  ) {
     const refreshed = await bookroomSession.refreshSession(token);
     if (refreshed) {
       const nextToken = await getAccessToken();

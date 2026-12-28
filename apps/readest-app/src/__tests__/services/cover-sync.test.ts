@@ -165,4 +165,28 @@ describe('downloadBookCovers (issue #6816)', () => {
     expect(downloadFile).toHaveBeenCalledTimes(1);
     expect(needsCoverRefresh(adoptSyncedCover(local), synced)).toBe(false);
   });
+
+  test('skips network download when local cover already matches remote coverHash for never-downloaded books', async () => {
+    const fs = createMockFs({
+      openFile: vi.fn().mockResolvedValue(new File(['cached-cover-bytes'], 'cover.png')),
+    });
+    const expectedHash = await computeCoverHash(fs, createMockBook());
+    expect(expectedHash).toBeTruthy();
+
+    const freshSyncBook = createMockBook({
+      coverHash: expectedHash,
+      coverDownloadedAt: null,
+    });
+    const noCoverBook = createMockBook({
+      hash: 'nocover',
+      coverHash: null,
+      coverDownloadedAt: null,
+    });
+
+    await downloadBookCovers(appService, fs, '/books', [freshSyncBook, noCoverBook]);
+
+    expect(batchGetDownloadUrls).not.toHaveBeenCalled();
+    expect(downloadFile).not.toHaveBeenCalled();
+    expect(freshSyncBook.coverDownloadedAt).toBeTruthy();
+  });
 });
