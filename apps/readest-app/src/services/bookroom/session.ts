@@ -41,7 +41,7 @@ const REFRESH_MARGIN_MS = 60_000;
 // Node/browser timers clamp delays above 2^31 - 1 ms (~24.8 days) to 1ms,
 // which would spin-loop refresh requests for long-lived tokens.
 const MAX_TIMEOUT_MS = 0x7fffffff;
-const AUTH_REQUEST_TIMEOUT_MS = 10_000;
+const AUTH_REQUEST_TIMEOUT_MS = 25_000;
 const LOGOUT_REQUEST_TIMEOUT_MS = 2_000;
 const MIN_REFRESH_DELAY_MS = 5_000;
 const REFRESH_BACKOFF_BASE_MS = 15_000;
@@ -112,6 +112,34 @@ const runAccountCleanup = () => {
       handler();
     } catch (error) {
       console.error('BookRoom account cleanup failed:', error);
+    }
+  }
+};
+
+type SessionExpiredHandler = () => void;
+const sessionExpiredHandlers = new Set<SessionExpiredHandler>();
+
+/**
+ * Register a callback invoked when the active session expires or is rejected
+ * by the server (e.g. refresh 401/403). Unlike `onAccountReset`, this keeps
+ * `LAST_ACCOUNT_KEY`, cached library metadata, and sync cursors intact so
+ * re-signing into the same account resumes incrementally instead of wiping and
+ * re-pulling the entire bookshelf; signing into a different account/server
+ * still triggers `onAccountReset`.
+ */
+export const onSessionExpired = (handler: SessionExpiredHandler): (() => void) => {
+  sessionExpiredHandlers.add(handler);
+  return () => {
+    sessionExpiredHandlers.delete(handler);
+  };
+};
+
+const runSessionExpiredHandlers = () => {
+  for (const handler of sessionExpiredHandlers) {
+    try {
+      handler();
+    } catch (error) {
+      console.error('BookRoom session-expired handler failed:', error);
     }
   }
 };
@@ -216,9 +244,13 @@ const notify = () => {
 
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 let refreshFailureCount = 0;
+let refreshBackoffUntil = 0;
 // Monotonic generation bumped on login/logout/session clear/cross-tab change so
 // an in-flight refresh or login can never resurrect a logged-out or superseded session.
 let sessionGeneration = 0;
+
+const isDocumentHidden = (): boolean =>
+  typeof document !== 'undefined' && document.visibilityState === 'hidden';
 
 // Keep the stored access token current while the app runs: proxied URLs (OPDS
 // covers in <img>, catalog fetches) embed it synchronously via
@@ -228,9 +260,19 @@ const scheduleRefresh = (session: BookRoomSession | null, overrideDelayMs?: numb
   refreshTimer = undefined;
   if (!session || typeof window === 'undefined') return;
   if (!Number.isFinite(session.expiresAt)) return;
+  const runScheduledRefresh = () => {
+    if (isDocumentHidden()) {
+      // Defer proactive background rotation until foreground resume so mobile
+      // WebViews do not rotate a single-use refresh token right before the OS
+      // suspends the process and drops the HTTP 200 response.
+      return;
+    }
+    const latest = getSession();
+    if (latest) void refresh(latest);
+  };
   if (overrideDelayMs !== undefined) {
     const delay = Math.min(MAX_TIMEOUT_MS, Math.max(MIN_REFRESH_DELAY_MS, overrideDelayMs));
-    refreshTimer = setTimeout(() => void refresh(session), delay);
+    refreshTimer = setTimeout(runScheduledRefresh, delay);
     return;
   }
   const margin = effectiveRefreshMargin(session);
@@ -241,15 +283,17 @@ const scheduleRefresh = (session: BookRoomSession | null, overrideDelayMs?: numb
   }
   // Never spin at 0ms for short-TTL or just-expired sessions.
   const delay = remaining > 0 ? remaining : MIN_REFRESH_DELAY_MS;
-  refreshTimer = setTimeout(() => void refresh(session), delay);
+  refreshTimer = setTimeout(runScheduledRefresh, delay);
 };
 
 const saveSession = (session: BookRoomSession | null, notifyChange = true) => {
   if (session) {
     refreshFailureCount = 0;
+    refreshBackoffUntil = 0;
     storage()?.setItem(SESSION_KEY, JSON.stringify(session));
   } else {
     refreshFailureCount = 0;
+    refreshBackoffUntil = 0;
     sessionGeneration += 1;
     refreshing = null;
     storage()?.removeItem(SESSION_KEY);
@@ -571,11 +615,12 @@ const refresh = (current: BookRoomSession): Promise<BookRoomSession | null> => {
           return stored;
         }
         // A rejected refresh token is final: the session was revoked or expired.
+        // Keep LAST_ACCOUNT_KEY and local library/cursors so re-signing into the
+        // same account resumes incrementally; switching accounts still runs full
+        // cleanup in login().
         if (error instanceof BookRoomAuthError && (error.status === 401 || error.status === 403)) {
           saveSession(null, false);
-          setLastAccountIdentity(null);
-          activeAccountIdentity = null;
-          runAccountCleanup();
+          runSessionExpiredHandlers();
           notify();
           return null;
         }
@@ -586,6 +631,7 @@ const refresh = (current: BookRoomSession): Promise<BookRoomSession | null> => {
           MAX_REFRESH_BACKOFF_MS,
           REFRESH_BACKOFF_BASE_MS * 2 ** Math.min(refreshFailureCount - 1, 4),
         );
+        refreshBackoffUntil = Date.now() + backoffMs;
         if (stored) {
           scheduleRefresh(stored, backoffMs);
           if (Number.isFinite(stored.expiresAt) && stored.expiresAt > Date.now()) {
@@ -606,6 +652,15 @@ export const getValidAccessToken = async (): Promise<string | null> => {
   const session = getSession();
   if (!session) return null;
   if (isSessionFresh(session)) {
+    return session.accessToken;
+  }
+  // Honor active post-failure backoff while the existing access token is still
+  // valid so callers do not hammer /auth/refresh back-to-back after a timeout.
+  if (
+    refreshBackoffUntil > Date.now() &&
+    Number.isFinite(session.expiresAt) &&
+    session.expiresAt > Date.now() + 2_000
+  ) {
     return session.accessToken;
   }
   return (await refresh(session))?.accessToken ?? null;
@@ -695,6 +750,8 @@ if (typeof window !== 'undefined') {
   window.addEventListener('storage', (event: StorageEvent) => {
     if (event.key === null || event.key === SESSION_KEY || event.key === SERVER_KEY) {
       sessionGeneration += 1;
+      refreshFailureCount = 0;
+      refreshBackoffUntil = 0;
       refreshing = null;
       const nextSession = getSession();
       const nextIdentity = accountIdentity(getServerUrl(), nextSession?.user?.id);
@@ -706,6 +763,29 @@ if (typeof window !== 'undefined') {
       }
       scheduleRefresh(nextSession);
     }
+  });
+
+  const resumeScheduledRefresh = () => {
+    if (isDocumentHidden()) return;
+    const current = getSession();
+    if (!current) return;
+    if (!isSessionFresh(current)) {
+      if (refreshBackoffUntil <= Date.now()) {
+        void refresh(current);
+      } else {
+        scheduleRefresh(current, Math.max(MIN_REFRESH_DELAY_MS, refreshBackoffUntil - Date.now()));
+      }
+    } else {
+      scheduleRefresh(current);
+    }
+  };
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', resumeScheduledRefresh);
+  }
+  window.addEventListener('online', () => {
+    refreshBackoffUntil = 0;
+    resumeScheduledRefresh();
   });
 }
 

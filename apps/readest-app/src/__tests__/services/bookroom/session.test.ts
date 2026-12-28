@@ -8,6 +8,7 @@ import {
   logout,
   normalizeServerUrl,
   onAccountReset,
+  onSessionExpired,
   refreshSession,
 } from '@/services/bookroom/session';
 
@@ -274,6 +275,145 @@ describe('bookroom/session hardening (SEC-P1-5 & FN-P1-2)', () => {
       expect(resetSpy).toHaveBeenCalledTimes(2);
     } finally {
       unsub();
+    }
+  });
+
+  it('honors post-failure backoff in getValidAccessToken while the access token is still valid', async () => {
+    vi.useFakeTimers();
+    const now = Date.now();
+    // 1h TTL token -> refresh margin is 60s.
+    mockFetch.mockResolvedValueOnce(
+      authPayload({
+        accessToken: 'acc-old',
+        refreshToken: 'ref-1',
+        expiresAt: new Date(now + 3600_000).toISOString(),
+      }),
+    );
+    await login('https://books.example.com', 'alice', 'pw');
+
+    // Advance into the final 40s before expiry (inside the 60s proactive margin).
+    vi.setSystemTime(now + 3560_000);
+
+    // First proactive refresh fails transiently (network/timeout).
+    mockFetch.mockRejectedValueOnce(new Error('network timeout'));
+    const tok1 = await getValidAccessToken();
+    expect(tok1).toBe('acc-old');
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+
+    // Immediate subsequent call 1s later must reuse the still-valid access token
+    // instead of hammering /auth/refresh while backoff (15s) is active.
+    vi.advanceTimersByTime(1_000);
+    const tok2 = await getValidAccessToken();
+    expect(tok2).toBe('acc-old');
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+
+    // Once the 15s backoff elapses, scheduled refresh retries and rotates the session.
+    mockFetch.mockResolvedValueOnce(
+      authPayload({
+        accessToken: 'acc-2',
+        refreshToken: 'ref-2',
+        expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(getSession()?.accessToken).toBe('acc-2');
+    expect(mockFetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('skips proactive refresh timer while document is hidden and refreshes on visibility resume', async () => {
+    vi.useFakeTimers();
+    let visibility: DocumentVisibilityState = 'hidden';
+    const origDesc = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => visibility,
+    });
+
+    try {
+      // Short-lived token (40s TTL -> margin 10s -> scheduled at 30s).
+      mockFetch.mockResolvedValueOnce(
+        authPayload({
+          accessToken: 'acc-1',
+          refreshToken: 'ref-1',
+          expiresAt: new Date(Date.now() + 40_000).toISOString(),
+        }),
+      );
+      await login('https://books.example.com', 'alice', 'pw');
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+
+      // Timer fires while hidden -> must NOT rotate single-use refresh token in background.
+      await vi.advanceTimersByTimeAsync(35_000);
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+
+      // Returning to foreground immediately refreshes the expiring session.
+      mockFetch.mockResolvedValueOnce(
+        authPayload({
+          accessToken: 'acc-2',
+          refreshToken: 'ref-2',
+          expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+        }),
+      );
+      visibility = 'visible';
+      document.dispatchEvent(new Event('visibilitychange'));
+      await Promise.resolve();
+      await Promise.resolve();
+      await vi.waitFor(() => expect(getSession()?.accessToken).toBe('acc-2'));
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+    } finally {
+      if (origDesc) Object.defineProperty(document, 'visibilityState', origDesc);
+      else
+        Object.defineProperty(document, 'visibilityState', {
+          configurable: true,
+          value: 'visible',
+        });
+    }
+  });
+
+  it('invokes onSessionExpired (not onAccountReset) on refresh 401 so same-account re-login preserves library, while cross-account login still resets', async () => {
+    const resetSpy = vi.fn();
+    const expiredSpy = vi.fn();
+    const unsubReset = onAccountReset(resetSpy);
+    const unsubExpired = onSessionExpired(expiredSpy);
+
+    try {
+      mockFetch.mockResolvedValueOnce(authPayload({ user: { id: 'u1', username: 'alice' } }));
+      await login('https://a.example.com', 'alice', 'pw');
+
+      // Server rejects refresh token with 401.
+      mockFetch.mockResolvedValueOnce(
+        new Response(JSON.stringify({ detail: 'refresh token expired' }), {
+          status: 401,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+      const ok = await refreshSession();
+      expect(ok).toBe(false);
+      expect(getSession()).toBeNull();
+      expect(expiredSpy).toHaveBeenCalledTimes(1);
+      expect(resetSpy).not.toHaveBeenCalled();
+
+      // Re-login to the SAME account keeps local library/cursors intact.
+      mockFetch.mockResolvedValueOnce(authPayload({ user: { id: 'u1', username: 'alice' } }));
+      await login('https://a.example.com', 'alice', 'pw');
+      expect(resetSpy).not.toHaveBeenCalled();
+
+      // Expire again, then log in as a DIFFERENT account -> full reset MUST run.
+      mockFetch.mockResolvedValueOnce(
+        new Response(JSON.stringify({ detail: 'revoked' }), {
+          status: 401,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+      await refreshSession();
+      expect(expiredSpy).toHaveBeenCalledTimes(2);
+      expect(resetSpy).not.toHaveBeenCalled();
+
+      mockFetch.mockResolvedValueOnce(authPayload({ user: { id: 'u2', username: 'bob' } }));
+      await login('https://a.example.com', 'bob', 'pw');
+      expect(resetSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      unsubReset();
+      unsubExpired();
     }
   });
 });

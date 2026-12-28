@@ -15,6 +15,7 @@ import {
   getSession,
   logout as endSession,
   onAccountReset,
+  onSessionExpired,
   refreshSession,
   SESSION_CHANGE_EVENT,
   type BookRoomSession,
@@ -127,9 +128,27 @@ export const cleanupBookRoomAccountData = () => {
   }
 };
 
+/**
+ * Lock sensitive in-memory state and stop in-flight transfers when a session
+ * expires without wiping the user's cached BookRoom library or sync cursors.
+ * Re-signing into the same account resumes incrementally; signing into a
+ * different account still runs `cleanupBookRoomAccountData()`.
+ */
+export const lockBookRoomSessionData = () => {
+  clearServerBookCoverCache();
+  cryptoSession.lock();
+  replicaSyncClient.invalidateReplicaKeysCache();
+  clearVerificationSample();
+  resetReplicaPullSessionState();
+  transferManager.clearBookRoomTransfers?.();
+};
+
 const accountResetRegistered = typeof onAccountReset === 'function';
 if (accountResetRegistered) {
   onAccountReset(cleanupBookRoomAccountData);
+}
+if (typeof onSessionExpired === 'function') {
+  onSessionExpired(lockBookRoomSessionData);
 }
 
 interface AuthContextType {

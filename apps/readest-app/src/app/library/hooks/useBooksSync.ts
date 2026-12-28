@@ -58,6 +58,18 @@ export const useBooksSync = () => {
   const isPullingRef = useRef(false);
   const pullAbortRef = useRef<AbortController | null>(null);
   const lastForegroundPullAtRef = useRef(0);
+  const lastSyncedAtBooksRef = useRef(lastSyncedAtBooks);
+  lastSyncedAtBooksRef.current = lastSyncedAtBooks;
+  // Tracks the exact library array reference produced by remote pull merges so
+  // applying remote pages never re-arms handleAutoSync into a blocking loop.
+  const lastRemoteLibraryRef = useRef<Book[] | null>(null);
+  const applyRemoteLibrary = useCallback(
+    (next: Book[]) => {
+      lastRemoteLibraryRef.current = next;
+      setLibrary(next);
+    },
+    [setLibrary],
+  );
   // A library change that lands while a sync is in flight must not be lost.
   // The post-import chain (push, pull, follow-up pull) runs for seconds and a
   // book's upload completes inside it, stamping `uploadedAt` — the field
@@ -182,7 +194,7 @@ export const useBooksSync = () => {
                 onBatch: async (batchBooks, info) => {
                   const liveLibrary = useLibraryStore.getState().library;
                   const merge = mergeSyncedBooksBatch(liveLibrary, batchBooks, {
-                    lastSyncedAtBooks,
+                    lastSyncedAtBooks: lastSyncedAtBooksRef.current,
                   });
                   if (merge.addedBooks.length > 0 && appService) {
                     await Promise.all(
@@ -193,7 +205,7 @@ export const useBooksSync = () => {
                   }
                   if (merge.changed) {
                     anyLibraryChanged = true;
-                    setLibrary(merge.merged);
+                    applyRemoteLibrary(merge.merged);
                   }
                   const progress =
                     info.totalCount && info.totalCount > 0
@@ -223,6 +235,11 @@ export const useBooksSync = () => {
               if (lazyResult.cancelled) {
                 setBackgroundSync({ status: 'cancelled', error: null });
               } else if (lazyResult.error) {
+                if (anyLibraryChanged) {
+                  const partialLibrary = useLibraryStore.getState().library;
+                  await appService?.saveLibraryBooks(partialLibrary).catch(() => {});
+                  writeLibrarySwrSnapshot(user?.id, partialLibrary);
+                }
                 setBackgroundSync({
                   status: 'error',
                   error: lazyResult.error,
@@ -235,11 +252,11 @@ export const useBooksSync = () => {
                   const pruned = mergeSyncedBooksBatch(liveNow, [], {
                     isCompleteFullPull: true,
                     fullPullHashes: lazyResult.hashes,
-                    lastSyncedAtBooks,
+                    lastSyncedAtBooks: lastSyncedAtBooksRef.current,
                   });
                   if (pruned.changed) {
                     anyLibraryChanged = true;
-                    setLibrary(pruned.merged);
+                    applyRemoteLibrary(pruned.merged);
                   }
                   if (typeof window !== 'undefined' && user?.id) {
                     try {
@@ -298,11 +315,10 @@ export const useBooksSync = () => {
       libraryLoaded,
       syncBooks,
       pullBooksLazy,
-      lastSyncedAtBooks,
       appService,
       envConfig,
       releaseSyncLock,
-      setLibrary,
+      applyRemoteLibrary,
       setIsPullingLibrary,
       setSyncProgress,
       setBackgroundSync,
@@ -320,9 +336,15 @@ export const useBooksSync = () => {
         // Readest Cloud unchecked: the native book channel is gated (the auto
         // library sync itself is useLibraryFileSync's).
         const settingsNow = useSettingsStore.getState().settings;
-        if (!isReadestCloudEnabled(settingsNow)) return;
+        if (!isReadestCloudEnabled(settingsNow)) {
+          syncPendingRef.current = false;
+          return;
+        }
         const newBooks = getNewBooksRef.current();
-        if (!newBooks.lastSyncedAt) return;
+        if (!newBooks.lastSyncedAt || !newBooks.books?.length) {
+          syncPendingRef.current = false;
+          return;
+        }
         // getNewBooks just read the live library, so every change up to now
         // rides on this sync; only changes landing during it re-arm.
         syncPendingRef.current = false;
@@ -345,6 +367,7 @@ export const useBooksSync = () => {
 
   useEffect(() => {
     if (!user) return;
+    if (library === lastRemoteLibraryRef.current) return;
     handleAutoSync();
   }, [user, library, handleAutoSync]);
 
@@ -540,7 +563,7 @@ export const useBooksSync = () => {
       updatedLibrary = mergedLibrary.filter((book) => {
         if (bookHashesInSynced.has(book.hash)) return true;
         if (!isUntouchedBookRoomPlaceholder(book)) return true;
-        return Math.max(lastSyncedAtBooks, book.syncedAt ?? 0) < getBookChangedAt(book);
+        return Math.max(lastSyncedAtBooksRef.current, book.syncedAt ?? 0) < getBookChangedAt(book);
       });
       prunedCount = before - updatedLibrary.length;
       if (typeof window !== 'undefined' && user?.id) {
@@ -550,7 +573,7 @@ export const useBooksSync = () => {
       }
     }
     if (oldBooks.length > 0 || prunedCount > 0) {
-      setLibrary(updatedLibrary);
+      applyRemoteLibrary(updatedLibrary);
       await appService?.saveLibraryBooks(updatedLibrary);
     }
 
@@ -583,15 +606,19 @@ export const useBooksSync = () => {
       const batchSize = 10;
       for (let i = 0; i < newBooks.length; i += batchSize) {
         const batch = newBooks.slice(i, i + batchSize);
-        await appService?.downloadBookCovers(batch).catch((error) => {
-          console.warn('Cover download failed; continuing library sync:', error);
-        });
+        // Download covers in the background so initial/large syncs never stall
+        // the bookshelf on serial cover transfers.
+        if (appService) {
+          void appService.downloadBookCovers(batch).catch((error) => {
+            console.warn('Cover download failed; continuing library sync:', error);
+          });
+        }
         await Promise.all(batch.map(processNewBook));
         addedNewBooks += batch.length;
         const progress = Math.min((i + batchSize) / newBooks.length, 1);
         setSyncProgress(progress);
         // Commit each batch incrementally and yield to the main thread so the UI never freezes.
-        setLibrary([...updatedLibrary]);
+        applyRemoteLibrary([...updatedLibrary]);
         if (i + batchSize < newBooks.length) {
           await yieldToMainThread().catch(() => {});
         }
@@ -600,7 +627,7 @@ export const useBooksSync = () => {
       console.error('Error updating new books:', err);
     } finally {
       if (addedNewBooks > 0) {
-        setLibrary([...updatedLibrary]);
+        applyRemoteLibrary([...updatedLibrary]);
         await appService?.saveLibraryBooks(updatedLibrary);
         writeLibrarySwrSnapshot(user?.id, updatedLibrary);
       }
