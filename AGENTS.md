@@ -1,32 +1,24 @@
 # AGENTS.md — BookRoom-Reader
 
-Official cross-platform client for BookRoom (hard fork of `readest/readest` `main` at `4a2a7b43b`, `ADR 0009`), targeting self-hosted **Web** (Next.js server build, shipped as a container image), Desktop (Tauri v2), Mobile (Android/iOS), and KOReader (`apps/readest.koplugin/`).
+BookRoom 官方跨端客户端（基于 `readest/readest` `4a2a7b43b` 硬分叉，`ADR 0009`），覆盖自托管 Web（Next.js standalone 服务构建）、Tauri 桌面端、Android/iOS 与 KOReader（`apps/readest.koplugin/`）。先读 `BOOKROOM.md`，仓库级文档只放根目录，不改上游 `apps/readest-app/{AGENTS.md,CLAUDE.md,.claude/}`。
+> 全局规则、保密边界与派代理规则见全局 `AGENTS.md`，此处不重复。
 
-Read [BOOKROOM.md](BOOKROOM.md) before editing fork behavior, and keep repo-level docs at the root rather than modifying upstream `apps/readest-app/AGENTS.md`, `apps/readest-app/CLAUDE.md`, or `apps/readest-app/.claude/`.
+## 核心结构
+- `apps/readest-app/`：Next.js 16 + Tauri v2 主应用；`apps/readest.koplugin/`：KOReader 插件；`scripts/guard-build-mem.mjs`：Web 构建内存护栏。
+- **生成物（禁手改/禁 Biome 格式化）**：`apps/readest-app/src/services/bookroom/contract.gen.ts`，由 `apps/readest-app/scripts/generate-bookroom-contract.mjs` 生成，根 `biome.json` 已排除。
 
-## Repo-Root Rules
+## 本仓硬规矩
+1. **严格保留项（禁删/禁破坏）**：上游测试、`Reedy` AI（`OllamaProvider`/`OpenRouterProvider`/`AIAssistant`）、`apps/readest.koplugin/`、`auth_with_safari`、`media_proxy.rs`、`nodeAppService.ts`、IAP/StoreKit 与 7 个连接器（`BookOrbit`/`Grimmory`/`Hardcover`/`Pagebound`/`Readwise`/`Notion`/`Obsidian`）。
+2. **Web 构建与 Track A1–A4 红线**：Web 是 Next.js **服务端构建**（`BUILD_STANDALONE=true` 产 `.next/standalone` 与 `public/sw.js`，非静态 `out/`）；保持面板/连接器懒加载、`BookshelfItem` 禁加 `onPointerEnter` 预热、发现页合并走服务端（禁复活客户端 `IncrementalWorkGrouper`）、`library_search.db`（v3）与 `txtEpubCache` 隔离且不进备份、封面走 `?v=<coverHash>&w=320` 与 `readest-covers-v1` 缓存。
+3. **内存护栏**：`build-web` 需 `NODE_OPTIONS=--max-old-space-size=8192`（宿主机 `<10GiB` 会由 `scripts/guard-build-mem.mjs` 拦停并退出 125），严禁在 `fl-agent` 本机硬跑。
 
-- **Strict Exclusions (DO NOT delete or break)**:
-  - Upstream tests (unless contract-updated per `BOOKROOM.md` / `ADR 0009`–`0014`), AI / `Reedy` (`OllamaProvider`, `OpenRouterProvider`, `AIAssistant`), `apps/readest.koplugin/`, `auth_with_safari` (`src-tauri/src/macos/safari_auth.rs`), `src-tauri/src/media_proxy.rs` (`get_media_file_url`), `apps/readest-app/src/services/nodeAppService.ts`, IAP/billing/StoreKit, and all 7 retained connectors (`BookOrbit`, `Grimmory`, `Hardcover`, `Pagebound`, `Readwise`, `Notion`, `Obsidian`).
-- **Contract SSoT (`check:api` / `generate:api`)**:
-  - `apps/readest-app/src/services/bookroom/contract.gen.ts` is generated from `../BookRoom/api/openapi.yaml` and `../bookroom-search/api/openapi.yaml` via `apps/readest-app/scripts/generate-bookroom-contract.mjs`.
-  - Root `biome.json` intentionally excludes `apps/readest-app/src/services/bookroom/contract.gen.ts` so `pnpm format:check` and `pnpm --filter @readest/readest-app check:api` stay mutually green. Never manually edit or Biome-format `contract.gen.ts`.
-- **Track A Performance & Consistency Invariants (`066ace80b..02be37340`)**:
-  - **A1 Code Splitting & PWA**: Keep `SettingsDialog` panels, `LangPanel` subpages, `CommandPaletteMount`, `Notebook` `AIAssistant`, `ReaderContent` dialogs, `@dnd-kit` (`BookshelfDragDropDnd`), and non-trivially sized reader connectors (`BookOrbit`, `Grimmory`, `Hardcover`, `Notion`, `Obsidian`, `Readwise`) lazily loaded; keep `react-window` (`FontDropDown.tsx`) and `virtua` (`AgentThread.tsx`); build web via `next build --webpack` (the `@serwist/next` service worker lands in `public/sw.js` and is served as `/sw.js`) with `webpackMemoryOptimizations: true` and `NODE_OPTIONS=--max-old-space-size=8192` on 8 GiB hosts; never re-add `onPointerEnter` `ensureMenu()` prewarming on `BookshelfItem`.
-  - **Web Build Target**: Web (`NEXT_PUBLIC_APP_PLATFORM=web`) is a Next.js **server** build — `src/app/api/**`, `src/pages/api/**` proxies and `src/middleware.ts` (COOP/COEP) only exist there, and `BUILD_STANDALONE=true` emits `.next/standalone` for the Docker image. Static `out/` is emitted only for Tauri/Android (`tauri.conf.json` `frontendDist`). Do not describe or depend on a static Web export.
-  - **A2 Library & Search**: Keep `BookItem`, `BookshelfItem`, `GroupItem`, and `RecentSlide` memoized with atomic transfer progress (`useDirectTransferProgressStore` / `useBookDownloadProgress`), `useCallback`/`useMemo` handlers in `Bookshelf.tsx` & `library/page.tsx`, no rerank banners or deferred-result state (`pendingRerankCount`, `scrollerScrolledDeep`, `search-rerank-banner` — `Product Decision 4`), and `BookshelfStream.tsx` per-`scrollKey` scroll restore. Discover grouping/ranking is server-side; the client only merges SSE deltas (`mergeDiscoverSearchWorks`) and dedupes local hits (`dedupeRemoteAgainstLocal`). The old `IncrementalWorkGrouper` / `work-grouping.worker.ts` / `workGrouperClient.ts` / `workGrouping.ts` pipeline was purged in `40ee4fafc` — do not reintroduce a client-side grouper.
-  - **A3 Stage 1 Search & TXT Cache**: Keep `(bookHash, TXT_CONVERTER_VERSION)` EPUB caching (`src/utils/txtEpubCache.ts`) feeding `DocumentLoader.open()` (Stage 1 only — preserves EPUB CFI stability), consolidated `library_search.db` (`SEARCH_INDEX_VERSION = 3`) with `runSerializedDbWrite` + batched `50`-section `COMMIT`, `4,096`-bit 2-gram `ngram_bloom` strictly gated on `contains`/`whole-words` with folded length >= 2, and explicit exclusion of `library_search.db*` and `<hash>/search.db*` in `backupService.ts`.
-  - **A4 Covers**: Propagate `Book.coverHash`, fetch `?v=<coverHash>&w=320` (`width: 0` in `BookCoverViewer.tsx`), and preserve per-account `readest-covers-v1` `CacheStorage` (2,000 cap) + 6-slot `createCoverQueue` + `(coverHash, width)` keying in `getOrCreateInFlightCoverFetch`.
-- **Verification Gates**:
-  - `node apps/readest-app/scripts/generate-bookroom-contract.mjs --check`
-  - `pnpm exec biome check ...` / `pnpm format:check`
-  - `pnpm --filter @readest/readest-app exec tsc --noEmit -p tsconfig.json`
-  - `pnpm --filter @readest/readest-app exec vitest run` or `pnpm --filter @readest/readest-app test:pr:web:unit` (note `pnpm test` runs Vitest in interactive watch mode unless `-- --watch=false` is passed; `pnpm test:lua` runs `readest.koplugin` when `luajit` + `busted` are installed; `CI=1` fails hard if missing)
-  - `NEXT_TELEMETRY_DISABLED=1 pnpm --filter @readest/readest-app build-web` (`public/sw.js` must exist; nothing is emitted to `out/` for Web)
+## 三档验证命令
+- **第 1 档（本机，低内存）**：`make test-fast`（`tsc --noEmit`）或 `make test-fast TEST=src/foo.test.ts`（`vitest run`，勿跑无参数交互模式 `pnpm test`）。
+- **第 2 档（本机提交前）**：`make check`（`format:check` + `check-api` + `tsc` + `test:pr:web:unit`）。
+- **第 3 档（高内存热沙盒）**：`sandboxctl run --need-high-mem --sync . -- "pnpm install --frozen-lockfile && make build-web"`（或 `make test-full`）。
 
-## Agent Skills Map (`.agents/skills/`)
-
-| Skill | Audience | Use When | Path |
-| --- | --- | --- | --- |
-| `bookroom-reader-setup` | User / Operator | Running Web/Tauri/Android/KOReader clients, configuring Legado book sources/subscriptions/replace rules/AI, or diagnosing sync, COOP/COEP, TXT, or cover issues | [SKILL.md](.agents/skills/bookroom-reader-setup/SKILL.md) |
-| `bookroom-reader-dev` | Maintainer | Working on `BookRoom-Reader` code, OpenAPI contract sync, Track A1–A4 invariants, upstream `readest` merges, or `readest.koplugin` tests | [SKILL.md](.agents/skills/bookroom-reader-dev/SKILL.md) |
+## 仓库内置技能（`.agents/skills/`）
+| 技能 | 何时打开 |
+|---|---|
+| [`bookroom-reader-setup`](.agents/skills/bookroom-reader-setup/SKILL.md) | 部署或排查 Web/Tauri/Android/KOReader、书源、AI/TTS 与同步缓存 |
+| [`bookroom-reader-dev`](.agents/skills/bookroom-reader-dev/SKILL.md) | 开发功能、同步 OpenAPI 契约、维护 Track A1–A4 红线或合并上游 |
